@@ -8,7 +8,7 @@ import { tempState } from "../attempts/test-fixtures.ts";
 import type { HostState } from "../hosts/inventory.ts";
 import { status } from "../hosts/request-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
-import { askHosts } from "./iteration-hosts.ts";
+import { askHosts, ownLabels } from "./iteration-hosts.ts";
 import { updatePointer } from "./pointers.ts";
 import { answeringHosts, dispatched, hostIn, hostOut, noneOf } from "./test-fixtures.ts";
 
@@ -83,6 +83,16 @@ describe("One status call per host in an iteration", () => {
         expect(await later()).toMatchObject({ askAgainMinutes: 100 });
         expect(await later(5)).toMatchObject({ askAgainMinutes: 50 });
     });
+});
+
+it("names the listed labels that are this machine, and none taken off the list", () => {
+    const inventory = [
+        { ...hostIn("me"), computer: "own" } as const,
+        { ...hostIn("old"), computer: "own" } as const,
+        hostIn("studio"),
+    ];
+    expect(ownLabels([{ label: "Me" }, { label: "studio" }], inventory)).toEqual(["Me"]);
+    expect(ownLabels([], inventory)).toEqual([]);
 });
 
 describe("Listed hosts", () => {

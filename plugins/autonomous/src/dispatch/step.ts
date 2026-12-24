@@ -9,6 +9,7 @@ import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { SelectData, SelectedUnit } from "../select/types.ts";
 import { errorText } from "../update/copy.ts";
 import { type HostEligibility, refusalText, sameHost } from "./eligible.ts";
+import { listedOthers } from "./iteration-hosts.ts";
 import { firstInOrder, openAttempts } from "./order.ts";
 import { type HostRef, readPointers, taskHost } from "./pointers.ts";
 
@@ -71,17 +72,43 @@ function whyChosen(chosen: HostRef, others: readonly HostRef[], open: Open, held
         : `no other host has fewer than its ${attempts(open(chosen))}, and ${local ? "this machine" : "the first listed"} wins a tie`;
 }
 
+type Others = DispatchData["others"];
+
+const ownMachines = (labels: readonly string[] = []): Others =>
+    labels.map((label) => ({
+        host: { kind: "host", label },
+        why: `${label} is this machine, which is never listed`,
+    }));
+
+// Two labels of one computer are told once: by the later one, or by the first when the later was
+// chosen.
+function withComputers(others: Others, chosen: HostRef | null, hosts: RunContext["hosts"]): Others {
+    const firstOf = (host: HostRef): HostRef => {
+        const listed = hosts?.find(({ label }) => sameHost(host, { kind: "host", label }));
+        const computer = listed?.inventory?.computer;
+        return typeof computer === "object" ? { kind: "host", label: computer.sameAs } : host;
+    };
+    return others.map(({ host, why }) => {
+        const first = firstOf(host);
+        const twin = sameHost(first, host) ? chosen : first;
+        return twin === null || sameHost(twin, host) || !sameHost(firstOf(twin), first)
+            ? { host, why }
+            : { host, why: `${why}; it is the same computer as ${nameOf(twin)}` };
+    });
+}
+
 function chooseHost(
     selected: SelectedUnit,
     hostEligibility: HostEligibility,
     { open, turn }: { open: Open; turn: (host: HostRef) => number },
     held: boolean,
+    { hosts, ownHosts }: Pick<RunContext, "hosts" | "ownHosts">,
 ): StepResult<DispatchData> {
     const task = taskKey(selected.source, selected.id);
     const able = hostEligibility.able.toSorted((a, b) => turn(a) - turn(b));
     const chosen = firstInOrder(able, open);
     const passed = able.filter((host) => host !== chosen);
-    const others = [
+    const refusedOrPassed: Others = [
         ...passed.map((host) => ({
             host,
             why: `${nameOf(host)} can take it, with ${attempts(open(host))}`,
@@ -90,6 +117,10 @@ function chooseHost(
             host: refusal.host,
             why: refusalText(refusal),
         })),
+    ];
+    const others = [
+        ...withComputers(refusedOrPassed, chosen, hosts),
+        ...ownMachines(ownHosts),
     ].sort((a, b) => turn(a.host) - turn(b.host));
     if (chosen === null) {
         const reasons = [`no host can take ${task}`, ...others.map(({ why }) => why)];
@@ -111,15 +142,19 @@ function notAsked(selected: SelectedUnit, listed: AutonomousConfig["hosts"]) {
     return result("advance", [reason], { ...EMPTY, task, others });
 }
 
-// Hosts listed since the last inventory: `select` had only this machine to choose for.
+// Hosts listed since the last inventory, or none but this machine: `select` had only this machine
+// to choose for.
 function onlyHere(
     selected: SelectedUnit,
     listed: AutonomousConfig["hosts"],
+    ownHosts: RunContext["ownHosts"],
 ): StepResult<DispatchData> {
     const task = taskKey(selected.source, selected.id);
-    const why = "no inventory has the listed hosts yet";
+    const rest = listedOthers(listed, ownHosts);
+    const why =
+        rest.length === 0 ? "no other host is listed" : "no inventory has the listed hosts yet";
     const reason = `${task} goes to ${nameOf(LOCAL)} because ${why}`;
-    const others = listed.map(({ label }) => {
+    const notYet = rest.map(({ label }) => {
         const host = { kind: "host", label } as const;
         const refusal = {
             host,
@@ -129,6 +164,10 @@ function onlyHere(
         } as const;
         return { host, why: refusalText(refusal) };
     });
+    const turn = turnOf(listed);
+    const others = [...notYet, ...ownMachines(ownHosts)].sort(
+        (a, b) => turn(a.host) - turn(b.host),
+    );
     return result("advance", [reason], { task, host: LOCAL, why, others });
 }
 
@@ -160,7 +199,7 @@ async function place(
     try {
         const held = await hasHost(ctx, selected);
         const order = { open: openAttempts(ctx.results), turn: turnOf(listed) };
-        return chooseHost(selected, hostEligibility, order, held);
+        return chooseHost(selected, hostEligibility, order, held, ctx);
     } catch (error) {
         return result("not-evaluable", [errorText(error)], EMPTY);
     }
@@ -183,7 +222,7 @@ export const dispatchStep: Step<DispatchData> = {
         const inventoried = ctx.hosts?.some(({ inventory }) => inventory !== null) ?? false;
         return inventoried
             ? place(ctx, selected, hostEligibility, hosts)
-            : onlyHere(selected, hosts);
+            : onlyHere(selected, hosts, ctx.ownHosts);
     },
     render: ({ step, outcome, tier, reasons, data }) =>
         [

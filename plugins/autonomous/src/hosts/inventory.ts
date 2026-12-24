@@ -3,6 +3,7 @@
 import type { Scope } from "../config.ts";
 import { errorText } from "../update/copy.ts";
 import { oneLine } from "../update/install.ts";
+import { takeComputer, TELL_COMPUTER } from "./computer.ts";
 import type { CopyResult, HostContract, HostFailure, HostRunResult } from "./contract.ts";
 import { bringHostToTarget, type HostLimits } from "./host-install.ts";
 import { type HostStatus, parseHostStatus } from "./host-status.ts";
@@ -27,6 +28,8 @@ export type HostState = (
 ) & {
     label: string;
     runner?: string; // the path on the host of the runner that gave a status the loop could read
+    // The loop's own machine, or the computer of a host listed before it; absent when neither is known.
+    computer?: "own" | { sameAs: string };
 };
 
 // The hosts kept out until the loop's process ends, each with the status schema it answered.
@@ -49,6 +52,7 @@ export interface InventoryInput {
     sticky: StickyHosts; // as the previous inventory of this process returned it
     runner: string | null; // AUTONOMOUS_HOST_RUNNER, a step runner path on each host
     contract: HostContract;
+    own?: string | null; // the loop's own computer; null when it cannot be read
     signal: AbortSignal;
     clock?: Clock;
 }
@@ -62,6 +66,7 @@ export function hostRunner(env: Readonly<Record<string, string | undefined>>): s
 interface Probed {
     state: HostState;
     schema: string | null; // a status schema the loop cannot read
+    computer?: string | null; // as `takeComputer` gives it
 }
 
 interface Probe {
@@ -151,9 +156,8 @@ export function underHome(path: string): string {
 
 function runnerCommand(path: string): string[] {
     const relative = underHome(path);
-    return relative.startsWith("/")
-        ? ["bun", relative, "--host-status"]
-        : ["sh", "-c", 'exec bun "$HOME/$1" --host-status', "sh", relative];
+    const file = relative.startsWith("/") ? "$1" : "$HOME/$1";
+    return ["sh", "-c", `${TELL_COMPUTER}; exec bun "${file}" --host-status`, "sh", relative];
 }
 
 async function runnerPath(probe: Probe): Promise<string | HostState> {
@@ -224,20 +228,28 @@ function statusReason(probe: Probe, result: HostRunResult): OutReason {
     return noAnswer && !probe.reached ? "unreachable" : "version unreadable";
 }
 
+// The computer goes before anything can print the host's stderr.
+function apart(result: HostRunResult): { computer: string | null; result: HostRunResult } {
+    if (!("stderr" in result)) {
+        return { computer: null, result };
+    }
+    const { computer, stderr } = takeComputer(result.stderr);
+    return { computer, result: { ...result, stderr } };
+}
+
 async function readStatus(probe: Probe, runner: string): Promise<Probed> {
     probe.step = "version unreadable";
-    const result = await probe.contract.run(
-        probe.label,
-        runnerCommand(runner),
-        probe.limits.read(),
+    const { computer, result } = apart(
+        await probe.contract.run(probe.label, runnerCommand(runner), probe.limits.read()),
     );
     if (result.kind === "succeeded") {
         const wanted = probe.input.runner === null ? probe.input.target : null;
-        return readAnswer(probe.label, result.stdout, wanted, runner);
+        return { ...readAnswer(probe.label, result.stdout, wanted, runner), computer };
     }
     return {
         state: out(probe.label, statusReason(probe, result), statusFailure(result)),
         schema: null,
+        computer,
     };
 }
 
@@ -303,6 +315,21 @@ function withSchemas(sticky: StickyHosts, probed: readonly Probed[]): StickyHost
     return next;
 }
 
+function withComputer(
+    { state, computer = null }: Probed,
+    probed: readonly Probed[],
+    own: string | null,
+): HostState {
+    if (computer === null) {
+        return state;
+    }
+    if (computer === own) {
+        return { ...state, computer: "own" };
+    }
+    const first = probed.find((entry) => entry.computer === computer)!.state.label;
+    return first === state.label ? state : { ...state, computer: { sameAs: first } };
+}
+
 export async function makeInventory(input: InventoryInput): Promise<Inventory> {
     if (input.signal.aborted) {
         return { kind: "aborted" };
@@ -314,7 +341,7 @@ export async function makeInventory(input: InventoryInput): Promise<Inventory> {
     }
     return {
         kind: "done",
-        hosts: probed.map((entry) => entry.state),
+        hosts: probed.map((entry) => withComputer(entry, probed, input.own ?? null)),
         sticky: withSchemas(input.sticky, probed),
     };
 }

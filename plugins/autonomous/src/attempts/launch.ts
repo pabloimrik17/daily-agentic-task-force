@@ -534,7 +534,9 @@ async function otherHosts(
         return pass(undefined);
     }
     const pointers = await readPointers(ctx.io.state);
-    return pointers.ok ? pass(hostChecks(records, pointers.value, null)) : broken(pointers.error);
+    return pointers.ok
+        ? pass(hostChecks(records, pointers.value, null, ctx.ownHosts))
+        : broken(pointers.error);
 }
 
 // Before the exclusions, which judge the stage the task is in now.

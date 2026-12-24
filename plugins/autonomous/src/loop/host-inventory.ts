@@ -28,6 +28,7 @@ export interface LoopHosts {
     marketplace: () => Promise<OwnMarketplace>; // of the loop's own install, read at each inventory
     runner: string | null; // AUTONOMOUS_HOST_RUNNER
     contract: HostContract;
+    own?: () => Promise<string | null>; // the loop's own computer, read at each inventory
 }
 
 // null: the loop does not run from an installed copy.
@@ -70,8 +71,12 @@ function putOut(memory: HostMemory, label: string, reason: OutReason, detail: st
         ) ?? null;
 }
 
-function outState({ label, runner }: HostState, reason: OutReason, detail: string): HostState {
-    const known = runner === undefined ? {} : { runner };
+function outState(host: HostState, reason: OutReason, detail: string): HostState {
+    const { label, runner, computer } = host;
+    const known = {
+        ...(runner === undefined ? {} : { runner }),
+        ...(computer === undefined ? {} : { computer }),
+    };
     return { label, state: "out", reason, detail: oneLine(detail), ...known };
 }
 
@@ -200,9 +205,10 @@ function noneInstalled(
     );
 }
 
-// The runner's path is one of the person's machine, and the JSON log prints a state whole.
+// The runner's path is one of the person's machine, and the JSON log prints a state whole. The
+// inventory's lines have no words for the computer, which `dispatch` tells.
 function toReport(host: HostState): HostState {
-    return { ...host, runner: undefined };
+    return { ...host, runner: undefined, computer: undefined };
 }
 
 // The hosts' states, or null when no host is listed or a stop ended the inventory: the loop then
@@ -227,6 +233,7 @@ export async function takeInventory(
     }
     const { target, marketplace } = source;
     const { runner, contract } = hosts;
+    const own = await untilStopped(hosts.own?.() ?? Promise.resolve(null), stop);
     const inventory = await makeInventory({
         hosts: listed,
         target,
@@ -234,6 +241,7 @@ export async function takeInventory(
         sticky: memory.sticky,
         runner,
         contract,
+        own,
         signal: stop,
     });
     if (inventory.kind === "aborted") {

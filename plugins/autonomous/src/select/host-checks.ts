@@ -188,14 +188,20 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
     };
 }
 
-// `dispatching`: null in a run that launches nothing on another host.
+// `dispatching`: null in a run that launches nothing on another host. `own`: the labels that are this
+// machine, so what they hold is here.
 export function hostChecks(
     records: readonly AttemptRecord[],
     pointers: readonly Pointer[],
     dispatching: Dispatching | null,
+    own: readonly string[] = [],
 ): HostChecks {
     const open = openPointers(pointers);
-    const holderOf: HolderOf = (task) => taskHost(task, records, pointers);
+    const holderOf: HolderOf = (task) => {
+        const holder = taskHost(task, records, pointers);
+        const here = own.some((label) => holder && sameHost(holder, { kind: "host", label }));
+        return here ? { kind: "local" } : holder;
+    };
     return {
         openAttempt(task) {
             const pointer = open.find((each) => sameTask(each.task, task));

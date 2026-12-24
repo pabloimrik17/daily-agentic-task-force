@@ -45,10 +45,29 @@ export function canComeIn({ inventory }: Pick<IterationHost, "inventory">): bool
     return inventory?.state === "in" || inventory?.reason === "no quota";
 }
 
+// The listed labels that the last inventory found to be the loop's own machine.
+export function ownLabels(
+    listed: AutonomousConfig["hosts"],
+    inventory: readonly HostState[],
+): string[] {
+    const own = inventory.filter(({ computer }) => computer === "own");
+    return listed
+        .map(({ label }) => label)
+        .filter((label) => own.some((host) => keyOf(host.label) === keyOf(label)));
+}
+
+// The configuration's hosts but the loop's own machine, which `own` names when it is listed.
+export function listedOthers(
+    listed: AutonomousConfig["hosts"],
+    own: readonly string[] = [],
+): AutonomousConfig["hosts"] {
+    return listed.filter(({ label }) => !own.some((each) => keyOf(each) === keyOf(label)));
+}
+
 type Known = Omit<IterationHost, "status">;
 
 // The hosts of the inventory that are still listed, in its order, then the others that hold an open
-// attempt.
+// attempt. The loop's own machine is never listed, so it is one of the others at most.
 function knownHosts(
     listed: AutonomousConfig["hosts"],
     inventory: readonly HostState[],
@@ -56,7 +75,9 @@ function knownHosts(
 ): Known[] {
     const labels = new Set(listed.map(({ label }) => keyOf(label)));
     const holding = new Map(byHost(open).map((host) => [keyOf(host.label), host]));
-    const usable = inventory.filter(({ label }) => labels.has(keyOf(label)));
+    const usable = inventory.filter(
+        ({ label, computer }) => labels.has(keyOf(label)) && computer !== "own",
+    );
     const inventoried = new Set(usable.map(({ label }) => keyOf(label)));
     const others = [...holding.values()].filter(({ label }) => !inventoried.has(keyOf(label)));
     return [

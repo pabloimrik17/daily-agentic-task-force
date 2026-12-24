@@ -5,6 +5,7 @@ import type { Scope } from "../config.ts";
 import { askFor, type Asking } from "../dispatch/ask-for.ts";
 import { sameHost } from "../dispatch/eligible.ts";
 import { hostEntries } from "../dispatch/host-entries.ts";
+import { listedOthers } from "../dispatch/iteration-hosts.ts";
 import { firstInOrder, openAttempts } from "../dispatch/order.ts";
 import { HOST_REQUEST_SCHEMA } from "../hosts/request.ts";
 import type { QuotaGateData } from "../quota-gate/step.ts";
@@ -28,7 +29,8 @@ export async function dispatchingOf(
     if (ctx.hosts === undefined && !(loop && apply && task === undefined)) {
         return null;
     }
-    const hosts = await hostEntries(ctx.hosts ?? [], ctx.config.ok ? ctx.config.config.hosts : [], {
+    const listed = listedOthers(ctx.config.ok ? ctx.config.config.hosts : [], ctx.ownHosts);
+    const hosts = await hostEntries(ctx.hosts ?? [], listed, {
         scope: { ok: true, scope: machineScope },
         quota: { outcome: localQuota(ctx), reason: "" },
         repositories: { ok: true, names: [...repositories] },

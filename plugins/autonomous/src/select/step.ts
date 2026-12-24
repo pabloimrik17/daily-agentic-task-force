@@ -192,7 +192,7 @@ async function readChecks(
             return pointers;
         }
         const dispatching = await dispatchingOf(ctx, machineScope, repositories);
-        const hosts = hostChecks(records, pointers.value, dispatching);
+        const hosts = hostChecks(records, pointers.value, dispatching, ctx.ownHosts);
         const comparison = comparisonOf(ctx, dispatching, hosts);
         const { io, now } = ctx;
         return {

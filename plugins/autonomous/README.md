@@ -960,7 +960,10 @@ do nothing and answer that the host is busy.
 
 The loop keeps a list of which hosts can take work now. A host is a machine that
 Rex reaches, named by its label in [`hosts`](#optional-blocks). The loop's own
-machine is the local host: it is implicit and never listed.
+machine is the local host: it is implicit and never listed. When a label is that
+machine all the same, nothing is launched through it: its inventory line may
+still say `in`, and the [`dispatch`](#dispatch) report says
+`me is this machine, which is never listed`.
 [Dispatch](#dispatch) launches only on hosts that are in.
 
 With no `hosts` block, or `[]`, the loop makes no inventory and records no
@@ -4514,11 +4517,13 @@ look only. A value below 1 or not an integer is rejected with the key's path,
 
 The `hosts` block is a list of the Rex host labels the loop may
 [dispatch](#dispatch) to, such as `[{ "label": "studio" }]`. The local host is
-implicit and is never listed. The order counts: it settles a tie between two
-hosts. With the default `[]` the loop launches only on its own machine. Each
-entry has only `label`, a non-empty string, and a label appears once, compared
-without regard to case. A list in the file replaces the shipped one whole, and a
-run that used the default lists `hosts` under `defaults:`. A bad entry is
+implicit and is never listed. Two labels for one computer both stay in, and only
+the `dispatch` report says that they are the same computer. The order counts: it
+settles a tie between two hosts. With the default `[]` the loop launches only on
+its own machine. Each entry has only `label`, a non-empty string, and a label
+appears once, compared without regard to case. A list in the file replaces the
+shipped one whole, and a run that used the default lists `hosts` under
+`defaults:`. A bad entry is
 rejected with its path, for example `hosts[1].label`. Only a host listed here is
 ever probed, whatever `rex hosts` lists. A host taken off the list gets no new
 launch, and the loop follows the attempts it still holds until they end. A task

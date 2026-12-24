@@ -37,7 +37,7 @@ import type { ContextReaderFactory } from "./context/types.ts";
 import { type Asking, type HostedReport, renderHosted } from "./dispatch/ask-for.ts";
 import { discardOnHost } from "./dispatch/discard.ts";
 import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
-import { askHosts } from "./dispatch/iteration-hosts.ts";
+import { askHosts, ownLabels } from "./dispatch/iteration-hosts.ts";
 import { dispatches, dispatchStep } from "./dispatch/step.ts";
 import { CLI_TIMEOUT_MS, type Exec, execCommand } from "./exec.ts";
 import {
@@ -48,6 +48,7 @@ import {
 } from "./label-contract/bootstrap.ts";
 import { answerHostRequest } from "./hosts/answer.ts";
 import { askHost } from "./hosts/ask.ts";
+import { ownComputer } from "./hosts/computer.ts";
 import type { HostContract } from "./hosts/contract.ts";
 import { readHostStatus } from "./hosts/host-status.ts";
 import { hostRunner } from "./hosts/inventory.ts";
@@ -218,6 +219,7 @@ export interface MainDeps {
     claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
     claudeWithin?: (timeoutMs: number) => Exec; // the same calls with their own timeout, for --update-check's deadline; absent, `claude`
     copyDir: string; // the plugin directory of the copy that runs
+    sh?: Exec; // reads the loop's own computer for the host inventory; absent, it is not known
     hostContract?: HostContract; // the host inventory's calls on the listed hosts; absent, the loop makes no inventory
     steps?: readonly Step[];
 }
@@ -484,7 +486,7 @@ function tellLaunch(steps: readonly Step[], deps: MainDeps): readonly Step[] {
     );
 }
 
-type AskedHosts = Pick<RunContext, "hosts" | "askHost" | "keptChanges">;
+type AskedHosts = Pick<RunContext, "hosts" | "askHost" | "ownHosts" | "keptChanges">;
 
 interface AsksHosts {
     ask(load: ConfigLoad, state: string): Promise<AskedHosts>;
@@ -598,12 +600,14 @@ function asksHosts(
     const asker = { contract, runner, marketplace, version, inventory: memory.hostInventory };
     return {
         async ask(load, state) {
-            const { keptChanges } = memory;
+            const { keptChanges, hostInventory } = memory;
+            const ownHosts = ownLabels(load.ok ? load.config.hosts : [], hostInventory ?? []);
             const hosts = load.ok ? await askHosts(asker, load, args, state) : undefined;
             return hosts === undefined
-                ? { keptChanges }
+                ? { keptChanges, ownHosts }
                 : {
                       keptChanges,
+                      ownHosts,
                       hosts: rememberedHosts(memory, hosts),
                       askHost: rememberingAsk(memory, (label, request) =>
                           askHost(asker, label, request),
@@ -624,7 +628,7 @@ function asksHosts(
 // configuration that does not load lists none, as the shipped default does. The marketplace is
 // the one the update check follows.
 function loopHosts(deps: MainDeps): LoopHosts | undefined {
-    const contract = deps.hostContract;
+    const { hostContract: contract, sh } = deps;
     if (contract === undefined) {
         return undefined;
     }
@@ -636,6 +640,7 @@ function loopHosts(deps: MainDeps): LoopHosts | undefined {
         marketplace: () => ownMarketplace(deps.claude, deps.copyDir),
         runner: hostRunner(deps.env),
         contract,
+        ...(sh === undefined ? {} : { own: () => ownComputer(sh) }),
     };
 }
 
@@ -1246,6 +1251,7 @@ if (import.meta.main) {
         claude: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         claudeWithin: (ms) => execCommand("claude", ms, { keepOutputOnExit: true }),
         copyDir: OWN_COPY_DIR,
+        sh: execCommand("sh", CLI_TIMEOUT_MS),
         hostContract: rexHostContract((ms) => execCommand("rex", ms)),
     });
 }

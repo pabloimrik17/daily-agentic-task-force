@@ -57,6 +57,7 @@ export interface RunContext {
     // --apply that has a host to know about: absent, the run asks no host.
     hosts?: readonly IterationHost[];
     askHost?: Asking["ask"]; // one request to one of them; set only beside `hosts`
+    ownHosts?: readonly string[]; // the labels listed that are this machine itself
     // What they changed in earlier iterations of the loop that no `select` told.
     keptChanges?: readonly HostChange[];
     io: {
