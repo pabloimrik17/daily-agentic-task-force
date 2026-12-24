@@ -24,6 +24,7 @@ import { excluded, waiting } from "../hosts/request-fixtures.ts";
 import type { HostTask } from "../hosts/request-host-task.ts";
 import type { CompareRequest, HostRequest, StatusAnswer } from "../hosts/request.ts";
 import type { RunContext, StepOutcome, StepResult } from "../runner.ts";
+import { config } from "../label-triage/test-fixtures.ts";
 import { implementStage } from "../stages/implement/stage.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
 import { selectCandidates } from "./candidates.ts";
@@ -99,6 +100,7 @@ interface Run {
     selection?: SelectionExec;
     askHost?: RunContext["askHost"];
     args?: Partial<RunContext["args"]>;
+    listed?: string[]; // the hosts of the configuration, which only their order needs
 }
 
 const ITERATION = { loop: true, apply: true };
@@ -113,6 +115,7 @@ function select(tasks: WorkTask[], run: Run = {}) {
         readers: [fakeReader("linear", tasks, calls)],
         results: [...(slots === undefined ? [] : [slots]), gate(quota)],
         args: run.args ?? ITERATION,
+        config: { ...config(), hosts: (run.listed ?? []).map((label) => ({ label })) },
         ...(run.selection === undefined ? {} : { selection: run.selection }),
     });
     return selectStep.run({
@@ -665,9 +668,8 @@ describe("Runs that do not dispatch", () => {
     it("the checks that launch shares with select exclude a named task of another host", async () => {
         await heldBy("studio");
         const pointers = await pointersOf(workspace.state);
-        const { config } = selectContext({ calls: [], readers: [] });
         const found = await selectCandidates([personalDot9], {
-            config: (config as Extract<typeof config, { ok: true }>).config,
+            config: config(),
             detail: (task) => Promise.resolve({ ok: true, value: task }),
             named: true,
             hosts: hostChecks([], pointers, null),
@@ -688,6 +690,138 @@ describe("A task without a single repository is excluded", () => {
         });
         expect(result.data.excluded).toEqual([]);
         expect(able(result)).toEqual(["studio"]);
+    });
+
+    const HERE = "no repository under the workspace root matches linear signals [away]";
+    const spentHost = hostOut("studio", "no quota");
+    const AWAY = { ok: true as const, names: ["away"] };
+
+    it.each<[string, IterationHost[], string]>([
+        [
+            "out in the inventory",
+            [
+                iterationHost("studio", [], null, {
+                    label: "studio",
+                    state: "out",
+                    reason: "launch failed",
+                    detail: "wt switch: no space left",
+                }),
+            ],
+            "studio is out: launch failed: wt switch: no space left",
+        ],
+        ["not in the inventory yet", [], "studio is out: not in the inventory yet"],
+        [
+            "without an answer",
+            [iterationHost("studio", [], asleep("studio"))],
+            "studio is out: unreachable",
+        ],
+        [
+            "with an answer that failed",
+            [iterationHost("studio", [], { kind: "failed", reason: "studio: exit code 1" })],
+            "studio is out: cannot be read: exit code 1",
+        ],
+        [
+            "with an answer of another schema",
+            [
+                iterationHost("studio", [], {
+                    kind: "other-schema",
+                    schema: "v9",
+                    reason: "studio: it answers v9",
+                }),
+            ],
+            "studio is out: version unreadable: it answers v9",
+        ],
+        [
+            "whose configuration or workspace cannot be read",
+            [studio({ repositories: { ok: false, reason: "config.json: not valid JSON" } })],
+            "studio's repositories cannot be read: config.json: not valid JSON",
+        ],
+        [
+            "without quota whose configuration cannot be read",
+            [
+                iterationHost(
+                    "studio",
+                    [],
+                    says({
+                        quota: NO_QUOTA,
+                        repositories: { ok: false, reason: "config.json: not valid JSON" },
+                    }),
+                    spentHost,
+                ),
+            ],
+            "studio's repositories cannot be read: config.json: not valid JSON",
+        ],
+        [
+            "out for its quota whose list has the repository",
+            [iterationHost("studio", [], says({ quota: NO_QUOTA, repositories: AWAY }), spentHost)],
+            "studio is out: no quota",
+        ],
+        [
+            "out after a failed launch whose list has the repository",
+            [
+                iterationHost(
+                    "studio",
+                    [],
+                    says({ repositories: AWAY }),
+                    hostOut("studio", "launch failed"),
+                ),
+            ],
+            "studio is out: launch failed",
+        ],
+        [
+            "whose scope cannot be read and whose list has the repository",
+            [studio({ scope: { ok: false, reason: "no chezmoi" }, repositories: AWAY })],
+            "studio is out: scope unreadable: no chezmoi",
+        ],
+    ])("names a host %s after this machine's reason, still stuck", async (_name, hosts, tail) => {
+        const result = await select([away], { hosts, listed: ["studio"] });
+        expect(exclusionOf(result)).toEqual({
+            reason: "repository",
+            detail: `${HERE}; ${tail}`,
+            stuck: true,
+        });
+        expect(selectStep.render(result)).toContain(`      ${HERE}; ${tail}\n`);
+    });
+
+    it.each<[string, Run]>([
+        ["every host gave its list", { hosts: [studio()], listed: ["studio"] }],
+        [
+            "a host out for its quota gave a list without the repository",
+            {
+                hosts: [iterationHost("studio", [], says({ quota: NO_QUOTA }), spentHost)],
+                listed: ["studio"],
+            },
+        ],
+        ["no host is listed", {}],
+        ["a run asks no host", { args: { apply: true }, listed: ["studio"] }],
+    ])("gives this machine's reason alone when %s", async (_name, run) => {
+        expect(exclusionOf(await select([away], run))?.detail).toBe(HERE);
+    });
+
+    it("names only the hosts that may have it, in the configuration's order", async () => {
+        const silent = (label: string) => iterationHost(label, [], asleep(label));
+        const result = await select([away], {
+            hosts: [silent("mini"), studio(), silent("laptop")],
+            listed: ["Tower", "laptop", "studio", "mini"],
+        });
+        expect(exclusionOf(result)?.detail).toBe(
+            [
+                HERE,
+                "Tower is out: not in the inventory yet",
+                "laptop is out: unreachable",
+                "mini is out: unreachable",
+            ].join("; "),
+        );
+    });
+
+    it("leaves out the hosts for a task whose attempts are on this machine", async () => {
+        const task = { source: "linear", id: "DOT-9", title: "A task" } as const;
+        await writeRecord(
+            workspace.state,
+            record({ id: ATTEMPT, task, stage: "implement", state: "completed" }),
+        );
+        const hosts = [iterationHost("studio", [], asleep("studio"))];
+        expect(exclusionOf(await select([away], { hosts }))?.detail).toBe(HERE);
     });
 
     it("a host out of quota still has its repository, so the task is not stuck", async () => {

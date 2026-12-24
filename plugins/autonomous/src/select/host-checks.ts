@@ -2,10 +2,11 @@
 // that holds its earlier attempts, and whether any host can take it now.
 
 import { type AttemptRecord, taskKey, type TaskRef } from "../attempts/record.ts";
-import type { Scope } from "../config.ts";
+import type { AutonomousConfig, Scope } from "../config.ts";
 import {
     eligibleHosts,
     iterationScopes,
+    maybeRepository,
     type HostEligibility,
     refusalText,
     sameHost,
@@ -36,6 +37,9 @@ export interface HostChecks {
     held(unit: Unit): { exclusion: ExclusionVerdict | null } | null;
     // The task has no host, and one that is in has its repository.
     repositorySomewhere(unit: Unit): boolean;
+    // Why each host that has the task's repository, or gave no list to tell, does not count; none
+    // for a task with a host.
+    maybeRepository(unit: Unit, listed: AutonomousConfig["hosts"]): string[];
     // Dispatch would send the task to another host, which then checks its prerequisites.
     leaves(unit: Unit): boolean;
     // No host can take the task; null while one can, and in a run that does not dispatch.
@@ -134,6 +138,7 @@ function staying(holderOf: HolderOf): Judged {
             return holder?.kind === "host" ? { exclusion: loopOnly(holder.label) } : null;
         },
         repositorySomewhere: () => false,
+        maybeRepository: () => [],
         leaves: () => false,
         unplaced: () => null,
         scopes: acceptedScopes,
@@ -164,6 +169,8 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
         },
         repositorySomewhere: ({ task }) =>
             holderOf(task) === null && someHasRepository(task, hosts),
+        maybeRepository: ({ task, stage }, listed) =>
+            holderOf(task) === null ? maybeRepository(task, stage, hosts, listed) : [],
         leaves: (unit) => firstInOrder(hostEligibility(unit).able, open)?.kind === "host",
         unplaced(unit) {
             const { able, refused } = hostEligibility(unit);

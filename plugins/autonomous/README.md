@@ -5561,7 +5561,11 @@ In order, the step:
     listed once per run, and a root that cannot be listed makes the step
     `not-evaluable`. With hosts listed, an iteration excludes a task for this only
     when no machine that is in has exactly one repository for it; for a task with a
-    host, only that host counts.
+    host, only that host counts. For a task without one, the reason goes on with each
+    listed host that gave no list of its repositories in that iteration, or that has
+    the repository but is out, and why, as in `…; studio is out: no quota` or
+    `…; studio's repositories cannot be read: <reason>`. The task is stuck all the
+    same.
 
     **Repository prerequisites** are the checks of a stage that read only the
     repository, never the task or its tracker. Today that is the OpenSpec root,
@@ -5670,7 +5674,8 @@ A person releases a stuck task by removing what excludes it:
 - **Repository:** give the task a repository label equal to the name of a
   directory under `workspace.root` (for Linear, set the project to that name).
   When the reason names a setting of the task's [host](#dispatch), mend it in that
-  host's configuration file.
+  host's configuration file. When it names a host that is out or whose
+  repositories cannot be read, the repository may be there: see to that host first.
 - **Repository prerequisites:** add an OpenSpec root to the repository.
 - **Prerequisites:** fix what the reason names, the same reason `launch` would
   wait with.

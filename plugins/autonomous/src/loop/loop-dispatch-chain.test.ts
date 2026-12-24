@@ -1,5 +1,8 @@
 // The steps of a run as they are, with hosts: only the edges of the machine are faked.
 
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listRecords } from "../attempts/state.ts";
@@ -9,6 +12,7 @@ import type { StatusRequest } from "../hosts/request.ts";
 import { main } from "../run.ts";
 import {
     holdPrerequisites,
+    REPOSITORY,
     type SelectWorkspace,
     selectWorkspace,
     workTask,
@@ -175,6 +179,22 @@ describe("The whole chain with a host, this machine out of quota", () => {
         expect(excluded[0]?.detail).toMatch(
             /^this machine is out: no quota.*; studio is personal$/,
         );
+    });
+
+    it("the stuck notice names whole, once, a host that cannot read its repositories", async () => {
+        const reason = `config.json: ${"not valid JSON ".repeat(20)}`.trim();
+        rmSync(join(machine.root, REPOSITORY), { recursive: true });
+        const { notices } = await run({
+            tasks: () => [linear("DOT-9", "implement")],
+            iterations: 2,
+            answering: (_label, request) => ({
+                ...noAttempts(request as StatusRequest),
+                repositories: { ok: false, reason },
+            }),
+        });
+        expect(notices.split("\n").filter((line) => line.includes("⚠ stuck"))).toEqual([
+            `  ⚠ stuck linear:DOT-9: no repository under the workspace root matches linear signals [${REPOSITORY}]; studio's repositories cannot be read: ${reason}`,
+        ]);
     });
 
     it.each([

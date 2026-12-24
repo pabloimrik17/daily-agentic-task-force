@@ -204,16 +204,19 @@ type Verdict = { found: Candidate } | (ExclusionVerdict & { readyToClose?: boole
 // A prerequisite that cannot be read is an error, not an exclusion (design D8).
 async function repositoryExclusion(
     { task, stage }: Candidate,
-    { workspace, hosts }: CandidateDeps,
+    { workspace, hosts, config }: CandidateDeps,
 ): Promise<TrackerResult<ExclusionVerdict | null>> {
     if (workspace === undefined) {
         return { ok: true, value: null };
     }
     const inferred = inferRepository(task, workspace.repositories);
     if (!inferred.ok) {
-        const missing = { reason: "repository", detail: inferred.reason } as const;
-        const elsewhere = hosts?.repositorySomewhere({ task, stage }) === true;
-        return { ok: true, value: elsewhere ? null : missing };
+        if (hosts?.repositorySomewhere({ task, stage }) === true) {
+            return { ok: true, value: null };
+        }
+        const elsewhere = hosts?.maybeRepository({ task, stage }, config.hosts) ?? [];
+        const detail = [inferred.reason, ...elsewhere].join("; ");
+        return { ok: true, value: { reason: "repository", detail } };
     }
     if (hosts?.leaves({ task, stage }) === true) {
         return { ok: true, value: null };

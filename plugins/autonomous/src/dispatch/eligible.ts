@@ -200,6 +200,38 @@ export function refusalText(refusal: Refusal): string {
     return [`${name} is out`, refusal.reason, cause].filter((part) => part !== "").join(": ");
 }
 
+// Of a task that no host that is in has the repository of: why each host that has it, or gave no
+// list to tell, does not count. In the order of `listed`.
+export function maybeRepository(
+    task: WorkTask,
+    stage: StageName,
+    hosts: readonly HostEntry[],
+    listed: readonly { label: string }[],
+): string[] {
+    const rank = ({ host }: HostEntry) =>
+        listed.findIndex(({ label }) => sameHost(host, { kind: "host", label }));
+    return hosts
+        .toSorted((a, b) => rank(a) - rank(b))
+        .flatMap((entry) => notCounted({ task, stage, holder: null }, entry));
+}
+
+function notCounted(asked: Asked, entry: HostEntry): string[] {
+    const repositories = entry.status?.repositories;
+    if (repositories?.ok === false) {
+        return [`${nameOf(entry.host)}'s repositories cannot be read: ${repositories.reason}`];
+    }
+    if (repositories !== undefined && !inferRepository(asked.task, repositories.names).ok) {
+        return [];
+    }
+    const refused = refusal(asked, entry);
+    if (refused?.out !== true) {
+        return [];
+    }
+    // The quota's own detail changes between iterations, and a stuck task is told again with it.
+    const detail = refused.reason === "no quota" ? null : refused.detail;
+    return [refusalText({ ...refused, detail })];
+}
+
 // The scopes an iteration accepts, the first tier first: the loop machine's own.
 export function iterationScopes(machine: Scope, hosts: readonly HostEntry[]): readonly Scope[] {
     return machine === "personal" && hosts.some((host) => scopeIn(host) === "work")
