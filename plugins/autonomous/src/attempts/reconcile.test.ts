@@ -1675,6 +1675,25 @@ describe("reconcile: a created attempt whose start fails", () => {
         ]);
     });
 
+    it("is finalised with its cleanup pending when taken cannot be removed", async () => {
+        await given(created());
+        await marker();
+        const calls: string[] = [];
+        const result = await startFails(gone, calls, failingRemoval(calls));
+        const error = "linear issue update DOT-109 --remove-label taken: network down";
+        expect(result.data.attempts[0]).toMatchObject({
+            before: "created",
+            state: "completed",
+            action: "cleanup-pending",
+            detail: `start failed: ${START_ERROR}; ${NOTE}; ${error}`,
+        });
+        expect(result.data.errors).toEqual([]);
+        expect(result.data.cleanups).toEqual([ID]);
+        const after = await stored();
+        expect(after.cleanup).toEqual({ pending: true, error });
+        expect(after.taken.removed).toBeNull();
+    });
+
     it("is retained when its session is gone without a result, keeping taken", async () => {
         await given(created());
         const calls: string[] = [];
