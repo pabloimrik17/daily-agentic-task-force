@@ -1134,7 +1134,7 @@ describe("main with the real steps", () => {
                     },
                 }),
         };
-        const { report } = await triaged(["--apply"], calls, {
+        const { exit, report } = await triaged(["--apply"], calls, {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
             work: () => [
                 fakeReader(
@@ -1156,6 +1156,7 @@ describe("main with the real steps", () => {
         });
 
         expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(exit).toBe(0);
         const dataOf = (step: string) => report.steps.find((s) => s.step === step)?.data;
         expect(report.steps[0]?.reasons[0]).toContain(`${failing}: aoe session start: exit 1`);
         expect(dataOf("capacity")).toMatchObject({
