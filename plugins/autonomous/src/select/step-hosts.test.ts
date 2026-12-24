@@ -572,6 +572,36 @@ describe("Dispatched attempts exclude their task", () => {
         });
     });
 
+    it.each<[string, Run]>([
+        ["an iteration", { hosts: [studio()] }],
+        ["a dry run", { args: {} }],
+    ])("the text report of %s names the attempt and its host", async (_name, run) => {
+        await dispatched(workspace.state);
+        const text = selectStep.render(await select([personalDot9], run));
+        expect(text).toContain(
+            `    open attempt: 1\n      linear → DOT-9 → Task DOT-9 → attempt ${ATTEMPT} is started on studio\n`,
+        );
+    });
+
+    it("the text report leaves an attempt of this machine without detail", async () => {
+        const task = { source: "linear", id: "DOT-9", title: "A task" } as const;
+        await writeRecord(
+            workspace.state,
+            record({ id: ATTEMPT, task, stage: "implement", state: "started" }),
+        );
+        const result = await select([personalDot9], { hosts: [studio()] });
+        expect(exclusionOf(result)?.detail).toContain(ATTEMPT);
+        expect(selectStep.render(result)).toContain(
+            "    open attempt: 1\n      linear → DOT-9 → Task DOT-9\n",
+        );
+    });
+
+    it("the text report tells an attempt retained on another host once", async () => {
+        await dispatched(workspace.state, { state: "retained" });
+        const text = selectStep.render(await select([DOT9], { hosts: [studio()] }));
+        expect(text.split(`attempt ${ATTEMPT} is retained on studio`)).toHaveLength(2);
+    });
+
     it("is stuck when the host last answered that the attempt is retained", async () => {
         await dispatched(workspace.state, { state: "retained" });
         const result = await select([DOT9], { hosts: [studio()] });

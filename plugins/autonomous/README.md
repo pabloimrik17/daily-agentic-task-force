@@ -5785,7 +5785,8 @@ The text report shows:
   request, the state of each review bot with its reason, the checks that have
   not ended and the minutes left of a wait (see [The wait](#the-wait)); for a task asked later,
   the time the wait ends, in the machine's time zone; for a task merged by hand,
-  what the step did; for a task whose host is out or that has no host, why;
+  what the step did; for a task whose host is out or that has no host, why; for a
+  task with an open attempt on another host, that attempt, its state and the host;
 - the `ready to close` tasks: the tasks excluded as split that have no open
   child, as `ready to close: N task(s)` followed by one line per task with its
   source, id and title. Nothing is written for them;
@@ -5807,7 +5808,8 @@ data carries no exception. Every excluded task carries
 `stuck`, whether it is a stuck task. A draft that another host marked ready is
 told by the `host` of a task waiting for review bots with that host's `wait`, and
 on any other task, candidates and those set aside included, by `markedReady`,
-`{ host, pullRequest }`. A task a live task loop follows has the reason
+`{ host, pullRequest }`. A task whose open attempt is on another host has
+`elsewhere: true`. A task a live task loop follows has the reason
 `task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
 that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
 could not be read, `{ source, id, reason }`, when that made the step

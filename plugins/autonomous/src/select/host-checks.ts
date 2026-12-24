@@ -57,6 +57,7 @@ function openOn({ attempt, host, stage, state, task }: Pointer): ExclusionVerdic
         return {
             reason: "open-attempt",
             detail: `the launch of ${name} on ${host} is not settled yet`,
+            elsewhere: true,
         };
     }
     const pendingCleanup = state === "completed";
@@ -64,6 +65,7 @@ function openOn({ attempt, host, stage, state, task }: Pointer): ExclusionVerdic
     return {
         reason: "open-attempt",
         detail: `attempt ${attempt} is ${now} on ${host}`,
+        elsewhere: true,
         ...(state === null ? {} : { attempt: { id: attempt, state, pendingCleanup } }),
     };
 }

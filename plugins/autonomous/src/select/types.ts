@@ -84,6 +84,7 @@ export interface Excluded {
     wait?: ReviewBotsWait; // only under waiting-for-review-bots
     host?: string; // only under waiting-for-review-bots: the other host that marked the draft ready
     markedReady?: MarkedReady; // absent when `host` tells it
+    elsewhere?: true; // only under open-attempt: it is on another host, which `detail` names
     until?: string; // only under asked-later: when the wait ends, ISO 8601
     retry?: true; // only under merged: finishing the task failed, so the next run tries again
 }

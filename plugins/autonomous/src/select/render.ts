@@ -127,14 +127,14 @@ const NAMED_DETAIL: readonly Exclusion[] = [
 ];
 
 // What follows a task's title: the wait of external review, when an asked-later wait ends, how a
-// merged task was or was not finished, the task loop that follows it, or why no host takes it.
+// merged task was or was not finished, the task loop that follows it, its open attempt
+// on another host, or why no host takes it.
 function explanation(task: Excluded): string {
     if (task.until !== undefined) {
         return ` → waits until ${timeFormatter()(new Date(task.until))}`;
     }
-    return NAMED_DETAIL.includes(task.reason) && task.detail !== null
-        ? ` → ${task.detail}`
-        : waitLine(task);
+    const named = task.elsewhere === true || NAMED_DETAIL.includes(task.reason);
+    return named && task.detail !== null ? ` → ${task.detail}` : waitLine(task);
 }
 
 // The settled check's reasons name the bots still reviewing or waiting, with the minutes left, and
