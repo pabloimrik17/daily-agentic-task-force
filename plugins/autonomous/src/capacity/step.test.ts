@@ -41,6 +41,19 @@ describe("capacity: what occupies a slot", () => {
         expect(result.data?.work).toMatchObject({ occupied: 1, attempts: [TEST] });
     });
 
+    it("counts an open attempt and a pending cleanup that reconcile failed on", async () => {
+        const failure = { action: "reconcile-failed" } as const;
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(GRILL, "created", failure), attempt(TEST, "completed", failure)],
+                cleanups: [TEST],
+                args: { apply: true },
+            }),
+        );
+        expect(result.data?.grill).toMatchObject({ occupied: 1, attempts: [GRILL] });
+        expect(result.data?.work).toMatchObject({ occupied: 1, attempts: [TEST] });
+    });
+
     it("does not count completed, aborted or discarded attempts, and counts no session made by hand", async () => {
         const result = await capacityStep.run(
             capacityContext({

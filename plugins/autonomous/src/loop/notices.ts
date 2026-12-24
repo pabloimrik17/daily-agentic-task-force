@@ -30,7 +30,7 @@ export interface NoticeTimes {
     next: string;
 }
 
-// A QA attempt's announcement ends its line, so the loop tells it once, with the attempt.
+// A QA attempt's announcement ends its line, so the loop tells it with the attempt.
 function withQa(line: string, { qa }: ReconciledAttempt): string {
     return qa === undefined ? line : `${line} · ${qa}`;
 }
@@ -38,7 +38,9 @@ function withQa(line: string, { qa }: ReconciledAttempt): string {
 function finalised(attempt: ReconciledAttempt): string[] {
     const { id, before, state, stageNow } = attempt;
     const parsed = parseAttemptId(id);
-    if (before !== "started" || state !== "completed" || parsed === null) {
+    // `completed` before is a cleared cleanup, told when the attempt was finalised.
+    const open = before === "created" || before === "started";
+    if (!open || state !== "completed" || parsed === null) {
         return [];
     }
     const { task, stage } = parsed;
@@ -53,6 +55,17 @@ function retained(attempt: ReconciledAttempt): string[] {
         return [];
     }
     return [withQa(`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`, attempt)];
+}
+
+// Told by every iteration in which reconcile fails on the attempt.
+function reconcileFailed(attempt: ReconciledAttempt): string[] {
+    const { id, action, detail } = attempt;
+    if (action !== "reconcile-failed") {
+        return [];
+    }
+    return [
+        withQa(`${DETAIL}⚠ reconcile failed ${id}: ${detail ?? "no reason recorded"}`, attempt),
+    ];
 }
 
 // A proposed or failed mark changed nothing, and a task that already carried the label is
@@ -199,7 +212,11 @@ export function iterationNotices(
     const attempts = stepData<ReconcileData>(report, "reconcile")?.attempts ?? [];
     return [
         summaryLine(report, times),
-        ...attempts.flatMap((attempt) => [...finalised(attempt), ...retained(attempt)]),
+        ...attempts.flatMap((attempt) => [
+            ...finalised(attempt),
+            ...retained(attempt),
+            ...reconcileFailed(attempt),
+        ]),
         ...newlyMarked(report),
         ...stuck,
         ...last,

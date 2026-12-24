@@ -12,9 +12,9 @@
 
 ## 3. Loop
 
-- [ ] 3.1 In `plugins/autonomous/src/loop/notices.ts`, add the `⚠ reconcile failed <attempt>: <error>` line (D5) and let `finalised` accept `created` (D6). Verify in the notices tests: the line on two iterations in a row, next to a launch of another task, with a multi-line error kept on one line; no stuck notice and no `need you` count for it; the `✔` line of an attempt finalised from `created`; and still no `✔` line for a cleared cleanup.
-- [ ] 3.2 In `plugins/autonomous/src/loop/task-loop-end.ts`, let `reachedStage` accept `created` (D6). Verify in its tests that a task loop names the stage reached by an attempt finalised from `created`, and that it does not end while `reconcile` fails on an open attempt, or on a pending cleanup, of its task.
-- [ ] 3.3 Add tests that `capacity` counts an attempt `reconcile` failed on as occupying its slot, and that a run with such an attempt goes past `reconcile` to the later steps. Verify that no code of `capacity` or `select` changed.
+- [x] 3.1 In `plugins/autonomous/src/loop/notices.ts`, add the `⚠ reconcile failed <attempt>: <error>` line (D5) and let `finalised` accept `created` (D6). Verify in the notices tests: the line on two iterations in a row, next to a launch of another task, with a multi-line error kept on one line; no stuck notice and no `need you` count for it; the `✔` line of an attempt finalised from `created`; and still no `✔` line for a cleared cleanup.
+- [x] 3.2 In `plugins/autonomous/src/loop/task-loop-end.ts`, let `reachedStage` accept `created` (D6). Verify in its tests that a task loop names the stage reached by an attempt finalised from `created`, and that it does not end while `reconcile` fails on an open attempt, or on a pending cleanup, of its task.
+- [x] 3.3 Add tests that `capacity` counts an attempt `reconcile` failed on as occupying its slot, and that a run with such an attempt goes past `reconcile` to the later steps. Verify that no code of `capacity` or `select` changed.
 
 ## 4. Documentation
 

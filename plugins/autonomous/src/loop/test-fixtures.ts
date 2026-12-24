@@ -36,10 +36,14 @@ export function reconciled(attempts: ReconciledAttempt[]): StepResult<ReconcileD
     };
 }
 
-export function launched(stage: NonNullable<LaunchData["stage"]>, id: string): StepResult {
-    const task = { source: "beads" as const, id, title: `Task ${id}` };
+export function launched(
+    stage: NonNullable<LaunchData["stage"]>,
+    id: string,
+    source: "beads" | "linear" = "beads",
+): StepResult {
+    const task = { source, id, title: `Task ${id}` };
     const attempt = {
-        id: `beads:${id}:${stage}:1` as AttemptId,
+        id: `${source}:${id}:${stage}:1` as AttemptId,
         state: "started" as const,
         session: null,
     };

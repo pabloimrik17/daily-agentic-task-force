@@ -73,7 +73,7 @@ const merged: Row = (pass) =>
 function reachedStage(pass: Pass): string {
     const finalised = pass.attempts.find(
         ({ before, state, stageNow }) =>
-            before === "started" &&
+            (before === "created" || before === "started") &&
             state === "completed" &&
             stageNow !== null &&
             stageNow !== "closed",
