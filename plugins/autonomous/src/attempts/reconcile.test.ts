@@ -307,6 +307,31 @@ describe("reconcile: the step", () => {
         expect(existsSync(captured())).toBe(false);
     });
 
+    it("fails only the attempt without --apply, still advancing and writing nothing", async () => {
+        await given(record());
+        await marker();
+        const before = rawRecord();
+        const calls: string[] = [];
+        const sessions = fakeSessions({ calls, observe: () => ok(seen("idle")) });
+        const fakes = trackers(calls, { linear: [] });
+        const result = await reconcileStep.run(
+            context({ sessions, trackers: fakes, apply: false }),
+        );
+        expect(result.outcome).toBe("advance");
+        expect(result.reasons).toEqual([
+            `${ID}: DOT-109 not found`,
+            "1 attempt observed",
+            "nothing changed",
+        ]);
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "started",
+            action: "reconcile-failed",
+        });
+        expect(calls).toEqual([`observe ${SESSION}`, "linear:readTask:DOT-109"]);
+        expect(rawRecord()).toBe(before);
+        expect(existsSync(captured())).toBe(false);
+    });
+
     it("reports a pending recovery without --apply and writes nothing", async () => {
         await given(pending());
         const before = rawRecord();
