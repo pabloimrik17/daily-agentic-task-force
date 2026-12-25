@@ -160,7 +160,7 @@ This snapshot SHALL live in the pane's own persistent store. No earlier snapshot
 
 ### Requirement: Runs with mods disabled
 
-A run with mods disabled SHALL NOT compare with a previous run and SHALL NOT keep a snapshot. The next run with mods enabled SHALL compare with the last snapshot kept, whose date the report states. A run with mods disabled SHALL neither add to nor reset the repeat counters of later runs.
+A run with mods disabled SHALL NOT compare with a previous run and SHALL NOT keep a snapshot. When a snapshot is kept, the next report of a run with mods enabled SHALL compare with it and state its date. A run with mods disabled SHALL neither add to nor reset the repeat counters of later runs.
 
 #### Scenario: Run with mods disabled
 
