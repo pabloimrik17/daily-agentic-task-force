@@ -89,9 +89,8 @@ The hooks run `mise install` in locked mode, check every lock platform with `mis
 To scan the lockfile by hand, run:
 
 ```bash
-mise install || exit 1
-scanner="$(mise which osv-scanner)" || exit 1
-"$scanner" scan source -L bun.lock --config osv-scanner.toml
+mise install && scanner="$(mise which osv-scanner)" &&
+    "$scanner" scan source -L bun.lock --config osv-scanner.toml
 ```
 
 Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
