@@ -47,6 +47,11 @@ export function launched(stage: NonNullable<LaunchData["stage"]>, id: string): S
     return { step: "launch", tier: "code", outcome: "advance", reasons: ["launched"], data };
 }
 
+// A launch stopped with `wait` by the check `data.waited` names (design D3 of add-task-loop).
+export function launchWaited(reason: string, data: Partial<LaunchData>): StepResult {
+    return { step: "launch", tier: "code", outcome: "wait", reasons: [reason], data };
+}
+
 export function stopStep(step: string, outcome: StepOutcome, reasons: string[]): StepResult {
     return { step, tier: "code", outcome, reasons, data: null };
 }
@@ -76,6 +81,7 @@ export function selected(
     excluded: Excluded[],
     machineScope: Scope | null = "personal",
     unreadable: SelectData["unreadable"] = null,
+    noLoop: SelectData["noLoop"] = [],
 ): StepResult<SelectData> {
     return {
         step: "select",
@@ -89,11 +95,22 @@ export function selected(
             setAside: [],
             excluded,
             readyToClose: [],
-            notEvaluated: [],
+            noLoop,
             comparison: null,
             unreadable,
         },
     };
+}
+
+// Every loop's notices open with its start line, at whatever time the test's clock gives; the
+// lines after it are what an iteration test reads.
+const STARTED = / ▷ loop started · first iteration running$/;
+
+export function afterStart(lines: readonly string[]): string[] {
+    if (!STARTED.test(lines[0] ?? "")) {
+        throw new Error(`the notices do not open with the start line: ${lines[0]}`);
+    }
+    return lines.slice(1);
 }
 
 export const RUNNING = "2.7.0";

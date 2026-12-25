@@ -13,12 +13,14 @@ export interface KindCapacity {
     limit: number;
     source: SettingSource;
     attempts: AttemptId[]; // the open attempts that occupy the slots, in id order
+    named: AttemptId[]; // open attempts of named launches, not counted, in id order
     full: boolean; // occupied >= limit; a limit of 0 is full
 }
 
 export interface CapacityData {
     grill: KindCapacity; // open attempts at the grill-me stage
-    work: KindCapacity; // open attempts at any other stage
+    work: KindCapacity; // open attempts at any stage other than grill-me and ready-to-merge
+    merge: KindCapacity; // open attempts at the ready-to-merge stage
 }
 
 const CAPACITY = "capacity";
@@ -31,13 +33,19 @@ function result(
     return { step: CAPACITY, tier: "code", outcome, reasons, data };
 }
 
-function kindOf(ids: readonly AttemptId[], { value, source }: Setting): KindCapacity {
+function kindOf(
+    ids: readonly AttemptId[],
+    named: readonly AttemptId[],
+    { value, source }: Setting,
+): KindCapacity {
+    const counted = ids.filter((id) => !named.includes(id));
     return {
-        occupied: ids.length,
+        occupied: counted.length,
         limit: value,
         source,
-        attempts: [...ids],
-        full: ids.length >= value,
+        attempts: counted,
+        named: ids.filter((id) => named.includes(id)),
+        full: counted.length >= value,
     };
 }
 
@@ -46,14 +54,19 @@ function kindOf(ids: readonly AttemptId[], { value, source }: Setting): KindCapa
 // attempts the real iteration would no longer find open.
 const LEAVING: ReadonlySet<string> = new Set(["finalised", "aborted"]);
 
-function openIds({ attempts, cleanups }: ReconcileData): AttemptId[] {
-    return attempts
+// Attempts `reconcile` left to another runner are taken as open (design D10 of add-task-loop).
+function openIds({ attempts, cleanups, leftOpen = [] }: ReconcileData): AttemptId[] {
+    const taken = attempts
         .filter(({ action }) => !LEAVING.has(action))
         .filter(({ id, state }) => OPEN_STATES.includes(state) || cleanups.includes(id))
         .map(({ id }) => id);
+    return [...taken, ...leftOpen].sort();
 }
 
-const isGrill = (id: AttemptId) => parseAttemptId(id)?.stage === "grill-me";
+// Spec "Kinds of slot": grill-me is a grill slot, ready-to-merge a merge slot, any other a work slot.
+const stageOf = (id: AttemptId) => parseAttemptId(id)?.stage;
+const isGrill = (id: AttemptId) => stageOf(id) === "grill-me";
+const isMerge = (id: AttemptId) => stageOf(id) === "ready-to-merge";
 
 function summary(label: string, kind: KindCapacity): string {
     return `${label} ${kind.occupied}/${kind.limit}`;
@@ -71,17 +84,32 @@ export const capacityStep: Step<CapacityData | null> = {
                 result("not-evaluable", ["the reconcile step has not run"], null),
             );
         }
-        const open = openIds(reconcile.data as ReconcileData);
+        const reconciled = reconcile.data as ReconcileData;
+        const { named = [] } = reconciled;
+        const open = openIds(reconciled);
         const settings = resolveRunnerSettings(ctx.args, ctx.config);
         const data = {
-            grill: kindOf(open.filter(isGrill), settings.grills),
+            grill: kindOf(open.filter(isGrill), named, settings.grills),
             work: kindOf(
-                open.filter((id) => !isGrill(id)),
+                open.filter((id) => !isGrill(id) && !isMerge(id)),
+                named,
                 settings.parallel,
             ),
+            merge: kindOf(open.filter(isMerge), named, settings.merges),
         };
-        const sums = [summary("grill slots", data.grill), summary("work slots", data.work)];
-        if (ctx.args.loop && data.grill.full && data.work.full) {
+        const sums = [
+            summary("grill slots", data.grill),
+            summary("work slots", data.work),
+            summary("merge slots", data.merge),
+        ];
+        // Spec slot-limits "Only the loop is bound": a task loop's iteration is never held back.
+        if (
+            ctx.args.loop &&
+            ctx.args.task === undefined &&
+            data.grill.full &&
+            data.work.full &&
+            data.merge.full
+        ) {
             return Promise.resolve(
                 result("wait", [`every kind of slot is full: ${sums.join(", ")}`], data),
             );

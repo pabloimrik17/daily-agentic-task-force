@@ -6,10 +6,12 @@ export type FindingKind = "finding" | "doubt";
 export type Marker =
     | { kind: FindingKind; attempt: string; finding: string; for?: string }
     | { kind: "resolution"; attempt: string; finding: string; state: string }
-    | { kind: "review"; attempt: string; round: number };
+    | { kind: "review"; attempt: string; round: number }
+    | { kind: "decision"; attempt: string; finding: string; options?: string[] }; // a decision thread of a round, with its reply words
 
 const TOKEN = /^[^\s=]+$/u;
-const MARKER = /<!-- autonomous:(finding|doubt|resolution|review) v1((?: [a-z]+=[^\s=]+)*) -->/gu;
+const MARKER =
+    /<!-- autonomous:(finding|doubt|resolution|review|decision) v1((?: [a-z]+=[^\s=]+)*) -->/gu;
 
 export function renderMarker(marker: Marker): string {
     const fields: [string, string | number | undefined][] =
@@ -24,11 +26,17 @@ export function renderMarker(marker: Marker): string {
                     ["finding", marker.finding],
                     ["state", marker.state],
                 ]
-              : [
-                    ["attempt", marker.attempt],
-                    ["finding", marker.finding],
-                    ["for", marker.for],
-                ];
+              : marker.kind === "decision"
+                ? [
+                      ["attempt", marker.attempt],
+                      ["finding", marker.finding],
+                      ["options", marker.options?.join(",")],
+                  ]
+                : [
+                      ["attempt", marker.attempt],
+                      ["finding", marker.finding],
+                      ["for", marker.for],
+                  ];
     const pairs = fields.filter(([, value]) => value !== undefined).map(pair);
     return `<!-- autonomous:${marker.kind} v1 ${pairs.join(" ")} -->`;
 }
@@ -67,16 +75,25 @@ function toMarker(kind: string, fields: Map<string, string>): Marker | null {
         return Number.isInteger(round) && round > 0 ? { kind, attempt, round } : null;
     }
     const finding = fields.get("finding");
-    if (finding === undefined) {
-        return null;
+    return finding === undefined ? null : ofFinding(kind, { attempt, finding }, fields);
+}
+
+function ofFinding(
+    kind: string,
+    base: { attempt: string; finding: string },
+    fields: Map<string, string>,
+): Marker | null {
+    if (kind === "decision") {
+        const options = fields.get("options")?.split(",");
+        return options === undefined ? { kind, ...base } : { kind, ...base, options };
     }
     if (kind === "resolution") {
         const state = fields.get("state");
-        return state === undefined ? null : { kind, attempt, finding, state };
+        return state === undefined ? null : { kind, ...base, state };
     }
     const addressed = fields.get("for");
-    const base = { kind: kind as FindingKind, attempt, finding };
-    return addressed === undefined ? base : { ...base, for: addressed };
+    const marked = { kind: kind as FindingKind, ...base };
+    return addressed === undefined ? marked : { ...marked, for: addressed };
 }
 
 export function threadMarker(firstComment: string): Extract<Marker, { kind: FindingKind }> | null {

@@ -49,6 +49,7 @@ function parseContext(value: unknown): TaskContext {
     const parent = dependencies.find(({ type }) => type === "parent-child");
     return {
         ...emptyContext(),
+        createdAt: string(entry, "created_at", "$[0]"),
         comments: authoredComments(
             list(entry, "comments", "$[0]"),
             "$[0].comments",

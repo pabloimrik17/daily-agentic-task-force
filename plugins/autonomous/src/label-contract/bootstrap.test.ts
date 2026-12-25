@@ -1,13 +1,25 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { type AutonomousConfig, CONFIG_SCHEMA, shippedReview, type Source } from "../config.ts";
-import { inertDocumentMethods } from "../label-triage/test-fixtures.ts";
+import {
+    type AutonomousConfig,
+    CONFIG_SCHEMA,
+    shippedAdvice,
+    shippedReview,
+    type Source,
+    type StageMapping,
+} from "../config.ts";
+import { inertDocumentMethods, inertStateMethods } from "../label-triage/test-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
     Trackers,
+    TrackerState,
 } from "../label-triage/trackers/tracker.ts";
+import { mappingId, stateDigest } from "../state-mapping/scope.ts";
 import { bootstrapLabels, renderBootstrapJson, renderBootstrapText } from "./bootstrap.ts";
 
 const STARTED = new Date("2026-09-26T10:00:00.000Z");
@@ -20,6 +32,7 @@ interface Fake {
     listed: number;
     created: [string, string, string][];
     recoloured: [TrackerLabel, string][];
+    automationRead: string[];
 }
 
 function fake(
@@ -30,6 +43,9 @@ function fake(
         labels?: TrackerResult<TrackerLabel[]>;
         create?: (scope: string, name: string) => TrackerResult<void>;
         recolour?: (label: TrackerLabel, colour: string) => TrackerResult<void>;
+        stateScopes?: TrackerResult<string[]>;
+        states?: Record<string, TrackerResult<TrackerState[]>>;
+        automation?: Record<string, TrackerResult<string[]>>;
     } = {},
 ): Fake {
     const unused = () => Promise.reject(new Error("not used by the bootstrap"));
@@ -37,6 +53,7 @@ function fake(
         listed: 0,
         created: [],
         recoloured: [],
+        automationRead: [],
         tracker: {
             source,
             labelScopes: options.labelScopes ?? [],
@@ -46,6 +63,14 @@ function fake(
             addLabel: unused,
             removeLabel: unused,
             ...inertDocumentMethods,
+            ...inertStateMethods,
+            listStateScopes: () => Promise.resolve(options.stateScopes ?? { ok: true, value: [] }),
+            readStates: (scope) =>
+                Promise.resolve(options.states?.[scope] ?? { ok: true, value: [] }),
+            readGitAutomation: (scope) => {
+                result.automationRead.push(scope);
+                return Promise.resolve(options.automation?.[scope] ?? { ok: true, value: [] });
+            },
             listLabels: () => {
                 result.listed++;
                 return Promise.resolve(options.labels ?? { ok: true, value: [] });
@@ -67,8 +92,9 @@ function fake(
     return result;
 }
 
-function beads(): Fake {
+function beads(options: Parameters<typeof fake>[1] = {}): Fake {
     return fake("beads", {
+        ...options,
         createsLabels: false,
         create: () => ({ ok: false, error: "Beads needs no label creation: labels exist by use" }),
     });
@@ -82,12 +108,23 @@ function trackers(fakes: { beads: Fake; github: Fake; linear: Fake }): Trackers 
     };
 }
 
-function config(enabled: Partial<Record<Source, boolean>> = {}): AutonomousConfig {
+function config(
+    enabled: Partial<Record<Source, boolean>> = {},
+    states: { linear?: Record<string, StageMapping>; beads?: StageMapping } = {},
+): AutonomousConfig {
     return {
         schema: CONFIG_SCHEMA,
+        hosts: [],
         sources: {
-            linear: { enabled: enabled.linear ?? true },
-            beads: { enabled: enabled.beads ?? true, directory: "/repo" },
+            linear: {
+                enabled: enabled.linear ?? true,
+                ...(states.linear === undefined ? {} : { states: states.linear }),
+            },
+            beads: {
+                enabled: enabled.beads ?? true,
+                directory: "/repo",
+                ...(states.beads === undefined ? {} : { states: states.beads }),
+            },
             github: { enabled: enabled.github ?? true, repos: ["owner/repo"] },
         },
         judgement: {
@@ -98,11 +135,15 @@ function config(enabled: Partial<Record<Source, boolean>> = {}): AutonomousConfi
             batch: 20,
         },
         selection: { model: "sonnet", effort: "high" },
-        sessions: { tool: "claude", profile: null, binary: null },
+        obsolescence: { fullJudgementAfterDays: 30 },
+        sessions: { tool: "claude", manager: "aoe", profile: null, binary: null },
         workspace: { root: "/home/me/WebstormProjects" },
         naming: { model: "haiku", effort: "low" },
-        runner: { grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
+        runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        advice: shippedAdvice(),
+        teammates: { codex: { mode: "auto", minWeeklyRemainingPercent: 20 } },
+        merge: { method: "squash", askAgainIterations: 10 },
     };
 }
 
@@ -130,6 +171,9 @@ const everyWorkspaceLabelExcept = (missing: string): TrackerLabel[] =>
             ["ready-to-merge", "#15803d"],
             ["taken", "#95a2b3"],
             ["triage-me", "#f2c94c"],
+            ["no-loop", "#374151"],
+            ["bug", "#d73a4a"],
+            ["by-autonomous", "#7c3aed"],
         ] as const
     )
         .filter(([name]) => name !== missing)
@@ -283,6 +327,9 @@ describe("bootstrapLabels", () => {
             "ready-to-merge",
             "taken",
             "triage-me",
+            "no-loop",
+            "bug",
+            "by-autonomous",
         ]);
         expect(github.recoloured).toEqual([[dotfiles, "#5e6ad2"]]);
         expect(report.sources[0]?.labels.find((label) => label.label === "AFK")).toEqual({
@@ -393,8 +440,8 @@ describe("bootstrapLabels", () => {
     });
 
     it("leaves a Linear label outside the contract untouched in every team", async () => {
-        const bug = { scope: "DOT", name: "bug", colour: "#d73a4a", id: "label-bug" };
-        const other = { scope: "WEB", name: "bug", colour: "#000000", id: "label-other" };
+        const bug = { scope: "DOT", name: "enhancement", colour: "#d73a4a", id: "label-bug" };
+        const other = { scope: "WEB", name: "enhancement", colour: "#000000", id: "label-other" };
         const linear = fake("linear", {
             labelScopes: ["workspace"],
             labels: { ok: true, value: [...everyWorkspaceLabelExcept("none"), bug, other] },
@@ -406,9 +453,9 @@ describe("bootstrapLabels", () => {
         );
         expect(linear.created).toEqual([]);
         expect(linear.recoloured).toEqual([]);
-        expect(report.sources[0]?.labels).toHaveLength(15);
+        expect(report.sources[0]?.labels).toHaveLength(18);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(15).fill("present"),
+            Array(18).fill("present"),
         );
     });
 
@@ -452,6 +499,311 @@ describe("bootstrapLabels", () => {
             ["owner/a", "triage-me", "#f2c94c"],
             ["owner/b", "triage-me", "#f2c94c"],
         ]);
+    });
+
+    it("Bootstrap of no-loop on Linear: creates it at workspace level with colour #374151 and reports it created", async () => {
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: everyWorkspaceLabelExcept("no-loop") },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(linear.created).toEqual([["workspace", "no-loop", "#374151"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "no-loop")).toEqual({
+            scope: "workspace",
+            label: "no-loop",
+            status: "created",
+            colour: "#374151",
+            expected: null,
+            note: null,
+        });
+    });
+
+    it("Bootstrap of no-loop on GitHub: creates it on each configured repository that lacks it", async () => {
+        const github = fake("github", {
+            labelScopes: ["owner/a"],
+            labels: {
+                ok: true,
+                value: everyWorkspaceLabelExcept("no-loop").map((label) => ({
+                    ...label,
+                    scope: "owner/a",
+                })),
+            },
+        });
+        await bootstrapLabels(
+            trackers({ beads: beads(), github, linear: fake("linear") }),
+            config({ beads: false, linear: false }),
+            STARTED,
+        );
+        expect(github.created).toEqual([["owner/a", "no-loop", "#374151"]]);
+    });
+
+    it("bug bootstrapped: missing on Linear, it is created at workspace level with colour #d73a4a and reported created", async () => {
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: everyWorkspaceLabelExcept("bug") },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(linear.created).toEqual([["workspace", "bug", "#d73a4a"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "bug")).toEqual({
+            scope: "workspace",
+            label: "bug",
+            status: "created",
+            colour: "#d73a4a",
+            expected: null,
+            note: null,
+        });
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("Bootstrap of bug on GitHub: recolours #ee0701 to #d73a4a and reports it recoloured", async () => {
+        const bug = { scope: "owner/repo", name: "bug", colour: "#ee0701" };
+        const github = fake("github", {
+            labelScopes: ["owner/repo"],
+            labels: {
+                ok: true,
+                value: [
+                    bug,
+                    ...everyWorkspaceLabelExcept("bug").map((label) => ({
+                        ...label,
+                        scope: "owner/repo",
+                    })),
+                ],
+            },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github, linear: fake("linear") }),
+            config({ beads: false, linear: false }),
+            STARTED,
+        );
+        expect(github.created).toEqual([]);
+        expect(github.recoloured).toEqual([[bug, "#d73a4a"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "bug")).toEqual({
+            scope: "owner/repo",
+            label: "bug",
+            status: "recoloured",
+            colour: "#d73a4a",
+            expected: null,
+            note: "was #ee0701",
+        });
+    });
+
+    it("Bootstrap of bug on Beads: reports that Beads needs no label creation and writes nothing", async () => {
+        const source = beads();
+        const report = await bootstrapLabels(
+            trackers({ beads: source, github: fake("github"), linear: fake("linear") }),
+            config({ github: false, linear: false }),
+            STARTED,
+        );
+        expect(source.listed).toBe(0);
+        expect(source.created).toEqual([]);
+        expect(source.recoloured).toEqual([]);
+        expect(report.sources[0]?.reason).toBe(
+            "Beads needs no label creation: labels exist by use",
+        );
+    });
+
+    it("Case variant on Linear: creates no bug beside Bug, leaves Bug untouched and reports bug failed", async () => {
+        const variant = { scope: "workspace", name: "Bug", colour: "#eb5757", id: "label-bug" };
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: [...everyWorkspaceLabelExcept("bug"), variant] },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(linear.created).toEqual([]);
+        expect(linear.recoloured).toEqual([]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "bug")).toEqual({
+            scope: "workspace",
+            label: "bug",
+            status: "failed",
+            colour: null,
+            expected: null,
+            note: "a label Bug differs only in case: rename it to bug by hand",
+        });
+        expect(report.sources[0]?.evaluable).toBe(true);
+        expect(report.outcome).toBe("not-evaluable");
+    });
+
+    it("Case variant renamed: bug in colour #eb5757 is recoloured to #d73a4a and reported recoloured", async () => {
+        const renamed = { scope: "workspace", name: "bug", colour: "#eb5757", id: "label-bug" };
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: [...everyWorkspaceLabelExcept("bug"), renamed] },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(linear.created).toEqual([]);
+        expect(linear.recoloured).toEqual([[renamed, "#d73a4a"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "bug")).toEqual({
+            scope: "workspace",
+            label: "bug",
+            status: "recoloured",
+            colour: "#d73a4a",
+            expected: null,
+            note: "was #eb5757",
+        });
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("by-autonomous bootstrapped: missing on Linear, it is created at workspace level with colour #7c3aed and reported created", async () => {
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: everyWorkspaceLabelExcept("by-autonomous") },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(linear.created).toEqual([["workspace", "by-autonomous", "#7c3aed"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "by-autonomous")).toEqual({
+            scope: "workspace",
+            label: "by-autonomous",
+            status: "created",
+            colour: "#7c3aed",
+            expected: null,
+            note: null,
+        });
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("Bootstrap of by-autonomous on GitHub: creates it with colour #7c3aed on a repository that lacks it and reports it created", async () => {
+        const github = fake("github", {
+            labelScopes: ["owner/repo"],
+            labels: {
+                ok: true,
+                value: everyWorkspaceLabelExcept("by-autonomous").map((label) => ({
+                    ...label,
+                    scope: "owner/repo",
+                })),
+            },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github, linear: fake("linear") }),
+            config({ beads: false, linear: false }),
+            STARTED,
+        );
+        expect(github.created).toEqual([["owner/repo", "by-autonomous", "#7c3aed"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "by-autonomous")).toEqual({
+            scope: "owner/repo",
+            label: "by-autonomous",
+            status: "created",
+            colour: "#7c3aed",
+            expected: null,
+            note: null,
+        });
+    });
+
+    it("Bootstrap of by-autonomous on Beads: reports that Beads needs no label creation and writes nothing", async () => {
+        const source = beads();
+        const report = await bootstrapLabels(
+            trackers({ beads: source, github: fake("github"), linear: fake("linear") }),
+            config({ github: false, linear: false }),
+            STARTED,
+        );
+        expect(source.created).toEqual([]);
+        expect(source.recoloured).toEqual([]);
+        expect(report.sources[0]?.reason).toBe(
+            "Beads needs no label creation: labels exist by use",
+        );
+    });
+
+    it("reports a GitHub case variant as failed and creates nothing", async () => {
+        const variant = { scope: "owner/repo", name: "Bug", colour: "#d73a4a" };
+        const github = fake("github", {
+            labelScopes: ["owner/repo"],
+            labels: {
+                ok: true,
+                value: [
+                    variant,
+                    ...everyWorkspaceLabelExcept("bug").map((label) => ({
+                        ...label,
+                        scope: "owner/repo",
+                    })),
+                ],
+            },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github, linear: fake("linear") }),
+            config({ beads: false, linear: false }),
+            STARTED,
+        );
+        expect(github.created).toEqual([]);
+        expect(github.recoloured).toEqual([]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "bug")).toEqual({
+            scope: "owner/repo",
+            label: "bug",
+            status: "failed",
+            colour: null,
+            expected: null,
+            note: "a label Bug differs only in case: rename it to bug by hand",
+        });
+        expect(report.outcome).toBe("not-evaluable");
+    });
+
+    it("applies the case-variant guard to every contract label, not only bug", async () => {
+        const variant = { scope: "workspace", name: "hitl", colour: "#000000", id: "label-hitl" };
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: [...everyWorkspaceLabelExcept("HITL"), variant] },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(linear.created).toEqual([]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "HITL")).toMatchObject({
+            status: "failed",
+            note: "a label hitl differs only in case: rename it to HITL by hand",
+        });
+    });
+
+    it("sees a case variant in a Linear team, but only the repository in scope on GitHub", async () => {
+        const team = { scope: "DOT", name: "Bug", colour: "#eb5757", id: "label-bug" };
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: [...everyWorkspaceLabelExcept("bug"), team] },
+        });
+        const elsewhere = { scope: "owner/other", name: "Bug", colour: "#d73a4a" };
+        const github = fake("github", {
+            labelScopes: ["owner/repo"],
+            labels: {
+                ok: true,
+                value: [
+                    elsewhere,
+                    ...everyWorkspaceLabelExcept("bug").map((label) => ({
+                        ...label,
+                        scope: "owner/repo",
+                    })),
+                ],
+            },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github, linear }),
+            config({ beads: false }),
+            STARTED,
+        );
+        const status = (source: number) =>
+            report.sources[source]?.labels.find((label) => label.label === "bug")?.status;
+        expect(status(0)).toBe("created");
+        expect(github.created).toEqual([["owner/repo", "bug", "#d73a4a"]]);
+        expect(status(1)).toBe("failed");
+        expect(linear.created).toEqual([]);
     });
 
     it("creates nothing on Beads, triage-me included", async () => {
@@ -506,7 +858,7 @@ describe("bootstrapLabels", () => {
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.every((label) => label.note === null)).toBe(true);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(15).fill("present"),
+            Array(18).fill("present"),
         );
     });
 
@@ -530,7 +882,7 @@ describe("bootstrapLabels", () => {
         );
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(15).fill("present"),
+            Array(18).fill("present"),
         );
     });
 
@@ -594,6 +946,9 @@ describe("bootstrapLabels", () => {
             "owner/a ready-to-merge",
             "owner/a taken",
             "owner/a triage-me",
+            "owner/a no-loop",
+            "owner/a bug",
+            "owner/a by-autonomous",
             "owner/b work",
             "owner/b AFK",
             "owner/b HITL",
@@ -608,6 +963,9 @@ describe("bootstrapLabels", () => {
             "owner/b ready-to-merge",
             "owner/b taken",
             "owner/b triage-me",
+            "owner/b no-loop",
+            "owner/b bug",
+            "owner/b by-autonomous",
         ]);
     });
 
@@ -645,7 +1003,7 @@ describe("bootstrapLabels", () => {
             STARTED,
         );
         expect(report.sources.map((entry) => entry.source)).toEqual(["beads", "github", "linear"]);
-        expect(github.created).toHaveLength(15);
+        expect(github.created).toHaveLength(18);
         expect(linear.created).toEqual([]);
         expect(report.sources[2]).toEqual({
             source: "linear",
@@ -672,7 +1030,7 @@ describe("bootstrapLabels", () => {
             config(),
             STARTED,
         );
-        expect(linear.created).toHaveLength(15);
+        expect(linear.created).toHaveLength(18);
         expect(report.sources[1]).toMatchObject({ source: "github", evaluable: false });
         expect(report.sources[2]).toMatchObject({ source: "linear", evaluable: true });
         expect(report.outcome).toBe("not-evaluable");
@@ -745,7 +1103,7 @@ describe("bootstrapLabels", () => {
     });
 
     it("leaves a label outside the contract untouched and does not report it", async () => {
-        const bug = { scope: "owner/dotfiles", name: "bug", colour: "#d73a4a" };
+        const bug = { scope: "owner/dotfiles", name: "enhancement", colour: "#d73a4a" };
         const github = fake("github", {
             labelScopes: ["owner/dotfiles"],
             labels: {
@@ -767,9 +1125,9 @@ describe("bootstrapLabels", () => {
         expect(github.created).toEqual([]);
         expect(github.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.map((label) => label.label as string)).not.toContain(
-            "bug",
+            "enhancement",
         );
-        expect(report.sources[0]?.labels).toHaveLength(15);
+        expect(report.sources[0]?.labels).toHaveLength(18);
     });
 
     it("omits a disabled source and never calls its tracker", async () => {
@@ -836,8 +1194,8 @@ describe("renderBootstrapText", () => {
                 "label bootstrap — started 2026-09-26T10:00:00.000Z",
                 "outcome: not-evaluable",
                 "  beads     not applicable — Beads needs no label creation: labels exist by use",
-                "  github    owner/repo: created work, personal, HITL, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; recoloured AFK (was #000000); failed grill-me (gh label create grill-me --repo owner/repo: gh failed: HTTP 403)",
-                "  github    owner/other: present work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me",
+                "  github    owner/repo: created work, personal, HITL, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; recoloured AFK (was #000000); failed grill-me (gh label create grill-me --repo owner/repo: gh failed: HTTP 403)",
+                "  github    owner/other: present work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
                 `  linear    not evaluable — ${UNAUTHENTICATED}`,
             ].join("\n"),
         );
@@ -868,7 +1226,7 @@ describe("renderBootstrapText", () => {
             [
                 "label bootstrap — started 2026-09-26T10:00:00.000Z",
                 "outcome: not-evaluable",
-                "  github    owner/repo: present work, personal, AFK, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; failed HITL (gh label edit HITL --repo owner/repo: gh failed: HTTP 403)",
+                "  github    owner/repo: present work, personal, AFK, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed HITL (gh label edit HITL --repo owner/repo: gh failed: HTTP 403)",
             ].join("\n"),
         );
     });
@@ -907,5 +1265,432 @@ describe("renderBootstrapJson", () => {
             startedAt: "2026-09-26T10:00:00.000Z",
             outcome: "advance",
         });
+    });
+});
+
+const PHASES: Readonly<Record<string, TrackerState["phase"]>> = {
+    Todo: "unstarted",
+    "In Progress": "started",
+    "In Review": "started",
+    Doing: "started",
+    open: "unstarted",
+    in_progress: "started",
+};
+const open = (...names: string[]): TrackerState[] =>
+    names.map((name) => ({ name, finished: false, phase: PHASES[name] ?? null }));
+const finished = (...names: string[]): TrackerState[] =>
+    names.map((name) => ({ name, finished: true, phase: null }));
+
+const DOT_STATES: TrackerState[] = [
+    ...open("Backlog", "Todo", "In Progress", "In Review"),
+    ...finished("Done", "Canceled", "Duplicate"),
+];
+const DOT_OFFERED = ["Backlog", "Todo", "In Progress", "In Review"];
+const MON_STATES: TrackerState[] = [...open("Triage", "Todo", "Doing"), ...finished("Done")];
+const DOT_MAPPING: StageMapping = { implement: "In Progress", "code-review": "In Review" };
+
+function teams(
+    options: {
+        automation?: Record<string, TrackerResult<string[]>>;
+        mon?: TrackerResult<TrackerState[]>;
+    } = {},
+): Fake {
+    return fake("linear", {
+        stateScopes: { ok: true, value: ["DOT", "MON"] },
+        states: {
+            DOT: { ok: true, value: DOT_STATES },
+            MON: options.mon ?? { ok: true, value: MON_STATES },
+        },
+        ...(options.automation === undefined ? {} : { automation: options.automation }),
+    });
+}
+
+describe("The bootstrap reads the states of each scope", () => {
+    it("Team DOT", async () => {
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear: teams() }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.mappings?.find((entry) => entry.scope === "DOT")?.offered).toEqual(
+            DOT_OFFERED,
+        );
+    });
+
+    it("Beads statuses", async () => {
+        const statuses = beads({
+            stateScopes: { ok: true, value: ["beads"] },
+            states: {
+                beads: {
+                    ok: true,
+                    value: [
+                        ...open("open", "in_progress", "blocked", "hooked", "deferred", "pinned"),
+                        ...finished("closed"),
+                    ],
+                },
+            },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: statuses, github: fake("github"), linear: fake("linear") }),
+            config({ github: false, linear: false }),
+            STARTED,
+        );
+        expect(report.mappings).toMatchObject([
+            {
+                source: "beads",
+                scope: "beads",
+                name: "Beads directory /repo",
+                offered: ["open", "in_progress", "blocked", "hooked", "deferred", "pinned"],
+                saved: null,
+            },
+        ]);
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("reads no state of a disabled source", async () => {
+        const linear = teams();
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ linear: false }),
+            STARTED,
+        );
+        expect(report.mappings).toEqual([]);
+        expect(report.mappingQuestions).toEqual([]);
+    });
+});
+
+describe("States unreadable", () => {
+    it("States unreadable", async () => {
+        const error = "linear api teams --variable key=MON: Linear CLI is not authenticated";
+        const github = fake("github", { labelScopes: ["owner/repo"] });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github, linear: teams({ mon: { ok: false, error } }) }),
+            config(),
+            STARTED,
+        );
+        expect(
+            report.sources.map((entry) => [entry.source, entry.evaluable, entry.reason]),
+        ).toEqual([
+            ["beads", true, "Beads needs no label creation: labels exist by use"],
+            ["github", true, null],
+            ["linear", false, error],
+        ]);
+        expect(github.created).toHaveLength(18);
+        expect(report.mappings?.map((entry) => entry.scope)).toEqual(["DOT"]);
+        expect(report.outcome).toBe("not-evaluable");
+    });
+
+    it("reports a failed team listing naming its command", async () => {
+        const error = "linear team list --json: linear CLI not found on PATH";
+        const linear = fake("linear", { stateScopes: { ok: false, error } });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.sources[0]).toMatchObject({ evaluable: false, reason: error });
+        expect(report.outcome).toBe("not-evaluable");
+    });
+
+    it("appends a team's state error to a failed label listing", async () => {
+        const error = "linear api teams --variable key=MON: Linear CLI is not authenticated";
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: false, error: UNAUTHENTICATED },
+            stateScopes: { ok: true, value: ["MON"] },
+            states: { MON: { ok: false, error } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.sources[0]).toMatchObject({
+            evaluable: false,
+            reason: `${UNAUTHENTICATED}; ${error}`,
+        });
+    });
+
+    it("joins the state errors of two teams", async () => {
+        const dot = "linear api teams --variable key=DOT: Linear CLI is not authenticated";
+        const mon = "linear api teams --variable key=MON: Linear CLI is not authenticated";
+        const linear = fake("linear", {
+            stateScopes: { ok: true, value: ["DOT", "MON"] },
+            states: { DOT: { ok: false, error: dot }, MON: { ok: false, error: mon } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.sources[0]).toMatchObject({ evaluable: false, reason: `${dot}; ${mon}` });
+    });
+
+    it("reports Beads statuses that cannot be read as not evaluable, not as not applicable", async () => {
+        const error = "bd statuses --json: bd CLI not found on PATH";
+        const statuses = beads({
+            stateScopes: { ok: true, value: ["beads"] },
+            states: { beads: { ok: false, error } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: statuses, github: fake("github"), linear: fake("linear") }),
+            config({ github: false, linear: false }),
+            STARTED,
+        );
+        expect(report.sources[0]).toMatchObject({
+            source: "beads",
+            evaluable: false,
+            reason: error,
+        });
+        expect(renderBootstrapText(report)).toContain(`  beads     not evaluable — ${error}`);
+    });
+});
+
+describe("The bootstrap asks for a missing mapping", () => {
+    it("Team without a mapping", async () => {
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear: teams() }),
+            config({ beads: false, github: false }, { linear: { DOT: DOT_MAPPING } }),
+            STARTED,
+        );
+        expect(report.mappingQuestions?.map((question) => question.id)).toEqual([
+            mappingId("linear", "MON", stateDigest(MON_STATES)),
+        ]);
+        expect(report.mappings?.find((entry) => entry.scope === "DOT")).toMatchObject({
+            saved: DOT_MAPPING,
+            question: null,
+        });
+    });
+
+    it("asks nothing about a scope that offers no state", async () => {
+        const linear = fake("linear", {
+            stateScopes: { ok: true, value: ["OPS"] },
+            states: { OPS: { ok: true, value: finished("Done") } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.mappingQuestions).toEqual([]);
+        expect(report.mappings).toMatchObject([{ scope: "OPS", offered: [], question: null }]);
+        expect(renderBootstrapText(report)).toContain(
+            "  Linear team OPS: offers no state; no mapping, not asked: no state to offer",
+        );
+    });
+
+    it("asks nothing about a scope whose saved mapping is empty", async () => {
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear: teams() }),
+            config({ beads: false, github: false }, { linear: { DOT: {}, MON: {} } }),
+            STARTED,
+        );
+        expect(report.mappingQuestions).toEqual([]);
+    });
+
+    it("asks at most four questions and leaves the rest for a later bootstrap", async () => {
+        const keys = ["AAA", "BBB", "CCC", "DDD", "EEE"];
+        const linear = fake("linear", {
+            stateScopes: { ok: true, value: keys },
+            states: Object.fromEntries(keys.map((key) => [key, { ok: true, value: open("Todo") }])),
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.mappingQuestions?.map((question) => question.header)).toEqual([
+            "AAA states",
+            "BBB states",
+            "CCC states",
+            "DDD states",
+        ]);
+        expect(report.mappings?.[4]).toMatchObject({ scope: "EEE", saved: null, question: null });
+    });
+});
+
+describe("What a mapping question holds", () => {
+    it("Question for DOT", async () => {
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear: teams() }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        const [question] = report.mappingQuestions ?? [];
+        expect(question).toMatchObject({
+            id: mappingId("linear", "DOT", stateDigest(DOT_STATES)),
+            step: "state-mapping",
+            header: "DOT states",
+            options: [
+                { label: "Use this mapping", value: "proposed" },
+                { label: "Customize", value: "customize" },
+                { label: "Leave unchanged", value: "none" },
+                { label: "Later", value: null },
+            ],
+            multiSelect: false,
+        });
+        expect(question?.id).toMatch(/^state-mapping:linear:DOT:[0-9a-f]{10}$/);
+        expect(question?.question.split("\n")).toEqual([
+            "Proposed from the order of Linear team DOT's own states:",
+            "",
+            "Stage            →  State",
+            "grill-me         →  Todo",
+            "proposal         →  Todo",
+            "implement        →  In Progress",
+            "verify           →  In Review",
+            "code-review      →  In Review",
+            "qa               →  In Review",
+            "external-review  →  In Review",
+            "wrap-up          →  In Review",
+            "ready-to-merge   →  In Review",
+            "",
+            "DOT states: 1 Backlog · 2 Todo · 3 In Progress · 4 In Review",
+            "",
+            "To edit it, type through Other <stage>=<number or state name> pairs separated by spaces, or <stage>=none to leave a stage unchanged, for example implement=3 qa=none; a stage not named keeps the proposed state.",
+        ]);
+    });
+
+    it("shows a stage with no state of its phase as unchanged", async () => {
+        const linear = fake("linear", {
+            stateScopes: { ok: true, value: ["OPS"] },
+            states: { OPS: { ok: true, value: open("Triage", "Doing") } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        const lines = report.mappingQuestions?.[0]?.question.split("\n") ?? [];
+        expect(lines.slice(3, 6)).toEqual([
+            "grill-me         →  unchanged",
+            "proposal         →  unchanged",
+            "implement        →  Doing",
+        ]);
+        expect(lines).toContain("OPS states: 1 Triage · 2 Doing");
+    });
+
+    it("keeps the header within 12 characters", async () => {
+        const linear = fake("linear", {
+            stateScopes: { ok: true, value: ["PLATFORM"] },
+            states: { PLATFORM: { ok: true, value: open("Todo") } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.mappingQuestions?.[0]?.header).toBe("PLATFORM");
+    });
+});
+
+describe("Warning about Linear Git automation", () => {
+    it("Automation on", async () => {
+        const linear = teams({ automation: { DOT: { ok: true, value: ["In Review"] } } });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }, { linear: { DOT: DOT_MAPPING } }),
+            STARTED,
+        );
+        expect(linear.automationRead).toEqual(["DOT"]);
+        const warning = report.mappings?.find((entry) => entry.scope === "DOT")?.warning;
+        expect(warning).toContain("Linear team DOT's Git automation also moves its issues");
+        expect(warning).toContain("In Review");
+        expect(report.mappings?.find((entry) => entry.scope === "MON")?.warning).toBeNull();
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("warns nothing when the automation moves no issue", async () => {
+        const linear = teams();
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }, { linear: { DOT: DOT_MAPPING } }),
+            STARTED,
+        );
+        expect(report.mappings?.map((entry) => entry.warning)).toEqual([null, null]);
+    });
+
+    it("makes Linear not evaluable when the automation cannot be read", async () => {
+        const error = "linear api gitAutomationStates --variable key=DOT: rate limited";
+        const linear = teams({ automation: { DOT: { ok: false, error } } });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }, { linear: { DOT: DOT_MAPPING } }),
+            STARTED,
+        );
+        expect(report.sources[0]).toMatchObject({ evaluable: false, reason: error });
+        expect(report.mappings?.find((entry) => entry.scope === "DOT")).toMatchObject({
+            offered: DOT_OFFERED,
+            saved: DOT_MAPPING,
+            warning: null,
+        });
+        expect(report.outcome).toBe("not-evaluable");
+    });
+});
+
+describe("Mapping section", () => {
+    it("Mapping section", async () => {
+        const linear = teams({ automation: { DOT: { ok: true, value: ["In Review"] } } });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }, { linear: { DOT: DOT_MAPPING } }),
+            STARTED,
+        );
+        const document = JSON.parse(renderBootstrapJson(report)) as typeof report;
+        const monId = mappingId("linear", "MON", stateDigest(MON_STATES));
+        expect(document.mappings).toEqual([
+            {
+                source: "linear",
+                scope: "DOT",
+                name: "Linear team DOT",
+                offered: DOT_OFFERED,
+                saved: DOT_MAPPING,
+                warning: expect.stringContaining("Git automation") as unknown,
+                question: null,
+            },
+            {
+                source: "linear",
+                scope: "MON",
+                name: "Linear team MON",
+                offered: ["Triage", "Todo", "Doing"],
+                saved: null,
+                warning: null,
+                question: monId,
+            },
+        ]);
+        expect(document.mappingQuestions?.map((question) => question.id)).toEqual([monId]);
+    });
+
+    it("prints each scope, its warning and, last, the questions as one JSON line", async () => {
+        const linear = teams({ automation: { DOT: { ok: true, value: ["In Review"] } } });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }, { linear: { DOT: DOT_MAPPING } }),
+            STARTED,
+        );
+        const lines = renderBootstrapText(report).split("\n");
+        const monId = mappingId("linear", "MON", stateDigest(MON_STATES));
+        expect(lines.slice(3)).toEqual([
+            "  Linear team DOT: offers Backlog, Todo, In Progress, In Review; maps implement → In Progress, code-review → In Review",
+            `  warning: ${report.mappings?.[0]?.warning ?? ""}`,
+            `  Linear team MON: offers Triage, Todo, Doing; no mapping, asked as ${monId}`,
+            `mapping questions: ${JSON.stringify(report.mappingQuestions)}`,
+        ]);
+    });
+
+    it("is relayed by the command in full, its mapping questions line included", () => {
+        const runMd = readFileSync(
+            join(import.meta.dirname, "../../commands/run.md"),
+            "utf8",
+        ).replaceAll(/\s+/g, " ");
+        expect(runMd).toContain(
+            "Verbatim means every line in full, however long, the `handoff:` and `mapping questions:` lines with all their JSON included: never shorten, elide, retype or summarise a line, or put a placeholder such as `[...]` in its place.",
+        );
+        expect(runMd).toContain(
+            "end the command after relaying the report as step 2 says, its `mapping questions:` line included.",
+        );
+        expect(runMd).toContain(
+            "Outside them, write at most one short sentence, as in step 2 of Steps.",
+        );
+        expect(runMd).not.toContain("as in step 2. 4. When this report carries");
     });
 });

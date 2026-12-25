@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { FINDINGS_FILE } from "../../publish/receipt.ts";
+import type { PullRequest } from "../../pull-request/port.ts";
 import {
     ACCEPTED_FIXES,
     AS_IT_IS,
@@ -49,6 +50,7 @@ import {
     summarySection,
     UNCLAIMED,
 } from "../openspec-stage.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StagePromptInput } from "../stage.ts";
 import { threadLines } from "./threads.ts";
 
@@ -58,34 +60,51 @@ export const PLANNOTATOR_KEY = "plannotator"; // empty when it runs, else why it
 
 const STAGE = "code-review";
 
-const MOVE: Move = { left: STAGE, reached: "external-review" };
+const MOVE: Move = { left: STAGE, reached: "qa" };
 
 const THREADS_TITLE = "Finding threads";
 const RECORD_TITLE = "The record";
 const WALKTHROUGH_TITLE = "The walkthrough";
 const ROUNDS_TITLE = "Human rounds";
 
-interface Work {
+// What a review of the code names of its attempt: the change, the pull request, and the findings
+// record in the attempt's directory.
+export interface ReviewWork {
     attempt: string;
     change: string;
-    pullRequest: { number: number; title: string; url: string };
+    pullRequest: PullRequest;
+    dir: string; // the attempt's directory
     findings: string;
+}
+
+export function reviewWork(
+    input: StagePromptInput,
+    stage: Parameters<typeof contextValue>[1],
+): ReviewWork {
+    const { context, attempt, resultPath } = input;
+    const dir = dirname(resultPath);
+    return {
+        attempt: attempt.id,
+        change: contextValue(context, stage, CHANGE_KEY),
+        pullRequest: requiredPullRequest(context, stage),
+        dir,
+        findings: join(dir, FINDINGS_FILE),
+    };
+}
+
+interface Work extends ReviewWork {
     reviewDir: string;
     walkthrough: string; // the walkthrough publish mode writes, beside its patch and rendering
     plannotator: string; // empty when it runs, else why it does not
 }
 
 function workOf(input: StagePromptInput): Work {
-    const { context, attempt, resultPath } = input;
-    const dir = dirname(resultPath);
+    const work = reviewWork(input, STAGE);
     return {
-        attempt: attempt.id,
-        change: contextValue(context, STAGE, CHANGE_KEY),
-        pullRequest: requiredPullRequest(context, STAGE),
-        findings: join(dir, FINDINGS_FILE),
-        reviewDir: join(dir, "review"),
-        walkthrough: join(dir, "walkthrough"),
-        plannotator: contextValue(context, STAGE, PLANNOTATOR_KEY),
+        ...work,
+        reviewDir: join(work.dir, "review"),
+        walkthrough: join(work.dir, "walkthrough"),
+        plannotator: contextValue(input.context, STAGE, PLANNOTATOR_KEY),
     };
 }
 
@@ -253,6 +272,7 @@ export interface RecordParts {
     round: string; // the `round` field
     reporters: readonly string[]; // an example reporter and what `reviewer` may name
     thread: string; // the `thread` field
+    entry?: readonly string[]; // the stage's own fields, after `thread`
     after: readonly string[]; // from the end of `entries` to the closing brace
 }
 
@@ -291,6 +311,7 @@ export function recordJson(attempt: string, parts: RecordParts): string[] {
         '                   | { "state": "asked" }',
         '                   | { "state": "none" },',
         parts.thread,
+        ...(parts.entry ?? []),
         "    }",
         ...parts.after,
         "}",
@@ -347,6 +368,8 @@ const ORCHESTRATION = orchestrationSection({
 
 const COMMITS = fixCommitsSection(["- Commit a fix only once its fix check accepts it."]);
 
+const RECOMMENDS = { stage: STAGE } as const satisfies Recommends;
+
 function closing(paths: Paths, autonomy: Autonomy): Closing {
     return {
         done: "When the round's fixes are committed and pushed",
@@ -355,6 +378,7 @@ function closing(paths: Paths, autonomy: Autonomy): Closing {
             `Run \`/autonomous:run --apply --publish ${paths.attempt}\`. It validates the record, publishes it as finding threads on the pull request, brings the walkthrough up to the final diff, and writes its receipt, which the transition waits for. If it exits non-zero, ${autonomy.onFailure}.`,
             ...(autonomy.review === null ? [] : [autonomy.review]),
         ],
+        recommends: RECOMMENDS,
         transition: autonomy.transition(paths),
         onFailure: autonomy.onFailure,
         logbook: {
@@ -398,12 +422,12 @@ export function codeReviewPrompt(input: StagePromptInput): string {
         COMMITS,
         autonomy.section,
         closingSection(paths, closing(paths, autonomy)),
-        summarySection(
-            context,
-            STAGE,
-            paths.summary,
-            "Name in it the pull request's URL, the OpenSpec change, the commits, the review team's tier and its skipped reviewers, each finding by outcome (fixed, refuted, passed on, deferred, dismissed or blocked) and each doubt by outcome (settled, asked or published), with its reason, the finding threads by their links rather than their content, the proposed follow-up tasks, and any conflict with the base branch. It lists in full what the logbook entry only counts.",
-        ),
+        summarySection(context, {
+            paths,
+            names: "Name in it the pull request's URL, the OpenSpec change, the commits, the review team's tier and its skipped reviewers, each finding by outcome (fixed, refuted, passed on, deferred, dismissed or blocked) and each doubt by outcome (settled, asked or published), with its reason, the finding threads by their links rather than their content, the proposed follow-up tasks, and any conflict with the base branch. It lists in full what the logbook entry only counts.",
+            recommends: RECOMMENDS,
+            blocked: autonomy.blocked,
+        }),
         ...(autonomy.blocked ? [blockedSection(paths, blocked(paths.attempt))] : []),
         constraintsSection(autonomy.onFailure, "the commits, `findings.json`, any follow-up task"),
     ];

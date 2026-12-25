@@ -3,7 +3,9 @@
 // mode refuses the whole record, naming every entry and field at fault, before it posts anything.
 
 import { parseAttemptId } from "../attempts/record.ts";
+import type { Verdict } from "../qa-comment/record.ts";
 import type { Result } from "../result.ts";
+import { roundStage } from "../review-bots/identify.ts";
 import { skippedReviewer } from "../review-team/plan-file.ts";
 import { integerAtLeast, location, nonEmpty, oneLine } from "../review-team/schema.ts";
 import {
@@ -70,6 +72,44 @@ const PUBLICATION_STATES = [
     "none",
 ] as const satisfies readonly PublicationState[];
 
+// The QA scenario that tried a QA's entry (spec finding-threads, "A QA publishes its findings as
+// finding threads" and "A QA accounts for the threads addressed to it"): only a `qa` attempt's
+// record names one.
+interface EntryScenario {
+    id: string;
+    verdict: Verdict;
+    steps: string[];
+    commit: string; // the commit the scenario ran on
+    followUp?: string; // a flaky scenario's proposed follow-up task, as qa.json's finding.followUp
+}
+
+const SCENARIO_VERDICTS = [
+    "passed",
+    "flaky",
+    "failed",
+    "not run",
+    "skipped",
+    "pre-existing",
+] as const satisfies readonly Verdict[];
+
+interface DecisionOption {
+    word: string;
+    text: string;
+}
+
+export interface Decision {
+    options: DecisionOption[];
+    recommended: string; // one of the options' words
+}
+
+// Where the person chose: a reply in the entry's decision thread, named by its URL as the wrap-up report
+// quotes it, or the session of an `HITL` wrap-up.
+export type CarriedDecision =
+    | { option: string; source: "reply"; reply: string }
+    | { option: string; source: "session" };
+
+const DECIDED_SOURCES = ["reply", "session"] as const;
+
 interface EntryBase {
     id: string;
     round: number; // 1 is the stage's round; 2.. are human rounds
@@ -80,6 +120,9 @@ interface EntryBase {
     reason: string;
     publication: Publication;
     thread: string | null; // the node id of the existing thread this entry continues
+    scenario?: EntryScenario;
+    decision?: Decision; // only a wrap-up's entry leaves its decision to the person
+    decided?: CarriedDecision; // only a wrap-up's entry carries out a person's decision
 }
 
 export interface FindingEntry extends EntryBase {
@@ -102,7 +145,7 @@ export interface FindingsRecord {
     attempt: string;
     review: { tier: Tier; skipped: SkippedReviewer[] }; // the review team run of the stage's round
     entries: RecordEntry[];
-    quiet?: true; // an external review's quiet round (design D12 of add-external-review-stage)
+    quiet?: true; // a quiet round of external review or wrap-up
 }
 
 export interface RecordOptions {
@@ -115,6 +158,7 @@ const ID = /^[\w.-]+$/u;
 const COMMIT = /^[0-9a-f]{7,40}$/u;
 const STAGE = /^[a-z][a-z0-9-]*$/u;
 const HTTP_URL = /^https?:\/\/\S+$/u;
+const WORD = /^[a-z][a-z0-9-]*$/u;
 
 function matching(parent: Json, key: string, path: string, pattern: RegExp, what: string): string {
     const value = string(parent, key, path);
@@ -219,6 +263,75 @@ function deferred(value: Json, path: string): Publication {
     return { state: "deferred", proposedTitle: oneLine(value, "proposedTitle", path) };
 }
 
+function entryScenario(value: Json, key: string, path: string): EntryScenario {
+    const at = `${path}.${key}`;
+    const parent = object(value[key], at);
+    rejectUnknownKeys(parent, ["id", "verdict", "steps", "commit", "followUp"], at);
+    const steps = stringArray(parent, "steps", at);
+    if (steps.length === 0) {
+        throw new ParseError(`${at}.steps must name at least one step`);
+    }
+    const id = matching(parent, "id", at, ID, "made of [A-Za-z0-9._-]");
+    const verdict = choice(parent, "verdict", at, SCENARIO_VERDICTS);
+    const commit = matching(parent, "commit", at, COMMIT, "a commit id");
+    const followUp = optional(parent, "followUp", at, oneLine);
+    if (followUp !== undefined && verdict !== "flaky") {
+        throw new ParseError(
+            `${at}.followUp is only for a flaky scenario, and this one is ${verdict}`,
+        );
+    }
+    return { id, verdict, steps, commit, ...(followUp === undefined ? {} : { followUp }) };
+}
+
+function decisionOption(value: unknown, path: string): DecisionOption {
+    const parent = object(value, path);
+    rejectUnknownKeys(parent, ["word", "text"], path);
+    return {
+        word: matching(parent, "word", path, WORD, "one lower-case word"),
+        text: oneLine(parent, "text", path),
+    };
+}
+
+// A reply's first word picks the option, so each word picks one, and the one recommended is listed.
+function decision(value: Json, key: string, path: string): Decision {
+    const at = `${path}.${key}`;
+    const parent = object(value[key], at);
+    rejectUnknownKeys(parent, ["options", "recommended"], at);
+    const options = array(parent.options, `${at}.options`).map((item, index) =>
+        decisionOption(item, `${at}.options[${index}]`),
+    );
+    if (options.length < 2) {
+        throw new ParseError(`${at}.options must name at least two options`);
+    }
+    const words = options.map(({ word }) => word);
+    const twice = words.find((word, index) => words.indexOf(word) !== index);
+    if (twice !== undefined) {
+        throw new ParseError(
+            `${at}.options use the reply word ${JSON.stringify(twice)} more than once`,
+        );
+    }
+    const recommended = string(parent, "recommended", at);
+    if (!words.includes(recommended)) {
+        throw new ParseError(
+            `${at}.recommended ${JSON.stringify(recommended)} is not one of its options (${words.join(", ")})`,
+        );
+    }
+    return { options, recommended };
+}
+
+function decided(value: Json, key: string, path: string): CarriedDecision {
+    const at = `${path}.${key}`;
+    const parent = object(value[key], at);
+    const source = choice(parent, "source", at, DECIDED_SOURCES);
+    const option = matching(parent, "option", at, WORD, "one lower-case word");
+    if (source === "session") {
+        rejectUnknownKeys(parent, ["option", "source"], at);
+        return { option, source };
+    }
+    rejectUnknownKeys(parent, ["option", "source", "reply"], at);
+    return { option, source, reply: httpUrl(parent, "reply", at) };
+}
+
 function publication(parent: Json, path: string): Publication {
     const at = `${path}.publication`;
     const value = object(parent.publication, at);
@@ -236,6 +349,9 @@ const COMMON_READERS: Readonly<Record<string, FieldReader>> = {
     reason: (parent, path) => nonEmpty(parent, "reason", path),
     publication,
     thread,
+    scenario: (parent, path) => optional(parent, "scenario", path, entryScenario),
+    decision: (parent, path) => optional(parent, "decision", path, decision),
+    decided: (parent, path) => optional(parent, "decided", path, decided),
 };
 
 const FINDING_READERS: Readonly<Record<string, FieldReader>> = {
@@ -320,9 +436,74 @@ function consistency(fields: Record<string, unknown>, path: string): string | un
         return `${path}.refutation.outcome ${JSON.stringify(outcome)} does not fit the destination ${JSON.stringify(fields.destination)}`;
     }
     const state = (fields.publication as Publication).state;
-    return fitting.includes(state)
+    return fitting.includes(state) || fields.decision !== undefined
         ? undefined
         : `${path}.publication.state ${JSON.stringify(state)} does not fit ${key} (expected ${fitting.join(" or ")})`;
+}
+
+// A finding's reply words are `fix`, `defer` and `dismiss`, and `adopt` for an untrusted
+// author's thread; a doubt's are the agent's own, put to the person as the doubt's `ask`. Either is
+// recorded `asked`, whatever its triage, until the person decides.
+const FINDING_WORDS: readonly string[] = ["fix", "defer", "dismiss", "adopt"];
+
+function decisionFault(fields: Record<string, unknown>, path: string): string | undefined {
+    const decided = fields.decision as Decision | undefined;
+    if (decided === undefined) {
+        return undefined;
+    }
+    if (fields.kind === "doubt" && fields.destination !== "ask") {
+        return `${path}.decision: a doubt leaves its decision to the person only with the destination "ask"`;
+    }
+    const foreign = decided.options.find(({ word }) => !FINDING_WORDS.includes(word));
+    if (fields.kind === "finding" && foreign !== undefined) {
+        return `${path}.decision.options: a finding's reply words are ${FINDING_WORDS.join(", ")} (got ${JSON.stringify(foreign.word)})`;
+    }
+    const state = (fields.publication as Publication).state;
+    return state === "asked"
+        ? undefined
+        : `${path}.publication.state ${JSON.stringify(state)} does not fit a decision left to the person (expected asked)`;
+}
+
+// `adopt` takes an untrusted author's thread as a finding, whatever its triage.
+type Fields = Record<string, unknown>;
+
+const OPTION_FITS: Readonly<
+    Record<string, (fields: Fields, outcome: string | undefined) => boolean>
+> = {
+    fix: (fields, outcome) => fields.destination === "fix" && outcome === "survived",
+    defer: (fields, outcome) => fields.destination === "defer" && outcome === "survived",
+    dismiss: (fields, outcome) => fields.destination === "dismiss" || outcome === "refuted",
+    adopt: () => true,
+};
+
+function optionFault(fields: Fields, chosen: CarriedDecision, path: string): string | undefined {
+    if (fields.kind === "doubt") {
+        return fields.destination === "settled"
+            ? undefined
+            : `${path}.decided: a doubt the person decided is settled (got the destination ${JSON.stringify(fields.destination)})`;
+    }
+    const fits = OPTION_FITS[chosen.option];
+    const outcome = (fields.refutation as Refutation | undefined)?.outcome;
+    if (fits === undefined) {
+        return `${path}.decided.option: a finding's reply words are ${FINDING_WORDS.join(", ")} (got ${JSON.stringify(chosen.option)})`;
+    }
+    return fits(fields, outcome)
+        ? undefined
+        : `${path}.decided.option ${JSON.stringify(chosen.option)} does not fit the destination ${JSON.stringify(fields.destination)} and the refutation ${JSON.stringify(outcome)}`;
+}
+
+function decidedFault(fields: Fields, path: string): string | undefined {
+    const chosen = fields.decided as CarriedDecision | undefined;
+    if (chosen === undefined) {
+        return undefined;
+    }
+    if (fields.decision !== undefined) {
+        return `${path}: an entry either leaves its decision to the person or carries one out, not both`;
+    }
+    if (chosen.source === "reply" && fields.thread === null) {
+        return `${path}.decided.reply: a reply is named in the entry's decision thread, and the entry links no thread`;
+    }
+    return optionFault(fields, chosen, path);
 }
 
 // The entry's path names its id when it has a usable one, so the report names the entry.
@@ -346,7 +527,7 @@ function entry(
     for (const key of Object.keys(parent)) {
         check(errors, () => rejectUnknownKeys({ [key]: null }, ENTRY_KEYS, path));
     }
-    const fields = {
+    const fields: Record<string, unknown> = {
         ...readFields(parent, path, readers, errors),
         destination: check(errors, () => destination(parent, path, parent.kind)),
         ...kindFields(parent, path, parent.kind, errors),
@@ -354,7 +535,13 @@ function entry(
     if (errors.length > before) {
         return undefined;
     }
-    const inconsistent = consistency(fields, path);
+    for (const key of ["scenario", "decision", "decided"].filter(
+        (name) => fields[name] === undefined,
+    )) {
+        delete fields[key];
+    }
+    const inconsistent =
+        consistency(fields, path) ?? decisionFault(fields, path) ?? decidedFault(fields, path);
     if (inconsistent !== undefined) {
         errors.push(inconsistent);
         return undefined;
@@ -410,8 +597,9 @@ function entries(parent: Json, errors: string[], options: RecordOptions): Record
 }
 
 // Spec finding-threads, "The record may mark a quiet round": only `true`, and only for an
-// external review whose round sends nothing to fix. A refuted finding keeps the destination it
-// was triaged to, so only a surviving one counts as sent to fix.
+// external review or a wrap-up whose round sends nothing to fix.
+// A refuted finding keeps the destination it was triaged to, so only a surviving one counts as
+// sent to fix.
 function quiet(parent: Json): true | undefined {
     if (!("quiet" in parent)) {
         return undefined;
@@ -424,8 +612,10 @@ function quiet(parent: Json): true | undefined {
 
 function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
     const stage = parseAttemptId(value.attempt ?? "")?.stage;
-    if (stage !== undefined && stage !== "external-review") {
-        return [`$.quiet marks an external review's quiet round, not a ${stage} attempt's record`];
+    if (stage !== undefined && roundStage(stage) === null) {
+        return [
+            `$.quiet marks an external review's quiet round or a wrap-up's, not a ${stage} attempt's record`,
+        ];
     }
     return value.entries
         .filter(
@@ -435,6 +625,92 @@ function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
                 item.refutation.outcome === "survived",
         )
         .map(({ id }) => `$.quiet marks a quiet round, but $.entries[${id}] is sent to fix`);
+}
+
+// Spec finding-threads, "A QA passes no finding on" and "A QA defers a finding only after its
+// scenario passed": a QA fixes a finding, is blocked by it or defers it, a failed scenario is a
+// finding, never a doubt, and a deferred finding names a scenario that ended in
+// DEFERRABLE_VERDICTS. Only a QA's entry, or a wrap-up's whose replayed scenario failed, names the
+// scenario that tried it.
+function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
+    const stage = parseAttemptId(value.attempt ?? "")?.stage;
+    if (stage === "wrap-up") {
+        return [];
+    }
+    return value.entries.flatMap((item) => [
+        ...decisionOutsideWrapUp(item, stage),
+        ...(stage === "qa"
+            ? [...passedOnByQa(item), ...doubtOnFailure(item), ...deferredByQa(item)]
+            : scenarioOutsideQa(item)),
+    ]);
+}
+
+// Only a wrap-up puts a decision to the person in a decision thread, and only a wrap-up carries one out.
+function decisionOutsideWrapUp(
+    { id, decision, decided: chosen }: RecordEntry,
+    stage: string | undefined,
+): string[] {
+    const attempt = `not a ${stage ?? "unknown"} attempt's`;
+    return [
+        ...(decision === undefined
+            ? []
+            : [
+                  `$.entries[${id}].decision: only a wrap-up's entry leaves its decision to the person, ${attempt}`,
+              ]),
+        ...(chosen === undefined
+            ? []
+            : [
+                  `$.entries[${id}].decided: only a wrap-up's entry carries out a person's decision, ${attempt}`,
+              ]),
+    ];
+}
+
+function passedOnByQa({ id, publication }: RecordEntry): string[] {
+    return publication.state === "passed-on"
+        ? [
+              `$.entries[${id}] passes its finding on to ${publication.stage}: a QA passes no finding on; fix it, block on it or defer it to a follow-up task`,
+          ]
+        : [];
+}
+
+function doubtOnFailure({ id, kind, scenario }: RecordEntry): string[] {
+    return kind === "doubt" && scenario?.verdict === "failed"
+        ? [
+              `$.entries[${id}] is a doubt about the failed scenario ${scenario.id}: a failed scenario is a finding, never a doubt; fix it, block on it, or record it pre-existing when it fails the same on the base`,
+          ]
+        : [];
+}
+
+// The verdicts of the scenario that let a QA defer a surviving finding. The record does not
+// know the stage's severity floor, so the rule holds for every deferred finding of a QA; a
+// pre-existing one fails the same on the base, whatever its severity, and a flaky scenario
+// already leaves qa with a follow-up task of its own.
+const DEFERRABLE_VERDICTS: readonly Verdict[] = ["passed", "flaky", "pre-existing"];
+const DEFERRABLE = `${DEFERRABLE_VERDICTS.slice(0, -1).join(", ")} or ${DEFERRABLE_VERDICTS.at(-1)}`;
+
+// Only a surviving finding is deferred: a refuted one is published as `none`.
+function deferredByQa({ id, publication, scenario }: RecordEntry): string[] {
+    if (publication.state !== "deferred") {
+        return [];
+    }
+    if (scenario === undefined) {
+        return [
+            `$.entries[${id}] is deferred and names no scenario: a QA defers a surviving finding only when the scenario that tried it ended ${DEFERRABLE}; name that scenario, or fix it or block on it`,
+        ];
+    }
+    return DEFERRABLE_VERDICTS.includes(scenario.verdict)
+        ? []
+        : [
+              `$.entries[${id}] is deferred, but its scenario ${scenario.id} ended ${scenario.verdict}: a QA defers a surviving finding only when its scenario ended ${DEFERRABLE}; fix it or block on it`,
+          ];
+}
+
+function scenarioOutsideQa({ id, scenario }: RecordEntry): string[] {
+    return scenario === undefined
+        ? []
+        : [
+              `$.entries[${id}].scenario: only a QA's or a wrap-up's entry names the scenario that tried it`,
+          ];
 }
 
 function record(
@@ -458,6 +734,7 @@ function record(
     if (marked !== undefined) {
         errors.push(...quietFaults(value));
     }
+    errors.push(...stageFaults(value));
     const read = marked === undefined ? value : { ...value, quiet: marked };
     return errors.length === 0 ? (read as FindingsRecord) : undefined;
 }

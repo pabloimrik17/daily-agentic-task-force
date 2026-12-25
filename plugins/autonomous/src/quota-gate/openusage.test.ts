@@ -167,6 +167,24 @@ describe("readOpenUsage", () => {
     });
 });
 
+describe("readOpenUsage for another provider", () => {
+    it("runs `openusage codex` and keeps `remaining`", async () => {
+        const document = limits({
+            "codex@acct-1": provider(
+                { weekly: { ...weekly(30), remaining: 70 } },
+                { displayName: "Codex", plan: "Business" },
+            ),
+        });
+        const exec = fakeExec(document);
+        const result = await readOpenUsage(exec, "codex");
+        expect(exec.calls).toEqual([["codex"]]);
+        expect(result.ok).toBe(true);
+        expect(
+            result.ok && result.limits.providers["codex@acct-1"]?.resources.weekly?.remaining,
+        ).toBe(70);
+    });
+});
+
 describe("readOpenUsage after a non-zero exit", () => {
     const execError = `openusage failed: ${nothingFetchedStderr.trim()}`;
 

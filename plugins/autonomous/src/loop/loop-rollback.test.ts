@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { tempState } from "../attempts/test-fixtures.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
-import { NOW, report, RUNNING, updateResult } from "./test-fixtures.ts";
+import { afterStart, NOW, report, RUNNING, updateResult } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
 afterAll(() => {
@@ -19,7 +19,7 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
 const notices = (dir: string) =>
-    readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean);
+    afterStart(readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean));
 
 // A loop on a ticking clock: each wait moves the clock by its length, and the loop is asked
 // to stop in the wait after `iterations` iterations. The checks answer in turn, the last
@@ -52,6 +52,7 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
         render: (done) => `outcome: ${done.outcome}`,
         intervalMs: () => 10 * MINUTE_MS,
         formatTime: (date) => date.toISOString(),
+        stdout: () => undefined,
         stderr: () => undefined,
         args: [],
         version: RUNNING,

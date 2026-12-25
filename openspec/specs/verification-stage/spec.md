@@ -7,17 +7,22 @@ The verification stage: a managed session whose agent, the orchestrator, checks 
 
 ### Requirement: The verification stage
 
-The system SHALL register a stage with the id `verify` and the emoji 🔍. Its agent arguments for the `claude` tool SHALL be `--model opus --effort high`, the same for every task.
+The system SHALL register a stage with the id `verify` and the emoji 🔍. Its Claude session SHALL be advised, with the shipped default pair `opus` and `high`, the same for every task.
 
 #### Scenario: Selected verify unit
 
 - **WHEN** a work unit whose stage is `verify` reaches `launch` and every precondition holds
-- **THEN** an attempt `<source>:<task>:verify:<n>` is launched, and its session is created with `--model opus --effort high`
+- **THEN** an attempt `<source>:<task>:verify:<n>` is launched, and its session is created with the pair of its advice
 
 #### Scenario: Supplied task
 
 - **WHEN** the run is invoked with `--apply --task linear:DOT-121 --stage verify`
 - **THEN** `verify` is accepted as a registered stage
+
+#### Scenario: Advice switched off
+
+- **WHEN** `advice.enabled` is false, the stage's default is the shipped one, and a `verify` attempt is launched
+- **THEN** its session is created with `--model opus --effort high`
 
 ### Requirement: Verification prerequisites
 
@@ -222,7 +227,7 @@ For `AFK` the prompt SHALL tell the agent never to ask the human anything, to de
 
 ### Requirement: The verification closing order
 
-The prompt SHALL tell the agent to end the stage in this order: confirm the checks pass and every commit is pushed; for `HITL`, review the outcome with the human; write `stage-summary.md` and run persist mode; run the transition, naming `verify` as the stage it leaves; write `logbook-entry.md`, with a section `### Verification`, and run log mode; write the result marker. A refused transition SHALL be handled as in the implementation stage.
+The prompt SHALL tell the agent to end the stage in this order: confirm the checks pass and every commit is pushed; for `HITL`, review the outcome with the human; write `stage-summary.md` and `recommendation.json`, a recommendation for `code-review`, and run persist mode; run the transition, naming `verify` as the stage it leaves; write `logbook-entry.md`, with a section `### Verification`, and run log mode; write the result marker. A refused transition SHALL be handled as in the implementation stage.
 
 #### Scenario: Commands named
 
@@ -248,6 +253,11 @@ The prompt SHALL tell the agent to end the stage in this order: confirm the chec
 
 - **WHEN** a verification prompt is written
 - **THEN** it tells the agent that the `### Verification` section lists the findings fixed, with their commits by subject, and those refuted, passed on, deferred and dismissed
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a verification prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `code-review`, before the persist command
 
 ### Requirement: The verification leaves the pull request a draft
 

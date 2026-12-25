@@ -150,6 +150,7 @@ export function context(
             title: undefined,
             log: undefined,
             publish: undefined,
+            qaComment: undefined,
             releaseWorkspace: false,
             force: false,
             json: false,
@@ -191,6 +192,7 @@ export function context(
                 throw new Error("unused");
             },
             naming: () => Promise.resolve({ ok: false, error: "unused" }),
+            advice: () => Promise.resolve({ ok: false, error: "unused" }),
             context: () => {
                 throw new Error("unused");
             },

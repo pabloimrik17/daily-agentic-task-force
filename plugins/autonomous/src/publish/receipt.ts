@@ -84,9 +84,12 @@ function parseReceipt(input: unknown): PublishReceipt {
     };
 }
 
-// Null when the directory holds no receipt: the attempt was never published.
-export async function readPublishReceipt(dir: string): Promise<Result<PublishReceipt | null>> {
-    const file = join(dir, PUBLISH_RECEIPT_FILE);
+// Reads a receipt of an attempt's directory; null when the file is absent.
+export async function readReceiptFile<T>(
+    file: string,
+    schema: string,
+    parse: (input: unknown) => T,
+): Promise<Result<T | null>> {
     let text: string;
     try {
         text = await readFile(file, "utf8");
@@ -96,14 +99,16 @@ export async function readPublishReceipt(dir: string): Promise<Result<PublishRec
             : { ok: false, error: `cannot read ${file}: ${messageOf(error)}` };
     }
     try {
-        return { ok: true, value: parseReceipt(JSON.parse(text)) };
+        return { ok: true, value: parse(JSON.parse(text)) };
     } catch (error) {
-        const why =
-            error instanceof ParseError
-                ? `does not match ${PUBLISH_RECEIPT_SCHEMA}`
-                : "is not valid JSON";
+        const why = error instanceof ParseError ? `does not match ${schema}` : "is not valid JSON";
         return { ok: false, error: `${file} ${why}: ${messageOf(error)}` };
     }
+}
+
+// Null when the directory holds no receipt: the attempt was never published.
+export function readPublishReceipt(dir: string): Promise<Result<PublishReceipt | null>> {
+    return readReceiptFile(join(dir, PUBLISH_RECEIPT_FILE), PUBLISH_RECEIPT_SCHEMA, parseReceipt);
 }
 
 export async function writePublishReceipt(

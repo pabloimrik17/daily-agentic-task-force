@@ -1,24 +1,29 @@
 // Publish mode (spec autonomous-run, "Publish mode"; spec finding-threads; design D6 and D9 to
-// D13): posts a code-review or external-review attempt's findings as finding threads, one post at
-// a time, reads them back, brings the walkthrough up to date and writes `published.json`. It posts
-// only COMMENT reviews, replies and resolutions, and in an external review's quiet round the
-// dismissal of a review bot's request for changes (design D12 of add-external-review-stage): it
-// never marks a pull request ready, approves or requests changes. A failed post stops the run, and
-// the next run continues from the markers.
+// D13): posts a code-review, qa, external-review or wrap-up attempt's findings as finding threads,
+// one post at a time, reads them back, brings the walkthrough up to date (a QA has none) and
+// writes `published.json`. It posts only COMMENT reviews, replies and resolutions, and in the
+// quiet round of an external review or a wrap-up the dismissal of a review bot's request for
+// changes (design D12 of add-external-review-stage): it never marks a
+// pull request ready, approves or requests changes. A failed post stops the run, and the next run
+// continues from the markers.
 
 import { acquireLockAt } from "../attempts/lock.ts";
 import type { AttemptId } from "../attempts/record.ts";
 import { publishLockPath } from "../attempts/state.ts";
 import type { Exec } from "../exec.ts";
+import { isAutonomyLabel } from "../label-contract/contract.ts";
+import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import type { ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { botOf, externalReviewReply } from "../review-bots/identify.ts";
+import { botOf, roundReply } from "../review-bots/identify.ts";
 import { guideAvailability } from "../review-team/availability.ts";
-import { continuingReply, firstComment, reviewBody, stateReply } from "./format.ts";
-import { threadMarker } from "./markers.ts";
+import { decidedFaults } from "./decided.ts";
+import { continuingReply, decisionReply, firstComment, reviewBody, stateReply } from "./format.ts";
+import { parseMarkers, threadMarker } from "./markers.ts";
 import { type Planned, planEntries, showsState, wantsResolved } from "./plan.ts";
 import { type PrepareDeps, prepare, type Prepared, findAttempt } from "./prepare.ts";
+import { scenarioLead, unaccountedForQa } from "./qa.ts";
 import { settleQuietRound } from "./quiet.ts";
 import { PUBLISH_RECEIPT_SCHEMA, readPublishReceipt, writePublishReceipt } from "./receipt.ts";
 import { blankPublish, type PublishReport, type ThreadPost } from "./report.ts";
@@ -36,6 +41,9 @@ export interface PublishDeps extends PrepareDeps {
         plannotator: PlannotatorAccess,
     ) => Promise<WalkthroughOutcome>;
     wait?: Wait;
+    // Read only for a wrap-up decision made in the session, which only an `HITL` task's human makes;
+    // without it, such a decision is refused.
+    trackers?: Trackers;
 }
 
 interface Publishing extends Prepared {
@@ -90,7 +98,7 @@ async function publishLocked(
 }
 
 async function publish(publishing: Publishing): Promise<string | null> {
-    const first = plan(publishing, publishing.threads);
+    const first = await firstPlan(publishing);
     if (!first.ok) {
         return first.error;
     }
@@ -108,7 +116,18 @@ async function publish(publishing: Publishing): Promise<string | null> {
         return answered;
     }
     const back = await readBack(publishing, threaded);
-    return back.ok ? conclude(publishing, threaded, back.value) : back.error;
+    if (!back.ok) {
+        return back.error;
+    }
+    publishing.report.decisions = decisionThreads(threaded);
+    return conclude(publishing, threaded, back.value);
+}
+
+// Every decision thread of the record, posted by this run or an earlier one.
+function decisionThreads(threaded: readonly Threaded[]): ThreadPost[] {
+    return threaded
+        .filter(({ entry }) => entry.decision !== undefined)
+        .map(({ entry, target }) => ({ finding: entry.id, url: urlOf(target.thread) }));
 }
 
 // A quiet round settles the threads its entries answered before the receipt is written.
@@ -117,11 +136,15 @@ async function conclude(
     threaded: readonly Threaded[],
     threads: readonly ReviewThread[],
 ): Promise<string | null> {
-    const { deps, findings, port, pullRequest, report } = publishing;
+    const { deps, findings, port, pullRequest, record, report } = publishing;
     if (findings.quiet === true) {
         const round = { port, number: pullRequest.number, report, wait: deps.wait };
         const settled = await settleQuietRound(
-            { ...round, bots: deps.config.review.external.bots },
+            {
+                ...round,
+                bots: deps.config.review.external.bots,
+                trustedOnly: record.stage === "wrap-up",
+            },
             threads,
         );
         if (settled !== null) {
@@ -131,14 +154,44 @@ async function conclude(
     return finish(publishing, threaded, threads);
 }
 
+// A QA's record that leaves a thread addressed to QA unaccounted for publishes nothing, nor does a
+// wrap-up's whose decisions or links the threads do not bear out.
+async function firstPlan(publishing: Publishing): Promise<Result<Planned[]>> {
+    const { deps, findings, threads } = publishing;
+    const faults = [
+        ...unaccountedForQa(findings.attempt, findings.entries, threads),
+        ...(await decidedFaults({
+            attempt: findings.attempt,
+            entries: findings.entries,
+            threads,
+            bots: deps.config.review.external.bots,
+            autonomy: () => autonomyOf(publishing),
+        })),
+    ];
+    return faults.length === 0
+        ? plan(publishing, threads)
+        : { ok: false, error: faults.join("; ") };
+}
+
+// Read from the tracker now, as log mode reads it: the attempt record names the task, not its
+// labels.
+async function autonomyOf({ deps, record }: Publishing): Promise<Result<string | null>> {
+    if (deps.trackers === undefined) {
+        return { ok: false, error: "publish mode was given no tracker to read it from" };
+    }
+    const read = await deps.trackers[record.task.source].readTask(record.task.id);
+    return read.ok ? { ok: true, value: read.value.labels.find(isAutonomyLabel) ?? null } : read;
+}
+
 function plan(publishing: Publishing, threads: readonly ReviewThread[]): Result<Planned[]> {
-    const { findings, files, change } = publishing;
+    const { deps, findings, files, changeDir } = publishing;
     return planEntries({
         attempt: findings.attempt,
         entries: findings.entries,
         threads,
         files,
-        change,
+        changeDir,
+        bots: deps.config.review.external.bots,
     });
 }
 
@@ -303,15 +356,12 @@ interface Settling {
 
 async function reply(publishing: Publishing, planned: Threaded): Promise<string | null> {
     const { findings, port, report } = publishing;
-    const { entry, published, target } = planned;
+    const { entry, target } = planned;
     const { thread, match } = target;
     if (!match && showsState(thread, findings.attempt, planned)) {
         return null;
     }
-    const body = match
-        ? continuingReply(findings.attempt, entry, published)
-        : stateReply(findings.attempt, entry, published, mentionOf(publishing, planned));
-    const posted = await port.reply(thread.id, body);
+    const posted = await port.reply(thread.id, replyBody(publishing, planned));
     if (!posted.ok) {
         return posted.error;
     }
@@ -321,6 +371,23 @@ async function reply(publishing: Publishing, planned: Threaded): Promise<string 
         report.matches.push(post);
     }
     return null;
+}
+
+// A decision is put to the person whatever the thread, with no lead: it mentions no review bot.
+function replyBody(publishing: Publishing, planned: Threaded): string {
+    const { attempt } = publishing.findings;
+    const { entry, published, target } = planned;
+    if (entry.decision !== undefined) {
+        return decisionReply(attempt, entry, published);
+    }
+    return target.match
+        ? continuingReply(attempt, entry, published)
+        : stateReply(
+              attempt,
+              entry,
+              published,
+              scenarioLead(entry, target.thread) ?? mentionOf(publishing, planned),
+          );
 }
 
 // Spec finding-threads, "A reply may mention its review bot": in the thread of a review bot that
@@ -334,11 +401,13 @@ function mentionOf({ deps, findings }: Publishing, { entry, target }: Threaded):
     return bot !== null && reported && first ? bot.mention : null;
 }
 
-// True when another external review attempt, so an earlier one, already replied in the thread.
+// True when another external review or wrap-up attempt, so an earlier one, already replied in the
+// thread: answered it, or put a decision to the person there.
 function answeredBefore(thread: ReviewThread, attempt: string): boolean {
     return thread.comments.some(({ body }) => {
-        const reply = externalReviewReply(body);
-        return reply !== null && reply.attempt !== attempt;
+        const reply = roundReply(body)?.attempt;
+        const asked = parseMarkers(body).find(({ kind }) => kind === "decision")?.attempt;
+        return [reply, asked].some((other) => other !== undefined && other !== attempt);
     });
 }
 
@@ -457,6 +526,9 @@ async function updateWalkthrough(
     notes: WalkthroughNote[],
 ): Promise<WalkthroughOutcome> {
     const { deps, dir, patch, files, pullRequest, record, report } = publishing;
+    if (record.stage === "qa") {
+        return { outcome: "none", reason: "a QA attempt publishes no walkthrough" };
+    }
     const last = await readPublishReceipt(dir);
     if (!last.ok) {
         report.notes.push(`${last.error}; the walkthrough is saved as if never saved before`);

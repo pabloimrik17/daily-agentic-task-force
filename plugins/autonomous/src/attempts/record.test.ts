@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { rmSync } from "node:fs";
+
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
     ATTEMPT_SCHEMA,
@@ -11,6 +13,8 @@ import {
     parseAttemptId,
     parseTaskRef,
 } from "./record.ts";
+import { attemptDir, readRecord, recordPath, writeRecord } from "./state.ts";
+import { tempState } from "./test-fixtures.ts";
 
 const RECORD: AttemptRecord = {
     schema: ATTEMPT_SCHEMA,
@@ -33,6 +37,8 @@ const RECORD: AttemptRecord = {
     cleanup: null,
     retained: null,
     agentArgs: null,
+    named: false,
+    advice: null,
 };
 
 it("identifies a record by its task, stage and number", () => {
@@ -127,4 +133,57 @@ it("holds the task while open, or completed with a cleanup still owed", () => {
         ["aborted", false, false],
         ["discarded", false, false],
     ]);
+});
+
+describe("a record naming ready-to-merge", () => {
+    const state = tempState();
+
+    afterEach(() => {
+        rmSync(state, { recursive: true, force: true });
+    });
+
+    it("Record naming ready-to-merge: matches the attempt schema and is read", async () => {
+        const merge: AttemptRecord = {
+            ...RECORD,
+            id: "linear:DOT-109:ready-to-merge:1",
+            stage: "ready-to-merge",
+        };
+        await writeRecord(state, merge);
+        expect(await readRecord(recordPath(attemptDir(state, merge.id)))).toEqual(merge);
+        expect(parseAttemptId(merge.id)).toEqual({
+            id: merge.id,
+            task: { source: "linear", id: "DOT-109" },
+            stage: "ready-to-merge",
+            attempt: 1,
+        });
+    });
+});
+
+describe("the record keeps the advice", () => {
+    const state = tempState();
+
+    afterEach(() => {
+        rmSync(state, { recursive: true, force: true });
+    });
+
+    it("Advised attempt: keeps the pair, advised, the reason, no error and the task counts", async () => {
+        const advised: AttemptRecord = {
+            ...RECORD,
+            id: "linear:DOT-121:implement:1",
+            task: { source: "linear", id: "DOT-121", title: "Advise the session" },
+            stage: "implement",
+            agentArgs: ["--model", "opus", "--effort", "xhigh"],
+            advice: {
+                model: "opus",
+                effort: "xhigh",
+                origin: "advised",
+                reason: "Twenty-four tasks across the plugin.",
+                error: null,
+                inputs: { tasks: { total: 24, unchecked: 10 }, diff: null, errors: [] },
+            },
+        };
+        await writeRecord(state, advised);
+
+        expect(await readRecord(recordPath(attemptDir(state, advised.id)))).toEqual(advised);
+    });
 });

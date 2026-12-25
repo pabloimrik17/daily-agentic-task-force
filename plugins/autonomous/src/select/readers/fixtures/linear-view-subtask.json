@@ -8,13 +8,11 @@
         "color": "#000000"
     },
     "project": null,
-    "labels": {
-        "nodes": [
-            {
-                "name": "personal"
-            }
-        ]
-    },
+    "labels": [
+        {
+            "name": "personal"
+        }
+    ],
     "parent": {
         "identifier": "DEMO-82",
         "title": "Synthetic parent",
@@ -23,7 +21,5 @@
             "color": "#000000"
         }
     },
-    "children": {
-        "nodes": []
-    }
+    "children": []
 }

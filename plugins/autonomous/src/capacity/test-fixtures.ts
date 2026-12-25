@@ -28,19 +28,31 @@ export function attempt(
 function reconciled(
     attempts: ReconciledAttempt[],
     cleanups: AttemptId[] = [],
+    leftOpen: AttemptId[] = [],
+    named: AttemptId[] = [],
 ): StepResult<ReconcileData> {
     return {
         step: "reconcile",
         tier: "code",
         outcome: "advance",
         reasons: [],
-        data: { attempts, retained: [], cleanups, needsHuman: [], errors: [] },
+        data: {
+            attempts,
+            retained: [],
+            cleanups,
+            needsHuman: [],
+            errors: [],
+            ...(leftOpen.length === 0 ? {} : { leftOpen }),
+            ...(named.length === 0 ? {} : { named }),
+        },
     };
 }
 
 interface Options {
     attempts?: ReconciledAttempt[];
     cleanups?: AttemptId[];
+    leftOpen?: AttemptId[];
+    named?: AttemptId[];
     args?: Partial<RunArgs>;
     config?: AutonomousConfig;
     defaulted?: string[];
@@ -59,6 +71,8 @@ export function capacityContext(options: Options = {}): RunContext {
             config: options.config ?? config(),
             defaulted: options.defaulted ?? [],
         },
-        results: [reconciled(options.attempts ?? [], options.cleanups)],
+        results: [
+            reconciled(options.attempts ?? [], options.cleanups, options.leftOpen, options.named),
+        ],
     };
 }

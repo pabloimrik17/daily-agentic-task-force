@@ -1,7 +1,8 @@
 // Everything publish mode reads before its first post (spec autonomous-run, "Publish
 // preconditions"; spec finding-threads, "An invalid record publishes nothing"; design D6, D9 and
-// Risks): the open code-review or external-review attempt, its whole record, the pull request with no pending review
-// of this account, the pushed branch, the final diff and the threads. Any failure posts nothing.
+// Risks): the open code-review, qa, external-review or wrap-up attempt, its whole record, the pull
+// request with no pending review of this account, the pushed branch, the final diff and the
+// threads. Any failure posts nothing.
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -17,7 +18,8 @@ import type {
     ReviewThread,
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { findBranchChange } from "../stages/openspec-change.ts";
+import { roundStage } from "../review-bots/identify.ts";
+import { findBranchChange, readBranchChange } from "../stages/openspec-change.ts";
 import { unpushedCommits } from "../transition/guards.ts";
 import { type DiffFile, parseDiff } from "./anchor.ts";
 import { digestOf, FINDINGS_FILE } from "./receipt.ts";
@@ -43,7 +45,7 @@ interface Attempt {
 interface FinalDiff {
     patch: string;
     files: DiffFile[];
-    change: string;
+    changeDir: string; // the branch's change, repository-relative
 }
 
 export interface Prepared extends Attempt, FinalDiff {
@@ -54,14 +56,21 @@ export interface Prepared extends Attempt, FinalDiff {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const PUBLISHED_STAGES: readonly string[] = ["code-review", "external-review"];
+const PUBLISHED_STAGES: readonly string[] = ["code-review", "qa", "external-review", "wrap-up"];
 
-// An external review's record names the reporters of its report: `ci` and the review bots
-// (design D7 of add-external-review-stage).
+// A round's record, of external review or wrap-up, names the reporters of its report: `ci` and the
+// review bots. A QA's report is its failed scenarios, reported by `qa`; so is a wrap-up's, whose replay of
+// QA scenarios makes a failed one a finding of the round.
 function recordOptions(record: AttemptRecord, config: AutonomousConfig): RecordOptions {
-    return record.stage === "external-review"
-        ? { reporters: ["ci", ...config.review.external.bots.map(({ id }) => id)] }
-        : {};
+    const bots = config.review.external.bots.map(({ id }) => id);
+    if (roundStage(record.stage) !== null) {
+        return { reporters: ["ci", ...(record.stage === "wrap-up" ? ["qa"] : []), ...bots] };
+    }
+    return record.stage === "qa" ? { reporters: ["qa"] } : {};
+}
+
+function stageList(stages: readonly string[]): string {
+    return `${stages.slice(0, -1).join(", ")} and ${stages.at(-1) ?? ""}`;
 }
 
 // Everything publish mode reads after `findAttempt`, the findings first: the caller holds the
@@ -82,7 +91,7 @@ export async function prepare(
     if (!open.ok) {
         return open;
     }
-    const diff = await finalDiff(port, record.workspace.path, deps.git);
+    const diff = await finalDiff(port, record, deps.git);
     if (!diff.ok) {
         return diff;
     }
@@ -116,7 +125,7 @@ export async function findAttempt(
     if (!PUBLISHED_STAGES.includes(record.stage)) {
         return {
             ok: false,
-            error: `attempt ${attempt} belongs to the ${record.stage} stage; publish mode publishes ${PUBLISHED_STAGES.join(" and ")} attempts only`,
+            error: `attempt ${attempt} belongs to the ${record.stage} stage; publish mode publishes ${stageList(PUBLISHED_STAGES)} attempts only`,
         };
     }
     return { ok: true, value: { record, dir } };
@@ -189,7 +198,7 @@ async function openPullRequest(
 
 // A thread can only be anchored to pushed lines. Fetched and pruned first, as the guards on
 // leaving a stage do; the reason names the unpushed commits.
-async function pushed(path: string, branch: string, git: Exec): Promise<string | null> {
+export async function pushed(path: string, branch: string, git: Exec): Promise<string | null> {
     const fetched = await git(["-C", path, "fetch", "--prune", "origin"]);
     if (!fetched.ok) {
         return `fetching origin in the workspace: ${fetched.error}`;
@@ -205,7 +214,12 @@ async function pushed(path: string, branch: string, git: Exec): Promise<string |
 
 // The diff of the pull request: from the merge base with its base branch, the repository's
 // default one, to HEAD, with the walkthrough's fixed prefixes.
-async function finalDiff(port: PullRequests, path: string, git: Exec): Promise<Result<FinalDiff>> {
+async function finalDiff(
+    port: PullRequests,
+    record: AttemptRecord,
+    git: Exec,
+): Promise<Result<FinalDiff>> {
+    const { path } = record.workspace;
     const base = await port.defaultBranch();
     if (!base.ok) {
         return base;
@@ -231,11 +245,40 @@ async function finalDiff(port: PullRequests, path: string, git: Exec): Promise<R
     if (!diff.ok) {
         return { ok: false, error: `computing the final diff: ${diff.error}` };
     }
-    const change = await findBranchChange(git, { directory: path, base: base.value, ref: "HEAD" });
-    return change.ok
+    const changeDir = await branchChangeDir(git, record, base.value);
+    return changeDir.ok
         ? {
               ok: true,
-              value: { patch: diff.stdout, files: parseDiff(diff.stdout), change: change.value },
+              value: {
+                  patch: diff.stdout,
+                  files: parseDiff(diff.stdout),
+                  changeDir: changeDir.value,
+              },
           }
-        : change;
+        : changeDir;
+}
+
+// Only wrap-up archives, so a wrap-up attempt reads the one change the branch adds, active or archived,
+// its unchecked tasks refusing nothing; every other stage needs one active change. The reader reads the
+// pushed branch, which `pushed` already compared with HEAD.
+async function branchChangeDir(
+    git: Exec,
+    record: AttemptRecord,
+    base: string,
+): Promise<Result<string>> {
+    const { path, branch } = record.workspace;
+    if (record.stage !== "wrap-up") {
+        const name = await findBranchChange(git, { directory: path, base, ref: "HEAD" });
+        return name.ok ? { ok: true, value: `openspec/changes/${name.value}` } : name;
+    }
+    const change = await readBranchChange(git, { directory: path, base, ref: branch });
+    if (!change.ok) {
+        return change;
+    }
+    return change.value === null
+        ? {
+              ok: false,
+              error: `${branch} adds no OpenSpec change under openspec/changes/ compared with origin/${base}`,
+          }
+        : { ok: true, value: change.value.dir };
 }

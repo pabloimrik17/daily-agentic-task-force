@@ -4,11 +4,15 @@
         "linear": {
             "enabled": true,
             "scope": "personal",
-            "aliases": { "grill-me": ["Grill Me"] }
+            "aliases": { "grill-me": ["Grill Me"] },
+            "states": {
+                "DOT": { "implement": "In Progress", "code-review": "In Review" }
+            }
         },
         "beads": {
             "enabled": true,
             "directory": "/path/to/beads/repo",
+            "states": { "implement": "in_progress", "grill-me": "open" },
             "aliases": {
                 "work": ["project:example"],
                 "personal": ["project:personal"],
@@ -34,6 +38,7 @@
     },
     "sessions": {
         "tool": "claude",
+        "manager": "rex",
         "profile": null,
         "binary": null
     },
@@ -46,7 +51,8 @@
     },
     "runner": {
         "grills": 1,
-        "parallel": 2,
+        "parallel": 3,
+        "merges": 2,
         "intervalMinutes": 10,
         "updateCheckMinutes": 60
     },
@@ -82,7 +88,8 @@
             "linePatterns": ["\\b(execFile|spawn)\\s*\\(", "\\beval\\s*\\("]
         },
         "external": {
-            "waitMinutes": 30,
+            "waitMinutes": 10,
+            "runMinutes": 30,
             "answerWaitMinutes": 10,
             "rounds": 3,
             "bots": [
@@ -106,5 +113,31 @@
                 }
             ]
         }
+    },
+    "merge": {
+        "method": "squash",
+        "askAgainIterations": 10
+    },
+    "obsolescence": {
+        "fullJudgementAfterDays": 30
+    },
+    "hosts": [{ "label": "studio" }],
+    "advice": {
+        "enabled": true,
+        "judge": { "model": "sonnet", "effort": "medium" },
+        "stages": {
+            "grill-me": { "model": "opus", "effort": "high", "pin": false },
+            "proposal": { "model": "opus", "effort": "high", "pin": false },
+            "implement": { "model": "opus", "effort": "high", "pin": false },
+            "verify": { "model": "opus", "effort": "high", "pin": false },
+            "code-review": { "model": "opus", "effort": "high", "pin": false },
+            "qa": { "model": "opus", "effort": "high", "pin": false },
+            "external-review": { "model": "opus", "effort": "high", "pin": false },
+            "wrap-up": { "model": "opus", "effort": "high", "pin": false },
+            "ready-to-merge": { "model": "sonnet", "effort": "low", "pin": false }
+        }
+    },
+    "teammates": {
+        "codex": { "mode": "auto", "minWeeklyRemainingPercent": 20 }
     }
 }

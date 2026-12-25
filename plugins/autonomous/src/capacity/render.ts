@@ -7,6 +7,7 @@ export function renderCapacity(result: StepResult<CapacityData | null>): string 
     if (result.data !== null) {
         lines.push(...renderKind("grill slots", result.data.grill));
         lines.push(...renderKind("work slots", result.data.work));
+        lines.push(...renderKind("merge slots", result.data.merge));
     }
     lines.push("  reasons:", ...result.reasons.map((r) => `    - ${r}`));
     return lines.join("\n");
@@ -14,7 +15,11 @@ export function renderCapacity(result: StepResult<CapacityData | null>): string 
 
 function renderKind(label: string, kind: KindCapacity): string[] {
     const head = `  ${label.padEnd(11)} ${kind.occupied}/${kind.limit}  limit from ${kind.source}`;
-    return [`${head}${state(kind)}`, ...kind.attempts.map((id) => `    ${id}`)];
+    return [
+        `${head}${state(kind)}`,
+        ...kind.attempts.map((id) => `    ${id}`),
+        ...kind.named.map((id) => `    ${id}  named, not counted`),
+    ];
 }
 
 function state({ occupied, limit, full }: KindCapacity): string {

@@ -8,7 +8,7 @@ import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { type AttemptId, type TaskKey, taskKey } from "../attempts/record.ts";
-import { logbookEntryPath, stageSummaryPath } from "../attempts/state.ts";
+import { logbookEntryPath, recommendationPath, stageSummaryPath } from "../attempts/state.ts";
 import { renderContext } from "../context/render.ts";
 import type { TaskContext } from "../context/types.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
@@ -16,11 +16,20 @@ import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { MAX_WORDS, REQUIRED_SECTIONS } from "../logbook/body.ts";
 import type { PullRequest } from "../pull-request/port.ts";
 import { stageAutonomy, type TransitionStage, transitionRow } from "../transition/table.ts";
-import { findBranchChange } from "./openspec-change.ts";
+import { findBranchChange, readBranchChange } from "./openspec-change.ts";
 import { findWorkflow, missingWorkflow } from "./openspec-workflows.ts";
 import { loadPluginSkill, type PluginSkillOptions } from "./plugin-skill.ts";
 import { renderPrompt } from "./prompt.ts";
+import {
+    closingTarget,
+    OTHERWISE_FAILED,
+    recommendationLines,
+    type Recommends,
+    SETTLE_REFUSAL,
+    writeRecommendation,
+} from "./recommendation-prompt.ts";
 import { HANDOFF_SKILL, loadSkills, SKILLS_PLUGIN } from "./skills.ts";
+import type { CatalogueRow, Teammates } from "./teammates.ts";
 import {
     notMet,
     type ReadResult,
@@ -39,7 +48,7 @@ export const CHANGE_KEY = "change"; // the name of the OpenSpec change the branc
 
 type OpenspecStage = Extract<
     TransitionStage,
-    "proposal" | "implement" | "verify" | "code-review" | "external-review"
+    "proposal" | "implement" | "verify" | "code-review" | "qa" | "external-review" | "wrap-up"
 >;
 
 type OpenspecWorkflow = Parameters<typeof findWorkflow>[1];
@@ -53,6 +62,7 @@ export interface Paths {
     attempt: AttemptId;
     task: TaskKey;
     summary: string;
+    recommendation: string;
     entry: string;
 }
 
@@ -80,6 +90,7 @@ export function promptPaths({ attempt, resultPath }: StagePromptInput): Paths {
         attempt: attempt.id,
         task: taskKey(attempt.task.source, attempt.task.id),
         summary: stageSummaryPath(dir),
+        recommendation: recommendationPath(dir),
         entry: logbookEntryPath(dir),
     };
 }
@@ -117,7 +128,14 @@ export function contextSection(
 }
 
 interface LogbookSection {
-    name: "Proposal" | "Implementation" | "Verification" | "Code review" | "External review";
+    name:
+        | "Proposal"
+        | "Implementation"
+        | "Verification"
+        | "Code review"
+        | "QA"
+        | "External review"
+        | "Wrap-up";
     holds: string;
 }
 
@@ -129,8 +147,9 @@ function logbookEntry(entry: string, own: LogbookSection): string {
 export interface Closing {
     done: string; // what starts the closing, e.g. "When the proposal is written"
     steps: readonly string[]; // the stage's own steps, ahead of the stage summary
+    recommends: Recommends;
     transition: string; // the step that runs the transition, written for the autonomy
-    onFailure: string; // what to do when persist mode exits non-zero
+    onFailure: string; // what to do when persist mode fails, a refused recommendation aside
     logbook: LogbookSection;
     marker?: string; // the last step, when the marker is not written as the frame shows it
 }
@@ -138,10 +157,10 @@ export interface Closing {
 // The order every OpenSpec stage closes in after its own steps: stage summary, transition,
 // logbook entry, result marker.
 export function closingSection(paths: Paths, closing: Closing): Section {
-    const { attempt, summary, entry } = paths;
+    const { attempt, summary, recommendation, entry } = paths;
     const steps = [
         ...closing.steps,
-        `Write the stage summary to \`${summary}\` (see the stage summary section) only now, once every step above is done: never before, not even while you wait for the human. Then run \`/autonomous:run --apply --persist ${attempt}\`. It posts the stage summary as a comment on the task. If it exits non-zero, do not run the transition: ${closing.onFailure}.`,
+        `Write the stage summary to \`${summary}\` (see the stage summary section) only now, once every step above is done: never before, not even while you wait for the human. ${writeRecommendation(recommendation, closingTarget(closing.recommends))} Then run \`/autonomous:run --apply --persist ${attempt}\`. It posts the stage summary as a comment on the task. ${SETTLE_REFUSAL} ${OTHERWISE_FAILED}, do not run the transition: ${closing.onFailure}.`,
         closing.transition,
         `Write the logbook entry's body to \`${entry}\` (described below), then run \`/autonomous:run --apply --log ${attempt}\`. It publishes the entry as a comment on the pull request. If log mode rejects the body, correct \`${entry}\` as it reports and run it again.`,
         closing.marker ?? "Only once the entry is published, write the result marker.",
@@ -158,21 +177,33 @@ export function closingSection(paths: Paths, closing: Closing): Section {
     };
 }
 
-// `names` says what the stage summary must name, for the human and the next stage.
+type OpenspecRecommends = Recommends & { stage: OpenspecStage };
+
+interface Summary {
+    paths: Paths;
+    names: string; // what the stage summary must name, for the human and the next stage
+    recommends: OpenspecRecommends;
+    blocked: boolean; // whether the prompt has the blocked section
+}
+
 export function summarySection(
     context: StageContext,
-    stage: OpenspecStage,
-    summary: string,
-    names: string,
+    { paths, names, recommends, blocked }: Summary,
 ): Section {
     return {
         title: "Stage summary",
         lines: [
-            contextValue(context, stage, HANDOFF_SKILL).trim(),
+            contextValue(context, recommends.stage, HANDOFF_SKILL).trim(),
             "",
-            `Override: write this handoff document at the closing step that names it, to \`${summary}\`, not to the temporary directory.`,
+            `Override: write this handoff document at the closing step that names it, to \`${paths.summary}\`, not to the temporary directory.`,
             "",
             `The stage summary is posted on the task, where the human and the next stage read it. ${names}`,
+            "",
+            ...recommendationLines(
+                paths.recommendation,
+                recommends,
+                blocked ? BLOCKED_TITLE : null,
+            ),
         ],
     };
 }
@@ -185,11 +216,12 @@ export interface Blocked {
     pullRequest: "always" | "maybe"; // whether the branch has a pull request by then
 }
 
-export function blockedSection({ attempt, summary, entry }: Paths, blocked: Blocked): Section {
+export function blockedSection(paths: Paths, blocked: Blocked): Section {
+    const { attempt, summary, recommendation, entry } = paths;
     const entryStep = `a logbook entry to \`${entry}\` that says the attempt is blocked and why, then run \`/autonomous:run --apply --log ${attempt}\`.`;
     const steps = [
         ...blocked.steps,
-        `Write the stage summary to \`${summary}\`: what blocks ${blocked.blocks}, what you found, and what a human must decide. Then run \`/autonomous:run --apply --persist ${attempt}\`, which posts it on the task.`,
+        `Write the stage summary to \`${summary}\`: what blocks ${blocked.blocks}, what you found, and what a human must decide. ${writeRecommendation(recommendation, `a new attempt of \`${blocked.stage}\``)} But when a report of persist mode already says \`comment: posted\` or \`comment: already posted\`, leave that file as it is, or absent. Then run \`/autonomous:run --apply --persist ${attempt}\`, also when it already failed before this section; it posts both on the task, unless the comment is already posted. ${SETTLE_REFUSAL} ${OTHERWISE_FAILED}, do not run it again and do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.`,
         blocked.pullRequest === "always"
             ? `Write ${entryStep}`
             : `Only when this workspace's branch has a pull request, write ${entryStep}`,
@@ -212,17 +244,66 @@ export function publicRepository(written: string): string {
 export interface Orchestration {
     each: string; // e.g. "a block of the change"
     ends: string; // e.g. "the implementation ends"
+    teammates?: Teammates;
 }
 
-export function orchestrationSection({ each, ends }: Orchestration): Section {
+function cellText(value: string): string {
+    return value.replaceAll(/\r\n|[\n\r\v\f\u2028\u2029]/gu, " ").replaceAll("|", "\\|");
+}
+
+// A Markdown reader drops one space at each end of a code span that has both, unless it is all spaces.
+function codeCell(value: string): string {
+    const text = cellText(value);
+    const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
+    const fence = "`".repeat(longest + 1);
+    const pad = /^`|`$|^ +[^ ].* $/u.test(text) ? " " : "";
+    return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+function catalogueTable({ codex, catalogue }: Teammates): string[] {
+    const rows = (harness: string, models: CatalogueRow[]): string[] =>
+        models.map(
+            ({ model, efforts }) =>
+                `| ${harness} | ${codeCell(model)} | ${efforts.map(cellText).join(", ")} |`,
+        );
+    return [
+        "| Harness | Model | Efforts |",
+        "| --- | --- | --- |",
+        ...rows("Claude", catalogue.claude),
+        ...(codex.offered ? rows("Codex", catalogue.codex) : []),
+    ];
+}
+
+const CODEX_TEAMMATE_LINES = [
+    "- Run a Codex teammate with `codex exec`, giving it its model, its reasoning effort and a `workspace-write` sandbox. Check the exact flags against `codex exec --help`.",
+    "- A Codex teammate writes its report to a file its brief names. Read it when the process exits: the exit code and stderr tell you whether it failed.",
+    "- A Codex teammate has no network and is limited to the workspace, so work that needs network stays with you.",
+    "- A Codex teammate never commits.",
+    "- If a Codex teammate fails on quota or a rate limit, stop using Codex for the rest of the session and give that block to a Claude teammate.",
+];
+
+export function orchestrationSection({ each, ends, teammates }: Orchestration): Section {
+    const codex = teammates?.codex.offered === true;
+    const kinds = codex
+        ? "A teammate is either a Claude agent you start from this session or a headless Codex process."
+        : "Every teammate is a Claude agent you start from this session.";
     return {
         title: "Orchestration",
         lines: [
-            "You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. Every teammate is a Claude agent you start from this session.",
+            `You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. ${kinds}`,
             "",
             `- Delegate the work to as many teammates as you see fit, each on ${each}.`,
             "- Give each teammate the model and the effort level its block needs. You may set any model and any effort level for a teammate, from the cheapest up, not only levels near your own. No block should cost more than it needs: choose the cheapest that does it well.",
             `- Keep your own context under about 30% until ${ends}: leave the reading, the writing and the checking to teammates, and keep for yourself the plan, the review of their work and the commits.`,
+            ...(codex ? CODEX_TEAMMATE_LINES : []),
+            ...(teammates === undefined
+                ? []
+                : [
+                      "",
+                      "A teammate accepts these models and efforts:",
+                      "",
+                      ...catalogueTable(teammates),
+                  ]),
         ],
     };
 }
@@ -262,7 +343,7 @@ export function afkTransition({ task, attempt, entry }: Paths, { left, reached }
 
 // `approves` is what the human approves, e.g. "the implementation".
 export function hitlTransition({ task }: Paths, { left, reached }: Move, approves: string): string {
-    return `Run \`/autonomous:run --apply --transition ${task} --from ${left}\`. It asks the human whether to approve ${approves} and move the task to \`${reached}\`, and applies the answer. If it exits non-zero, the transition was refused (for example a task of the change is unchecked or a commit is unpushed) and it asked no question: tell the human what it reported and stop as for "Later". When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open, so the human can come back to it.`;
+    return `Run \`/autonomous:run --apply --transition ${task} --from ${left}\`. It asks the human whether to approve ${approves} and move the task to \`${reached}\`, and applies the answer. If it exits non-zero, the transition was refused (for example an uncommitted change is left or a commit is unpushed) and it asked no question: tell the human what it reported and stop as for "Later". When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open, so the human can come back to it.`;
 }
 
 export const REVIEW_TITLE = "The adversarial review";
@@ -278,8 +359,10 @@ export const PROPOSED_FOLLOW_UPS =
 
 export const NO_FOLLOW_UPS = "Create none: no human vets them.";
 
-export const CONFIRMED_FOLLOW_UPS =
-    "Show the human the proposed follow-up tasks, and create only those they confirm, in the task's own tracker, labelled at creation by following the autonomous plugin's `labelling-new-tasks` skill. Relate each one to the task, never as its subtask: on Linear, `linear issue relation add <new> related <task>`; on Beads, `bd dep add <new> <task> --type related`; on GitHub, which has no such relation, a link to the task in the new issue's body. A follow-up task the human does not confirm stays proposed.";
+export const FOLLOW_UP_PLACEMENT =
+    "in the task's own tracker, labelled at creation by following the autonomous plugin's `labelling-new-tasks` skill. Relate each one to the task, never as its subtask: on Linear, `linear issue relation add <new> related <task>`; on Beads, `bd dep add <new> <task> --type related`; on GitHub, which has no such relation, a link to the task in the new issue's body.";
+
+export const CONFIRMED_FOLLOW_UPS = `Show the human the proposed follow-up tasks, and create only those they confirm, ${FOLLOW_UP_PLACEMENT} A follow-up task the human does not confirm stays proposed.`;
 
 export const UNCLAIMED: Record<AutonomyLabel, string> = {
     AFK: `Uncommitted changes that no finding claims by the end of the round block the attempt: follow the section "${BLOCKED_TITLE}", and name them in the stage summary.`,
@@ -547,18 +630,45 @@ const openPullRequest =
 // Design D3 of the implementation stage: the change the workspace branch adds, compared with the
 // repository's default branch. It runs in the repository, where the branch the proposal stage
 // pushed is a local ref.
-export const changeCheck: Check = async ({ repository, branch, readers }) => {
-    const base = await readers.pullRequests.defaultBranch();
-    if (!base.ok) {
-        return unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
-    }
-    const change = await findBranchChange(readers.git, {
-        directory: repository,
-        base: base.value,
-        ref: branch,
+export const changeCheck: Check = ({ repository, branch, readers }) =>
+    withDefaultBranch(repository, readers, async (base) => {
+        const change = await findBranchChange(readers.git, {
+            directory: repository,
+            base,
+            ref: branch,
+        });
+        return change.ok ? { ok: true, value: { [CHANGE_KEY]: change.value } } : change;
     });
-    return change.ok ? { ok: true, value: { [CHANGE_KEY]: change.value } } : change;
-};
+
+// Only wrap-up archives, so it reads its change as ready to merge's prerequisites do: the one
+// change the branch adds, active or archived, whose unchecked tasks do not refuse the stage.
+export const wrapUpChangeCheck: Check = ({ repository, branch, readers }) =>
+    withDefaultBranch(repository, readers, async (base) => {
+        const change = await readBranchChange(readers.git, {
+            directory: repository,
+            base,
+            ref: branch,
+        });
+        if (!change.ok) {
+            return change;
+        }
+        return change.value === null
+            ? failed(
+                  `${branch} adds no OpenSpec change under openspec/changes/ compared with origin/${base}`,
+              )
+            : { ok: true, value: { [CHANGE_KEY]: change.value.name } };
+    });
+
+async function withDefaultBranch(
+    repository: string,
+    readers: StageEnv["readers"],
+    then: (base: string) => Promise<ReadResult<StageContext>>,
+): Promise<ReadResult<StageContext>> {
+    const base = await readers.pullRequests.defaultBranch();
+    return base.ok
+        ? then(base.value)
+        : unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
+}
 
 // A skill this plugin ships, read from the plugin this run belongs to, never from an installed
 // copy (design D3), under the context key `key`.

@@ -14,7 +14,15 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Answer } from "./args.ts";
-import { fakeSessions, fakeWorkspace, record, tempState } from "./attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    LOCK_POLL_MS,
+    lockClock,
+    record,
+    resolverOf,
+    tempState,
+} from "./attempts/test-fixtures.ts";
 import {
     attemptDir,
     logbookEntryPath,
@@ -26,23 +34,32 @@ import {
 import { capacityStep } from "./capacity/step.ts";
 import { type AutonomousConfig, CONFIG_SCHEMA, EXAMPLE_PATH } from "./config.ts";
 import type { ContextReader } from "./context/types.ts";
-import { COLOURS, LABELS } from "./label-contract/contract.ts";
+import { COLOURS, LABELS, STAGE_ORDER } from "./label-contract/contract.ts";
 import { grillMeStage } from "./stages/grill-me/stage.ts";
 import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
+import type {
+    BeadsSyncFactory,
+    PullResult,
+    PushResult,
+} from "./label-triage/trackers/beads-sync.ts";
 import {
     config,
     fakeJudgement,
     inertDocumentMethods,
+    inertStateMethods,
     task,
     trackers,
 } from "./label-triage/test-fixtures.ts";
+import { fakeBeadsSync } from "./label-triage/sync-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
+    TrackerState,
     TrackerTask,
     Trackers,
 } from "./label-triage/trackers/tracker.ts";
+import { mappingId, stateDigest } from "./state-mapping/scope.ts";
 import {
     type AttemptOptions,
     type DocumentScript,
@@ -51,9 +68,19 @@ import {
     trackersWith,
 } from "./persist/test-fixtures.ts";
 import type { Exec, ExecResult } from "./exec.ts";
+import type { TeammatesIo } from "./stages/stage.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
-import { CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
+import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
+import {
+    fakeQaPort,
+    PR_URL as QA_PR_URL,
+    pushedGit,
+    THREE,
+    THREE_FILES,
+    writeQaFiles,
+} from "./qa-comment/test-fixtures.ts";
+import { carried, CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
 import { openUsageSource } from "./quota-gate/openusage.ts";
 import {
     ANA,
@@ -72,6 +99,7 @@ import type {
     AnswerRecord,
     AnswerStatus,
     HandoffQuestion,
+    RunContext,
     Step,
     StepOutcome,
     StepResult,
@@ -141,6 +169,13 @@ function heldLock(): { dir: string; error: string } {
     return { dir, error };
 }
 
+const MINUTE_MS = 60_000;
+
+const ticking = (onPoll?: (elapsedMs: number) => void) => lockClock(NOW, onPoll);
+
+const holderOf = (dir: string) =>
+    (JSON.parse(readFileSync(join(dir, "run.lock"), "utf8")) as { holder?: string }).holder;
+
 // The copy every run checks unless the override names its own: an installed 2.7.0 that the
 // marketplace still offers, so a start check finds it current and the text report shows no line.
 const CACHE = state();
@@ -187,6 +222,7 @@ function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> =
             throw new Error("unused");
         },
         naming: () => Promise.resolve({ ok: false, error: "unused" }),
+        advice: () => Promise.resolve({ ok: false, error: "unused" }),
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
@@ -414,6 +450,7 @@ describe("main --bootstrap-labels", () => {
             addLabel: unused,
             removeLabel: unused,
             ...inertDocumentMethods,
+            ...inertStateMethods,
             listLabels: () =>
                 Promise.resolve(
                     typeof labels === "string"
@@ -462,7 +499,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me",
+                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
             ].join("\n"),
         ]);
     });
@@ -488,6 +525,19 @@ describe("main --bootstrap-labels", () => {
         expect(out[0]).toContain("outcome: not-evaluable");
     });
 
+    it("States unreadable: exits 3 naming the command", async () => {
+        const error = "linear api teams --variable key=MON: Linear CLI is not authenticated";
+        const tracker: Tracker = {
+            ...linear(everyLabel()),
+            listStateScopes: () => Promise.resolve({ ok: true, value: ["MON"] }),
+            readStates: () => Promise.resolve({ ok: false, error }),
+        };
+        const { d, out, calls } = bootstrapDeps(tracker);
+        expect(await main(["--bootstrap-labels"], d)).toBe(3);
+        expect(calls.steps).toBe(0);
+        expect(out[0]).toContain(`  linear    not evaluable — ${error}`);
+    });
+
     it("exits 3 and reports the label as failed when a label cannot be created", async () => {
         const missing = everyLabel().filter((label) => label.name !== "proposal");
         const error = "linear label create -n proposal -c #bb87fc: linear failed: rate limited";
@@ -497,7 +547,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; failed proposal (${error})`,
+                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed proposal (${error})`,
             ].join("\n"),
         ]);
     });
@@ -510,7 +560,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me",
+                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
             ].join("\n"),
         ]);
     });
@@ -539,7 +589,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; failed AFK (${error})`,
+                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed AFK (${error})`,
             ].join("\n"),
         ]);
     });
@@ -783,6 +833,7 @@ describe("main with the real steps", () => {
             addLabel: unused,
             removeLabel: unused,
             ...inertDocumentMethods,
+            ...inertStateMethods,
             listLabels: unused,
             createLabel: unused,
             recolourLabel: unused,
@@ -817,7 +868,6 @@ describe("main with the real steps", () => {
                 source: "linear",
                 id: "DOT-120",
                 explanation: "It unblocks two tasks.",
-                exception: null,
             },
         }));
         return {
@@ -873,10 +923,10 @@ describe("main with the real steps", () => {
             ["reconcile", "advance"],
             ["capacity", "advance"],
             ["quota-gate", "advance"],
-            ["label-triage", "advance"],
             ["select", "not-evaluable"],
+            ["label-triage", "advance"],
         ]);
-        const select = report.steps[4]!;
+        const select = report.steps.find((s) => s.step === "select")!;
         expect(select.tier).toBe("llm");
         expect(select.reasons).toEqual([expect.stringContaining(REGISTRY_REASON())]);
         expect(select.data.selected).toBeNull();
@@ -901,7 +951,7 @@ describe("main with the real steps", () => {
         expect(calls.filter((call) => call.includes("detail:B-7"))).toEqual(["beads:detail:B-7"]);
     });
 
-    it("runs reconcile, capacity, quota-gate, label-triage, select and launch, in that order", async () => {
+    it("runs reconcile, capacity, quota-gate, select, launch and label-triage, in that order", async () => {
         holdInSelectOnly();
         const { d, out } = deps(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
@@ -915,9 +965,9 @@ describe("main with the real steps", () => {
             "reconcile",
             "capacity",
             "quota-gate",
-            "label-triage",
             "select",
             "launch",
+            "label-triage",
         ]);
     });
 
@@ -938,25 +988,308 @@ describe("main with the real steps", () => {
         ]);
     });
 
-    it("does not run the select step when label-triage is not evaluable because bd cannot be executed", async () => {
-        const calls: string[] = [];
-        const { d, out } = deps(undefined, {
-            env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
+    interface TriagedReport {
+        outcome: string;
+        steps: { step: string; outcome: string; reasons: string[]; data: unknown }[];
+        handoff?: { questions: HandoffQuestion[] };
+    }
+
+    const outcomes = (report: TriagedReport) => report.steps.map((s) => [s.step, s.outcome]);
+
+    // What a single run that launches says on stderr before its triage.
+    const TOLD = "▶ launched 🔥 grill-me linear:DOT-120 · label-triage follows";
+
+    // The real steps over one Beads task that lacks its autonomy, for the triage to judge; the
+    // reads and writes of the triage, the judgement and the sessions share `calls`.
+    async function triaged(
+        argv: string[],
+        calls: string[],
+        overrides: Partial<MainDeps> = {},
+        listing: TrackerTask[] | string = [task("beads", "T-1", ["personal"])],
+    ) {
+        const stateDir = state();
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
             ...capacity(),
-            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+            trackers: () =>
+                trackers(calls, {
+                    beads: listing,
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: (request) => {
+                calls.push("judgement");
+                return Promise.resolve({
+                    ok: true,
+                    answers: request.tasks.map(({ id }) => ({
+                        id,
+                        autonomy: { labels: ["HITL"], confidence: 0.8, reason: "needs a decision" },
+                    })),
+                });
+            },
             ...selecting(calls),
+            ...overrides,
         });
-        expect(await main(["--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as {
-            steps: { step: string; outcome: string }[];
+        const exit = await main([...argv, "--json"], d);
+        expect(err).toEqual(calls.some((call) => call.startsWith("start ")) ? [TOLD] : []);
+        return { exit, report: JSON.parse(out[0] as string) as TriagedReport, stateDir };
+    }
+
+    // What `launch` needs to start a session of the task `selecting` chooses.
+    function launching(calls: string[]): Partial<MainDeps> {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("the prompt");
+        const sessions = fakeSessions({
+            calls,
+            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: () =>
+                Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" } }),
+            start: () => Promise.resolve({ ok: true, value: undefined }),
+        });
+        const prepared = { path: join(dir, "WebstormProjects", "dotfiles"), created: true };
+        return {
+            sessions: () => resolverOf(sessions),
+            workspace: () =>
+                fakeWorkspace({ prepare: () => Promise.resolve({ ok: true, value: prepared }) }),
         };
-        expect(report.steps.map((s) => [s.step, s.outcome])).toEqual([
+    }
+
+    const LAUNCHED = ["reconcile", "capacity", "quota-gate", "select", "launch"].map((id) => [
+        id,
+        "advance",
+    ]);
+    const STARTED = { attempt: { state: "started" }, task: { id: "DOT-120" } };
+
+    it("Launch before the triage: starts the session before label-triage lists or judges a task", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, launching(calls));
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(exit).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect(calls.indexOf("judgement")).toBeGreaterThan(started);
+    });
+
+    it("Questions after the launch: --apply hands off the triage's question with the launch in the report", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, launching(calls));
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff?.questions.map((q) => q.id)).toEqual([
+            "label-triage:beads:T-1:autonomy",
+        ]);
+    });
+
+    it("Beads pull after the launch: pulls once, after the session starts", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () => fakeBeadsSync(calls),
+        });
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads-sync:pull")).toBeGreaterThan(started);
+    });
+
+    it("Beads pull that fails after the launch: keeps the launch and says why no question is asked", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () =>
+                fakeBeadsSync(calls, { pull: { ok: false, kind: "pull", error: "exit 1" } }),
+        });
+        expect(exit).toBe(0);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff).toBeUndefined();
+        expect(report.steps.at(-1)?.reasons).toContain(
+            "beads questions skipped: the pull failed: exit 1",
+        );
+    });
+
+    it("Triage not evaluable after a launch: exits 3 with the launch in the report and its attempt kept", async () => {
+        const calls: string[] = [];
+        const failure = "bd list --json: bd CLI not found on PATH";
+        const { exit, report, stateDir } = await triaged(
+            ["--apply"],
+            calls,
+            launching(calls),
+            failure,
+        );
+        expect(exit).toBe(3);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "not-evaluable"]]);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+        expect(calls.filter((call) => call.startsWith("remove "))).toEqual([]);
+    });
+
+    it("Triage that throws after a launch: exits 1 with the error and keeps the started attempt", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const { d, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
+            ...capacity(),
+            trackers: () =>
+                trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: () => Promise.reject(new Error("boom")),
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply", "--json"], d)).toBe(1);
+        expect(err).toEqual([TOLD, "autonomous run failed: boom"]);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+    });
+
+    it("Launch before the triage: has told which task it launched by the time label-triage starts", async () => {
+        const calls: string[] = [];
+        let toldBeforeTriage: string | undefined;
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state(), HOME: dir },
+            ...capacity(),
+            trackers: () => {
+                const listed = trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                });
+                const listTasks = () => {
+                    toldBeforeTriage ??= [...out, ...err].join("\n");
+                    return listed.beads.listTasks();
+                };
+                return { ...listed, beads: { ...listed.beads, listTasks } };
+            },
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply"], d)).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect([...out, ...err].join("\n")).toContain("DOT-120");
+        // A run cut during the triage prints nothing more.
+        expect(toldBeforeTriage).toContain("DOT-120");
+    });
+
+    it.each([
+        ["advances", undefined, "advance"],
+        ["is not evaluable", "bd list --json: bd CLI not found on PATH", "not-evaluable"],
+    ])(
+        "Nothing to launch: a select that waits keeps its outcome when the triage after it %s",
+        async (_, listing, triageOutcome) => {
+            const calls: string[] = [];
+            const { exit, report } = await triaged(
+                [],
+                calls,
+                { work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])] },
+                listing,
+            );
+            expect(exit).toBe(2);
+            expect(report.outcome).toBe("wait");
+            expect(outcomes(report).slice(3)).toEqual([
+                ["select", "wait"],
+                ["label-triage", triageOutcome],
+            ]);
+            expect(calls).toContain("beads:listTasks");
+        },
+    );
+
+    it("Selection not evaluable: the triage judges and the run stays not evaluable", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged([], calls);
+        expect(exit).toBe(3);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(outcomes(report).slice(3)).toEqual([
+            ["select", "not-evaluable"],
+            ["label-triage", "advance"],
+        ]);
+        expect(calls).toContain("judgement");
+    });
+
+    it("Mark removed in this run: select excludes it, label-triage removes it, the next run does not", async () => {
+        let labels = ["work", "HITL", "proposal", "triage-me"];
+        const run = () => {
+            const marked = workTask("beads", "B-9", [...labels, "monolab"]);
+            return triaged(["--apply"], [], { work: () => [fakeReader("beads", [marked], [])] }, [
+                task("beads", "B-9", [...labels, "monolab"]),
+            ]);
+        };
+        const excludedOf = (report: TriagedReport) =>
+            (report.steps.find((s) => s.step === "select")!.data as SelectData).excluded.map(
+                ({ id, reason }) => [id, reason],
+            );
+
+        const first = (await run()).report;
+        expect(excludedOf(first)).toContainEqual(["B-9", "triage-me"]);
+        expect(first.steps.find((s) => s.step === "label-triage")?.data).toMatchObject({
+            unmarked: [{ taskId: "B-9", status: "applied" }],
+        });
+
+        labels = labels.filter((label) => label !== "triage-me");
+        // Past the triage-me check, it stops at a later one: its repository has no openspec directory.
+        expect(excludedOf((await run()).report)).toEqual([["B-9", "repository-prerequisites"]]);
+    });
+
+    it("Launch does not advance: the triage judges and the run still waits", async () => {
+        holdInSelectOnly();
+        const calls: string[] = [];
+        const { exit, report } = await triaged([], calls);
+        expect(exit).toBe(2);
+        expect(report.outcome).toBe("wait");
+        expect(outcomes(report).slice(3)).toEqual([
+            ["select", "advance"],
+            ["launch", "wait"],
+            ["label-triage", "advance"],
+        ]);
+        expect(calls).toContain("judgement");
+    });
+
+    it("Gate does not advance: no triage runs", async () => {
+        const calls: string[] = [];
+        const spent = limits({ claude: provider({ session: session(100), weekly: weekly(30) }) });
+        const { exit, report } = await triaged([], calls, capacity(fakeExec(spent)));
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
             ["reconcile", "advance"],
             ["capacity", "advance"],
-            ["quota-gate", "advance"],
-            ["label-triage", "not-evaluable"],
+            ["quota-gate", "wait"],
         ]);
-        expect(calls).toEqual(["beads:listTasks"]);
+        expect(calls).toEqual([]);
+    });
+
+    it("Full slots: no triage runs after a capacity that waits", async () => {
+        const calls: string[] = [];
+        const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+        const full = join(dir, "full-slots.json");
+        const runner = { ...example.runner, grills: 0, parallel: 0, merges: 0 };
+        writeFileSync(full, JSON.stringify({ ...example, runner }));
+        // Only a loop's iteration is held back by full slots.
+        const { exit, report } = await triaged(["--loop"], calls, {
+            env: { AUTONOMOUS_CONFIG: full, AUTONOMOUS_STATE: state(), HOME: dir },
+        });
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
+            ["reconcile", "advance"],
+            ["capacity", "wait"],
+        ]);
+        expect(calls).toEqual([]);
+    });
+
+    it("Supplied task: runs no triage", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--task", "beads:B-7"], calls);
+        expect(report.steps.map((s) => s.step)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "launch",
+        ]);
+        expect(calls).not.toContain("beads:listTasks");
+        expect(calls).not.toContain("judgement");
     });
 
     it("writes nothing and carries no question from the select step with --apply", async () => {
@@ -990,8 +1323,7 @@ describe("main with the real steps", () => {
         const report = JSON.parse(out[0] as string) as {
             steps: { step: string; tier: string; outcome: string; data: unknown }[];
         };
-        const select = report.steps[4];
-        expect(select?.step).toBe("select");
+        const select = report.steps.find((s) => s.step === "select");
         expect(select?.tier).toBe("llm");
         expect(select?.data).toEqual({
             machineScope: "personal",
@@ -1003,7 +1335,6 @@ describe("main with the real steps", () => {
                 autonomy: "HITL",
                 scope: "personal",
                 explanation: "It unblocks two tasks.",
-                exception: null,
             },
             candidates: [
                 {
@@ -1023,10 +1354,10 @@ describe("main with the real steps", () => {
             ],
             setAside: [],
             excluded: [],
-            notEvaluated: ["github: dependencies"],
             comparison: { model: "sonnet", effort: "high" },
             unreadable: null,
             readyToClose: [],
+            noLoop: [],
         } satisfies SelectData);
     });
 
@@ -1043,6 +1374,252 @@ describe("main with the real steps", () => {
         expect(out).toHaveLength(1);
         expect(JSON.parse(out[0] as string)).toMatchObject({ schema: "autonomous.run.v2" });
         expect(out[0]).not.toMatch(/"entry"/);
+    });
+
+    // Spec stage-sessions, "Time limit of a run started by hand that waited".
+    describe("a run by hand that waited for the run lock", () => {
+        // The lock that another run frees after `freedMs`, and the clock that the wait moves.
+        function freedAt(freedMs: number) {
+            const { dir: held } = heldLock();
+            const time = ticking((elapsed) => {
+                if (elapsed === freedMs) {
+                    rmSync(join(held, "run.lock"));
+                }
+            });
+            const env = {
+                AUTONOMOUS_CONFIG: configPath,
+                AUTONOMOUS_STATE: held,
+                HOME: dir,
+            };
+            return { env, time };
+        }
+
+        const stepOf = (out: string[], id: string) =>
+            (JSON.parse(out[0] as string) as { steps: StepResult[] }).steps.find(
+                ({ step }) => step === id,
+            );
+
+        it("gives a comparison that starts at minute 6 the 3 minutes left, and select is not evaluable when they run out", async () => {
+            holdInSelectOnly();
+            const { env, time } = freedAt(4 * MINUTE_MS);
+            const limits: number[] = [];
+            const { work, selection, ...reads } = selecting([]);
+            const { d, out } = deps(undefined, {
+                env,
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...reads,
+                trackers: emptyTrackers,
+                work: () => {
+                    time.passTo(6 * MINUTE_MS);
+                    return work();
+                },
+                selection,
+                selectionWithin: (ms) => {
+                    limits.push(ms);
+                    return () =>
+                        Promise.resolve({ ok: false, error: `claude timed out after ${ms} ms` });
+                },
+            });
+
+            expect(await main(["--json"], d)).toBe(3);
+
+            expect(limits).toEqual([3 * MINUTE_MS]);
+            expect(selection.requests).toEqual([]);
+            expect(stepOf(out, "select")).toMatchObject({
+                outcome: "not-evaluable",
+                reasons: ["claude timed out after 180000 ms"],
+            });
+        });
+
+        it("gives a judgement batch the time left, and starts none after the deadline", async () => {
+            const oneByOne = join(dir, "one-by-one.json");
+            const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+            writeFileSync(
+                oneByOne,
+                JSON.stringify({ ...example, judgement: { ...example.judgement, batch: 1 } }),
+            );
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const limits: number[] = [];
+            const { d, out } = deps(undefined, {
+                env: { ...env, AUTONOMOUS_CONFIG: oneByOne },
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...selecting([]),
+                trackers: () =>
+                    trackers([], {
+                        beads: ["B-1", "B-2", "B-3"].map((id) => task("beads", id, ["work"])),
+                    }),
+                judgementWithin: (ms) => {
+                    limits.push(ms);
+                    return () => {
+                        time.passTo(9 * MINUTE_MS);
+                        return Promise.resolve({ ok: false, error: "claude timed out" });
+                    };
+                },
+            });
+
+            await main(["--json"], d);
+
+            expect(limits).toEqual([4 * MINUTE_MS]);
+            const late = "claude not run: the run's 9 minutes ran out";
+            expect(stepOf(out, "label-triage")?.data).toMatchObject({
+                notJudged: [
+                    { taskId: "B-1", reason: "claude timed out" },
+                    { taskId: "B-2", reason: late },
+                    { taskId: "B-3", reason: late },
+                ],
+            });
+        });
+
+        it("launches nothing with less than 2 minutes left, and exits 2 with the reason once the triage has used the time left", async () => {
+            vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+            vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const { selection, ...reads } = selecting([]);
+            const sessions = fakeSessions({
+                placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            });
+            const workspace = fakeWorkspace({});
+            const limits: number[] = [];
+            const { d, out } = deps(undefined, {
+                env,
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...reads,
+                trackers: () => trackers([], { beads: [task("beads", "B-1", ["work"])] }),
+                judgementWithin: (ms) => {
+                    limits.push(ms);
+                    return () => Promise.resolve({ ok: false, error: "claude timed out" });
+                },
+                sessions: () => resolverOf(sessions),
+                workspace: () => workspace,
+                selectionWithin: () => (request) => {
+                    time.passTo(7.5 * MINUTE_MS);
+                    return selection(request);
+                },
+            });
+
+            expect(await main(["--apply", "--json"], d)).toBe(2);
+
+            expect(stepOf(out, "launch")).toMatchObject({
+                outcome: "wait",
+                reasons: [
+                    "too little time left to launch: the run waited 5 min for the run lock; run it again",
+                ],
+                data: { waited: "no-time-left", workspace: null, attempt: null },
+            });
+            expect(workspace.calls).toEqual([]);
+            expect(limits).toEqual([1.5 * MINUTE_MS]);
+            expect(stepOf(out, "label-triage")?.data).toMatchObject({
+                notJudged: [{ taskId: "B-1", reason: "claude timed out" }],
+            });
+        });
+
+        it("leaves the naming and the advice of the launch unbounded", async () => {
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const seen: RunContext[] = [];
+            const step = named("reconcile", "advance", []);
+            const { d } = deps(
+                [
+                    {
+                        ...step,
+                        run: (ctx) => {
+                            seen.push(ctx);
+                            return step.run(ctx);
+                        },
+                    },
+                ],
+                { env, now: time.now, wait: time.wait },
+            );
+
+            expect(await main([], d)).toBe(0);
+
+            expect(seen[0]?.limit).toBeDefined();
+            expect(seen[0]?.io.naming).toBe(d.naming);
+            expect(seen[0]?.io.advice).toBe(d.advice);
+        });
+
+        it.each([
+            ["with 30 s left", 30_000, true],
+            ["with less than 30 s left", 29_999, false],
+        ])("installs an update only with enough time: %s", async (_, leftMs, installs) => {
+            const { env, time } = freedAt(4 * MINUTE_MS);
+            const home = state();
+            const copy = await writeCopy(home, "2.7.0");
+            await writeCopy(home, "2.8.0");
+            const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.8.0"));
+            const timeouts: number[] = [];
+            const log: string[] = [];
+            const { d } = deps([named("reconcile", "advance", log)], {
+                env,
+                now: time.now,
+                wait: time.wait,
+                copyDir: copy,
+                claude: () => Promise.reject(new Error("an unbounded call")),
+                claudeWithin: (ms) => (args) => {
+                    timeouts.push(ms);
+                    time.passTo(9 * MINUTE_MS - leftMs);
+                    return claude.exec(args);
+                },
+            });
+
+            expect(await main(["--apply"], d)).toBe(0);
+
+            expect(timeouts[0]).toBe(2 * MINUTE_MS);
+            expect(timeouts.slice(1).every((ms) => ms === leftMs)).toBe(true);
+            expect(claude.calls.includes(PLUGIN_UPDATE)).toBe(installs);
+            expect(log).toEqual(["reconcile"]);
+        });
+    });
+
+    it.each([
+        ["a run by hand that got the lock at once", ["--apply"], false],
+        ["an iteration of the loop that waited", ["--loop", "--apply"], true],
+    ])("bounds nothing in %s", async (_, argv, waits) => {
+        const stateDir = waits ? heldLock().dir : state();
+        const time = ticking((elapsed) => {
+            if (elapsed === 4 * MINUTE_MS) {
+                rmSync(join(stateDir, "run.lock"));
+            }
+        });
+        const controller = new AbortController();
+        const seen: RunContext[] = [];
+        const step = named("reconcile", "advance", []);
+        const unexpected = () => {
+            throw new Error("a bounded call");
+        };
+        const { d } = deps(
+            [
+                {
+                    ...step,
+                    run: (ctx) => {
+                        seen.push(ctx);
+                        controller.abort("received SIGTERM");
+                        return step.run(ctx);
+                    },
+                },
+            ],
+            {
+                env: { AUTONOMOUS_STATE: stateDir },
+                now: time.now,
+                wait: time.wait,
+                stopSignal: () => controller.signal,
+                claudeWithin: unexpected,
+                judgementWithin: unexpected,
+                selectionWithin: unexpected,
+            },
+        );
+
+        expect(await main(argv, d)).toBe(0);
+
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.limit).toBeUndefined();
+        expect(seen[0]?.io.judgement).toBe(d.judgement);
+        expect(seen[0]?.io.selection).toBe(d.selection);
     });
 });
 
@@ -1541,12 +2118,12 @@ describe("main --transition", () => {
     });
 
     it("Task not in grill-me: exits 3 with the reason and no handoff", async () => {
-        const { d, out, calls } = transitionDeps(["personal", "AFK", "wrap-up"]);
+        const { d, out, calls } = transitionDeps(["personal", "AFK"]);
         expect(await main(transitionArgs("--json"), d)).toBe(3);
         const report = documentOf(out);
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
-            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review and external-review (labels [personal, AFK, wrap-up])",
+            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up and ready-to-merge (labels [personal, AFK])",
         ]);
         expect(report).not.toHaveProperty("handoff");
         expect(calls).toEqual(["beads:readTask:B-1"]);
@@ -1750,6 +2327,7 @@ describe("main --persist", () => {
             task: { source: "linear", id: "DOT-121", title: "Fix the login" },
             written: { description: true, comment: "posted" },
             readBack: { description: true, comment: true },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: receiptOf(stateDir),
@@ -1827,6 +2405,7 @@ describe("main --persist", () => {
             task: null,
             written: { description: false, comment: "none" },
             readBack: { description: false, comment: false },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: null,
@@ -1863,7 +2442,7 @@ function named(id: string, outcome: StepOutcome, log: string[], data: unknown = 
     };
 }
 
-const FIVE = ["reconcile", "quota-gate", "label-triage", "select", "launch"];
+const FIVE = ["reconcile", "quota-gate", "select", "launch", "label-triage"];
 
 function fakePullRequests(log: string[]): PullRequests {
     const ok = <T>(name: string, value: T) => {
@@ -1873,14 +2452,20 @@ function fakePullRequests(log: string[]): PullRequests {
     return {
         defaultBranch: () => ok("defaultBranch", "main"),
         find: () => ok("find", null),
+        findAny: () => ok("findAny", null),
         ahead: () => ok("ahead", 1),
         commitsSince: () => ok("commitsSince", []),
         emptyCommit: () => ok("emptyCommit", undefined),
+        addLabels: () => ok("addLabels", undefined),
         push: () => ok("push", undefined),
         open: ({ title }) => ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
         edit: () => ok("edit", undefined),
         comment: () => ok("comment", undefined),
         comments: () => ok("comments", []),
+        commentAttached: () => ok("commentAttached", undefined),
+        checkAttach: () => ok("checkAttach", undefined),
+        commentRecords: () => ok("commentRecords", []),
+        ownerPlan: () => ok("ownerPlan", { owner: "o", plan: null }),
         threads: () => ok("threads", []),
         pendingReview: () => ok("pendingReview", null),
         review: () =>
@@ -1890,12 +2475,18 @@ function fakePullRequests(log: string[]): PullRequests {
         unresolve: () => ok("unresolve", undefined),
         state: () =>
             ok("state", {
+                state: "OPEN" as const,
+                mergeStateStatus: "CLEAN",
                 draft: false,
+                mergeQueue: false,
+                base: "main",
                 head: { sha: "0ddba11", committedAt: "2026-11-25T09:00:00Z" },
                 readyAt: null,
             }),
         ready: () => ok("ready", undefined),
+        merge: () => ok("merge", undefined),
         checkRuns: () => ok("checkRuns", []),
+        checkSuites: () => ok("checkSuites", []),
         reviews: () => ok("reviews", []),
         dismiss: () => ok("dismiss", undefined),
     };
@@ -2155,6 +2746,7 @@ describe("main --publish", () => {
                 "rev-list": `${ahead}\n`,
                 log: "f00dfee\n",
                 "merge-base": "5ca1ab1e\n",
+                "ls-tree": "", // a wrap-up's change, read with no tasks.md
                 diff: args.includes("--name-only") ? listing : DIFF,
             };
             const stdout = answers[args[2] ?? ""];
@@ -2167,11 +2759,12 @@ describe("main --publish", () => {
     }
 
     interface PublishSetup {
-        stage?: "code-review" | "external-review" | "verify";
+        stage?: "code-review" | "external-review" | "wrap-up" | "verify";
         record?: string | null;
         threads?: ReviewThread[]; // already on the pull request
         ahead?: number;
         env?: Record<string, string>;
+        trackers?: Trackers;
     }
 
     async function publishDeps(options: PublishSetup = {}) {
@@ -2192,6 +2785,7 @@ describe("main --publish", () => {
         const log: string[] = [];
         const result = deps([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...options.env },
+            trackers: () => options.trackers ?? trackers([], {}),
             pullRequests: () => threadedPullRequest(log, options.threads ?? []),
             git: workspaceGit(options.ahead ?? 0),
             plannotatorIn: () => () =>
@@ -2214,6 +2808,39 @@ describe("main --publish", () => {
     });
 
     const EXTERNAL = "linear:DOT-121:external-review:1";
+    const WRAP_UP = "linear:DOT-121:wrap-up:1";
+
+    it("Wrap-up decided in the session: publish mode reads the task's autonomy from the trackers and publishes", async () => {
+        const entry = carried(
+            { option: "dismiss", source: "session" },
+            {
+                id: "h1",
+                thread: "H1",
+                reporters: [{ reviewer: "human", ids: [] }],
+                destination: "fix",
+                refutation: { outcome: "refuted", reproduction: null },
+                reason: "The reviewer agreed the loop is bounded.",
+            },
+        );
+        const human: ReviewThread = {
+            ...botThread,
+            id: "H1",
+            comments: botThread.comments.map((item) => ({
+                ...item,
+                author: "reviewer",
+                association: "MEMBER",
+            })),
+        };
+        const { d, out } = await publishDeps({
+            stage: "wrap-up",
+            record: recordText([entry], { attempt: WRAP_UP }),
+            threads: [human],
+            trackers: trackers([], { linear: [task("linear", "DOT-121", ["autonomous", "HITL"])] }),
+        });
+        const code = await main(["--apply", "--publish", WRAP_UP, "--json"], d);
+        expect(code).toBe(0);
+        expect(JSON.parse(out[0] ?? "{}")).toMatchObject({ outcome: "advance" });
+    });
 
     // A CodeRabbit thread, its first comment the bot's as GraphQL names it.
     const botThread: ReviewThread = {
@@ -2348,6 +2975,164 @@ describe("main --publish", () => {
     });
 });
 
+describe("main --qa-comment", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-qa-comment-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(configPath, JSON.stringify(config()));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const ATTEMPT = "linear:DOT-121:qa:1";
+
+    async function qaDeps(stage: "qa" | "verify" = "qa", env: Record<string, string> = {}) {
+        const stateDir = state();
+        const { dir: attempt } = await startAttempt(stateDir, { stage });
+        writeQaFiles(attempt, THREE, THREE_FILES);
+        const log: string[] = [];
+        const port = fakeQaPort(log, {});
+        const result = deps([fakeStep("advance")], {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
+            pullRequests: () => port,
+            git: pushedGit([]),
+        });
+        return { ...result, log, attempt };
+    }
+
+    const posted = (log: readonly string[]) =>
+        log.filter((call) => call.startsWith("commentAttached"));
+
+    it("QA comment published: runs no step, publishes and reads back, writes the receipt and exits 0", async () => {
+        const { d, out, log, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(out).toHaveLength(1);
+        expect(out[0]).toContain("autonomous qa-comment");
+        expect(out[0]).not.toContain("[fake]");
+        expect(posted(log)).toEqual(["commentAttached 3"]);
+        expect(existsSync(join(attempt, QA_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("QA comment already published: posts nothing, the receipt is there and exits 0", async () => {
+        const { d, log, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(posted(log)).toHaveLength(1);
+        expect(existsSync(join(attempt, QA_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("QA comment mode without apply: usage error, exit 1", async () => {
+        const { d, out, err, log } = await qaDeps();
+        expect(await main(["--qa-comment", ATTEMPT], d)).toBe(1);
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("--qa-comment requires --apply");
+        expect(log).toEqual([]);
+    });
+
+    it("Combined with another mode: usage error, exit 1", async () => {
+        const { d, log } = await qaDeps();
+        const argv = ["--apply", "--qa-comment", ATTEMPT, "--publish", ATTEMPT];
+        expect(await main(argv, d)).toBe(1);
+        expect(log).toEqual([]);
+    });
+
+    it("Malformed attempt id: usage error, exit 1", async () => {
+        const { d, err } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", "DOT-121"], d)).toBe(1);
+        expect(err.join("\n")).toContain("--qa-comment DOT-121 must be an attempt id");
+    });
+
+    it("QA comment JSON report: one autonomous.qa-comment.v1 document with the comment, the commit and the receipt", async () => {
+        const { d, out, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT, "--json"], d)).toBe(0);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.qa-comment.v1",
+            outcome: "advance",
+            attempt: ATTEMPT,
+            task: { source: "linear", id: "DOT-121" },
+            pullRequest: { number: 7, url: QA_PR_URL },
+            comment: `${QA_PR_URL}#issuecomment-1`,
+            write: "published",
+            commit: "abc1234",
+            attachments: Object.keys(THREE_FILES),
+            receipt: join(attempt, QA_RECEIPT_FILE),
+        });
+    });
+
+    it("Refused attempt: a verify attempt's JSON names the stage, a null comment and no receipt, exit 3", async () => {
+        const { d, out, log } = await qaDeps("verify");
+        const id = "linear:DOT-121:verify:1";
+        expect(await main(["--apply", "--qa-comment", id, "--json"], d)).toBe(3);
+        const report = JSON.parse(out[0] as string) as Record<string, unknown>;
+        expect(report).toMatchObject({ schema: "autonomous.qa-comment.v1", comment: null });
+        expect(report.receipt).toBeNull();
+        expect(String(report.reasons)).toContain("belongs to the verify stage");
+        expect(posted(log)).toEqual([]);
+    });
+
+    it("prints a configuration that cannot be loaded as one autonomous.qa-comment.v1 document", async () => {
+        const { d, out } = await qaDeps("qa", { AUTONOMOUS_CONFIG: join(dir, "absent.json") });
+        expect(await main(["--apply", "--qa-comment", ATTEMPT, "--json"], d)).toBe(3);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.qa-comment.v1",
+            outcome: "not-evaluable",
+            receipt: null,
+        });
+    });
+});
+
+describe("main --return and --close", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-return-close-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(configPath, JSON.stringify(config()));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const ATTEMPT = "linear:DOT-121:implement:1";
+    const CLOSE = ["--close", ATTEMPT, "--as", "cancelled", "--reason", "no longer needed"];
+
+    function modeDeps(env: Record<string, string> = {}) {
+        return deps([fakeStep("advance")], {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state(), ...env },
+        });
+    }
+
+    const absent = { AUTONOMOUS_CONFIG: join(dir, "absent.json") };
+
+    it("prints a configuration that cannot be loaded as one autonomous.return.v1 document", async () => {
+        const { d, out } = modeDeps(absent);
+        expect(await main(["--apply", "--return", ATTEMPT, "--json"], d)).toBe(3);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.return.v1",
+            outcome: "not-evaluable",
+        });
+    });
+
+    it("prints a configuration that cannot be loaded as one autonomous.close.v1 document", async () => {
+        const { d, out } = modeDeps(absent);
+        expect(await main(["--apply", ...CLOSE, "--json"], d)).toBe(3);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.close.v1",
+            outcome: "not-evaluable",
+        });
+    });
+
+    it("Return mode without apply: usage error, exit 1", async () => {
+        const { d, out, err } = modeDeps();
+        expect(await main(["--return", ATTEMPT], d)).toBe(1);
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("--return requires --apply");
+    });
+
+    it("Close mode without --as: usage error, exit 1", async () => {
+        const { d, out, err } = modeDeps();
+        const argv = ["--apply", "--close", ATTEMPT, "--reason", "no longer needed"];
+        expect(await main(argv, d)).toBe(1);
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("--close requires --as done|cancelled");
+    });
+});
+
 describe("main stage-session wiring", () => {
     it("runs reconcile before the quota gate and keeps its result when the gate waits", async () => {
         const log: string[] = [];
@@ -2403,16 +3188,19 @@ describe("main stage-session wiring", () => {
         ]);
     });
 
-    it("is not-evaluable without running a step when another run holds the lock", async () => {
+    it("is not-evaluable without running a step when another run holds the lock for 5 minutes", async () => {
         const log: string[] = [];
         const { dir, error } = heldLock();
+        const time = ticking();
         const { d, out } = deps(
             FIVE.map((id) => named(id, "advance", log)),
             {
                 env: { AUTONOMOUS_STATE: dir },
+                ...time,
             },
         );
         expect(await main([], d)).toBe(3);
+        expect(time.elapsed()).toBe(5 * MINUTE_MS);
         expect(log).toEqual([]);
         expect(out).toEqual([
             `autonomous run — started ${NOW.toISOString()}\noutcome: not-evaluable\n\nlock: ${error}`,
@@ -2425,6 +3213,7 @@ describe("main stage-session wiring", () => {
         const { dir, error } = heldLock();
         const { d, out } = deps([named("reconcile", "advance", log)], {
             env: { AUTONOMOUS_STATE: dir },
+            ...ticking(),
         });
         expect(await main(["--json"], d)).toBe(3);
         expect(log).toEqual([]);
@@ -2453,6 +3242,164 @@ describe("main stage-session wiring", () => {
     });
 });
 
+describe("main: the wait for the run lock", () => {
+    // Runs `argv` against a lock that another run frees after `freedMs`, and collects who held the
+    // lock at each step and each `claude` call, and the present each step saw. The step stops a loop.
+    async function waited(argv: string[], freedMs: number) {
+        const { dir } = heldLock();
+        const controller = new AbortController();
+        const holders = new Set<string | undefined>();
+        const present: Date[] = [];
+        const step: Step = {
+            id: "reconcile",
+            run: (ctx) => {
+                holders.add(holderOf(dir));
+                present.push(ctx.now);
+                controller.abort("received SIGTERM");
+                return Promise.resolve({
+                    step: "reconcile",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: null,
+                });
+            },
+            render: () => "[reconcile]",
+        };
+        const time = ticking((elapsed) => {
+            if (elapsed === freedMs) {
+                rmSync(join(dir, "run.lock"));
+            }
+        });
+        const { d, out } = deps([step], {
+            env: { AUTONOMOUS_STATE: dir },
+            ...time,
+            stopSignal: () => controller.signal,
+            claude: (args) => {
+                holders.add(holderOf(dir));
+                return currentClaude(args);
+            },
+        });
+        const code = await main(argv, d);
+        return { code, out, holders, present, elapsed: time.elapsed() };
+    }
+
+    it.each([
+        ["a dry run", [], "a run started by hand"],
+        ["a run by hand", ["--apply"], "a run started by hand"],
+        [
+            "a run by hand of one task",
+            ["--apply", "--task", "linear:DOT-120"],
+            "a run started by hand",
+        ],
+        ["the dry iteration of the loop", ["--loop"], "a run started by hand"],
+        ["an iteration of the loop", ["--loop", "--apply"], "the loop"],
+        [
+            "an iteration of a task loop",
+            ["--loop", "--apply", "--task", "linear:DOT-120"],
+            "the task loop of linear:DOT-120",
+        ],
+    ])("%s goes on once the lock is released, and names itself in it", async (_, argv, holder) => {
+        const run = await waited(argv, 3 * MINUTE_MS);
+        expect(run.code).toBe(0);
+        expect(run.present).toHaveLength(1);
+        expect(run.elapsed).toBe(3 * MINUTE_MS);
+        expect([...run.holders]).toEqual([holder]);
+    });
+
+    it("the update check mode goes on once the lock is released, and names itself in it", async () => {
+        const run = await waited(["--update-check", "--apply"], 7 * MINUTE_MS);
+        expect(run.code).toBe(0);
+        expect(run.elapsed).toBe(7 * MINUTE_MS);
+        expect([...run.holders]).toEqual(["an update check"]);
+    });
+
+    it("reports the run's start, and gives the steps the time the lock was taken", async () => {
+        const run = await waited(["--json"], 4 * MINUTE_MS);
+        expect(JSON.parse(run.out[0] as string)).toMatchObject({ startedAt: NOW.toISOString() });
+        expect(run.present).toEqual([new Date(NOW.getTime() + 4 * MINUTE_MS)]);
+    });
+
+    it("reclaims the lock of a holder that dies during the wait", async () => {
+        const { dir } = heldLock();
+        const log: string[] = [];
+        const time = ticking((elapsed) => {
+            if (elapsed === 2 * MINUTE_MS) {
+                vi.spyOn(process, "kill").mockImplementation(() => {
+                    throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+                });
+            }
+        });
+        const { d } = deps([named("reconcile", "advance", log)], {
+            env: { AUTONOMOUS_STATE: dir },
+            ...time,
+        });
+        try {
+            expect(await main([], d)).toBe(0);
+        } finally {
+            vi.restoreAllMocks();
+        }
+        expect(log).toEqual(["reconcile"]);
+        expect(time.elapsed()).toBe(2 * MINUTE_MS);
+    });
+
+    // The default `wait` rejects, so a wait would fail these runs.
+    it.each([
+        ["a run", ["--apply"], 3, "lock: "],
+        ["the update check mode", ["--update-check", "--apply"], 0, "update check skipped: "],
+    ])(
+        "reports a state directory that cannot be written at once: %s",
+        async (_, argv, code, told) => {
+            const file = join(state(), "file");
+            writeFileSync(file, "");
+            const dir = join(file, "state");
+            const log: string[] = [];
+            const { d, out } = deps([named("reconcile", "advance", log)], {
+                env: { AUTONOMOUS_STATE: dir },
+            });
+            expect(await main(argv, d)).toBe(code);
+            expect(log).toEqual([]);
+            expect(out[0]).toContain(`${told}cannot take ${join(dir, "run.lock")}: ENOTDIR`);
+        },
+    );
+});
+
+describe("main gives the steps the Codex teammates I/O", () => {
+    function probe(seen: (TeammatesIo | undefined)[]): Step {
+        return {
+            id: "probe",
+            run: (ctx) => {
+                seen.push(ctx.io.teammates);
+                return Promise.resolve({
+                    step: "probe",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: {},
+                });
+            },
+            render: () => "",
+        };
+    }
+
+    it("builds it over the openusage dependency and the run's environment", async () => {
+        const seen: (TeammatesIo | undefined)[] = [];
+        const openusage = fakeExec(CAPACITY);
+        const { d } = deps([probe(seen)], { openusage, env: { PATH: "/probe/bin" } });
+        expect(await main([], d)).toBe(0);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.openusage).toBe(openusage);
+        expect(seen[0]?.env["PATH"]).toBe("/probe/bin");
+    });
+
+    it("leaves it out without the openusage dependency", async () => {
+        const seen: (TeammatesIo | undefined)[] = [];
+        const { d } = deps([probe(seen)]);
+        expect(await main([], d)).toBe(0);
+        expect(seen).toEqual([undefined]);
+    });
+});
+
 describe("main --discard", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-discard-"));
     const configPath = join(dir, "config.json");
@@ -2470,7 +3417,10 @@ describe("main --discard", () => {
 
     // A state directory holding the started attempt, and fakes that discard it:
     // its session is gone and DOT-109 carries `taken`.
-    async function discardDeps(env: Record<string, string> = {}) {
+    async function discardDeps(
+        env: Record<string, string> = {},
+        overrides: Partial<MainDeps> = {},
+    ) {
         const log: string[] = [];
         const calls: string[] = [];
         const attempts = state();
@@ -2482,10 +3432,11 @@ describe("main --discard", () => {
             FIVE.map((id) => named(id, "advance", log)),
             {
                 env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: attempts, ...env },
-                sessions: () => sessions,
+                sessions: () => resolverOf(sessions),
                 workspace: () => fakeWorkspace({}),
                 trackers: () =>
                     trackers(calls, { linear: [task("linear", "DOT-109", ["work", "taken"])] }),
+                ...overrides,
             },
         );
         const stored = () => readFileSync(recordPath(attemptDir(attempts, ATTEMPT)), "utf8");
@@ -2531,10 +3482,15 @@ describe("main --discard", () => {
         });
     });
 
-    it("exits 3 and changes nothing when another run holds the lock", async () => {
+    it("exits 3 and changes nothing when another run holds the lock for 5 minutes", async () => {
         const { dir: held, error } = heldLock();
-        const { d, out, log, calls, sessions } = await discardDeps({ AUTONOMOUS_STATE: held });
+        const time = ticking();
+        const { d, out, log, calls, sessions } = await discardDeps(
+            { AUTONOMOUS_STATE: held },
+            time,
+        );
         expect(await main(argv("--json"), d)).toBe(3);
+        expect(time.elapsed()).toBe(5 * MINUTE_MS);
         expect(log).toEqual([]);
         expect(calls).toEqual([]);
         expect(sessions.calls).toEqual([]);
@@ -2553,10 +3509,40 @@ describe("main --discard", () => {
 
     it("leaves the record alone when the lock is held", async () => {
         const { dir: held } = heldLock();
-        const { d, stored } = await discardDeps({ AUTONOMOUS_STATE: held });
+        const { d, stored } = await discardDeps({ AUTONOMOUS_STATE: held }, ticking());
         const before = stored();
         expect(await main(argv(), d)).toBe(3);
         expect(stored()).toBe(before);
+    });
+
+    it("discards once the lock is released within 5 minutes, and names itself in it", async () => {
+        const { dir: held } = heldLock();
+        await writeRecord(held, record());
+        const holders: (string | undefined)[] = [];
+        const sessions = fakeSessions({
+            observe: () => {
+                holders.push(holderOf(held));
+                return Promise.resolve({ ok: true, value: gone });
+            },
+        });
+        const time = ticking((elapsed) => {
+            if (elapsed === 3 * MINUTE_MS) {
+                rmSync(join(held, "run.lock"));
+            }
+        });
+        const { d, out } = await discardDeps(
+            { AUTONOMOUS_STATE: held },
+            { ...time, sessions: () => resolverOf(sessions) },
+        );
+        expect(await main(argv("--json"), d)).toBe(0);
+        expect(holders).toEqual(["a discard"]);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            startedAt: NOW.toISOString(),
+            outcome: "advance",
+        });
+        const at = new Date(NOW.getTime() + 3 * MINUTE_MS).toISOString();
+        const stored = readFileSync(recordPath(attemptDir(held, ATTEMPT)), "utf8");
+        expect(JSON.parse(stored)).toMatchObject({ state: "discarded", taken: { removed: at } });
     });
 
     it("releases the lock once the discard is done", async () => {
@@ -2594,6 +3580,7 @@ describe("main --discard", () => {
         );
         const defaulted = [
             "sessions.tool",
+            "sessions.manager",
             "sessions.profile",
             "sessions.binary",
             "runner.grills",
@@ -2606,7 +3593,9 @@ describe("main --discard", () => {
         expect((text.out[0] as string).split("\n").slice(0, 3)).toEqual([
             `autonomous discard — started ${NOW.toISOString()}`,
             "outcome: advance",
-            expect.stringMatching(/^defaults: sessions\.tool, sessions\.profile, sessions\.binary/),
+            expect.stringMatching(
+                /^defaults: sessions\.tool, sessions\.manager, sessions\.profile, sessions\.binary/,
+            ),
         ]);
 
         const json = await discardDeps({ AUTONOMOUS_CONFIG: bare });
@@ -2641,6 +3630,7 @@ describe("main configuration defaults", () => {
 
     const DEFAULTED = [
         "sessions.tool",
+        "sessions.manager",
         "sessions.profile",
         "sessions.binary",
         "workspace.root",
@@ -2648,6 +3638,7 @@ describe("main configuration defaults", () => {
         "naming.effort",
         "runner.grills",
         "runner.parallel",
+        "runner.merges",
         "runner.intervalMinutes",
         "runner.updateCheckMinutes",
     ];
@@ -2722,7 +3713,7 @@ describe("main --loop", () => {
     const clock = (minutes: number) =>
         timeFormatter(localeFromEnv({}))(new Date(NOW.getTime() + minutes * 60_000));
 
-    it("logs an iteration where every kind is full and prints nothing", async () => {
+    it("logs an iteration where every kind is full, and prints its start, step and summary lines", async () => {
         const log: string[] = [];
         const stateDir = state();
         const loop = looped(2);
@@ -2736,23 +3727,49 @@ describe("main --loop", () => {
                 ...loop.overrides,
                 env: {
                     AUTONOMOUS_STATE: stateDir,
-                    AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0 }),
+                    AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0, merges: 0 }),
                 },
             },
         );
         expect(await main(["--loop", "--apply"], d)).toBe(0);
         expect(log).toEqual(["reconcile", "reconcile"]);
-        expect(out).toEqual([]);
         expect(err).toEqual([]);
         const entries = read(stateDir, "loop.log").split(`autonomous run — started `).slice(1);
         expect(entries).toHaveLength(2);
         expect(entries[0]).toContain("outcome: wait");
         expect(entries[0]).toContain("every kind of slot is full: grill slots 0/0, work slots 0/0");
-        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0 · next ${clock(10)}`;
-        expect(read(stateDir, "loop.notices")).toBe(
-            `${[summary, summary, `${clock(0)} ■ loop stopped: received SIGTERM`].join("\n")}\n`,
+        expect(read(stateDir, "loop.log")).toMatch(
+            /Z ▷ loop started\n.*Z ⋯ reconcile started · 0 open attempts\n.*Z ⋯ reconcile ended: advance in 0\.0s\n/,
         );
+        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0, merge slots 0/0 · next ${clock(10)}`;
+        const start = `${clock(0)} ▷ loop started · first iteration running`;
+        const steps = [`${clock(0)} ⋯ reconcile · 0 open attempts`, `${clock(0)} ⋯ capacity`];
+        const stop = `${clock(0)} ■ loop stopped: received SIGTERM`;
+        expect(read(stateDir, "loop.notices")).toBe(
+            `${[start, ...steps, summary, summary, stop].join("\n")}\n`,
+        );
+        expect(out).toEqual([start, ...steps, summary, ...steps, summary, stop]);
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
+    });
+
+    it("keeps in loop.log why the triage failed after a select with nothing to launch", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const loop = looped(1);
+        // `select` reads the workspace root even with no candidate.
+        mkdirSync(join(dir, "WebstormProjects"), { recursive: true });
+        const { d, err } = deps(undefined, {
+            ...loop.overrides,
+            env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: EXAMPLE_PATH, HOME: dir },
+            ...capacity(),
+            chezmoi: fakeChezmoi({ machineType: "personal" }, calls),
+            work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])],
+            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+        });
+        expect(await main(["--loop", "--apply"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(read(stateDir, "loop.notices")).toContain("nothing to launch: select: no open task");
+        expect(read(stateDir, "loop.log")).toContain("bd CLI not found on PATH");
     });
 
     it("writes one JSON line per iteration with --json, without a handoff", async () => {
@@ -2788,7 +3805,25 @@ describe("main --loop", () => {
             env: { AUTONOMOUS_STATE: stateDir },
         });
         expect(await main(["--loop", "--apply", "--json"], d)).toBe(0);
-        expect(out).toEqual([]);
+        expect(out).toEqual([
+            `${clock(0)} ▷ loop started · first iteration running`,
+            `${clock(0)} ⋯ asking`,
+            `${clock(0)} ⏸ nothing to launch · next ${clock(10)}`,
+            `${clock(0)} ⋯ asking`,
+            `${clock(0)} ⏸ nothing to launch · next ${clock(10)}`,
+            `${clock(0)} ■ loop stopped: received SIGTERM`,
+        ]);
+        const events = read(stateDir, "loop.log")
+            .split("\n")
+            .filter((line) => line.includes('"event"'))
+            .map((line) => (JSON.parse(line) as { event: string }).event);
+        expect(events).toEqual([
+            "loop-started",
+            "step-started",
+            "step-ended",
+            "step-started",
+            "step-ended",
+        ]);
         const lines = read(stateDir, "loop.log")
             .split("\n")
             .filter((line) => line.includes('"autonomous.run.v2"'));
@@ -2820,12 +3855,16 @@ describe("main --loop", () => {
         const log: string[] = [];
         const { dir: stateDir, error } = heldLock();
         const loop = looped(2);
+        const time = ticking();
         const { d } = deps([named("reconcile", "advance", log)], {
             ...loop.overrides,
+            now: time.now,
+            wait: (ms) => (ms === LOCK_POLL_MS ? time.wait(ms) : loop.overrides.wait(ms)),
             env: { AUTONOMOUS_STATE: stateDir },
         });
         expect(await main(["--loop", "--apply"], d)).toBe(0);
         expect(log).toEqual([]);
+        expect(loop.waits).toEqual([10 * MINUTE_MS, 10 * MINUTE_MS]);
         const text = read(stateDir, "loop.log");
         expect(text.split("outcome: not-evaluable")).toHaveLength(3);
         expect(text).toContain(`lock: ${error}`);
@@ -2877,8 +3916,14 @@ describe("main --loop", () => {
         expect(await main(["--loop", "--apply"], d)).toBe(1);
         expect(err).toEqual(["autonomous loop failed: boom"]);
         expect(read(stateDir, "loop.notices")).toBe(
-            `${clock(0)} ■ loop stopped: runner error: boom\n`,
+            [
+                `${clock(0)} ▷ loop started · first iteration running`,
+                `${clock(0)} ⋯ broken`,
+                `${clock(0)} ■ loop stopped: runner error: boom`,
+                "",
+            ].join("\n"),
         );
+        expect(read(stateDir, "loop.log")).toMatch(/Z ⋯ broken ended: error in \d+\.\ds\n$/);
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
         expect(existsSync(join(stateDir, "run.lock"))).toBe(false);
     });
@@ -2906,6 +3951,7 @@ describe("main --loop", () => {
         expect(out[0]).toContain("[capacity] advance (code)");
         expect(out[0]).toContain("grill slots 0/1  limit from file");
         expect(out[0]).toContain("[launch] advance");
+        expect(out[0]).not.toMatch(/[▷⋯]/);
         expect(readdirSync(stateDir)).toEqual([]);
     });
 
@@ -2914,7 +3960,7 @@ describe("main --loop", () => {
         const { d } = deps([named("reconcile", "advance", [], RECONCILED), capacityStep], {
             env: {
                 AUTONOMOUS_STATE: stateDir,
-                AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0 }),
+                AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0, merges: 0 }),
             },
         });
         expect(await main(["--loop"], d)).toBe(2);
@@ -3230,22 +4276,19 @@ describe("main update check", () => {
         it("skips the check when another run still holds the run lock after 8 minutes", async () => {
             const { copy, claude } = await cached();
             const { dir: stateDir, error } = heldLock();
-            const waits: number[] = [];
+            const time = ticking();
             const { d, out } = checking(claude, copy, undefined, {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: (ms) => {
-                    waits.push(ms);
-                    return Promise.resolve();
-                },
+                now: time.now,
+                wait: time.wait,
             });
 
             expect(await main(["--update-check", "--apply"], d)).toBe(0);
 
-            expect(waits).toHaveLength((8 * 60_000) / 250);
-            expect(new Set(waits)).toEqual(new Set([250]));
+            expect(time.elapsed()).toBe(8 * MINUTE_MS);
             expect(out).toEqual([`update check skipped: ${error}\nroot: ${copy}`]);
             expect(claude.calls).toEqual([]);
-        }, 30_000);
+        });
 
         it("prints one autonomous.update.v1 document with --json", async () => {
             const { home, copy, claude } = await cached(async (home) => {
@@ -3313,18 +4356,41 @@ describe("main update check", () => {
             expect(signals).toEqual([process.pid]);
             expect(claude.calls).toEqual([]);
         });
+
+        // The default `wait` rejects, so a check that waited for the lock would fail the restart.
+        it("does not wait for a held run lock in either of its checks", async () => {
+            const { copy, claude } = await cached();
+            const { dir: stateDir, error } = heldLock();
+            const lock = join(stateDir, "loop.lock");
+            writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: stateDir },
+                signalLoop: () => rmSync(lock),
+            });
+
+            expect(await main(["--restart-loop"], d)).toBe(0);
+
+            const skipped = out.filter((line) => line === `update check skipped: ${error}`);
+            expect(skipped).toHaveLength(2);
+            expect(claude.calls).toEqual([]);
+        });
     });
 
     describe("the loop", () => {
-        it("records a check that found the run lock held as not run", async () => {
+        it("records a check that found the run lock held as not run, without waiting for it", async () => {
             const { copy, claude } = await cached();
             const { dir: stateDir, error } = heldLock();
             const controller = new AbortController();
+            const time = ticking();
             const { d } = checking(claude, copy, [fakeStep("advance")], {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: () => {
-                    controller.abort("received SIGTERM");
-                    return Promise.resolve();
+                now: time.now,
+                wait: (ms) => {
+                    if (ms !== LOCK_POLL_MS) {
+                        controller.abort("received SIGTERM");
+                        return Promise.resolve();
+                    }
+                    return time.wait(ms);
                 },
                 stopSignal: () => controller.signal,
             });
@@ -3334,6 +4400,776 @@ describe("main update check", () => {
             const lines = readFileSync(join(stateDir, "loop.log"), "utf8").split("\n");
             expect(lines).toContain(JSON.stringify({ ran: false, reason: error }));
             expect(claude.calls).toEqual([]);
+            // The iteration's own wait, and nothing after it.
+            expect(time.elapsed()).toBe(5 * MINUTE_MS);
         });
+
+        it.each([
+            ["the loop", []],
+            ["the task loop of linear:DOT-120", ["--task", "linear:DOT-120"]],
+        ])("holds the run lock for its own check as %s", async (holder, flags) => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const stateDir = state();
+            const holders = new Set<string | undefined>();
+            const controller = new AbortController();
+            const { d } = checking(claude, copy, [named("reconcile", "advance", [])], {
+                env: { AUTONOMOUS_STATE: stateDir },
+                claude: (args) => {
+                    holders.add(holderOf(stateDir));
+                    return claude.exec(args);
+                },
+                wait: () => {
+                    controller.abort("received SIGTERM");
+                    return Promise.resolve();
+                },
+                stopSignal: () => controller.signal,
+            });
+
+            expect(await main(["--loop", "--apply", ...flags], d)).toBe(0);
+
+            expect(claude.calls).toContain(PLUGIN_UPDATE);
+            expect([...holders]).toEqual([holder]);
+        });
+    });
+});
+
+describe("main --state-mapping", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-state-mapping-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const DOT_STATES: TrackerState[] = [
+        { name: "Backlog", finished: false, phase: null },
+        { name: "Todo", finished: false, phase: "unstarted" },
+        { name: "In Progress", finished: false, phase: "started" },
+        { name: "In Review", finished: false, phase: "started" },
+        { name: "Done", finished: true, phase: null },
+    ];
+    const MON_STATES: TrackerState[] = [
+        { name: "Todo", finished: false, phase: "unstarted" },
+        { name: "Doing", finished: false, phase: "started" },
+    ];
+    const DOT_ID = mappingId("linear", "DOT", stateDigest(DOT_STATES));
+    const MON_ID = mappingId("linear", "MON", stateDigest(MON_STATES));
+    const reviewing = (state: string) => ({
+        verify: state,
+        "code-review": state,
+        qa: state,
+        "external-review": state,
+        "wrap-up": state,
+        "ready-to-merge": state,
+    });
+    const DOT_PROPOSAL = {
+        "grill-me": "Todo",
+        proposal: "Todo",
+        implement: "In Progress",
+        ...reviewing("In Review"),
+    };
+    const MON_PROPOSAL = {
+        "grill-me": "Todo",
+        proposal: "Todo",
+        implement: "Doing",
+        ...reviewing("Doing"),
+    };
+
+    let file = 0;
+    function configFile(extra: { runner?: object; states?: object } = {}): string {
+        const path = join(dir, `config-${++file}.json`);
+        const content = {
+            schema: CONFIG_SCHEMA,
+            sources: {
+                linear: { enabled: true, ...(extra.states ? { states: extra.states } : {}) },
+                beads: { enabled: false, directory: "~/repo" },
+                github: { enabled: false, repos: [] },
+            },
+            judgement: {
+                model: "claude-sonnet-5",
+                effort: "medium",
+                threshold: 0.95,
+                cap: 25,
+                batch: 20,
+            },
+            selection: { model: "sonnet", effort: "high" },
+            ...(extra.runner ? { runner: extra.runner } : {}),
+        };
+        writeFileSync(path, `${JSON.stringify(content, null, 4)}\n`);
+        return path;
+    }
+
+    function mappingDeps(
+        path: string,
+        states: Record<string, TrackerState[]>,
+        readStates: Tracker["readStates"] = (scope) =>
+            Promise.resolve({ ok: true, value: states[scope] ?? [] }),
+    ) {
+        const unused = () => Promise.reject(new Error("unused"));
+        const linear: Tracker = {
+            source: "linear",
+            labelScopes: ["workspace"],
+            createsLabels: true,
+            listTasks: unused,
+            readTask: unused,
+            addLabel: unused,
+            removeLabel: unused,
+            listLabels: unused,
+            createLabel: unused,
+            recolourLabel: unused,
+            ...inertDocumentMethods,
+            ...inertStateMethods,
+            readStates,
+        };
+        return deps([], {
+            env: { AUTONOMOUS_CONFIG: path, HOME: dir },
+            trackers: (): Trackers => ({ beads: linear, github: linear, linear }),
+        });
+    }
+
+    const saved = (path: string) =>
+        JSON.parse(readFileSync(path, "utf8")) as {
+            sources: { linear: { states?: Record<string, object> } };
+            runner?: object;
+        };
+
+    it("Answer saved", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(0);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
+        expect(out).toEqual([
+            [
+                `state mapping — started ${NOW.toISOString()}`,
+                "outcome: advance",
+                `  configuration file: ${path}`,
+                "  saved     Linear team DOT: maps grill-me → Todo, proposal → Todo, implement → In Progress, verify → In Review, code-review → In Review, qa → In Review, external-review → In Review, wrap-up → In Review, ready-to-merge → In Review",
+            ].join("\n"),
+        ]);
+    });
+
+    it("saves a Beads mapping under sources.beads", async () => {
+        const states: TrackerState[] = [
+            { name: "open", finished: false, phase: "unstarted" },
+            { name: "in_progress", finished: false, phase: "started" },
+            { name: "closed", finished: true, phase: null },
+        ];
+        const path = configFile();
+        const { d } = mappingDeps(path, { beads: states });
+        const id = mappingId("beads", "beads", stateDigest(states));
+        expect(await main(["--apply", "--state-mapping", `${id}=proposed`], d)).toBe(0);
+        const { sources } = JSON.parse(readFileSync(path, "utf8")) as {
+            sources: { beads: object; linear: object };
+        };
+        expect(sources.beads).toEqual({
+            enabled: false,
+            directory: "~/repo",
+            states: {
+                "grill-me": "open",
+                proposal: "open",
+                implement: "in_progress",
+                ...reviewing("in_progress"),
+            },
+        });
+        expect(sources.linear).toEqual({ enabled: true });
+    });
+
+    it("saves an edit of the proposal typed through Other", async () => {
+        const path = configFile();
+        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = ["--apply", "--state-mapping", `${DOT_ID}=qa=none verify=in progress`];
+        expect(await main(argv, d)).toBe(0);
+        const { qa: _qa, ...rest } = DOT_PROPOSAL;
+        expect(saved(path).sources.linear.states).toEqual({
+            DOT: { ...rest, verify: "In Progress" },
+        });
+    });
+
+    it("Customize leads to questions", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = ["--apply", "--json", "--state-mapping", `${DOT_ID}=customize`];
+        expect(await main(argv, d)).toBe(0);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        const report = JSON.parse(out[0] as string) as {
+            outcome: string;
+            answers: object[];
+            mappingQuestions: { id: string; options: { value: string | null }[] }[];
+        };
+        expect(report.outcome).toBe("advance");
+        expect(report.answers).toEqual([
+            {
+                id: DOT_ID,
+                scope: "Linear team DOT",
+                status: "asked",
+                mapping: null,
+                reason: "customize: 9 stage questions follow",
+            },
+        ]);
+        expect(report.mappingQuestions.map((question) => question.id)).toEqual(
+            STAGE_ORDER.map((stage) => `${DOT_ID}:${stage}`),
+        );
+        expect(report.mappingQuestions[2]?.options.map((option) => option.value)).toEqual([
+            "In Progress",
+            "Todo",
+            "In Review",
+            "none",
+        ]);
+    });
+
+    it("prints the stage questions as the last line without --json", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=customize`], d)).toBe(0);
+        const lines = (out[0] as string).split("\n");
+        expect(lines[3]).toBe("  asked     Linear team DOT: customize: 9 stage questions follow");
+        expect(lines[4]).toMatch(/^mapping questions: \[/);
+        const questions = JSON.parse((lines[4] ?? "").slice("mapping questions: ".length)) as {
+            id: string;
+        }[];
+        expect(questions).toHaveLength(9);
+    });
+
+    it("Stage answers saved", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const answers = [
+            ["grill-me", "Backlog"],
+            ["proposal", "Todo"],
+            ["implement", "3"],
+            ["verify", "none"],
+            ["code-review", "In Review"],
+            ["qa", "In Review"],
+            ["external-review", "In Review"],
+        ].flatMap(([stage, answer]) => ["--state-mapping", `${DOT_ID}:${stage}=${answer}`]);
+        expect(await main(["--apply", "--json", ...answers], d)).toBe(0);
+        const { verify: _verify, ...rest } = DOT_PROPOSAL;
+        const mapping = { ...rest, "grill-me": "Backlog" };
+        expect(saved(path).sources.linear.states).toEqual({ DOT: mapping });
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            outcome: "advance",
+            answers: [
+                {
+                    id: DOT_ID,
+                    scope: "Linear team DOT",
+                    status: "saved",
+                    mapping,
+                    reason: "unanswered, so as proposed: wrap-up, ready-to-merge",
+                },
+            ],
+        });
+    });
+
+    it("Stage question after a state change", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const gained = [...DOT_STATES, { name: "Testing", finished: false, phase: null }];
+        const { d, out } = mappingDeps(path, { DOT: gained });
+        const argv = ["--apply", "--state-mapping", `${DOT_ID}:implement=3`];
+        expect(await main(argv, d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("rejected  Linear team DOT: stale");
+    });
+
+    it("rejects an answer once a state changed phase since the question", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const moved = DOT_STATES.map((state) =>
+            state.name === "In Review" ? { ...state, phase: null } : state,
+        );
+        const { d, out } = mappingDeps(path, { DOT: moved });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("rejected  Linear team DOT: stale");
+    });
+
+    it("applies a scope's own answer and rejects its stage answers given beside it", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = [
+            "--apply",
+            "--json",
+            "--state-mapping",
+            `${DOT_ID}:implement=Todo`,
+            "--state-mapping",
+            `${DOT_ID}=proposed`,
+        ];
+        expect(await main(argv, d)).toBe(3);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            outcome: "not-evaluable",
+            answers: [
+                {
+                    id: DOT_ID,
+                    status: "rejected",
+                    reason: "stage answers given with an answer to the scope's own question; only that answer is applied",
+                },
+                { id: DOT_ID, status: "saved", mapping: DOT_PROPOSAL },
+            ],
+        });
+    });
+
+    it("asks no stage question of a scope that offers no state", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: [] });
+        const id = mappingId("linear", "DOT", stateDigest([]));
+        const argv = ["--apply", "--json", "--state-mapping", `${id}=customize`];
+        expect(await main(argv, d)).toBe(3);
+        const report = JSON.parse(out[0] as string) as { mappingQuestions?: object[] };
+        expect(report.mappingQuestions).toBeUndefined();
+        expect(out[0]).toContain("Linear team DOT offers no state to ask about");
+    });
+
+    it("rejects a scope's stage answers whole when one is wrong", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = [
+            "--apply",
+            "--state-mapping",
+            `${DOT_ID}:implement=3`,
+            "--state-mapping",
+            `${DOT_ID}:qa=9`,
+        ];
+        expect(await main(argv, d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain(
+            "rejected  Linear team DOT: qa: 9 is not one of the numbered states (1 to 4)",
+        );
+    });
+
+    it("States changed since the question", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const gained = [...DOT_STATES, { name: "Testing", finished: false, phase: null }];
+        const { d, out } = mappingDeps(path, { DOT: gained });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("rejected  Linear team DOT: stale");
+    });
+
+    it("Without apply", async () => {
+        const path = configFile();
+        const { d, err } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--state-mapping", `${DOT_ID}=proposed`], d)).toBe(1);
+        expect(err[0]).toContain("--state-mapping requires --apply");
+        expect(err[0]).toContain("Usage:");
+    });
+
+    it("Unknown number", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=implement=9`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+    });
+
+    it("Other settings kept", async () => {
+        const dot = { implement: "In Progress", "code-review": "In Review" };
+        const path = configFile({
+            runner: { parallel: 3 },
+            states: { DOT: dot },
+        });
+        const { d } = mappingDeps(path, { MON: MON_STATES });
+        expect(await main(["--apply", "--state-mapping", `${MON_ID}=proposed`], d)).toBe(0);
+        const after = saved(path);
+        expect(after.runner).toEqual({ parallel: 3 });
+        expect(after.sources.linear.states).toEqual({ DOT: dot, MON: MON_PROPOSAL });
+        const text = readFileSync(path, "utf8");
+        expect(Object.keys(JSON.parse(text) as object)).toEqual([
+            "schema",
+            "sources",
+            "judgement",
+            "selection",
+            "runner",
+        ]);
+        expect(text).toContain('"directory": "~/repo"');
+        expect(text).toMatch(/^ {4}"schema"/m);
+        expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    });
+
+    it("fails an answer whose scope's states cannot be read", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d, out } = mappingDeps(path, {}, () =>
+            Promise.resolve({ ok: false, error: "linear: network down" }),
+        );
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("failed    Linear team DOT: linear: network down");
+    });
+
+    it("fails a save once a parallel edit leaves the file invalid", async () => {
+        const path = configFile();
+        const edited = readFileSync(path, "utf8").replace('"threshold": 0.95', '"threshold": 7');
+        const { d, out } = mappingDeps(path, {}, () => {
+            writeFileSync(path, edited);
+            return Promise.resolve({ ok: true, value: DOT_STATES });
+        });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(edited);
+        expect(out[0]).toContain(`failed    Linear team DOT: ${path}: `);
+    });
+
+    it("saves the Leave unchanged value as a mapping of no stage", async () => {
+        const path = configFile();
+        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=none`], d)).toBe(0);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: {} });
+    });
+
+    it("saves every answer it can and exits 3 when one is rejected", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES, MON: MON_STATES });
+        const argv = [
+            "--apply",
+            "--json",
+            "--state-mapping",
+            `${DOT_ID}=implement=3`,
+            "--state-mapping",
+            `${MON_ID}=reviewing=1`,
+        ];
+        expect(await main(argv, d)).toBe(3);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
+        expect(JSON.parse(out[0] as string)).toEqual({
+            schema: "autonomous.state-mapping.v1",
+            startedAt: NOW.toISOString(),
+            outcome: "not-evaluable",
+            file: path,
+            answers: [
+                {
+                    id: DOT_ID,
+                    scope: "Linear team DOT",
+                    status: "saved",
+                    mapping: DOT_PROPOSAL,
+                    reason: null,
+                },
+                {
+                    id: MON_ID,
+                    scope: "Linear team MON",
+                    status: "rejected",
+                    mapping: null,
+                    reason: "reviewing is not a stage label",
+                },
+            ],
+        });
+    });
+
+    it("rejects an id that names no mapping scope", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = ["--apply", "--state-mapping", "label-triage:linear:DOT-1:scope=work"];
+        expect(await main(argv, d)).toBe(3);
+        expect(out[0]).toContain(
+            "rejected  label-triage:linear:DOT-1:scope: not a state mapping id",
+        );
+    });
+
+    it("prints the configuration error as one JSON document with --json", async () => {
+        const { d, out } = mappingDeps(join(dir, "absent.json"), {});
+        const argv = ["--apply", "--json", "--state-mapping", `${DOT_ID}=implement=3`];
+        expect(await main(argv, d)).toBe(3);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.state-mapping.v1",
+            outcome: "not-evaluable",
+            answers: [],
+            config: { path: join(dir, "absent.json") },
+        });
+    });
+});
+
+describe("main --apply --triage-push", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-push-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    function configAt(name: string, beadsEnabled: boolean): string {
+        const path = join(dir, name);
+        writeFileSync(
+            path,
+            JSON.stringify({
+                schema: CONFIG_SCHEMA,
+                sources: {
+                    linear: { enabled: false },
+                    beads: { enabled: beadsEnabled, directory: "/repo/.beads" },
+                    github: { enabled: false, repos: [] },
+                },
+                judgement: {
+                    model: "claude-sonnet-5",
+                    effort: "medium",
+                    threshold: 0.95,
+                    cap: 25,
+                    batch: 20,
+                },
+                selection: { model: "sonnet", effort: "high" },
+            }),
+        );
+        return path;
+    }
+    const CONFIG = configAt("config.json", true);
+
+    // The calls the fake sync saw, and the Beads directories it was built for.
+    function pushDeps(
+        answers: { remotes?: boolean; pushes?: PushResult[]; recorded?: boolean },
+        config = CONFIG,
+    ) {
+        const dirOfState = state();
+        if (answers.recorded ?? true) {
+            writeFileSync(join(dirOfState, "triage-unpushed.json"), "{}");
+        }
+        const calls: string[] = [];
+        const built: string[] = [];
+        const pushes = [...(answers.pushes ?? [])];
+        const beadsSync: BeadsSyncFactory = (beads) => {
+            built.push(beads.directory);
+            return {
+                remotes: () => {
+                    calls.push("remotes");
+                    return Promise.resolve({ ok: true, value: answers.remotes ?? true });
+                },
+                pull: () => {
+                    calls.push("pull");
+                    return Promise.resolve({ ok: true });
+                },
+                push: () => {
+                    calls.push("push");
+                    return Promise.resolve(pushes.shift() ?? { ok: true });
+                },
+            };
+        };
+        const counts = { steps: 0, quota: 0, trackers: 0 };
+        const step: Step = {
+            id: "counted",
+            run: () => {
+                counts.steps++;
+                return Promise.reject(new Error("a step ran"));
+            },
+            render: () => "",
+        };
+        const result = deps([step], {
+            env: { AUTONOMOUS_CONFIG: config, AUTONOMOUS_STATE: dirOfState },
+            quota: {
+                read: () => {
+                    counts.quota++;
+                    return Promise.resolve({ ok: false, error: "unused" });
+                },
+            },
+            trackers: () => {
+                counts.trackers++;
+                throw new Error("trackers were not expected");
+            },
+            beadsSync,
+        });
+        return { ...result, calls, built, counts, stateDir: dirOfState };
+    }
+
+    it("pushed: prints the text report, clears the record, runs no step, no quota and no tracker", async () => {
+        const { d, out, calls, built, counts, stateDir } = pushDeps({});
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toBe(
+            [`triage push — started ${NOW.toISOString()}`, "outcome: pushed", "retried: no"].join(
+                "\n",
+            ),
+        );
+        expect(calls).toEqual(["remotes", "push"]);
+        expect(built).toEqual(["/repo/.beads"]);
+        expect(counts).toEqual({ steps: 0, quota: 0, trackers: 0 });
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+        expect(existsSync(join(stateDir, "run.lock"))).toBe(false);
+    });
+
+    it("nothing to push: prints one autonomous.triage-push.v1 document with --json and makes no bd call", async () => {
+        const { d, out, calls, built } = pushDeps({ recorded: false });
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(0);
+        expect(JSON.parse(out[0] as string)).toEqual({
+            schema: "autonomous.triage-push.v1",
+            startedAt: NOW.toISOString(),
+            outcome: "nothing to push",
+            retried: false,
+        });
+        expect(calls).toEqual([]);
+        expect(built).toEqual([]);
+    });
+
+    it("no remote: exits 0 without a push", async () => {
+        const { d, out, calls } = pushDeps({ remotes: false });
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toContain("outcome: no remote");
+        expect(calls).toEqual(["remotes"]);
+    });
+
+    it("failed: exits 3 with the warning in the report", async () => {
+        const { d, out } = pushDeps({
+            pushes: [{ ok: false, behind: false, error: "bd dolt push: unreachable" }],
+        });
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
+        const report = JSON.parse(out[0] as string) as { warning: string };
+        expect(report).toMatchObject({
+            outcome: "failed",
+            retried: false,
+            reason: "bd dolt push: unreachable",
+        });
+        expect(report.warning).toContain("this machine only");
+    });
+
+    it("Beads not enabled: treated as no remote, with the record cleared", async () => {
+        const { d, out, calls, built, stateDir } = pushDeps({}, configAt("beads-off.json", false));
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toContain("outcome: no remote");
+        expect(calls).toEqual([]);
+        expect(built).toEqual([]);
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+    });
+
+    it("a configuration that cannot be loaded: failed, exit 3, record cleared", async () => {
+        const { d, out, stateDir } = pushDeps({}, join(dir, "absent.json"));
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
+        expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "failed" });
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+    });
+
+    it("without --apply: prints the usage and exits 1, touching nothing", async () => {
+        const { d, err, calls, stateDir } = pushDeps({});
+        expect(await main(["--triage-push"], d)).toBe(1);
+        expect(err[0]).toContain("--triage-push requires --apply");
+        expect(calls).toEqual([]);
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(true);
+    });
+});
+
+// The Beads sync of the triage phase reaches its consumers through `MainDeps`: the questions
+// mode builds it from the configuration, and the steps get the factory through the context.
+describe("main passes the Beads sync to the triage phase", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-pull-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(
+        configPath,
+        JSON.stringify({
+            schema: CONFIG_SCHEMA,
+            sources: {
+                linear: { enabled: false },
+                beads: { enabled: true, directory: "/repo/.beads" },
+                github: { enabled: false, repos: [] },
+            },
+            judgement: {
+                model: "claude-sonnet-5",
+                effort: "medium",
+                threshold: 0.95,
+                cap: 25,
+                batch: 20,
+            },
+            selection: { model: "sonnet", effort: "high" },
+        }),
+    );
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    function syncDeps(pull: PullResult, steps?: Step[]) {
+        const calls: string[] = [];
+        const built: string[] = [];
+        const beadsSync: BeadsSyncFactory = (beads) => {
+            built.push(beads.directory);
+            return {
+                remotes: () => {
+                    calls.push("remotes");
+                    return Promise.resolve({ ok: true, value: true });
+                },
+                pull: () => {
+                    calls.push("pull");
+                    return Promise.resolve(pull);
+                },
+                push: () => {
+                    calls.push("push");
+                    return Promise.resolve({ ok: true });
+                },
+            };
+        };
+        const trackerCalls: string[] = [];
+        const result = deps(steps, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: dir },
+            trackers: () =>
+                trackers(trackerCalls, {
+                    beads: [task("beads", "bd-1", ["triage-me", "work", "proposal"])],
+                }),
+            beadsSync,
+            ...capacity(),
+        });
+        return { ...result, calls, built, trackerCalls, beadsSync };
+    }
+
+    it("--triage-questions pulls through the sync built for the Beads directory", async () => {
+        const { d, out, calls, built } = syncDeps({ ok: true });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(built).toEqual(["/repo/.beads"]);
+        expect(calls).toEqual(["remotes", "pull"]);
+        const report = JSON.parse(out[0] ?? "") as TriageQuestionsReport;
+        expect(report.skipped).toEqual([]);
+        expect(report.questions).toHaveLength(1);
+    });
+
+    it("--triage-questions names beads in `skipped` when the pull fails, and still exits 0", async () => {
+        const { d, out, trackerCalls } = syncDeps({
+            ok: false,
+            kind: "pull",
+            error: "bd dolt pull: exit 1",
+        });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        const report = JSON.parse(out[0] ?? "") as TriageQuestionsReport;
+        expect(report.skipped).toEqual([
+            { source: "beads", reason: "the pull failed: bd dolt pull: exit 1" },
+        ]);
+        expect(report.questions).toEqual([]);
+        expect(trackerCalls).not.toContain("beads:listTasks");
+    });
+
+    // The agent's Bash preview shows only a command's first lines, and the JSON document fills
+    // them, so a skipped source goes to stderr, ahead of the document.
+    it("--triage-questions writes each skipped source to stderr before the report", async () => {
+        const { d } = syncDeps({ ok: false, kind: "pull", error: "bd dolt pull:\nexit 1" });
+        const order: string[] = [];
+        d.stdout = (text) => order.push(`stdout: ${text.slice(0, 1)}`);
+        d.stderr = (text) => order.push(`stderr: ${text}`);
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(order).toEqual([
+            "stderr: skipped: beads: the pull failed: bd dolt pull: exit 1",
+            "stdout: {",
+        ]);
+    });
+
+    it("--triage-questions writes nothing to stderr when no source is skipped", async () => {
+        const { d, out, err } = syncDeps({ ok: true });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(out).toHaveLength(1);
+    });
+
+    // A step that only looks at what the run's context carries.
+    function probe(seen: (string | undefined)[]): Step {
+        return {
+            id: "probe",
+            run: (ctx) => {
+                seen.push(
+                    ctx.io.beadsSync?.({ enabled: true, directory: "/probe" }) === undefined
+                        ? undefined
+                        : "sync",
+                );
+                return Promise.resolve({
+                    step: "probe",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: {},
+                });
+            },
+            render: () => "",
+        };
+    }
+
+    it("a run's steps get the sync through the context", async () => {
+        const seen: (string | undefined)[] = [];
+        const { d, built, calls } = syncDeps({ ok: true }, [probe(seen)]);
+        expect(await main(["--apply"], d)).toBe(0);
+        expect(seen).toEqual(["sync"]);
+        expect(built).toEqual(["/probe"]);
+        // The probe built the sync and did not use it: the run itself pulls nothing.
+        expect(calls).toEqual([]);
     });
 });

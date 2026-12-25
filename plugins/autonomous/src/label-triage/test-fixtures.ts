@@ -3,6 +3,7 @@ import {
     type AutonomousConfig,
     CONFIG_SCHEMA,
     type ConfigLoad,
+    shippedAdvice,
     shippedReview,
     type Source,
 } from "../config.ts";
@@ -20,6 +21,7 @@ import type {
 export function config(): AutonomousConfig {
     return {
         schema: CONFIG_SCHEMA,
+        hosts: [],
         sources: {
             linear: { enabled: true, scope: "personal" },
             beads: { enabled: true, directory: "/repo", aliases: { work: ["nazaries"] } },
@@ -33,11 +35,15 @@ export function config(): AutonomousConfig {
             batch: 20,
         },
         selection: { model: "sonnet", effort: "high" },
-        sessions: { tool: "claude", profile: null, binary: null },
+        obsolescence: { fullJudgementAfterDays: 30 },
+        sessions: { tool: "claude", manager: "aoe", profile: null, binary: null },
         workspace: { root: "/home/me/WebstormProjects" },
         naming: { model: "haiku", effort: "low" },
-        runner: { grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
+        runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        advice: shippedAdvice(),
+        teammates: { codex: { mode: "auto", minWeeklyRemainingPercent: 20 } },
+        merge: { method: "squash", askAgainIterations: 10 },
     };
 }
 
@@ -62,11 +68,23 @@ export function task(
 
 export const inertDocumentMethods: Pick<
     Tracker,
-    "updateDescription" | "addComment" | "readComments"
+    "updateDescription" | "addComment" | "readComments" | "closeTask" | "cancelTask"
 > = {
+    closeTask: () => Promise.resolve({ ok: true, value: undefined }),
+    cancelTask: () => Promise.resolve({ ok: true, value: undefined }),
     updateDescription: () => Promise.resolve({ ok: true, value: undefined }),
     addComment: () => Promise.resolve({ ok: true, value: undefined }),
     readComments: () => Promise.resolve({ ok: true, value: [] }),
+};
+
+export const inertStateMethods: Pick<
+    Tracker,
+    "listStateScopes" | "readStates" | "writeState" | "readGitAutomation"
+> = {
+    listStateScopes: () => Promise.resolve({ ok: true, value: [] }),
+    readStates: () => Promise.resolve({ ok: true, value: [] }),
+    writeState: () => Promise.resolve({ ok: true, value: undefined }),
+    readGitAutomation: () => Promise.resolve({ ok: true, value: [] }),
 };
 
 interface FakeOptions {
@@ -148,6 +166,11 @@ function fakeTracker(
             Promise.reject(new Error("the triage never creates labels")),
         recolourLabel: () => Promise.resolve({ ok: false, error: "Beads has no label colours" }),
         ...inertDocumentMethods,
+        ...inertStateMethods,
+        writeState: (id, state) => {
+            calls.push(`${source}:writeState:${id}:${state}`);
+            return Promise.resolve({ ok: true, value: undefined });
+        },
     };
 }
 
@@ -221,6 +244,7 @@ export function triageContext(options: {
                 throw new Error("the triage never prepares workspaces");
             },
             naming: () => Promise.reject(new Error("the triage never names sessions")),
+            advice: () => Promise.reject(new Error("the triage never advises sessions")),
             context: () => {
                 throw new Error("the triage never reads context");
             },

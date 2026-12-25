@@ -3,25 +3,29 @@
 // answered, the other autonomy is ever removed, aliases included.
 
 import type { TaskRef } from "../attempts/record.ts";
+import type { AutonomousConfig } from "../config.ts";
 import { type AutonomyLabel, isAutonomyLabel } from "../label-contract/contract.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor, missingLabelDetail, READ_BACK_MISMATCH } from "../label-triage/write.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { AnswerStatus } from "../runner.ts";
+import { followStage } from "../state-mapping/follow.ts";
 import type { GuardTools } from "./guards.ts";
 import { markReady } from "./ready.ts";
-import type { TransitionRow } from "./table.ts";
+import type { StageRow } from "./table.ts";
 
 export interface Applying {
     tracker: Tracker;
     ref: TaskRef;
-    row: TransitionRow;
+    row: StageRow; // the merge is applied by ../merge/apply.ts
     before: readonly string[];
     // Only the transition out of grill-me sets one.
     autonomy?: AutonomyLabel;
     wait?: Wait;
     state: string; // where the attempts are read, to find the pull request to mark ready
     tools: GuardTools;
+    // Where the stage's mapped state is read from; without it no state is written.
+    config?: AutonomousConfig;
 }
 
 // `notes`: what an applied transition left undone, such as a pull request it did not mark ready.
@@ -30,7 +34,7 @@ export type Settlement = { status: AnswerStatus; detail: string; notes?: string[
 interface Moving {
     tracker: Tracker;
     ref: TaskRef;
-    row: TransitionRow;
+    row: StageRow;
     before: string[];
     adds: string[]; // every label the transition adds, present already or not
     added: string[];
@@ -57,6 +61,13 @@ export async function applyTransition(applying: Applying): Promise<Settlement> {
         }
     }
     const { notes } = moving;
+    const notice =
+        applying.config === undefined
+            ? null
+            : await followStage(applying.config, moving.tracker, moving.ref, moving.row.to);
+    if (notice !== null) {
+        notes.push(notice);
+    }
     const applied: Settlement = { status: "applied", detail: appliedDetail(moving) };
     return notes.length === 0 ? applied : { ...applied, notes };
 }

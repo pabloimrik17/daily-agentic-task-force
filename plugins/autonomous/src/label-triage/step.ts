@@ -15,9 +15,10 @@ import {
     GROUPS,
     type Group,
     TRIAGE_LABEL,
+    labelsForJudge,
 } from "../label-contract/contract.ts";
 import { type Detection, detect, isComplete } from "../label-contract/detect.ts";
-import type { Step, StepResult, StepTier } from "../runner.ts";
+import type { HandoffQuestion, RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { answerLabelTriage } from "./answer.ts";
 import { decide, markedRecords, selectForJudgement } from "./decide.ts";
 import {
@@ -26,13 +27,16 @@ import {
     type JudgementRequest,
     type JudgementTask,
 } from "./judgement.ts";
-import { LABEL_TRIAGE } from "./question-id.ts";
+import { LABEL_TRIAGE, parseQuestionId } from "./question-id.ts";
 import { questionsFor } from "./questions.ts";
 import { plural, renderLabelTriage } from "./render.ts";
 import { type Derivation, deriveByRule, recordsForAutonomy } from "./rules.ts";
+import type { BeadsSync } from "./trackers/beads-sync.ts";
 import type { TrackerResult, TrackerTask, Trackers } from "./trackers/tracker.ts";
+import { clearUnpushed } from "./unpushed.ts";
 import {
     applyDerivations,
+    followStages,
     type MarkRecord,
     type TriageRecord,
     type WriteFailure,
@@ -87,6 +91,7 @@ function result(
 
 export const labelTriageStep: Step<LabelTriageData> = {
     id: LABEL_TRIAGE,
+    runsDespite: ["select", "launch"],
     async run(ctx) {
         if (!ctx.config.ok) {
             return result("not-evaluable", [ctx.config.error], EMPTY);
@@ -95,9 +100,15 @@ export const labelTriageStep: Step<LabelTriageData> = {
         const trackers = ctx.io.trackers(config);
         const enabled = SOURCE_ORDER.filter((source) => config.sources[source].enabled);
 
+        const skippedBeads = await startTriagePhase(ctx, config);
+
         const read = await readDetections(config, trackers);
         if (!read.ok) {
-            return result("not-evaluable", [read.error], EMPTY);
+            return result(
+                "not-evaluable",
+                skipBeadsQuestions(skippedBeads, [], [read.error]).reasons,
+                EMPTY,
+            );
         }
         const detections = read.value;
 
@@ -128,10 +139,11 @@ export const labelTriageStep: Step<LabelTriageData> = {
         const { eligible, asked } = decideAll(derivations, tasks, config.judgement.threshold);
         const toMark = unmarkedAsked(asked, detections);
         const written = await applyDerivations(eligible, tasks, trackers, ctx.args.apply, toMark);
+        const applied = await followStages(config, trackers, written.records);
 
         const data: LabelTriageData = {
             sources,
-            records: [...written.records, ...asked, ...markedRecords(detections)],
+            records: [...applied, ...asked, ...markedRecords(detections)],
             conflicts,
             notJudged: judged.notJudged,
             remainder,
@@ -146,16 +158,16 @@ export const labelTriageStep: Step<LabelTriageData> = {
             unmarked: written.unmarked,
             markedRead: detections.filter((detection) => detection.marked).length,
         };
-        const questions = questionsFor(
-            data.records,
-            data.failures,
-            detections,
-            judged.descriptions,
+        const composed = questionsFor(data.records, data.failures, detections, judged.descriptions);
+        const { questions, reasons } = skipBeadsQuestions(
+            skippedBeads,
+            composed,
+            reasonsFor(data, written.missing),
         );
         // The step's tier is the highest its parts used in this run.
         const tier = judged.batches > 0 ? "llm" : "code";
         return {
-            ...result("advance", reasonsFor(data, written.missing), data, tier),
+            ...result("advance", reasons, data, tier),
             questions,
         };
     },
@@ -181,6 +193,73 @@ export async function readDetections(
         detections.push(...listed.value.map((task) => detect(task, config.sources[source])));
     }
     return { ok: true, value: detections };
+}
+
+// The pull that starts a triage phase (spec triage-sync, design D3): null when the Beads
+// questions can be asked, or the reason they cannot. With no remote there is nothing to pull and
+// nothing to say; a remote list that fails counts as a failed pull. Shared with the triage
+// questions mode.
+export async function pullForTriage(sync: BeadsSync | undefined): Promise<string | null> {
+    if (sync === undefined) {
+        return null;
+    }
+    const remotes = await sync.remotes();
+    if (!remotes.ok) {
+        return `the pull failed: ${remotes.error}`;
+    }
+    if (!remotes.value) {
+        return null;
+    }
+    const pulled = await sync.pull();
+    if (pulled.ok) {
+        return null;
+    }
+    return pulled.kind === "conflict"
+        ? `a conflict is unresolved: ${pulled.error}`
+        : `the pull failed: ${pulled.error}`;
+}
+
+// The clear that starts a triage phase: null when the record is gone, or the reason it is not.
+// A record that cannot be removed leaves out the Beads questions, as a failed pull does, and
+// stops nothing else. Shared with the triage questions mode.
+export async function clearForTriage(state: string): Promise<string | null> {
+    try {
+        await clearUnpushed(state);
+        return null;
+    } catch (error) {
+        return `could not clear the record of unpushed answers: ${error instanceof Error ? error.message : String(error)}`;
+    }
+}
+
+// Design D4: only a run that can hand off questions starts a triage phase: it clears the record
+// of unpushed answers and pulls Beads. Returns why the Beads questions must be left out, if so.
+async function startTriagePhase(ctx: RunContext, config: AutonomousConfig): Promise<string | null> {
+    if (!ctx.args.apply || ctx.args.noHandoff) {
+        return null;
+    }
+    const notCleared = await clearForTriage(ctx.io.state);
+    if (!config.sources.beads.enabled) {
+        return null;
+    }
+    return notCleared ?? pullForTriage(ctx.io.beadsSync?.(config.sources.beads));
+}
+
+// A failed pull leaves the Beads tasks triaged as usual; only their questions are not asked.
+function skipBeadsQuestions(
+    skipped: string | null,
+    questions: HandoffQuestion[],
+    reasons: string[],
+): { questions: HandoffQuestion[]; reasons: string[] } {
+    if (skipped === null) {
+        return { questions, reasons };
+    }
+    return {
+        questions: questions.filter((question) => {
+            const parsed = parseQuestionId(question.id);
+            return !(parsed.ok && parsed.target.source === "beads");
+        }),
+        reasons: [...reasons, `beads questions skipped: ${skipped}`],
+    };
 }
 
 // A deferred autonomy is complete.
@@ -364,7 +443,7 @@ async function readForJudgement(
             source: task.source,
             title: task.title,
             description,
-            labels: task.labels,
+            labels: labelsForJudge(task.labels),
             groups: candidates.get(detection) ?? [],
         });
     }

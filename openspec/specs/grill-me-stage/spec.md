@@ -8,21 +8,26 @@ The grill-me stage: a managed session in which an agent refines a task with the 
 
 ### Requirement: The grill-me stage
 
-A stage `grill-me` with emoji 🔥 SHALL be registered. It SHALL run only with the `claude` session tool, with the agent arguments `--model opus --effort high`. A selected `grill-me` work unit, or one supplied with `--task … --stage grill-me`, SHALL be launched like any registered stage.
+A stage `grill-me` with emoji 🔥 SHALL be registered. It SHALL run only with the `claude` session tool, its session advised, with the shipped default pair `opus` and `high`. A selected `grill-me` work unit, or one supplied with `--task … --stage grill-me`, SHALL be launched like any registered stage.
 
 #### Scenario: Selected grill-me unit
 
 - **WHEN** selection picks Linear `DOT-121` for its `grill-me` stage and every launch precondition holds
-- **THEN** a managed session is created with `--model opus --effort high` and titled `auto 🔥 <name> (DOT-121)`
+- **THEN** a managed session is created with the pair of its advice and titled `auto 🔥 <name> (DOT-121)`
 
 #### Scenario: Supplied grill-me unit
 
 - **WHEN** the run is invoked with `--apply --task beads:<id> --stage grill-me`
 - **THEN** the arguments are accepted and `launch` launches the grill-me stage for that task
 
+#### Scenario: Advice switched off
+
+- **WHEN** `advice.enabled` is false, the stage's default is the shipped one, and a `grill-me` attempt is launched
+- **THEN** its session is created with `--model opus --effort high`
+
 ### Requirement: Grill-me prerequisites
 
-Before launch writes anything, the stage SHALL check three things. The configured session tool is `claude`. Claude Code's plugin registry lists the `mattpocock-skills` plugin. Its `grill-with-docs` and `handoff` skills are found by name under the plugin's install path, whatever their version or category directory. A failed check SHALL be a reason naming what is missing.
+Before launch writes anything, the stage SHALL check five things. The configured session tool is `claude`. Claude Code's plugin registry lists the `mattpocock-skills` plugin. Its `grill-with-docs` and `handoff` skills are found by name under the plugin's install path, whatever their version or category directory. The task's stage label does not lag, and its last definition can be read, as the obsolescence check defines both. A failed check SHALL be a reason naming what is missing.
 
 #### Scenario: Codex configured
 
@@ -44,6 +49,11 @@ Before launch writes anything, the stage SHALL check three things. The configure
 - **WHEN** the plugin is updated and its skills move to another version directory
 - **THEN** the skills are still found through the install path the registry gives
 
+#### Scenario: Lagging stage label
+
+- **WHEN** a task in `grill-me` has a pull request from its branch that is merged
+- **THEN** `launch` waits with a reason naming `grill-me` and the merged pull request, and nothing is written
+
 ### Requirement: The grill-me prompt inlines the skills
 
 The prompt file SHALL contain, after the shared frame, the bodies of the installed `grill-with-docs` and `handoff` skills without their frontmatter, read at launch. It SHALL tell the agent to write the handoff document to `stage-summary.md` in the attempt directory instead of the temporary directory.
@@ -60,19 +70,17 @@ The prompt file SHALL contain, after the shared frame, the bodies of the install
 
 ### Requirement: The grill-me closing order
 
-The prompt SHALL tell the agent to end the stage in this order:
+The prompt SHALL tell the agent to close in this order:
 
 1. confirm the definition and any split with the human;
 2. commit and push documentation;
-3. write `definition.md` and `stage-summary.md`, and create subtasks;
+3. write `definition.md`, `stage-summary.md` and `recommendation.json`, a recommendation for `proposal`; create subtasks;
 4. run persist mode;
-5. show the ticket's URL, or its id when the ticket has no URL;
+5. show the ticket's URL, or its id if it has none;
 6. run the transition;
-7. run pull-request mode, with a title in the repository's conventions;
-8. write `logbook-entry.md` and run log mode, unless pull-request mode reported that the task needs no pull request;
+7. run pull-request mode, titled in the repository's conventions;
+8. write `logbook-entry.md` and run log mode, unless step 7 reported no pull request is needed;
 9. write the result marker.
-
-It SHALL forbid preparing a proposal in the same session.
 
 #### Scenario: Commands named
 
@@ -94,6 +102,20 @@ It SHALL forbid preparing a proposal in the same session.
 - **WHEN** a grill-me prompt is written
 - **THEN** it gives the path of `logbook-entry.md`, the four required sections, the limit of 300 words, and says that each decision is marked as the agent's or the human's and that Next stage links the task's stage summary without repeating it
 
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a grill-me prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `proposal`, before the persist command
+
+### Requirement: No proposal in the grill-me session
+
+The grill-me prompt SHALL forbid preparing a proposal in the same session.
+
+#### Scenario: Proposal forbidden
+
+- **WHEN** a grill-me prompt is written
+- **THEN** it forbids preparing a proposal in the same session
+
 ### Requirement: The definition proposes the autonomy
 
 The definition template SHALL carry the autonomy in a section `### Proposed autonomy`, holding the autonomy the grill proposes and its reason. The prompt SHALL say that the task's autonomy label, set by the transition, is the decision, and that the agent does not persist again when the human answers another autonomy.
@@ -110,12 +132,17 @@ The definition template SHALL carry the autonomy in a section `### Proposed auto
 
 ### Requirement: A closed task ends the grill
 
-When the human decides to close the task instead of defining it, the prompt SHALL tell the agent to skip persist mode, the transition, pull-request mode and log mode, write the result marker with a summary saying the task was closed, and stop.
+When the human decides to close the task instead of defining it, whether or not the obsolescence check proposed it, the prompt SHALL tell the agent to close it with close mode, as done or by cancellation. It SHALL then skip persist mode, the transition, pull-request mode and log mode, write the result marker with a summary saying the task was closed, and stop.
 
 #### Scenario: Task closed in the grill
 
 - **WHEN** a grill-me prompt is written
-- **THEN** it tells the agent, when the human closes the task, to skip persist mode, the transition, the pull request and the logbook entry, and write the result marker
+- **THEN** it tells the agent, when the human closes the task, to run close mode, skip persist mode, the transition, the pull request and the logbook entry, and write the result marker
+
+#### Scenario: Close mode fails
+
+- **WHEN** close mode exits 3 after the human confirmed the close
+- **THEN** the prompt's instructions have the agent tell the human what failed and write no result marker
 
 ### Requirement: A grill's commits and pushes
 

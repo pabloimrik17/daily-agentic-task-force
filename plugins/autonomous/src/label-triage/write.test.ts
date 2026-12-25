@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type TaskKey, taskKey } from "../attempts/record.ts";
 import type { Derivation } from "./rules.ts";
-import { inertDocumentMethods } from "./test-fixtures.ts";
+import { inertDocumentMethods, inertStateMethods } from "./test-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
@@ -82,6 +82,7 @@ function fakeTracker(
         createLabel: () => Promise.reject(new Error("triage never creates a label")),
         recolourLabel: () => Promise.resolve({ ok: false, error: "Beads has no label colours" }),
         ...inertDocumentMethods,
+        ...inertStateMethods,
     };
 }
 
@@ -718,7 +719,6 @@ describe("applyDerivations: labels missing on a tracker", () => {
             trackersOf(linear, linear, linear),
             true,
         );
-        // Selection excludes a task as labelled this run only on an applied or failed record.
         expect(records.map((r) => r.status)).toEqual(["proposed"]);
         expect(failures).toEqual([]);
         expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
@@ -1568,7 +1568,7 @@ describe("applyDerivations: Trackers can remove a label", () => {
     });
 });
 
-describe("applyDerivations: Write only with --apply, additively, with read-back", () => {
+describe("applyDerivations: Write only with --apply, additively", () => {
     it("Default is read-only: marks and removals are proposed and no CLI write is issued", async () => {
         const calls: string[] = [];
         const doubt = task("beads", "bd-1", ["nazaries"]);

@@ -6,6 +6,7 @@ import {
     type Group,
     optionsFor,
 } from "../label-contract/contract.ts";
+import { decideBug, prepareBug, type JudgedBug } from "./bug.ts";
 import { detect } from "../label-contract/detect.ts";
 import { decide } from "../label-triage/decide.ts";
 import { deriveByRule, recordsForAutonomy, type Derivation } from "../label-triage/rules.ts";
@@ -15,6 +16,8 @@ export interface CheckInput {
     source: Source;
     repo?: string;
     labels: string[];
+    // The issue type the user named, on Beads and GitHub only.
+    type?: string;
 }
 
 export interface JudgedGroup {
@@ -69,7 +72,7 @@ type Inspection = ReturnType<typeof inspection>;
 export function prepare(input: CheckInput, load: ConfigLoad): string[] {
     const inspected = inspection(input, load);
     const lines = REPORTED_GROUPS.map((group) => `${group}: ${describe(group, inspected)}`);
-    return [...lines, ...inspected.notes];
+    return [...lines, ...prepareBug(input), ...inspected.notes];
 }
 
 function describe(group: Group, inspected: Inspection): string {
@@ -216,7 +219,12 @@ function resolveDecided(
         : resolution;
 }
 
-export function check(input: CheckInput, load: ConfigLoad, judged: JudgedGroup[]): string[] {
+export function check(
+    input: CheckInput,
+    load: ConfigLoad,
+    judged: JudgedGroup[],
+    bug?: JudgedBug,
+): string[] {
     const inspected = inspection(input, load);
     const taskLabels = inspected.detection.task.labels;
     const apply: string[] = [];
@@ -243,7 +251,12 @@ export function check(input: CheckInput, load: ConfigLoad, judged: JudgedGroup[]
             ),
         );
     }
-    return [`apply: ${apply.length === 0 ? "none" : apply.join(", ")}`, ...ask, ...inspected.notes];
+    return [
+        `apply: ${apply.length === 0 ? "none" : apply.join(", ")}`,
+        ...ask,
+        ...decideBug(input, load, bug),
+        ...inspected.notes,
+    ];
 }
 
 function askLine(group: Group, reason: string, options: readonly string[]): string {

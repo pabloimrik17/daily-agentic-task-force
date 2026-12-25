@@ -4,6 +4,7 @@
 
 import type { AutonomousConfig } from "../config.ts";
 import type { Result } from "../result.ts";
+import type { SessionManagerName } from "./names.ts";
 
 export type SessionTool = "claude" | "codex";
 
@@ -13,7 +14,8 @@ export type SessionState = "open" | "exited" | "gone";
 export interface SessionSpec {
     path: string; // the workspace the agent runs in
     title: string;
-    group: string;
+    project: string; // the repository directory's name; the manager places the session
+    attempt: string; // the attempt id: Rex labels the terminal and keys the creation with it
     tool: SessionTool;
     binary: string | null; // the agent binary or wrapper, or null for the tool's own
     args: string[]; // the stage's agent arguments, in front of the instruction
@@ -28,20 +30,32 @@ export interface Observed {
     agentSessionId: string | null; // the agent's own conversation id, when known
 }
 
-// A session listed at a workspace path; the title narrows a recovery (design D8).
+// A recovery candidate of a pending attempt, as its manager found it.
 export interface ListedSession {
     id: string;
-    title: string;
+}
+
+// What a pending attempt's recovery knows about the session it may have created.
+export interface SessionQuery {
+    path: string; // the attempt's workspace
+    title: string; // recorded before the creation
+    attempt: string;
 }
 
 export interface SessionManager {
-    create(spec: SessionSpec): Promise<Result<{ id: string }>>; // created, not started
+    placement(project: string): Promise<Result<string>>; // the group the session would land in; read-only
+    create(spec: SessionSpec): Promise<Result<{ id: string; group: string }>>; // in Rex the agent already starts here
     start(id: string): Promise<Result<void>>;
     observe(id: string): Promise<Result<Observed>>; // a missing session is `gone`, not an error
-    findByPath(path: string): Promise<Result<ListedSession[]>>; // sessions whose workspace is `path`; recovery only
-    listGroups(): Promise<Result<string[]>>; // group paths, for the group derivation (design D5)
+    find(query: SessionQuery): Promise<Result<ListedSession[]>>; // recovery candidates, already narrowed
     capture(id: string, lines: number): Promise<Result<string>>;
     remove(id: string): Promise<Result<void>>; // permanent, workspace kept
 }
 
-export type SessionManagerFactory = (config: AutonomousConfig) => SessionManager; // real: aoe over execs; tests: fakes
+export type SessionManagerFactory = (config: AutonomousConfig) => SessionManager; // real: one adapter over execs
+
+// An attempt stays with the manager that launched it: the launch asks for the
+// selected name, and every later action for the name in the attempt's record.
+export type SessionManagerResolver = (name: SessionManagerName) => SessionManager;
+
+export type SessionResolverFactory = (config: AutonomousConfig) => SessionManagerResolver; // tests: fakes

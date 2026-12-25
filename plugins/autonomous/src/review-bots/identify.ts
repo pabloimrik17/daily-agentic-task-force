@@ -16,15 +16,31 @@ export function botOf(author: string, bots: readonly ReviewBot[]): ReviewBot | n
     return bots.find(({ login }) => bareLogin(login) === bare) ?? null;
 }
 
-// The attempt of the external review that wrote the comment as a reply, or null.
-export function externalReviewReply(body: string): { attempt: string; state: string } | null {
+const ROUND_STAGES = ["external-review", "wrap-up"] as const;
+
+export type RoundStage = (typeof ROUND_STAGES)[number];
+
+export function roundStage(value: string | undefined): RoundStage | null {
+    return ROUND_STAGES.find((stage) => stage === value) ?? null;
+}
+
+export function roundReply(
+    body: string,
+    stages: readonly RoundStage[] = ROUND_STAGES,
+): { attempt: string; stage: RoundStage; state: string } | null {
     for (const marker of parseMarkers(body)) {
-        if (
-            marker.kind === "resolution" &&
-            parseAttemptId(marker.attempt)?.stage === "external-review"
-        ) {
-            return { attempt: marker.attempt, state: marker.state };
+        if (marker.kind !== "resolution") {
+            continue;
+        }
+        const stage = roundStage(parseAttemptId(marker.attempt)?.stage);
+        if (stage !== null && stages.includes(stage)) {
+            return { attempt: marker.attempt, stage, state: marker.state };
         }
     }
     return null;
+}
+
+export function externalReviewReply(body: string): { attempt: string; state: string } | null {
+    const reply = roundReply(body, ["external-review"]);
+    return reply === null ? null : { attempt: reply.attempt, state: reply.state };
 }

@@ -7,17 +7,22 @@ Proposal preparation: a managed session in which an agent turns a task's definit
 
 ### Requirement: The proposal stage
 
-The system SHALL register a stage with the id `proposal` and the emoji 📝. Its agent arguments for the `claude` tool SHALL be `--model opus --effort high`, the same for every task.
+The system SHALL register a stage with the id `proposal` and the emoji 📝. Its Claude session SHALL be advised, with the shipped default pair `opus` and `high`, the same for every task.
 
 #### Scenario: Selected proposal unit
 
 - **WHEN** a work unit whose stage is `proposal` reaches `launch` and every precondition holds
-- **THEN** an attempt `<source>:<task>:proposal:<n>` is launched, and its session is created with `--model opus --effort high`
+- **THEN** an attempt `<source>:<task>:proposal:<n>` is launched, and its session is created with the pair of its advice
 
 #### Scenario: Supplied task
 
 - **WHEN** the run is invoked with `--apply --task linear:DOT-121 --stage proposal`
 - **THEN** `proposal` is accepted as a registered stage
+
+#### Scenario: Advice switched off
+
+- **WHEN** `advice.enabled` is false, the stage's default is the shipped one, and a `proposal` attempt is launched
+- **THEN** its session is created with `--model opus --effort high`
 
 ### Requirement: Proposal prerequisites
 
@@ -88,7 +93,7 @@ The context SHALL also hold what only some trackers record: for Linear, the task
 
 ### Requirement: The proposal prompt
 
-The prompt SHALL hold the shared frame, a Context section rendered from what the run read, the body of the `handoff` skill, and the stage's instructions. The instructions SHALL tell the agent to prepare the proposal by running the propose workflow with the task and its context, named as the repository provides it: the skill `openspec-propose` when it exists, the command `/opsx:propose` otherwise, to let OpenSpec name the change, to write exactly one proposal without splitting the task, and to edit no project code. When the workspace branch already has an open pull request, the prompt SHALL name it.
+The prompt SHALL hold the shared frame, a Context section rendered from what the run read, the body of the `handoff` skill, and the stage's instructions. The instructions SHALL tell the agent to prepare the proposal by running the propose workflow with the task and its context, named as "The propose workflow's name" defines, to let OpenSpec name the change, to write exactly one proposal without splitting the task, and to edit no project code.
 
 #### Scenario: Context in the prompt
 
@@ -105,10 +110,18 @@ The prompt SHALL hold the shared frame, a Context section rendered from what the
 - **WHEN** a proposal prompt is written
 - **THEN** it tells the agent to say when the proposal is too large for one task, and still to write one proposal and create no subtask
 
+### Requirement: The proposal prompt names an open pull request
+
+When the workspace branch already has an open pull request, the proposal prompt SHALL name it.
+
 #### Scenario: Pull request already open
 
 - **WHEN** the workspace branch has an open pull request when the prompt is written
 - **THEN** the prompt names that pull request and tells the agent to continue it
+
+### Requirement: The propose workflow's name
+
+The proposal prompt SHALL name the propose workflow as the repository provides it: the skill `openspec-propose` when it exists, the command `/opsx:propose` otherwise.
 
 #### Scenario: Skill named
 
@@ -150,7 +163,7 @@ The prompt SHALL tell the agent to end the stage in this order:
 1. commit and push the proposal;
 2. run pull-request mode, with a title in the repository's conventions;
 3. for `HITL`, review the proposal with the human;
-4. write `stage-summary.md` and run persist mode;
+4. write `stage-summary.md` and `recommendation.json`, a recommendation for `implement`, and run persist mode;
 5. run the transition;
 6. write `logbook-entry.md` and run log mode;
 7. write the result marker.
@@ -174,6 +187,11 @@ The prompt SHALL tell the agent to end the stage in this order:
 
 - **WHEN** a proposal prompt is written
 - **THEN** it tells the agent to add a section `### Proposal` to the logbook entry, naming the OpenSpec change and its files
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a proposal prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `implement`, before the persist command
 
 ### Requirement: A proposal's commits and pushes
 
@@ -232,7 +250,7 @@ The prompt SHALL forbid absolute paths and other details of the machine in the p
 
 ### Requirement: Proposal completion
 
-The stage's completion check SHALL hold when the task carries `implement` and no `proposal`. It SHALL also hold when the task is closed in its tracker.
+The stage's completion check SHALL hold when the task carries `implement` and no `proposal`. It SHALL also hold when the task carries `grill-me` and no `proposal`, after a return to the grill, and when the task is closed in its tracker.
 
 #### Scenario: Transitioned
 
@@ -248,3 +266,22 @@ The stage's completion check SHALL hold when the task carries `implement` and no
 
 - **WHEN** the task was closed in its tracker
 - **THEN** the check holds
+
+#### Scenario: Returned to the grill
+
+- **WHEN** the task carries `personal`, `HITL` and `grill-me`, and no `proposal`
+- **THEN** the check holds
+
+### Requirement: A lagging stage label fails the proposal prerequisites
+
+Besides the checks of the proposal prerequisites, the stage's prerequisites SHALL fail when the task's stage label lags, as the obsolescence check defines it, with a reason naming `proposal` and what was found.
+
+#### Scenario: Implementation already committed
+
+- **WHEN** a task in `proposal` has commits on its branch that change a file that is not a glossary, an ADR or an OpenSpec file
+- **THEN** the prerequisites fail with a reason naming `proposal` and those files, and nothing is written
+
+#### Scenario: Earlier proposal attempt
+
+- **WHEN** a task in `proposal` has commits that change only its OpenSpec change, and a draft pull request
+- **THEN** this check holds, and an attempt can continue the change

@@ -1,11 +1,12 @@
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
 import { tempState } from "../attempts/test-fixtures.ts";
-import { DEAD, NOW } from "./test-fixtures.ts";
 import { STOP_POLL_MS, STOP_WAIT_MS, stopLoop, type StopIo } from "./stop.ts";
+import { taskLoopDir } from "./task-loops.ts";
+import { DEAD, NOW } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
 afterAll(() => {
@@ -203,5 +204,38 @@ describe("stopLoop with a live loop", () => {
         expect(h.out).toEqual(["loop stopped"]);
         expect(h.signals).toEqual([LOOP_PID]);
         expect(readFileSync(LOCK(dir), "utf8")).toBe(stale);
+    });
+});
+
+// Spec task-loop, "Stopping a task loop": the stop is given the task loop's directory.
+describe("stopLoop on a task loop's directory", () => {
+    const task = { source: "linear", id: "DOT-120" } as const;
+    const LOOP_PID_OF_LOOP = process.pid + 1;
+
+    it("signals only the task loop's owner and leaves the loop's lock", async () => {
+        const dir = state();
+        loopLock(dir, LOOP_PID_OF_LOOP);
+        const at = taskLoopDir(dir, task);
+        mkdirSync(at, { recursive: true });
+        loopLock(at, LOOP_PID);
+        const h = harness(at, {}, (n) => {
+            if (n === 1) {
+                rmSync(LOCK(at));
+            }
+        });
+        expect(await stopLoop(h.io)).toBe(0);
+        expect(h.out).toEqual(["loop stopped"]);
+        expect(h.signals).toEqual([LOOP_PID]);
+        expect(readFileSync(LOCK(dir), "utf8")).toContain(String(LOOP_PID_OF_LOOP));
+    });
+
+    it("prints not running and exits 2 when no task loop of that task is alive, signalling the loop never", async () => {
+        const dir = state();
+        loopLock(dir, LOOP_PID);
+        const h = harness(taskLoopDir(dir, task));
+        expect(await stopLoop(h.io)).toBe(2);
+        expect(h.out).toEqual(["loop stopped: not running"]);
+        expect(h.signals).toEqual([]);
+        expect(readdirSync(dir)).toEqual(["loop.lock"]);
     });
 });

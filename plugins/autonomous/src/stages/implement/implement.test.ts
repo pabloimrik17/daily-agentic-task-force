@@ -22,16 +22,31 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { fakeSessions, fakeWorkspace, tempState } from "../../attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    resolverOf,
+    tempState,
+} from "../../attempts/test-fixtures.ts";
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
 import type { PullRequest, PullRequests } from "../../pull-request/port.ts";
+import { limits } from "../../quota-gate/test-fixtures.ts";
 import type { RunContext } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
+import { ADVICE_EFFORTS, ADVICE_MODELS } from "../../sessions/advice.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
-import { gitSync, isolatedGit } from "../test-fixtures.ts";
+import { TEAMMATES_CONTEXT_KEY } from "../teammates.ts";
+import {
+    gitSync,
+    isolatedGit,
+    PERSIST_FAILED,
+    recommendationCases,
+    recommendationStep,
+} from "../test-fixtures.ts";
+import { TEAMMATES_REASON_KEY } from "./codex-teammates.ts";
 import {
     APPLY_WORKFLOW_KEY,
     CHANGE_KEY,
@@ -41,6 +56,14 @@ import {
     UPDATE_WORKFLOW_KEY,
 } from "./prompt.ts";
 import { implementStage } from "./stage.ts";
+import {
+    authFile,
+    CODEX_DIR,
+    codexAccount,
+    modelsCache,
+    teammatesEnv,
+    type TeammatesSetup,
+} from "./teammates-fixtures.ts";
 
 const HANDOFF_BODY = "Write a handoff document so a fresh agent can continue the work.";
 const CHANGE = "read-github-blockers";
@@ -55,6 +78,7 @@ const PULL_REQUEST: PullRequest = {
 };
 
 const NO_CONTEXT: TaskContext = {
+    createdAt: "2026-01-01T00:00:00Z",
     comments: [],
     parent: null,
     children: [],
@@ -261,6 +285,8 @@ function record(id: AttemptId, attempt: number): AttemptRecord {
         cleanup: null,
         retained: null,
         agentArgs: null,
+        named: false,
+        advice: null,
     };
 }
 
@@ -269,10 +295,12 @@ interface PromptOptions {
     attempt?: number;
     apply?: string;
     context?: TaskContext;
+    teammates?: string;
 }
 
 function promptInput(options: PromptOptions = {}): StagePromptInput {
     const { autonomy = "AFK", attempt = 1, apply = APPLY_SKILL, context = NO_CONTEXT } = options;
+    const { teammates } = options;
     const id: AttemptId = `linear:DOT-121:implement:${attempt}`;
     return {
         attempt: record(id, attempt),
@@ -285,6 +313,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
             [UPDATE_WORKFLOW_KEY]: UPDATE_SKILL,
             [CHANGE_KEY]: CHANGE,
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
+            ...(teammates === undefined ? {} : { [TEAMMATES_CONTEXT_KEY]: teammates }),
         },
     };
 }
@@ -312,12 +341,18 @@ function inOrder(text: string, needles: readonly string[]): boolean {
     return true;
 }
 
+const codexSetup = (overrides: TeammatesSetup = {}): TeammatesSetup => ({
+    openusage: limits({ "codex@0a0b0c0d": codexAccount("Pro", 10) }),
+    files: { [`${CODEX_DIR}/models_cache.json`]: modelsCache("gpt-a", "gpt-b") },
+    env: { CODEX_HOME: CODEX_DIR },
+    ...overrides,
+});
+
 describe("The implementation stage", () => {
-    it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(implementStage.id).toBe("implement");
         expect(implementStage.emoji).toBe("🛠️");
-        expect(implementStage.agentArgs("claude")).toEqual(["--model", "opus", "--effort", "high"]);
-        expect(implementStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in implementStage).toBe(false);
     });
 
     it("Supplied task: --stage implement is accepted as a registered stage", () => {
@@ -365,13 +400,11 @@ describe("The implementation stage", () => {
                             autonomy: "AFK",
                             scope: "personal",
                             explanation: "The only candidate.",
-                            exception: null,
                         },
                         candidates: [],
                         setAside: [],
                         excluded: [],
                         readyToClose: [],
-                        notEvaluated: [],
                         comparison: null,
                     },
                 },
@@ -379,27 +412,34 @@ describe("The implementation stage", () => {
             args: { apply: true },
         });
         const worktree = temp("worktree");
+        const codexCalls: string[] = [];
         const ctx: RunContext = {
             ...base,
             io: {
                 ...base.io,
                 trackers: () => trackers(calls, { linear: [TASK] }),
                 sessions: () =>
-                    fakeSessions({
-                        calls,
-                        listGroups: () => Promise.resolve({ ok: true, value: ["Dotfiles"] }),
-                        create: (spec) => {
-                            specs.push(spec);
-                            return Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d" } });
-                        },
-                        start: () => Promise.resolve({ ok: true, value: undefined }),
-                    }),
+                    resolverOf(
+                        fakeSessions({
+                            calls,
+                            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+                            create: (spec) => {
+                                specs.push(spec);
+                                return Promise.resolve({
+                                    ok: true,
+                                    value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" },
+                                });
+                            },
+                            start: () => Promise.resolve({ ok: true, value: undefined }),
+                        }),
+                    ),
                 workspace: () =>
                     fakeWorkspace({
                         prepare: () =>
                             Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
                     }),
                 naming: () => Promise.resolve({ ok: false, error: "no naming in this test" }),
+                advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
                 context: () => ({
                     beads: read.context,
                     github: read.context,
@@ -410,6 +450,7 @@ describe("The implementation stage", () => {
                 git: read.git,
                 state,
                 home,
+                teammates: teammatesEnv(codexSetup({ executables: [] }), codexCalls).io,
             },
         };
 
@@ -424,6 +465,7 @@ describe("The implementation stage", () => {
         expect(written).toContain(
             `Implement the OpenSpec change \`${CHANGE}\` by running \`${APPLY_SKILL}\``,
         );
+        expect(codexCalls).toContain("executable /fake-bin/codex");
     });
 });
 
@@ -462,7 +504,12 @@ describe("Implementation prerequisites", () => {
                 HANDOFF_SKILL,
                 PULL_REQUEST_KEY,
                 UPDATE_WORKFLOW_KEY,
+                TEAMMATES_CONTEXT_KEY,
+                TEAMMATES_REASON_KEY,
             ].sort(),
+        );
+        expect(contextOf(ready)[TEAMMATES_REASON_KEY]).toBe(
+            "not offered: detection not configured",
         );
         expect(calls).toEqual([
             "openspec --version",
@@ -473,7 +520,77 @@ describe("Implementation prerequisites", () => {
             "git diff",
         ]);
     });
+
+    it("Codex not detected: holds, and the context records the reason naming the missing binary", async () => {
+        const codexCalls: string[] = [];
+        const teammates = teammatesEnv(codexSetup({ executables: [] }), codexCalls);
+
+        const { ready } = await prerequisites({ env: { teammates } });
+
+        expect(ready.ok, reasonOf(ready)).toBe(true);
+        const context = contextOf(ready);
+        const reason = "not offered: the codex binary is not on PATH";
+        expect(context[TEAMMATES_REASON_KEY]).toBe(reason);
+        expect(JSON.parse(context[TEAMMATES_CONTEXT_KEY] ?? "null")).toMatchObject({
+            codex: { offered: false, reason },
+            catalogue: { codex: [] },
+        });
+        expect(codexCalls.some((call) => call.startsWith("openusage"))).toBe(false);
+    });
+
+    it("A prerequisite fails before the detection: no pull request reads neither OpenUsage nor any Codex file", async () => {
+        const codexCalls: string[] = [];
+        const teammates = teammatesEnv(codexSetup(), codexCalls);
+
+        const { ready } = await prerequisites({ pullRequest: null, env: { teammates } });
+
+        expect(reasonOf(ready)).toBe(`the workspace branch ${BRANCH} has no open pull request`);
+        expect(codexCalls).toEqual([]);
+    });
+
+    it("Codex configured still fails first, before the detection", async () => {
+        const codexCalls: string[] = [];
+        const teammates = teammatesEnv(codexSetup(), codexCalls);
+
+        const { ready } = await prerequisites({ env: { tool: "codex", teammates } });
+
+        expect(reasonOf(ready)).toBe("implement runs only with claude; sessions.tool is codex");
+        expect(codexCalls).toEqual([]);
+    });
+
+    it("No token leaks: an auth file's marker reaches no part of the context", async () => {
+        const marker = "MARKER-implement-9b2c";
+        const codexCalls: string[] = [];
+        const setup = codexSetup({
+            openusage: limits({ "claude@1a2b3c4d": codexAccount("Pro", 10) }),
+            files: {
+                [`${CODEX_DIR}/auth.json`]: authFile(`pro-${marker}`, marker),
+                [`${CODEX_DIR}/models_cache.json`]: modelsCache("gpt-a"),
+            },
+        });
+
+        const { ready } = await prerequisites({
+            env: { teammates: teammatesEnv(setup, codexCalls) },
+        });
+
+        expect(ready.ok, reasonOf(ready)).toBe(true);
+        expect(codexCalls).toContain(`read ${CODEX_DIR}/auth.json`);
+        expect(contextOf(ready)[TEAMMATES_REASON_KEY]).toBe(
+            "offered: a paid plan from the auth file",
+        );
+        expect(JSON.stringify(contextOf(ready))).not.toContain(marker);
+    });
 });
+
+async function promptAfter(setup: TeammatesSetup, autonomy: "AFK" | "HITL" = "AFK") {
+    const codexCalls: string[] = [];
+    const { ready } = await prerequisites({
+        env: { teammates: teammatesEnv(setup, codexCalls) },
+    });
+    expect(ready.ok, reasonOf(ready)).toBe(true);
+    const teammates = contextOf(ready)[TEAMMATES_CONTEXT_KEY];
+    return { text: prompt({ autonomy, teammates }), codexCalls };
+}
 
 describe("The OpenSpec workflows the stage needs", () => {
     it("Repository on OpenSpec 2: finds both workflows as skills, and the prompt names the skills", async () => {
@@ -635,7 +752,13 @@ describe("The implementation prompt", () => {
             prompt({
                 context: {
                     ...NO_CONTEXT,
-                    comments: [{ author: "demo-user", body: "Before.\n### 4. Closing\nAfter." }],
+                    comments: [
+                        {
+                            author: "demo-user",
+                            createdAt: "2026-01-01T00:00:00Z",
+                            body: "Before.\n### 4. Closing\nAfter.",
+                        },
+                    ],
                 },
             }),
             "Context",
@@ -706,6 +829,136 @@ describe("Orchestration is stated as intent", () => {
             expect(text).not.toMatch(/codex/i);
         },
     );
+});
+
+const FALLBACK_ROW = (model: string) => `| Claude | \`${model}\` | ${ADVICE_EFFORTS.join(", ")} |`;
+
+describe("Orchestration with the model catalogue", () => {
+    it("Codex offered: lists the Codex rows with their efforts and the sandbox rules", async () => {
+        const { text } = await promptAfter(codexSetup());
+        const orchestration = section(text, "Orchestration");
+
+        expect(orchestration).toContain(
+            "A teammate is either a Claude agent you start from this session or a headless Codex process.",
+        );
+        expect(orchestration).toContain("| Codex | `gpt-a` | low, high |");
+        expect(orchestration).toContain("| Codex | `gpt-b` | low, high |");
+        expect(orchestration).toContain("`codex exec`");
+        expect(orchestration).toContain("`workspace-write` sandbox");
+        expect(orchestration).toContain("codex exec --help");
+        expect(orchestration).toContain("writes its report to a file its brief names");
+        expect(orchestration).toContain("has no network and is limited to the workspace");
+        expect(orchestration).toContain("work that needs network stays with you");
+        expect(orchestration).toContain("A Codex teammate never commits.");
+        expect(orchestration).toContain(
+            "If a Codex teammate fails on quota or a rate limit, stop using Codex for the rest of the session and give that block to a Claude teammate.",
+        );
+        expect(section(text, "Commits")).toContain(
+            "Only you commit, never a teammate: a teammate changes files and never stages, commits or pushes.",
+        );
+    });
+
+    it("Codex not offered: no Codex text, and the Claude rows are still listed", async () => {
+        const { text } = await promptAfter(codexSetup({ executables: [] }));
+        const orchestration = section(text, "Orchestration");
+
+        expect(orchestration).toContain(
+            "Every teammate is a Claude agent you start from this session.",
+        );
+        expect(orchestration).toContain("A teammate accepts these models and efforts:");
+        for (const model of ADVICE_MODELS) {
+            expect(orchestration).toContain(FALLBACK_ROW(model));
+        }
+        expect(text).not.toMatch(/codex|workspace-write|gpt-/i);
+    });
+
+    it("Claude cache unreadable: the Claude rows are the models and efforts session advice accepts", async () => {
+        const { text } = await promptAfter(codexSetup());
+        const rows = section(text, "Orchestration")
+            .split("\n")
+            .filter((line) => line.startsWith("| Claude |"));
+
+        expect(rows).toEqual(ADVICE_MODELS.map(FALLBACK_ROW));
+    });
+
+    it.each(["AFK", "HITL"] as const)(
+        "No mechanics: the %s prompt with Codex offered names no teammate count, agent definition or format",
+        async (autonomy) => {
+            const { text } = await promptAfter(codexSetup(), autonomy);
+            const orchestration = section(text, "Orchestration");
+
+            expect(orchestration).toContain("as many teammates as you see fit");
+            expect(text).not.toMatch(/\b(?:one|two|three|four|five|\d+) teammates?\b/i);
+            expect(text).not.toMatch(/agent definition|\.claude\/agents|subagent_type/i);
+            expect(text).not.toMatch(
+                /(?:brief|report)s? (?:format|template|schema)|format (?:of|for) (?:the |a )?(?:brief|report)/i,
+            );
+        },
+    );
+
+    it("No advice on fit: the section says no model or harness suits any kind of block", async () => {
+        const { text } = await promptAfter(codexSetup());
+        const orchestration = section(text, "Orchestration");
+
+        expect(orchestration).not.toMatch(
+            /\bsuit|best for|better for|good for|ideal for|prefer(?:s|red)? (?:codex|claude)|(?:codex|claude) (?:is|are) (?:best|better|faster|cheaper)|simple|complex|trivial|hard blocks/i,
+        );
+    });
+
+    it("No teammates key: renders exactly as when the prerequisites wrote nothing", () => {
+        const text = prompt();
+
+        expect(text).toContain("Every teammate is a Claude agent you start from this session.");
+        expect(text).not.toContain("A teammate accepts these models and efforts:");
+        expect(text).not.toContain("| Harness |");
+    });
+
+    it.each([
+        ["not JSON", "{"],
+        ["not an object", "[]"],
+        [
+            "an unknown field",
+            JSON.stringify({
+                codex: { offered: true, reason: "r" },
+                catalogue: { claude: [], codex: [] },
+                extra: 1,
+            }),
+        ],
+        [
+            "a mistyped offer",
+            JSON.stringify({
+                codex: { offered: "yes", reason: "r" },
+                catalogue: { claude: [], codex: [] },
+            }),
+        ],
+        [
+            "a row without efforts",
+            JSON.stringify({
+                codex: { offered: true, reason: "r" },
+                catalogue: { claude: [{ model: "opus" }], codex: [{ model: "gpt-a" }] },
+            }),
+        ],
+        ["no catalogue", JSON.stringify({ codex: { offered: true, reason: "r" } })],
+    ])("Invalid key (%s): renders exactly as without the key", (_name, teammates) => {
+        expect(prompt({ teammates })).toBe(prompt());
+    });
+
+    it("No token leaks: an auth file's marker reaches no part of the rendered prompt", async () => {
+        const marker = "MARKER-prompt-4d1e";
+        const setup = codexSetup({
+            openusage: limits({ "claude@1a2b3c4d": codexAccount("Pro", 10) }),
+            files: {
+                [`${CODEX_DIR}/auth.json`]: authFile(`pro-${marker}`, marker),
+                [`${CODEX_DIR}/models_cache.json`]: modelsCache("gpt-a"),
+            },
+        });
+
+        const { text, codexCalls } = await promptAfter(setup);
+
+        expect(codexCalls).toContain(`read ${CODEX_DIR}/auth.json`);
+        expect(text).toContain("| Codex | `gpt-a` | low, high |");
+        expect(text).not.toContain(marker);
+    });
 });
 
 describe("Deviations from the proposal", () => {
@@ -787,6 +1040,29 @@ describe("The checks pass before the transition", () => {
     );
 });
 
+describe("The checks pass before the transition: a task for after the merge", () => {
+    const AFTER_MERGE =
+        "A task of the change that can only be done after the merge (a release, a check of the merged result) stays unchecked: finish every other task, then run the transition. Its approval question lists the unchecked tasks, and the human's `Approve` vouches that they are for after the merge (ADR 0012).";
+
+    it("Task for after the merge, HITL: the prompt leaves it unchecked and runs the transition, whose approval question lists it", () => {
+        const text = prompt({ autonomy: "HITL" });
+
+        expect(section(text, "Working with the human \\(HITL\\)")).toContain(AFTER_MERGE);
+        expect(section(text, "Closing")).toContain(
+            "that every task of the change is checked in its `tasks.md`, but a task that can only be done after the merge, which stays unchecked, that nothing is left uncommitted",
+        );
+    });
+
+    it("an AFK prompt keeps every task checked before the transition", () => {
+        const text = prompt({ autonomy: "AFK" });
+
+        expect(text).not.toContain(AFTER_MERGE);
+        expect(section(text, "Closing")).toContain(
+            "that every task of the change is checked in its `tasks.md`, that nothing is left uncommitted",
+        );
+    });
+});
+
 describe("The implementation prompt follows the autonomy", () => {
     it("AFK task: forbids questions to the human and has no review step", () => {
         const text = prompt({ autonomy: "AFK" });
@@ -798,7 +1074,9 @@ describe("The implementation prompt follows the autonomy", () => {
         expect(text).not.toContain("Give the human a quick look at the implementation");
         expect(text).not.toContain("Working with the human (HITL)");
     });
+});
 
+describe("The HITL review step", () => {
     it("HITL task: has the review step as a quick look before verification, code review and QA, and asks the approval question only after the human has seen the implementation", () => {
         const text = prompt({ autonomy: "HITL" });
         const closing = section(text, "Closing");
@@ -903,7 +1181,7 @@ describe("The implementation closing order", () => {
 
         expect(closing).not.toContain("run it once more");
         expect(closing).toContain(
-            'If it exits non-zero, the transition was refused (for example a task of the change is unchecked or a commit is unpushed) and it asked no question: tell the human what it reported and stop as for "Later".',
+            'If it exits non-zero, the transition was refused (for example an uncommitted change is left or a commit is unpushed) and it asked no question: tell the human what it reported and stop as for "Later".',
         );
         expect(closing).toContain("and leave this session open, so the human can come back to it");
     });
@@ -1047,6 +1325,38 @@ describe("Implementation completion", () => {
 
     it("Task closed: holds whatever its labels", () => {
         expect(implementStage.completed(tracked(["personal", "AFK", "implement"], true))).toBe(
+            true,
+        );
+    });
+});
+
+describe("The session recommendation of the implement prompt", () => {
+    const NEXT = "`verify`, for the next stage, when you close this one.";
+    const RETRY =
+        '`implement`, for a new attempt of this stage, when you follow the section "If you are blocked".';
+
+    it.each([
+        ["AFK", [NEXT, RETRY]],
+        ["HITL", [NEXT]],
+    ] as const)(
+        "Recommendation before persist mode: the %s closing writes it for verify, and settles a refusal before the rule for a failure",
+        (autonomy, cases) => {
+            const text = prompt({ autonomy });
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep("`verify`", ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(recommendationCases(section(text, "Stage summary"))).toEqual(cases);
+        },
+    );
+
+    it("Blocked session: the AFK blocked path writes it for a new attempt of implement", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(inOrder(blocked, recommendationStep("a new attempt of `implement`", ATTEMPT))).toBe(
             true,
         );
     });

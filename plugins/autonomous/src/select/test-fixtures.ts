@@ -7,13 +7,20 @@ import { vi } from "vitest";
 
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig, ConfigLoad, Source } from "../config.ts";
+import { type AttemptRecord, type TaskRef } from "../attempts/record.ts";
+import { attemptDir, writeRecord } from "../attempts/state.ts";
+import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
+import type { Trackers } from "../label-triage/trackers/tracker.ts";
+import { writeTransitioned } from "../transition/transitioned.ts";
 import type {
     CheckRun,
     PullRequest,
+    PullRequestLifecycle,
     PullRequests,
     PullRequestsFactory,
+    Review,
     ReviewThread,
 } from "../pull-request/port.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
@@ -38,6 +45,7 @@ export function workTask(
         childCount: 0,
         project: null,
         repository: null,
+        bug: false,
         ...overrides,
     };
 }
@@ -95,7 +103,7 @@ export function candidate(overrides: Partial<Candidate> = {}): Candidate {
 }
 
 interface ReaderOptions {
-    details?: Record<string, Partial<WorkTask>>; // what detail fills in, by task id
+    details?: Record<string, Partial<WorkTask>>; // what details fills in, by task id
     detailErrors?: Record<string, string>;
 }
 
@@ -117,12 +125,17 @@ export function fakeReader(
                     : { ok: true, value: tasks },
             );
         },
-        detail: (listed) => {
-            calls.push(`${source}:detail:${listed.id}`);
-            const error = options.detailErrors?.[listed.id];
+        details: (listed) => {
+            calls.push(`${source}:detail:${listed.map((task) => task.id).join(",")}`);
+            const error = listed
+                .map((task) => options.detailErrors?.[task.id])
+                .find((found) => found !== undefined);
             return Promise.resolve(
                 error === undefined
-                    ? { ok: true, value: { ...listed, ...options.details?.[listed.id] } }
+                    ? {
+                          ok: true,
+                          value: listed.map((task) => ({ ...task, ...options.details?.[task.id] })),
+                      }
                     : { ok: false, error },
             );
         },
@@ -172,15 +185,34 @@ const PULL_REQUEST: PullRequest = {
     title: "Build the feature",
 };
 
-// Eighteen minutes before the run: a review bot with no check run has 12 of its 30 minutes left.
-const COMMITTED = new Date(NOW.getTime() - 18 * 60_000).toISOString();
+// Eight minutes before the run: a review bot with no check run has 2 of its 10 minutes left.
+const COMMITTED = new Date(NOW.getTime() - 8 * 60_000).toISOString();
 
 export interface PullRequestFacts {
     found?: PullRequest | null | string; // what find answers; a string makes it fail with it
+    any?: (PullRequest & { state: PullRequestLifecycle }) | null | string; // what findAny answers; absent, the open one of `found`
     draft?: boolean;
     readyError?: string;
     checkRuns?: CheckRun[];
     threads?: ReviewThread[];
+    reviews?: Review[];
+    mergeState?: string; // the merge state GitHub reports; CLEAN when absent
+    failing?: Partial<Record<"threads" | "reviews" | "state" | "checkRuns", string>>; // reads that fail with it
+}
+
+function anyOf(
+    any: PullRequestFacts["any"],
+    found: PullRequest | null | string,
+): Result<(PullRequest & { state: PullRequestLifecycle }) | null> {
+    const chosen = any === undefined ? found : any;
+    if (typeof chosen === "string") {
+        return { ok: false, error: chosen };
+    }
+    if (chosen === null) {
+        return { ok: true, value: null };
+    }
+    const state = (chosen as { state?: PullRequestLifecycle }).state ?? "OPEN";
+    return { ok: true, value: { ...chosen, state } };
 }
 
 // Pull requests over `facts`, logging each call to `calls` as "pr <method> <argument>". Marking a
@@ -195,6 +227,13 @@ export function fakePullRequests(
         calls.push(call);
         return Promise.resolve(value);
     };
+    const failed = <T>(
+        read: keyof NonNullable<PullRequestFacts["failing"]>,
+        value: T,
+    ): Result<T> => {
+        const error = facts.failing?.[read];
+        return error === undefined ? { ok: true, value } : { ok: false, error };
+    };
     const found = facts.found === undefined ? PULL_REQUEST : facts.found;
     const port: Partial<PullRequests> = {
         find: (branch) =>
@@ -204,11 +243,22 @@ export function fakePullRequests(
                     ? { ok: false, error: found }
                     : { ok: true, value: found },
             ),
+        findAny: (branch) => answer(`pr findAny ${branch}`, anyOf(facts.any, found)),
         state: (number) =>
-            answer(`pr state ${number}`, {
-                ok: true,
-                value: prState({ draft, readyAt, head: { sha: HEAD, committedAt: COMMITTED } }),
-            }),
+            answer(
+                `pr state ${number}`,
+                failed(
+                    "state",
+                    prState({
+                        draft,
+                        readyAt,
+                        head: { sha: HEAD, committedAt: COMMITTED },
+                        ...(facts.mergeState === undefined
+                            ? {}
+                            : { mergeStateStatus: facts.mergeState }),
+                    }),
+                ),
+            ),
         ready: (number) => {
             if (facts.readyError !== undefined) {
                 return answer(`pr ready ${number}`, { ok: false, error: facts.readyError });
@@ -218,10 +268,11 @@ export function fakePullRequests(
             return answer(`pr ready ${number}`, { ok: true, value: undefined });
         },
         checkRuns: (sha) =>
-            answer(`pr checkRuns ${sha}`, { ok: true, value: facts.checkRuns ?? [] }),
-        threads: (number) =>
-            answer(`pr threads ${number}`, { ok: true, value: facts.threads ?? [] }),
-        reviews: (number) => answer(`pr reviews ${number}`, { ok: true, value: [] }),
+            answer(`pr checkRuns ${sha}`, failed("checkRuns", facts.checkRuns ?? [])),
+        checkSuites: (sha) => answer(`pr checkSuites ${sha}`, { ok: true, value: [] }),
+        threads: (number) => answer(`pr threads ${number}`, failed("threads", facts.threads ?? [])),
+        reviews: (number) => answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
+        defaultBranch: () => answer("pr defaultBranch", { ok: true, value: "main" }),
     };
     return () => port as PullRequests;
 }
@@ -239,9 +290,11 @@ export function selectContext(options: {
     workspace?: SelectWorkspace;
     pullRequests?: PullRequestsFactory;
     state?: string; // wins over the workspace's
+    git?: Exec;
+    trackers?: Trackers;
 }): RunContext {
     const base = triageContext({
-        trackers: trackers(options.calls, {}),
+        trackers: options.trackers ?? trackers(options.calls, {}),
         ...configOf(options.config, options.workspace),
         ...(options.args === undefined ? {} : { args: options.args }),
     });
@@ -261,6 +314,62 @@ export function selectContext(options: {
                 fakeSelection(() => ({ ok: false, error: "selection was not expected" })),
             ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
             ...(options.state === undefined ? {} : { state: options.state }),
+            ...(options.git === undefined ? {} : { git: options.git }),
+        },
+    };
+}
+
+// A state directory holding one completed ready-to-merge attempt of the task, whose workspace is
+// `path`. With `laterAt` the attempt's directory holds the answer `later`, given then.
+export async function readyToMergeState(
+    ref: TaskRef,
+    options: { laterAt?: Date; path?: string; stage?: AttemptRecord["stage"] } = {},
+): Promise<string> {
+    const state = tempState();
+    const stage = options.stage ?? "ready-to-merge";
+    const id = `${ref.source}:${ref.id}:${stage}:1` as const;
+    const base = attemptRecord();
+    await writeRecord(
+        state,
+        attemptRecord({
+            id,
+            task: { ...ref, title: "Task" },
+            stage,
+            attempt: 1,
+            state: "completed",
+            workspace: { ...base.workspace, path: options.path ?? base.workspace.path },
+        }),
+    );
+    if (options.laterAt !== undefined) {
+        await writeTransitioned(attemptDir(state, id), ["later"], options.laterAt, "human");
+    }
+    return state;
+}
+
+// Trackers whose linear task really closes and loses its label, as a tracker does, logging each
+// write as `linear:<method>:<id>`.
+export function closingTrackers(calls: string[], id: string, labels: string[]): Trackers {
+    const state = { closed: false, labels: [...labels] };
+    const base = trackers(calls, { linear: [task("linear", id, labels)] });
+    return {
+        ...base,
+        linear: {
+            ...base.linear,
+            readTask: () =>
+                Promise.resolve({
+                    ok: true,
+                    value: task("linear", id, state.labels, { closed: state.closed }),
+                }),
+            closeTask: () => {
+                calls.push(`linear:closeTask:${id}`);
+                state.closed = true;
+                return Promise.resolve({ ok: true, value: undefined });
+            },
+            removeLabel: (_id, label) => {
+                calls.push(`linear:removeLabel:${id}:${label}`);
+                state.labels = state.labels.filter((name) => name !== label);
+                return Promise.resolve({ ok: true, value: undefined });
+            },
         },
     };
 }

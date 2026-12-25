@@ -16,32 +16,43 @@ alike or share labels.
 1. Collect every label the task will carry: labels the user names and other
    planned ones. For `bd create --parent <id>` without
    `--no-inherit-labels`, read the parent's labels with `bd show <id>` and
-   include them. Write each contract label in its exact spelling, `work`,
-   `personal`, `AFK`, `HITL`, `grill-me` or `proposal`, so `afk` becomes `AFK`
-   and `Grill Me` becomes `grill-me`. Pass and create only the corrected form,
-   never the variant.
+   include them, except `by-autonomous`, which only a launch sets. Write each
+   contract label in its exact spelling, `work`, `personal`, `AFK`, `HITL`,
+   `grill-me` or `proposal`, so `afk` becomes `AFK` and `Grill Me` becomes
+   `grill-me`. Pass and create only the corrected form, never the variant. On
+   Linear, write the bug label as `bug`, never `Bug`.
+   Note the issue type too when the user names one (Beads and GitHub only;
+   Linear has no issue types).
 2. Run `prepare`, adding `--repo` only for GitHub and one `--label` per
    collected label:
 
     ```bash
-    bun ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts prepare --source <linear|beads|github> [--repo <owner/name>] [--label <name>]...
+    bun ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts prepare --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>]
     ```
 
-    Read the criteria and each group line.
+    Add `--type <name>` only when the user named a type. Read the criteria, each
+    group line and the `bug:` line: `bug: named (...)` means the user already
+    named it, and `bug: judge (bug)` means you judge it in the next step.
 
 3. Judge every `judge` group, and a `derived` group only when the conversation
    contradicts its evidence. Judge from the whole conversation and the intended
    title and description, with that group's labels and an honest decimal
-   confidence such as `0.9`. **Always run `decide`**, including when `prepare`
+   confidence such as `0.9`. When `prepare` printed `bug: judge (bug)` and the
+   task may be a bug (a crash, wrong output, a regression), judge it as well with
+   your honest probability that it is a bug, and pass `--judged bug=bug@<confidence>`.
+   If it is not a bug, pass no bug judgement. **Always run `decide`**, including when `prepare`
    reports a conflict or no group needs judgement. Pass the same source, repo,
    and labels, plus one `--judged` per judged group:
 
     ```bash
-    bun ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts decide --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]...
+    bun ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts decide --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>] [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]... [--judged bug=bug@<confidence>]
     ```
 
     Only `decide` chooses the labels to apply or ask about, adding `proposal`
     beside an autonomy label; `grill-me` alone means "decide it in a grill".
+    It also prints a `bug:` line with the tracker's mark (`--type bug`,
+    `--type Bug` or `--label bug`) or `none`. `bug` is never among the
+    `apply` labels.
 
 4. For each `ask` line, use the `AskUserQuestion` tool when it is available:
    ask one question before creation with that group's options and reason. Run
@@ -51,22 +62,33 @@ alike or share labels.
    contract label), then name each omitted group and its reason in the reply
    for later `/autonomous:run --apply` triage. If a group is still asked about
    after the second `decide`, take that same path.
+
+    An `ask bug` line works the same way, with the options `bug` and
+    `not a bug`. Ask the user, then run `decide` again without the bug
+    judgement: for `bug`, name it (`--type bug` on Beads, `--type Bug` on
+    GitHub, `--label bug` on Linear); for `not a bug`, pass nothing. Without
+    `AskUserQuestion`, create the task without the bug mark and say in the reply
+    that the bug was left undecided and why.
+
 5. Create the task with its intended non-contract labels plus the helper's
    `apply` labels in the create call itself, using the session's tracker tool.
    With `bd create --parent`, also pass `--no-inherit-labels`: the parent's
    non-contract labels are already in that list, and Beads would otherwise
-   copy the parent's contract labels back beside `apply`.
+   copy the parent's contract labels back beside `apply`. Put the `bug:` line's
+   mark in the same call, as in the table; `none` adds nothing.
 
-| Tool                  | Label input at creation                            |
-| --------------------- | -------------------------------------------------- |
-| `bd create`           | `--labels name1,name2`                             |
-| `gh issue create`     | repeat `--label name`                              |
-| `linear issue create` | repeat `--label name`                              |
-| Linear MCP create     | `labels` field, resolving names to IDs if required |
-| Any other create tool | its labels field                                   |
+| Tool                  | Label input at creation                            | Bug mark                               |
+| --------------------- | -------------------------------------------------- | -------------------------------------- |
+| `bd create`           | `--labels name1,name2`                             | `--type bug`                           |
+| `gh issue create`     | repeat `--label name`                              | `--type Bug`                           |
+| `linear issue create` | repeat `--label name`                              | `--label bug`, beside the other labels |
+| Linear MCP create     | `labels` field, resolving names to IDs if required | `bug` in the `labels` field            |
+| Any other create tool | its labels field                                   | none                                   |
 
 If the tracker rejects a missing label and created nothing, retry once,
 dropping just the rejected labels. Report their names and point to
 `/autonomous:run --bootstrap-labels`; for GitHub, first add the repository to
-the user configuration. Never create a tracker label from this skill. In the
-reply, name every contract label applied and every group left for triage.
+the user configuration. If `gh issue create --type Bug` fails because the repository has no issue
+type `Bug`, retry once without the type and say in the reply that the issue
+was meant to be a bug and has no type `Bug`. Never create a tracker label from
+this skill. In the reply, name every contract label applied and every group left for triage.

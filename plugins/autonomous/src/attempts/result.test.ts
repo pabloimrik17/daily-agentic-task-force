@@ -78,6 +78,16 @@ it("accepts the outcome round-ended only where the caller allows it", async () =
     });
 });
 
+it("accepts the outcome deferred only where the caller allows it", async () => {
+    await writeFile(file, marker({ outcome: "deferred" }));
+    expect(await readMarker(file, ID)).toEqual({
+        ok: false,
+        reason: 'result marker outcome is "deferred", expected "completed"',
+    });
+    const read = await readMarker(file, ID, ["completed", "deferred"]);
+    expect(read.ok && read.marker.outcome).toBe("deferred");
+});
+
 it("counts malformed JSON as absent", async () => {
     await writeFile(file, "{ nope");
     const read = await readMarker(file, ID);

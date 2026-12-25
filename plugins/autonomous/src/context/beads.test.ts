@@ -12,9 +12,18 @@ describe("beadsContext", () => {
         const exec = execPrinting([task]);
         const result = await beadsContext(exec, CONFIG).read(beadsTask);
         expect(valueOf(result)).toMatchObject({
+            createdAt: "2026-01-01T09:30:15Z",
             comments: [
-                { author: "Demo Author", body: "First synthetic comment." },
-                { author: "Demo Author", body: "Second synthetic comment." },
+                {
+                    author: "Demo Author",
+                    body: "First synthetic comment.",
+                    createdAt: "2026-09-21T08:02:26Z",
+                },
+                {
+                    author: "Demo Author",
+                    body: "Second synthetic comment.",
+                    createdAt: "2026-09-21T08:17:50Z",
+                },
             ],
             parent: {
                 id: "demo-1",
@@ -64,6 +73,7 @@ describe("beadsContext", () => {
         expect(result).toEqual({
             ok: true,
             value: {
+                createdAt: "2026-01-01T09:30:15Z",
                 comments: [],
                 parent: null,
                 children: [],

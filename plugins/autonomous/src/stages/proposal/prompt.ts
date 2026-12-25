@@ -1,4 +1,5 @@
-// Spec proposal-stage, "The proposal prompt". The handoff body, the propose workflow's name, the
+// Spec proposal-stage, "The proposal prompt", "The propose workflow's name" and "The proposal
+// prompt names an open pull request". The handoff body, the propose workflow's name, the
 // task's context and the open pull request come from what the prerequisites read at launch, so
 // the prompt file keeps exactly the text this attempt's agent received.
 
@@ -23,6 +24,8 @@ import {
     type Section,
     summarySection,
 } from "../openspec-stage.ts";
+import { CHECK_TITLE, checkLines, lastDefinitionOf } from "../obsolescence-prompt.ts";
+import { type Recommends, SETTLE_REFUSAL, writeRecommendation } from "../recommendation-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 
 export { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY } from "../openspec-stage.ts";
@@ -104,6 +107,8 @@ function proposalSection(task: TaskKey, workflow: string, context: StageContext)
     };
 }
 
+const RECOMMENDS = { stage: "proposal", returnsTo: "grill-me" } as const satisfies Recommends;
+
 function closing({ attempt, task }: Paths, autonomy: Autonomy): Closing {
     return {
         done: "When the proposal is written",
@@ -112,6 +117,7 @@ function closing({ attempt, task }: Paths, autonomy: Autonomy): Closing {
             `Run \`/autonomous:run --apply --pull-request ${attempt} --title "<title>"\`. It opens the task's draft pull request, or finds the one already open. Write the title in this repository's own conventions: read its contributor instructions (AGENTS.md, CONTRIBUTING or the like) and its recent commit subjects first. Leave the task's id out of the title: the command appends it. If it exits non-zero, ${autonomy.onFailure}.`,
             ...(autonomy.review === null ? [] : [autonomy.review]),
         ],
+        recommends: RECOMMENDS,
         transition: autonomy.transition(task),
         onFailure: autonomy.onFailure,
         logbook: {
@@ -142,12 +148,47 @@ function constraintsSection(autonomy: Autonomy): Section {
     };
 }
 
+function returnSteps({ attempt, summary, recommendation, entry }: Paths): string[] {
+    const returnsTo = `\`${RECOMMENDS.returnsTo}\``;
+    return numbered([
+        `Write the stage summary to \`${summary}\` (see the stage summary section): the outcome, its reason and its evidence. ${writeRecommendation(recommendation, returnsTo)} Then run \`/autonomous:run --apply --persist ${attempt}\`, which posts both on the task. ${SETTLE_REFUSAL} A refusal is not the failed run that the rule below counts.`,
+        `Run \`/autonomous:run --apply --return ${attempt}\`. It moves the task back to ${returnsTo}, keeps its autonomy label and asks no one.`,
+        `Only when this workspace's branch has a pull request, write the logbook entry's body to \`${entry}\` (as the closing section describes it, its \`### Proposal\` section saying that no proposal was prepared and why the task was returned), then run \`/autonomous:run --apply --log ${attempt}\`.`,
+        "Write the result marker.",
+    ]);
+}
+
+function numbered(steps: readonly string[]): string[] {
+    return steps.map((step, index) => `${index + 1}. ${step}`);
+}
+
+function checkSection(paths: Paths, context: StageContext): Section {
+    return {
+        title: CHECK_TITLE,
+        lines: [
+            ...checkLines(lastDefinitionOf(context, "proposal")),
+            "",
+            "What the session does with the outcome:",
+            "",
+            "- **Still holds:** prepare the proposal as usual. Then write exactly one sentence on the check, never more, that names what the check looked at and what it found, in this form: `The obsolescence check looked at <what it looked at> and found <what it found>.` Put that one sentence in the stage summary and in the logbook entry's `### Proposal` section.",
+            "- **Obsolete or drifted:** prepare no proposal, whatever the task's autonomy, and ask the human nothing. Return the task to the grill, in this order, and never skip or reorder a step:",
+            "",
+            ...returnSteps(paths),
+            "",
+            "Never close the task, whatever the evidence: only a grill closes a task, and only after the human confirms. Run no transition either; the return is the only move.",
+            "",
+            "If persist mode or return mode exits non-zero, a refused recommendation aside, run it once more. If it fails again, end without a result marker and run no other mode, whatever the task's autonomy; for an `HITL` task, tell the human what it reported. The attempt is kept once this session ends, so a person finds the task and acts. A return that added `grill-me` and failed to remove `proposal` is finished by the second run: then go on to the next step.",
+        ],
+    };
+}
+
 export function proposalPrompt(input: StagePromptInput): string {
     const { context } = input;
     const paths = promptPaths(input);
     const autonomy = AUTONOMIES[promptAutonomy(input, "proposal")];
     const workflow = contextValue(context, "proposal", WORKFLOW_KEY);
     const sections = [
+        checkSection(paths, context),
         contextSection(
             context,
             "proposal",
@@ -156,12 +197,12 @@ export function proposalPrompt(input: StagePromptInput): string {
         proposalSection(paths.task, workflow, context),
         autonomy.section(workflow),
         closingSection(paths, closing(paths, autonomy)),
-        summarySection(
-            context,
-            "proposal",
-            paths.summary,
-            "Name in it the pull request's URL, the OpenSpec change, and each deviation from the task's definition, with its reason.",
-        ),
+        summarySection(context, {
+            paths,
+            names: "Name in it the pull request's URL, the OpenSpec change, and each deviation from the task's definition, with its reason.",
+            recommends: RECOMMENDS,
+            blocked: autonomy.blocked,
+        }),
         ...(autonomy.blocked ? [blockedSection(paths, BLOCKED)] : []),
         constraintsSection(autonomy),
     ];

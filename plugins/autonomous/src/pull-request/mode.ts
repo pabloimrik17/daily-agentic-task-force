@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { readOpenAttempt } from "../attempts/open.ts";
 import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
+import { BUG_LABEL } from "../label-contract/contract.ts";
 import type { Result } from "../result.ts";
 import type { WorkReader, WorkTask } from "../select/types.ts";
 import { cover } from "./cover.ts";
@@ -31,7 +32,7 @@ export interface PullRequestDeps {
 interface Ready {
     record: AttemptRecord;
     dir: string;
-    task: WorkTask; // after detail(): children, url and parent filled
+    task: WorkTask; // after details(): children, url and parent filled
 }
 
 type Checked = { ok: true; value: Ready } | { ok: false; reasons: string[] };
@@ -58,6 +59,7 @@ const OPEN: readonly OpeningStep[] = [
     pushBranch,
     writeCover,
     openDraft,
+    labelBug,
 ];
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -138,12 +140,14 @@ async function readTask(
     if (!listed.ok) {
         return { ok: false, error: `${source}: ${listed.error}` };
     }
-    const task = listed.value.find((candidate) => candidate.id === id);
+    const task = listed.value.find((candidate) => candidate.id === id && !candidate.closed);
     if (task === undefined) {
         return { ok: false, error: `${source}:${id} is not an open task` };
     }
-    const detailed = await reader.detail(task);
-    return detailed.ok ? detailed : { ok: false, error: `${source}: ${detailed.error}` };
+    const detailed = await reader.details([task]);
+    return detailed.ok
+        ? { ok: true, value: detailed.value[0]! }
+        : { ok: false, error: `${source}: ${detailed.error}` };
 }
 
 function titled(title: string, task: WorkTask): string {
@@ -255,5 +259,20 @@ async function openDraft(opening: Opening): Promise<string | null> {
     }
     const { number, url, title } = opened.value;
     opening.report.pullRequest = { number, url, title, action: "opened" };
+    return null;
+}
+
+// Only a pull request this run opened is labelled: a reused one is never relabelled. A failure is a
+// reason; the pull request stays open and reported.
+async function labelBug(opening: Opening): Promise<string | null> {
+    if (!opening.task.bug) {
+        return null;
+    }
+    const { number } = opening.report.pullRequest!; // OPEN runs openDraft first
+    const added = await opening.pullRequests.addLabels(number, [BUG_LABEL]);
+    if (!added.ok) {
+        return added.error;
+    }
+    opening.report.labels = [BUG_LABEL];
     return null;
 }

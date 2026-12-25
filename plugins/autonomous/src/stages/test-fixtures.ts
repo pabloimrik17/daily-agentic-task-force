@@ -4,9 +4,11 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { expect } from "vitest";
+import { expect, onTestFinished } from "vitest";
 
-import { fakeSessions, fakeWorkspace } from "../attempts/test-fixtures.ts";
+import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
+import { attemptDir } from "../attempts/state.ts";
+import { fakeSessions, fakeWorkspace, resolverOf } from "../attempts/test-fixtures.ts";
 import { emptyContext } from "../context/shared.ts";
 import type { ContextReader } from "../context/types.ts";
 import { type Exec, toExecResult } from "../exec.ts";
@@ -26,7 +28,9 @@ import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts"
 import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
-import type { StageEnv } from "./stage.ts";
+import { STAGES } from "./registry.ts";
+import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
+import { TEAMMATES_CONTEXT_KEY, type Teammates } from "./teammates.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -34,10 +38,18 @@ const GIT_TIMEOUT_MS = 120_000;
 // tests) hands its children GIT_DIR and friends, and they would send the test's git calls to the
 // real repository instead of the temporary one; so every GIT_ variable is dropped, and only the
 // settings below, which also keep the machine's git configuration (signing, hooks) out, are set.
+// With that configuration out, git would start a detached `git maintenance run --auto` after a
+// commit or push; it holds `objects/maintenance.lock` while a test lists or clones the repository,
+// so auto-maintenance and auto-gc are switched off for every process.
 const isolatedGitEnv: NodeJS.ProcessEnv = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "maintenance.auto",
+    GIT_CONFIG_VALUE_0: "false",
+    GIT_CONFIG_KEY_1: "gc.auto",
+    GIT_CONFIG_VALUE_1: "0",
     GIT_AUTHOR_NAME: "t",
     GIT_AUTHOR_EMAIL: "t@example.com",
     GIT_COMMITTER_NAME: "t",
@@ -77,15 +89,36 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
         repository: "/unused/repository",
         branch: "feature/DOT-109-stage-sessions",
         readers: {
-            context: { source: "linear", read: unused },
+            // For the obsolescence check: a task never grilled, created before `now` below.
+            context: {
+                source: "linear",
+                read: () =>
+                    Promise.resolve({
+                        ok: true,
+                        value: { ...emptyContext(), createdAt: "2026-11-20T00:00:00Z" },
+                    }),
+            },
             pullRequests: new Proxy({} as StageEnv["readers"]["pullRequests"], {
                 get: () => unused,
             }),
             openspec: unused,
             git: unused,
         },
+        obsolescence: { config: config().obsolescence, now: new Date("2026-12-04T12:00:00Z") },
         ...overrides,
     };
+}
+
+export function unlagged(
+    readers: StageEnv["readers"] = stageEnv().readers,
+    found: Awaited<ReturnType<PullRequests["findAny"]>> = { ok: true, value: null },
+): StageEnv["readers"] {
+    const findAny = () => Promise.resolve(found);
+    const pullRequests = new Proxy(readers.pullRequests, {
+        get: (target, name, receiver) =>
+            name === "findAny" ? findAny : (Reflect.get(target, name, receiver) as unknown),
+    });
+    return { ...readers, git: () => Promise.resolve({ ok: true, stdout: "" }), pullRequests };
 }
 
 // The temporary directories a test makes, all removed by `removeAll` after it.
@@ -200,7 +233,11 @@ interface ExternalFacts {
 }
 
 const READY_STATE: PullRequestState = {
+    state: "OPEN",
+    mergeStateStatus: "CLEAN",
     draft: false,
+    mergeQueue: false,
+    base: "main",
     head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
     readyAt: null,
 };
@@ -226,6 +263,14 @@ export function loggingReaders(
             calls.push(`find:${branch}`);
             return Promise.resolve({ ok: true, value: pullRequest });
         },
+        // The ready to merge stage's merge guards look the branch's pull request up in any state.
+        findAny: (branch) => {
+            calls.push(`findAny:${branch}`);
+            return Promise.resolve({
+                ok: true,
+                value: pullRequest === null ? null : { ...pullRequest, state: "OPEN" },
+            });
+        },
         defaultBranch: () => {
             calls.push("defaultBranch");
             return Promise.resolve({ ok: true, value: "main" });
@@ -246,6 +291,7 @@ export function loggingReaders(
             calls.push(`checkRuns:${sha}`);
             return Promise.resolve(external.checkRuns ?? { ok: true, value: [] });
         },
+        checkSuites: () => Promise.resolve({ ok: true, value: [] }),
         reviews: (number) => {
             calls.push(`reviews:${number}`);
             return Promise.resolve(external.reviews ?? { ok: true, value: [] });
@@ -291,7 +337,6 @@ function selected({ task, stage, autonomy }: SelectedLaunch) {
         autonomy,
         scope: "personal",
         explanation: "The only candidate.",
-        exception: null,
     };
 }
 
@@ -319,7 +364,6 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
                     setAside: [],
                     excluded: [],
                     readyToClose: [],
-                    notEvaluated: [],
                     comparison: null,
                 },
             },
@@ -332,21 +376,27 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
             ...base.io,
             trackers: () => trackers(calls, { linear: [task] }),
             sessions: () =>
-                fakeSessions({
-                    calls,
-                    listGroups: () => Promise.resolve({ ok: true, value: ["Dotfiles"] }),
-                    create: (spec) => {
-                        specs.push(spec);
-                        return Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d" } });
-                    },
-                    start: () => Promise.resolve({ ok: true, value: undefined }),
-                }),
+                resolverOf(
+                    fakeSessions({
+                        calls,
+                        placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+                        create: (spec) => {
+                            specs.push(spec);
+                            return Promise.resolve({
+                                ok: true,
+                                value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" },
+                            });
+                        },
+                        start: () => Promise.resolve({ ok: true, value: undefined }),
+                    }),
+                ),
             workspace: () =>
                 fakeWorkspace({
                     prepare: () =>
                         Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
                 }),
             naming: () => Promise.resolve({ ok: false, error: "no naming in this test" }),
+            advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
             context: () => ({
                 beads: readers.context,
                 github: readers.context,
@@ -369,6 +419,61 @@ export function promptSection(text: string, title: string): string {
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
 }
 
+export function recommendationCases(text: string): string[] {
+    const { index } = /^- `stage`: the stage of the session that comes next:$/m.exec(text) ?? {};
+    expect(index, "the recommendation's stages").toBeDefined();
+    const [, ...lines] = text.slice(index).split("\n");
+    const end = lines.findIndex((line) => !line.startsWith("    - "));
+    return lines.slice(0, end).map((line) => line.slice("    - ".length));
+}
+
+export function recommendationStep(target: string, attempt: AttemptId): string[] {
+    return [
+        `Beside it, write your recommendation for ${target} to \`${attemptDir("/state", attempt)}/recommendation.json\``,
+        `\`/autonomous:run --apply --persist ${attempt}\``,
+        "If it refuses the recommendation, settle that first",
+    ];
+}
+
+export const PERSIST_FAILED: Record<AutonomyLabel, string> = {
+    AFK: 'If it exits non-zero for any other reason, do not run the transition: treat it as a blocker: follow the section "If you are blocked"',
+    HITL: "If it exits non-zero for any other reason, do not run the transition: tell the human what it reported",
+};
+
+// Only the implementation stage may act on a Codex offer. Other stages must ignore it.
+export function withOfferedCodex(input: StagePromptInput): StagePromptInput {
+    const teammates: Teammates = {
+        codex: { offered: true, reason: "offered: a paid plan from OpenUsage" },
+        catalogue: {
+            claude: [{ model: "opus", efforts: ["low", "high"] }],
+            codex: [{ model: "gpt-5.5", efforts: ["low", "high"] }],
+        },
+    };
+    return {
+        ...input,
+        context: { ...input.context, [TEAMMATES_CONTEXT_KEY]: JSON.stringify(teammates) },
+    };
+}
+
+export function expectClaudeOnlyOrchestration(
+    text: string,
+    { each, ends }: { each: string; ends: string },
+): void {
+    const body = promptSection(text, "Orchestration").split("\n").slice(2).join("\n").trimEnd();
+
+    expect(body).toBe(
+        [
+            "You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. Every teammate is a Claude agent you start from this session.",
+            "",
+            `- Delegate the work to as many teammates as you see fit, each on ${each}.`,
+            "- Give each teammate the model and the effort level its block needs. You may set any model and any effort level for a teammate, from the cheapest up, not only levels near your own. No block should cost more than it needs: choose the cheapest that does it well.",
+            `- Keep your own context under about 30% until ${ends}: leave the reading, the writing and the checking to teammates, and keep for yourself the plan, the review of their work and the commits.`,
+        ].join("\n"),
+    );
+    expect(text).not.toMatch(/codex/i);
+    expect(text).not.toContain("A teammate accepts these models and efforts");
+}
+
 // Whether every needle is found, each after the one before it.
 export function inOrder(text: string, needles: readonly string[]): boolean {
     let from = 0;
@@ -380,4 +485,80 @@ export function inOrder(text: string, needles: readonly string[]): boolean {
         from = at + needle.length;
     }
     return true;
+}
+
+// An attempt record of a stage, started, in a worktree of the task's branch.
+export function startedAttempt(
+    id: AttemptId,
+    stage: StageId,
+    attempt: number,
+    branch: string,
+): AttemptRecord {
+    return {
+        schema: ATTEMPT_SCHEMA,
+        id,
+        task: { source: "linear", id: "DOT-121", title: "Read GitHub blockers" },
+        stage,
+        attempt,
+        state: "started",
+        history: [{ state: "started", at: "2026-11-25T10:00:00Z" }],
+        taken: { added: "2026-11-25T10:00:00Z", removed: null },
+        workspace: {
+            manager: "worktrunk",
+            repository: "/home/me/WebstormProjects/repo",
+            inferredFrom: "project",
+            branch,
+            path: `/home/me/WebstormProjects/repo-worktrees/${branch.replaceAll("/", "-")}`,
+        },
+        session: null,
+        observed: null,
+        cleanup: null,
+        retained: null,
+        agentArgs: null,
+        named: false,
+        advice: null,
+    };
+}
+
+// A finding thread on `pullRequest` whose first comment carries `marker`.
+export function findingThread(
+    pullRequest: PullRequest,
+    id: string,
+    marker: string,
+    overrides: Partial<ReviewThread> = {},
+): ReviewThread {
+    return {
+        id,
+        path: "src/a.ts",
+        subjectType: "LINE",
+        line: 42,
+        startLine: 40,
+        side: "RIGHT",
+        resolved: false,
+        outdated: false,
+        comments: [
+            {
+                id: `${id}-1`,
+                body: `issue: Finding ${id}.\n\nStatus: open\n${marker}`,
+                url: `${pullRequest.url}#discussion_${id}`,
+                author: "demo-user",
+                createdAt: "2026-11-25T10:00:00Z",
+            },
+        ],
+        ...overrides,
+    };
+}
+
+// A test of a declared stage this build does not implement takes `id` out of the registry for that
+// test alone; the registry is restored in its order once the test finishes.
+export function withoutImplementation(id: StageId): void {
+    const stages = STAGES as Map<StageId, Stage>;
+    const registered = [...stages];
+    stages.delete(id);
+    onTestFinished(() => {
+        stages.clear();
+        for (const [key, stage] of registered) {
+            stages.set(key, stage);
+        }
+    });
 }

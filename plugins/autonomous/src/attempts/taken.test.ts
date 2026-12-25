@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Source } from "../config.ts";
-import { inertDocumentMethods } from "../label-triage/test-fixtures.ts";
+import { inertDocumentMethods, inertStateMethods } from "../label-triage/test-fixtures.ts";
 import type { Tracker, TrackerResult, TrackerTask } from "../label-triage/trackers/tracker.ts";
-import { addTaken, removeTaken, TAKEN } from "./taken.ts";
+import { addLabel, addTaken, removeTaken, TAKEN } from "./taken.ts";
 
 interface Script {
     labels: string[];
@@ -46,6 +46,7 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
         createLabel: refuse,
         recolourLabel: refuse,
         ...inertDocumentMethods,
+        ...inertStateMethods,
         readTask: (id): Promise<TrackerResult<TrackerTask>> => {
             calls.push(`readTask:${id}`);
             const error = script.readError ?? (wrote ? script.readErrorAfterWrite : undefined);
@@ -155,6 +156,27 @@ describe("addTaken", () => {
             labels: null,
         });
         expect(beads.calls).toEqual(["addLabel:x:taken", "readTask:x"]);
+    });
+});
+
+describe("addLabel", () => {
+    it("adds another label, and names that label when no read shows it", async () => {
+        const github = tracker({ labels: ["work"] }, "github");
+        const lossy = tracker({ labels: ["work"], dropsOnAdd: true }, "github");
+
+        expect(await addLabel(github, "owner/repo#12", "by-autonomous")).toEqual({ ok: true });
+        const pending = addLabel(lossy, "owner/repo#12", "by-autonomous");
+        await vi.runAllTimersAsync();
+
+        expect(github.calls).toEqual([
+            "addLabel:owner/repo#12:by-autonomous",
+            "readTask:owner/repo#12",
+        ]);
+        expect(await pending).toEqual({
+            ok: false,
+            error: "by-autonomous missing from github:owner/repo#12 after add: [work] (read 6 times over 30 s)",
+            labels: ["work"],
+        });
     });
 });
 

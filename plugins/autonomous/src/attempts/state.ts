@@ -3,10 +3,14 @@
 // live, with atomic writes and a strict parser for the records.
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
+import type { Source } from "../config.ts";
+import { ADVICE_ORIGINS } from "../sessions/advice.ts";
+import { SESSION_MANAGER_NAMES } from "../sessions/names.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
     array,
@@ -21,8 +25,10 @@ import {
     stringArray,
 } from "../validate.ts";
 import {
+    ATTEMPT_NUMBER,
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
+    type AttemptAdvice,
     type AttemptId,
     type AttemptObservation,
     type AttemptRecord,
@@ -31,11 +37,16 @@ import {
     type AttemptTask,
     type AttemptWorkspace,
     attemptId,
+    isSource,
     parseAttemptId,
     type TaskRef,
 } from "./record.ts";
 
 const RECORD_FILE = "record.json";
+const LAUNCH_FILE = "launch.json";
+export const LAUNCH_SCHEMA = "autonomous.launch.v1";
+const ADVICE_FILE = "advice.json";
+export const ADVICE_SCHEMA = "autonomous.advice.v1";
 
 export function resolveStateDir(env: Record<string, string | undefined>): string {
     const override = env.AUTONOMOUS_STATE;
@@ -64,6 +75,14 @@ export function recordPath(dir: string): string {
     return join(dir, RECORD_FILE);
 }
 
+export function launchPath(dir: string): string {
+    return join(dir, LAUNCH_FILE);
+}
+
+export function advicePath(dir: string): string {
+    return join(dir, ADVICE_FILE);
+}
+
 export function promptPath(dir: string): string {
     return join(dir, "prompt.md");
 }
@@ -88,6 +107,15 @@ export function stageSummaryPath(dir: string): string {
 
 export function receiptPath(dir: string): string {
     return join(dir, "persisted.json");
+}
+
+// Neither file is part of the record: readRecord and listRecords never open them.
+export function recommendationPath(dir: string): string {
+    return join(dir, "recommendation.json");
+}
+
+export function receivedRecommendationPath(dir: string): string {
+    return join(dir, "received-recommendation.json");
 }
 
 export function transitionedPath(dir: string): string {
@@ -123,8 +151,19 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
     }
 }
 
+// Kept out of record.json, whose strict parser in earlier builds rejects unknown keys.
+// Written before the record, so no record lacks its launch kind or its advice.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
-    await writeJsonAtomic(recordPath(attemptDir(state, record.id)), record);
+    const dir = attemptDir(state, record.id);
+    const { named, advice, ...rest } = record;
+    const pendingAt = record.history[0]?.at;
+    if (named !== null && pendingAt !== undefined) {
+        await writeJsonAtomic(launchPath(dir), { schema: LAUNCH_SCHEMA, named, pendingAt });
+    }
+    if (advice !== null && pendingAt !== undefined) {
+        await writeJsonAtomic(advicePath(dir), { schema: ADVICE_SCHEMA, pendingAt, ...advice });
+    }
+    await writeJsonAtomic(recordPath(dir), rest);
 }
 
 function nullable<T>(
@@ -172,12 +211,12 @@ function parseSession(session: Json, path: string): AttemptSession {
         path,
     );
     return {
-        manager: choice(session, "manager", path, ["aoe"]),
+        manager: choice(session, "manager", path, SESSION_MANAGER_NAMES),
         profile: nullableString(session, "profile", path),
         id: nullableString(session, "id", path),
         group: string(session, "group", path),
         title: string(session, "title", path),
-        titleSource: choice(session, "titleSource", path, ["llm", "fallback"]),
+        titleSource: choice(session, "titleSource", path, ["llm", "llm-retry", "fallback"]),
         tool: choice(session, "tool", path, ["claude", "codex"]),
         agentSessionId: nullableString(session, "agentSessionId", path),
     };
@@ -289,11 +328,23 @@ export function parseRecord(input: unknown): AttemptRecord {
         cleanup: nullable(root, "cleanup", "$", parseCleanup),
         retained: nullable(root, "retained", "$", parseRetained),
         agentArgs: agentArgs(root, "$"),
+        named: null, // read from the launch file by readRecord
+        advice: null, // read from the advice file by readRecord
     };
 }
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+}
+
+// Reading a pipe nobody writes to never ends, and keeps the process alive after any time limit, so
+// only a regular file is read. A directory goes on to the read for its own EISDIR.
+export async function readRegularFile(file: string): Promise<string> {
+    const found = await stat(file);
+    if (!found.isFile() && !found.isDirectory()) {
+        throw Object.assign(new Error("EFTYPE: not a regular file"), { code: "EFTYPE" });
+    }
+    return readFile(file, "utf8");
 }
 
 // An Error whose message names the file, for unreadable, non-JSON or non-matching content.
@@ -314,20 +365,143 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
             cause: error,
         });
     }
+    let record: AttemptRecord;
     try {
-        return parseRecord(json);
+        record = parseRecord(json);
     } catch (error) {
         throw new Error(
             `attempt record ${file} does not match ${ATTEMPT_SCHEMA}: ${messageOf(error)}`,
             { cause: error },
         );
     }
+    const launch = await readLaunch(launchPath(dirname(file)));
+    const advice = await readAdvice(advicePath(dirname(file)));
+    // A launch or advice file left by an interrupted launch can sit beside a later record.
+    const pendingAt = record.history[0]?.at;
+    return {
+        ...record,
+        named: launch !== null && launch.pendingAt === pendingAt ? launch.named : null,
+        advice: advice !== null && advice.pendingAt === pendingAt ? advice.advice : null,
+    };
 }
 
-async function recordFiles(root: string): Promise<string[]> {
+interface Launch {
+    named: boolean;
+    pendingAt: string;
+}
+
+function parseLaunch(input: unknown): Launch {
+    const root = object(input, "$");
+    rejectUnknownKeys(root, ["schema", "named", "pendingAt"], "$");
+    if (string(root, "schema", "$") !== LAUNCH_SCHEMA) {
+        throw new ParseError(`$.schema must be ${LAUNCH_SCHEMA}`);
+    }
+    const pendingAt = string(root, "pendingAt", "$");
+    if (Number.isNaN(Date.parse(pendingAt))) {
+        throw new ParseError("$.pendingAt must be a time");
+    }
+    return { named: boolean(root, "named", "$"), pendingAt };
+}
+
+async function readLaunch(file: string): Promise<Launch | null> {
+    let text: string;
     try {
-        const entries = await readdir(root, { recursive: true });
-        return entries.filter((entry) => basename(entry) === RECORD_FILE).map((e) => join(root, e));
+        text = await readFile(file, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw new Error(`cannot read launch file ${file}: ${messageOf(error)}`, { cause: error });
+    }
+    try {
+        return parseLaunch(JSON.parse(text));
+    } catch (error) {
+        throw new Error(
+            `launch file ${file} does not match ${LAUNCH_SCHEMA}: ${messageOf(error)}`,
+            {
+                cause: error,
+            },
+        );
+    }
+}
+
+const ADVICE_KEYS = [
+    "schema",
+    "pendingAt",
+    "model",
+    "effort",
+    "origin",
+    "reason",
+    "error",
+    "inputs",
+];
+
+function parseAdviceInputs(inputs: Json, path: string): AttemptAdvice["inputs"] {
+    rejectUnknownKeys(inputs, ["tasks", "diff", "errors"], path);
+    return {
+        tasks: nullable(inputs, "tasks", path, (tasks, at) => {
+            rejectUnknownKeys(tasks, ["total", "unchecked"], at);
+            return { total: number(tasks, "total", at), unchecked: number(tasks, "unchecked", at) };
+        }),
+        diff: nullable(inputs, "diff", path, (diff, at) => {
+            rejectUnknownKeys(diff, ["lines", "files"], at);
+            return { lines: number(diff, "lines", at), files: number(diff, "files", at) };
+        }),
+        errors: stringArray(inputs, "errors", path),
+    };
+}
+
+function parseAdvice(input: unknown): { advice: AttemptAdvice; pendingAt: string } {
+    const root = object(input, "$");
+    rejectUnknownKeys(root, ADVICE_KEYS, "$");
+    if (string(root, "schema", "$") !== ADVICE_SCHEMA) {
+        throw new ParseError(`$.schema must be ${ADVICE_SCHEMA}`);
+    }
+    const pendingAt = string(root, "pendingAt", "$");
+    if (Number.isNaN(Date.parse(pendingAt))) {
+        throw new ParseError("$.pendingAt must be a time");
+    }
+    const advice: AttemptAdvice = {
+        model: string(root, "model", "$"),
+        effort: string(root, "effort", "$"),
+        origin: choice(root, "origin", "$", ADVICE_ORIGINS),
+        reason: nullableString(root, "reason", "$"),
+        error: nullableString(root, "error", "$"),
+        inputs: parseAdviceInputs(requireObject(root, "inputs", "$"), "$.inputs"),
+    };
+    return { advice, pendingAt };
+}
+
+async function readAdvice(
+    file: string,
+): Promise<{ advice: AttemptAdvice; pendingAt: string } | null> {
+    let text: string;
+    try {
+        text = await readFile(file, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw new Error(`cannot read advice file ${file}: ${messageOf(error)}`, { cause: error });
+    }
+    try {
+        return parseAdvice(JSON.parse(text));
+    } catch (error) {
+        throw new Error(
+            `advice file ${file} does not match ${ADVICE_SCHEMA}: ${messageOf(error)}`,
+            { cause: error },
+        );
+    }
+}
+
+// The directory levels a source's task id takes under `<state>/attempts/<source>`; a GitHub id
+// (`owner/name#12`) nests one deeper. A directory of any other name is not scanned.
+const TASK_ID_LEVELS: Readonly<Record<Source, number>> = { linear: 1, beads: 1, github: 2 };
+
+// A directory that vanishes while the scan lists it (a concurrent discard) is empty.
+async function entriesOf(dir: string): Promise<Dirent[]> {
+    try {
+        return await readdir(dir, { withFileTypes: true });
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return [];
@@ -336,10 +510,71 @@ async function recordFiles(root: string): Promise<string[]> {
     }
 }
 
-// Every record under `<state>/attempts`, sorted by id; a malformed one propagates.
+// Real directories only: a symbolic link is not followed.
+async function subdirectories(dir: string): Promise<string[]> {
+    const entries = await entriesOf(dir);
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
+}
+
+async function below(dirs: readonly string[]): Promise<string[]> {
+    return (await Promise.all(dirs.map(subdirectories))).flat();
+}
+
+// `<source>/<task id>/<stage>/<n>` of one source, with the stage named anything.
+async function attemptDirsOf(source: string, idLevels: number): Promise<string[]> {
+    let dirs = [source];
+    for (let level = 0; level < idLevels + 1; level++) {
+        dirs = await below(dirs);
+    }
+    return (await below(dirs)).filter((dir) => ATTEMPT_NUMBER.test(basename(dir)));
+}
+
+async function attemptDirs(root: string): Promise<string[]> {
+    const found = (await subdirectories(root)).map(async (dir) => {
+        const source = basename(dir);
+        return isSource(source) ? attemptDirsOf(dir, TASK_ID_LEVELS[source]) : [];
+    });
+    return (await Promise.all(found)).flat();
+}
+
+// Only the entry at the top of an attempt's directory, whatever its file type; nothing below.
+async function recordFiles(root: string): Promise<string[]> {
+    const dirs = await attemptDirs(root);
+    const listed = await Promise.all(
+        dirs.map(async (dir) =>
+            (await entriesOf(dir)).some(isRecordEntry) ? [recordPath(dir)] : [],
+        ),
+    );
+    return listed.flat();
+}
+
+function isRecordEntry(entry: Dirent): boolean {
+    return entry.name === RECORD_FILE;
+}
+
+// The first failure's message in path order, and how many others failed, so the notice does
+// not change from one run to the next.
+function unreadable(failures: readonly PromiseRejectedResult[]): Error {
+    const [first, ...others] = failures;
+    const more =
+        others.length === 0
+            ? ""
+            : `; ${others.length} more attempt record${others.length === 1 ? "" : "s"} cannot be read`;
+    return new Error(`${messageOf(first?.reason)}${more}`, { cause: first?.reason });
+}
+
+// Every record at the top of an attempt's directory under `<state>/attempts`, sorted by id.
+// Every one is read before the scan fails; see unreadable.
 export async function listRecords(state: string): Promise<AttemptRecord[]> {
-    const files = await recordFiles(join(state, "attempts"));
-    const records = await Promise.all(files.map(readRecord));
+    const files = (await recordFiles(join(state, "attempts"))).sort();
+    const settled = await Promise.allSettled(files.map(readRecord));
+    const failures = settled.filter((result) => result.status === "rejected");
+    if (failures.length > 0) {
+        throw unreadable(failures);
+    }
+    const records = settled.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+    );
     return records.sort((a, b) => Number(a.id > b.id) - Number(a.id < b.id));
 }
 

@@ -1,7 +1,8 @@
 import type { BeadsConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
-import { task as beadsTask } from "../../label-triage/trackers/beads.ts";
+import { listedStatuses, task as beadsTask } from "../../label-triage/trackers/beads.ts";
 import { runJson } from "../../label-triage/trackers/cli-json.ts";
+import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, number, object, optional, string, stringArray } from "../../validate.ts";
 import type { WorkReader, WorkTask } from "../types.ts";
 
@@ -13,6 +14,7 @@ function parseListing(value: unknown) {
             task: beadsTask(entry, path),
             priority: `P${number(entry, "priority", path)}`,
             parent: optional(entry, "parent", path, string),
+            bug: optional(entry, "issue_type", path, string) === "bug",
         };
     });
 }
@@ -27,7 +29,24 @@ function parseBlocked(value: unknown): Map<string, string[]> {
     );
 }
 
+// The listing of every task is read for the child graph alone, so a malformed field of an
+// unrelated closed task does not fail the read.
+function parseGraph(value: unknown) {
+    return array(value, "$").map((item, index) => {
+        const path = `$[${index}]`;
+        const entry = object(item, path);
+        return {
+            id: string(entry, "id", path),
+            status: string(entry, "status", path),
+            parent: optional(entry, "parent", path, string),
+        };
+    });
+}
+
 export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
+    const visible = listedStatuses(config);
+    // Blocked and deferred stay in the listing for the dependency and child graph only.
+    const listing = listedStatuses(config, ["blocked", "deferred"]);
     return {
         source: "beads",
         async list() {
@@ -42,7 +61,7 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
                     "--limit",
                     "0",
                     "--status",
-                    "open,in_progress,blocked,deferred",
+                    listing.join(","),
                 ],
                 parseListing,
             );
@@ -54,11 +73,31 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
                 parseBlocked,
             );
             if (!blocked.ok) return blocked;
-            const tasks: WorkTask[] = listed.value
-                .filter(({ task }) => task.status === "open" || task.status === "in_progress")
-                .map(({ task, priority, parent }) => ({
+            // A closed task is listed only while a finish after its merge is left to do.
+            const unfinished = await runJson(
+                exec,
+                `bd list --status closed --label ${MERGE_LABEL} --json`,
+                [
+                    "-C",
+                    config.directory,
+                    "list",
+                    "--json",
+                    "--limit",
+                    "0",
+                    "--status",
+                    "closed",
+                    "--label",
+                    MERGE_LABEL,
+                ],
+                parseListing,
+            );
+            if (!unfinished.ok) return unfinished;
+            const tasks: WorkTask[] = [...listed.value, ...unfinished.value]
+                .filter(({ task }) => visible.includes(task.status) || leftToFinish(task))
+                .map(({ task, priority, parent, bug }) => ({
                     ...task,
                     priority,
+                    bug,
                     url: null,
                     parent: parent === undefined ? null : { id: parent, url: null },
                     project: null,
@@ -83,38 +122,40 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
                 }));
             return { ok: true, value: tasks };
         },
-        // Closed children are not in the listing, so every status is listed; the open children
-        // come from the same response, so a child reopened since the listing is not missed.
-        detail(task) {
-            return runJson(
+        // Closed children are not in the listing, so every task is listed once for all of them; the
+        // open children come from the same response, so a child reopened since the listing is not
+        // missed.
+        async details(tasks) {
+            if (tasks.length === 0) return { ok: true, value: [] };
+            const command = "bd list --all --json";
+            const all = await runJson(
                 exec,
-                `bd list --parent ${task.id} --all --json`,
-                [
-                    "-C",
-                    config.directory,
-                    "list",
-                    "--json",
-                    "--limit",
-                    "0",
-                    "--all",
-                    "--parent",
-                    task.id,
-                ],
-                (value) => {
-                    const all = array(value, "$").map((item, index) =>
-                        beadsTask(object(item, `$[${index}]`), `$[${index}]`),
-                    );
-                    return {
-                        ...task,
-                        children: all
-                            .filter((child) => child.status !== "closed")
-                            .map((child) => child.id),
-                        childCount: all.length,
-                        url: task.url ?? null,
-                        parent: task.parent ?? null,
-                    };
-                },
+                command,
+                ["-C", config.directory, "list", "--json", "--limit", "0", "--all"],
+                parseGraph,
             );
+            if (!all.ok) return all;
+            const ids = new Set(all.value.map((entry) => entry.id));
+            const missing = tasks.find((task) => !ids.has(task.id));
+            if (missing !== undefined) {
+                return {
+                    ok: false,
+                    error: `${command}: ${missing.id} is missing from the listing`,
+                };
+            }
+            const detailed = tasks.map((task) => {
+                const children = all.value.filter((entry) => entry.parent === task.id);
+                return {
+                    ...task,
+                    children: children
+                        .filter((child) => child.status !== "closed")
+                        .map((child) => child.id),
+                    childCount: children.length,
+                    url: task.url ?? null,
+                    parent: task.parent ?? null,
+                };
+            });
+            return { ok: true, value: detailed };
         },
     };
 }

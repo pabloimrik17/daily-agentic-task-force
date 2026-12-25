@@ -25,6 +25,7 @@
                                         "body": "issue (blocking): The retry loop never stops when the token is revoked.\n\nStatus: fixed in abc1234\n<details><summary>Trace</summary>\n\nReported by code-review, codex · CRITICAL · reproduction: test/retry.test.ts \"stops on revoked token\" · Claude Code 2.1.330, codex 0.171.0\n</details>\n<!-- autonomous:finding v1 attempt=linear:DOT-121:code-review:1 finding=f3 -->",
                                         "url": "https://github.com/demo/repo/pull/42#discussion_r1001",
                                         "author": { "login": "demo-user" },
+                                        "authorAssociation": "OWNER",
                                         "createdAt": "2026-11-24T10:00:00Z"
                                     },
                                     {
@@ -32,6 +33,7 @@
                                         "body": "Status: fixed in abc1234\n<!-- autonomous:resolution v1 attempt=linear:DOT-121:code-review:1 finding=f3 state=fixed -->",
                                         "url": "https://github.com/demo/repo/pull/42#discussion_r1002",
                                         "author": { "login": "demo-user" },
+                                        "authorAssociation": "OWNER",
                                         "createdAt": "2026-11-24T10:05:00Z"
                                     }
                                 ]
@@ -57,6 +59,7 @@
                                         "body": "issue: The change never says what happens offline.\n\nStatus: passed on to QA #qa\n<!-- autonomous:finding v1 attempt=linear:DOT-121:code-review:1 finding=f4 for=qa -->",
                                         "url": "https://github.com/demo/repo/pull/42#discussion_r1003",
                                         "author": { "login": "demo-user" },
+                                        "authorAssociation": "OWNER",
                                         "createdAt": "2026-11-24T10:00:00Z"
                                     }
                                 ]
@@ -82,6 +85,7 @@
                                         "body": "true",
                                         "url": "https://github.com/demo/repo/pull/42#discussion_r1004",
                                         "author": null,
+                                        "authorAssociation": "NONE",
                                         "createdAt": "2026-11-23T09:00:00Z"
                                     }
                                 ]

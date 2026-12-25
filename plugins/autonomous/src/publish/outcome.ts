@@ -66,9 +66,25 @@ function placement(entry: FindingEntry): Placement | null {
     }
 }
 
+// Published whatever the entry's triage; its thread stays open until the person decides.
+const ASKED = "asked: waiting for your decision";
+
+function asked(entry: RecordEntry): Published {
+    return {
+        state: "open",
+        status: ASKED,
+        label: entry.kind === "doubt" ? "question" : entry.label,
+        blocking: true,
+        publication: entry.publication.state,
+    };
+}
+
 // Null when the entry is not published: a refuted, dismissed or fixed-SUGGESTION finding, or a
 // doubt the record does not mark for publication.
 export function publicationOf(entry: RecordEntry): Published | null {
+    if (entry.decision !== undefined) {
+        return asked(entry);
+    }
     if (entry.kind === "doubt") {
         return entry.destination === "publish"
             ? {
@@ -84,9 +100,18 @@ export function publicationOf(entry: RecordEntry): Published | null {
     return placed === null ? null : placedFinding(entry, placed);
 }
 
+// Spec finding-threads, "A pre-existing finding is published as deferred": a QA's finding that
+// fails the same on the base says so before its deferral.
+function preExisting(entry: FindingEntry, status: string): string {
+    return entry.publication.state === "deferred" && entry.scenario?.verdict === "pre-existing"
+        ? `pre-existing, ${status}`
+        : status;
+}
+
 function placedFinding(entry: FindingEntry, placed: Placement): Published {
     return {
         ...placed,
+        status: preExisting(entry, placed.status),
         label: entry.label,
         blocking: entry.severity === "CRITICAL",
         publication: entry.publication.state,

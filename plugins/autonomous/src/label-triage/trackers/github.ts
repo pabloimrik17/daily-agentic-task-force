@@ -7,7 +7,9 @@ import type { GithubConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import { array, type Json, object, ParseError, string } from "../../validate.ts";
 import { commentBodies, run, runJson } from "./cli-json.ts";
-import type { Tracker, TrackerLabel, TrackerResult, TrackerTask } from "./tracker.ts";
+import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
+
+const GITHUB_NO_STATES = "GitHub has no state mapping: issue states are open and closed";
 
 function labelNames(entry: Json, path: string): string[] {
     const items = array(entry.labels, `${path}.labels`);
@@ -17,7 +19,7 @@ function labelNames(entry: Json, path: string): string[] {
     });
 }
 
-function task(repo: string, entry: Json, path: string): TrackerTask {
+export function listedIssue(repo: string, entry: Json, path: string): TrackerTask {
     const number = entry.number;
     if (typeof number !== "number" || !Number.isFinite(number)) {
         throw new ParseError(`${path}.number must be a finite number`);
@@ -38,12 +40,14 @@ function task(repo: string, entry: Json, path: string): TrackerTask {
 function parseTasks(repo: string): (value: unknown) => TrackerTask[] {
     return (value) => {
         const items = array(value, "$");
-        return items.map((item, index) => task(repo, object(item, `$[${index}]`), `$[${index}]`));
+        return items.map((item, index) =>
+            listedIssue(repo, object(item, `$[${index}]`), `$[${index}]`),
+        );
     };
 }
 
 function parseTask(repo: string): (value: unknown) => TrackerTask {
-    return (value) => task(repo, object(value, "$"), "$");
+    return (value) => listedIssue(repo, object(value, "$"), "$");
 }
 
 function parseComments(value: unknown): string[] {
@@ -115,14 +119,14 @@ function onIssue<T>(
     return act(parsedId.repo, parsedId.number);
 }
 
-const LIST_FIELDS = "number,title,body,labels,updatedAt,state";
+export const LIST_FIELDS = "number,title,body,labels,updatedAt,state";
 
 // `gh` has no unlimited listing, so every list asks for one past the cap:
 // getting that extra entry back means the listing would be incomplete.
 const LIST_CAP = 1000;
-const LIST_LIMIT = String(LIST_CAP + 1);
+export const LIST_LIMIT = String(LIST_CAP + 1);
 
-function complete<T>(command: string, result: TrackerResult<T[]>): TrackerResult<T[]> {
+export function withinListCap<T>(command: string, result: TrackerResult<T[]>): TrackerResult<T[]> {
     if (result.ok && result.value.length > LIST_CAP) {
         return {
             ok: false,
@@ -130,6 +134,42 @@ function complete<T>(command: string, result: TrackerResult<T[]>): TrackerResult
         };
     }
     return result;
+}
+
+// The issues of every repo that match the filter, such as `--state open`.
+export async function listIssues(
+    exec: Exec,
+    repos: readonly string[],
+    filter: readonly string[],
+): Promise<TrackerResult<TrackerTask[]>> {
+    const tasks: TrackerTask[] = [];
+    for (const repo of repos) {
+        const command = `gh issue list --repo ${repo} ${filter.join(" ")} --json ${LIST_FIELDS}`;
+        const result = withinListCap(
+            command,
+            await runJson(
+                exec,
+                command,
+                [
+                    "issue",
+                    "list",
+                    "--repo",
+                    repo,
+                    ...filter,
+                    "--limit",
+                    LIST_LIMIT,
+                    "--json",
+                    LIST_FIELDS,
+                ],
+                parseTasks(repo),
+            ),
+        );
+        if (!result.ok) {
+            return result;
+        }
+        tasks.push(...result.value);
+    }
+    return { ok: true, value: tasks };
 }
 
 export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
@@ -140,36 +180,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
         labelScopes: repos,
         createsLabels: true,
 
-        async listTasks(): Promise<TrackerResult<TrackerTask[]>> {
-            const tasks: TrackerTask[] = [];
-            for (const repo of repos) {
-                const command = `gh issue list --repo ${repo} --state open --json ${LIST_FIELDS}`;
-                const result = complete(
-                    command,
-                    await runJson(
-                        exec,
-                        command,
-                        [
-                            "issue",
-                            "list",
-                            "--repo",
-                            repo,
-                            "--state",
-                            "open",
-                            "--limit",
-                            LIST_LIMIT,
-                            "--json",
-                            LIST_FIELDS,
-                        ],
-                        parseTasks(repo),
-                    ),
-                );
-                if (!result.ok) {
-                    return result;
-                }
-                tasks.push(...result.value);
-            }
-            return { ok: true, value: tasks };
+        listTasks(): Promise<TrackerResult<TrackerTask[]>> {
+            return listIssues(exec, repos, ["--state", "open"]);
         },
 
         readTask(id: string): Promise<TrackerResult<TrackerTask>> {
@@ -192,6 +204,36 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
 
         removeLabel(id: string, label: string): Promise<TrackerResult<void>> {
             return editLabel(exec, id, "--remove-label", label);
+        },
+
+        // `gh issue close` on a closed issue only says so and exits 0.
+        closeTask(id: string): Promise<TrackerResult<void>> {
+            return onIssue(id, (repo, number) =>
+                run(exec, `gh issue close ${number} --repo ${repo} --reason completed`, [
+                    "issue",
+                    "close",
+                    number,
+                    "--repo",
+                    repo,
+                    "--reason",
+                    "completed",
+                ]),
+            );
+        },
+
+        // `gh issue close` on a closed issue only says so and exits 0.
+        cancelTask(id: string, _reason: string): Promise<TrackerResult<void>> {
+            return onIssue(id, (repo, number) =>
+                run(exec, `gh issue close ${number} --repo ${repo} --reason "not planned"`, [
+                    "issue",
+                    "close",
+                    number,
+                    "--repo",
+                    repo,
+                    "--reason",
+                    "not planned",
+                ]),
+            );
         },
 
         updateDescription(id: string, file: string): Promise<TrackerResult<void>> {
@@ -237,7 +279,7 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             const labels: TrackerLabel[] = [];
             for (const repo of repos) {
                 const command = `gh label list --repo ${repo} --json name,color`;
-                const result = complete(
+                const result = withinListCap(
                     command,
                     await runJson(
                         exec,
@@ -287,6 +329,22 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
                 "--color",
                 hex,
             ]);
+        },
+
+        listStateScopes(): Promise<TrackerResult<string[]>> {
+            return Promise.resolve({ ok: true, value: [] });
+        },
+
+        readStates(): Promise<TrackerResult<TrackerState[]>> {
+            return Promise.resolve({ ok: false, error: GITHUB_NO_STATES });
+        },
+
+        writeState(): Promise<TrackerResult<void>> {
+            return Promise.resolve({ ok: false, error: GITHUB_NO_STATES });
+        },
+
+        readGitAutomation(): Promise<TrackerResult<string[]>> {
+            return Promise.resolve({ ok: true, value: [] });
         },
     };
 }

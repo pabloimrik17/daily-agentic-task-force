@@ -14,6 +14,12 @@ on:
 permissions:
     contents: read
 
+# Not part of the generated Pullfrog file: keep this block when the file is regenerated.
+# Keyed per run: each dispatch carries its own prompt, so none may cancel or replace another.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.run_id }}
+    cancel-in-progress: false
+
 jobs:
     pullfrog:
         runs-on: ubuntu-latest
@@ -27,11 +33,26 @@ jobs:
                   fetch-depth: 1
                   # Pullfrog uses its own installation token for GitHub operations.
                   persist-credentials: false
+            # Not part of the generated Pullfrog file: the pre-commit hook needs mise and the
+            # locked gitleaks, so a commit the agent makes can pass it. Keep these two steps
+            # when the file is regenerated.
+            - name: Require mise.lock
+              run: |
+                  test -f mise.lock || { echo "::error::mise.lock is missing, so gitleaks cannot be installed locked."; exit 1; }
+            - name: Install mise and gitleaks
+              uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+              with:
+                  version: 2026.11.8
+                  install_args: gitleaks
+                  cache: false
             - name: Run agent
-              uses: pullfrog/pullfrog@4512b5574fe4cb556c3cb7da3a5c38aa7a26d94f # v0.1.109
+              uses: pullfrog/pullfrog@4c869d474c6dbee54234b6d311124eedcec9729b # v0.1.167
               with:
                   prompt: ${{ inputs.prompt }}
               env:
+                  # Not part of the generated file: the SHA above pins only the action's wrapper,
+                  # which otherwise installs the newest 0.1.x CLI.
+                  PULLFROG_EXACT_VERSION: "1"
                   # add at least one provider API key
                   ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
                   CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

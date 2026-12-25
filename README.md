@@ -52,13 +52,19 @@ Versions are driven by release-please from conventional commits. Only plugins
 are versioned — the repository itself carries no version and no changelog. Tags
 read `datf-lab--v0.1.0`, so each plugin versions independently.
 
-A release bumps a plugin's version in three places at once:
+A release bumps a plugin's version in four places:
 
 1. `plugins/<name>/.claude-plugin/plugin.json`
 2. `plugins/<name>/package.json`
 3. that plugin's entry in `.claude-plugin/marketplace.json`
+4. `bun.lock`, in the workspace entry `workspaces["plugins/<name>"].version`
 
-**These three must always agree.** A disagreement means consumers are offered a
+Release-please writes the first three; the `sync-lockfile` job in the release
+workflow regenerates `bun.lock`. After a hand change, run
+`bun install --lockfile-only`; `bun install --frozen-lockfile` does not catch a
+stale workspace version.
+
+**These four must always agree.** A disagreement means consumers are offered a
 version that differs from the one they receive. `bun run lint:marketplace`
 enforces it, and CI fails the change if they drift.
 
@@ -73,8 +79,9 @@ brew install mise && mise install
 ```
 
 mise (2026.10.0 or newer) is required. It holds the security binaries the
-git hooks run: gitleaks, osv-scanner, zizmor and actionlint. CI also installs
-osv-scanner from it. Their versions are pinned in `mise.toml`, with checksums in
+git hooks run: gitleaks, osv-scanner, zizmor and actionlint. It also holds
+shellcheck, which only the Workflow lint in CI uses; no git hook runs it. CI
+installs the tools it runs from mise, locked. Their versions are pinned in `mise.toml`, with checksums in
 `mise.lock`, and the hooks call them with `mise x`.
 
 To scan the lockfile by hand, run:
@@ -83,8 +90,88 @@ To scan the lockfile by hand, run:
 mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml
 ```
 
+If you have turned mise's auto-install off, run `mise install` first; otherwise `mise x` runs whichever `osv-scanner` is on your PATH.
+
 Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
 are applied. Exit 1 means advisories were found; CI decides whether they block. Any other exit is a scan error.
+
+gitleaks runs the Secret scan: over the staged changes in pre-commit, over the commits no remote has yet in pre-push, and in CI, where the `main` check scans the full history of the checked-out commit on every pull request and every push to `main`. A finding blocks the commit, the push or the check.
+
+The Secret scan does not read a merge commit with three or more parents: git prints no added lines for it, so a credential added only in that merge is not found.
+
+To run it by hand as CI runs it, over the full history of `HEAD`, run:
+
+```bash
+mise x -- gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
+```
+
+If you have turned mise's auto-install off, run `mise install` first; otherwise `mise x` runs whichever `gitleaks` is on your PATH.
+
+Exit 0 means no finding remains after the recorded False positives and Revoked secrets. Exit 1 means findings: each names its rule, file, line and commit, and the matched text is redacted.
+
+A finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`. An inline `gitleaks:allow` comment has no effect.
+
+To tell a False positive from a real credential, read the line the finding names. A token or key that works, or ever worked, is a real credential. An identifier, a hash or a test value that only fits the rule's pattern is a False positive. When in doubt, treat it as real.
+
+To record a False positive, add one `[[allowlists]]` entry to `.gitleaks.toml`:
+
+```toml
+[[allowlists]]
+description = "<why the match is not a credential>"
+targetRules = ["<the rule the finding names>"]
+regexes = ['''<a regex on the captured value>''']
+```
+
+- `targetRules` holds the one rule that matched, so the entry cannot hide a match of another rule. If the scan then reports the same text under another rule, usually `generic-api-key`, add a second entry for that rule. Do not drop `targetRules`: the entry would then apply to every rule.
+- `regexes` is tested against the value the rule captured, not against the whole match, a line or a commit, so the entry still holds after the code moves. To anchor the regex on the text around the value, such as a field name, add `regexTarget = "match"`.
+- Add `paths` only to narrow the regex, and then add `condition = "AND"` too. Without it, gitleaks skips every match of that rule in those paths, whatever the regex says.
+
+A real credential that a hook stopped has not left your machine. If the pre-commit hook stopped it, remove it from the staged files and commit again. If the pre-push hook stopped it, remove it by amending or rebasing the unpushed commit, and push only then. Revoke it anyway if it was exposed anywhere else. Nothing is recorded.
+
+To handle a real credential in a commit already pushed:
+
+- Revoke and rotate it at its provider first.
+- Add the fingerprint the finding prints, `<commit>:<file>:<rule>:<line>`, to `.gitleaksignore` under a line `# revoked YYYY-MM-DD: <provider, reason>`. Only that one finding in that commit is skipped, so the same credential added again fails the Secret scan.
+- Remove the credential from the files in the same pull request.
+- Merge that pull request as a squash merge, never as a rebase merge. A rebase merge replays the commit under a new id that the fingerprint does not name, and the next Secret scan of `main` fails.
+- Never add a fingerprint without the commit (`<file>:<rule>:<line>`, as the pre-commit hook prints it): it skips that line in every commit.
+- Never record a real credential as a False positive, and never rewrite pushed history.
+
+Secret scan, False positive and Revoked secret are defined in the [Repository tooling glossary](GLOSSARY.md).
+
+The Workflow lint fails a change when a workflow would not run as written. The Workflow audit fails a change when a workflow could be abused.
+
+The pre-commit hook runs both on the staged files directly under `.github/workflows/`: actionlint without shellcheck, and zizmor offline. A YAML file in a subdirectory is not a workflow, so the hook skips it.
+
+The `main` check runs both over the whole repository on every pull request and every push to `main`: actionlint with shellcheck, and zizmor online. Each finding shows as an annotation. A daily run, "Workflow audit report", shows the Workflow audit findings in the Security tab. A finding never fails that run.
+
+To run them by hand, from the repository root:
+
+```bash
+mise x -- actionlint -shellcheck= -pyflakes=
+mise x -- zizmor --offline .
+GH_TOKEN=$(gh auth token) mise x -- zizmor .
+```
+
+The first command is the Workflow lint as the hook runs it. The second is the Workflow audit as the hook runs it. The third also runs the online audits, as CI does.
+
+To run the Workflow lint as CI runs it, with shellcheck, run:
+
+```bash
+mise x -- actionlint -pyflakes=
+```
+
+On Apple Silicon this command can hang (rhysd/actionlint#650). Stop it and rely on the `main` check for shellcheck.
+
+Every finding blocks, at every severity, until it is fixed or recorded as an Accepted finding with its reason:
+
+- A zizmor finding: put `# zizmor: ignore[<audit>] <reason>` on the line of the finding.
+- A shellcheck finding: put `# shellcheck disable=SC<code> # <reason>` above the line in the `run:` script.
+- Any other actionlint finding: add an entry to `.github/actionlint.yaml`, scoped by path and message, with a comment that gives the reason. actionlint has no inline form.
+
+Dismissing an alert in the Security tab accepts nothing. The `main` check and the hook read the repository, not the alert, so the finding still fails them.
+
+Workflow lint, Workflow audit and Accepted finding are defined in the [Repository tooling glossary](GLOSSARY.md).
 
 | Command                     | What it checks                                                     |
 | --------------------------- | ------------------------------------------------------------------ |
@@ -100,16 +187,22 @@ are applied. Exit 1 means advisories were found; CI decides whether they block. 
 Commits and pushes are gated by husky. Branches must match
 `main`, `develop`, or `<feature|fix|hotfix|chore|renovate>/<name>`.
 
-- **pre-commit** checks only what is staged: `validate-branch-name`, then
+- **pre-commit** stops on its first line, before any other check, with a
+  one-line hint to install mise when `mise` is not on your PATH. Then it checks
+  only what is staged: `validate-branch-name`, then
   `lint-staged` (oxfmt, ESLint on staged TypeScript and YAML, markdownlint, the Renovate
   validator when `renovate.json` is staged, `fallow audit`, and `zizmor --offline`
-  plus `actionlint` when a file under `.github/workflows/` is staged), then
-  gitleaks over the staged changes with redacted output. The branch-name check is
+  plus `actionlint` without shellcheck when a file directly under
+  `.github/workflows/` is staged), then
+  gitleaks over the staged changes, with redacted output and inline
+  `gitleaks:allow` comments ignored. The branch-name check is
   skipped on a detached HEAD, for example while amending during an interactive
   rebase. CI enforces the branch name on pull requests.
 - **commit-msg** runs `commitlint`.
-- **pre-push** runs, in order: gitleaks over the commits on `HEAD` that no
-  remote has yet, including the diffs of merge commits; osv-scanner on
+- **pre-push** stops on its first line with the same hint when `mise` is not on
+  your PATH. Then it runs, in order: gitleaks over the commits on `HEAD` that no
+  remote has yet, including the diffs of merge commits and ignoring inline
+  `gitleaks:allow` comments; osv-scanner on
   `bun.lock` (dev dependencies included), only when `bun.lock` changed against
   `origin/main...HEAD`, and report-only; then knip, typecheck and the unit
   tests. Every check looks at `HEAD` and the working tree, and a push that only
@@ -127,6 +220,34 @@ date passes, the advisory counts again. The field is `ignoreUntil` while
 osv-scanner is 2.7.0 and `effectiveUntil` from 2.7.1; rename it in the Renovate
 pull request for that bump.
 
+### Repository settings
+
+The repository is public and carries the MIT licence in `LICENSE`. These settings live on GitHub, not in the tree. Read each one back with `gh api`.
+
+CodeQL default setup scans JavaScript/TypeScript and Actions. It reports alerts to the Security tab only. It is not a required check, so an alert never blocks a merge.
+
+```bash
+gh api repos/{owner}/{repo}/code-scanning/default-setup
+```
+
+GitHub refuses a workflow that references an action by a tag or a branch instead of a full commit SHA (`sha_pinning_required`).
+
+```bash
+gh api repos/{owner}/{repo}/actions/permissions
+```
+
+Every workflow declares a `concurrency` group. The "Check workflow concurrency" step of the `main` check runs `zizmor --persona=pedantic` and fails on a workflow without one.
+
+Two rulesets protect `main`:
+
+- **Protected branches** requires a pull request with 0 approvals, no code-owner review and every review thread resolved. The required checks are `main` and `audit`. The admin role can bypass it.
+- **Branch integrity** forbids deleting `main` and force-pushing to it. Nobody can bypass it.
+
+```bash
+gh api repos/{owner}/{repo}/rulesets/24019887 # Protected branches
+gh api repos/{owner}/{repo}/rulesets/24260799 # Branch integrity
+```
+
 ## Adding a plugin
 
 1. `mkdir -p plugins/<name>/.claude-plugin`
@@ -137,10 +258,12 @@ pull request for that bump.
    name, `./plugins/<name>` as source, the same version, and a description.
 5. Add matching entries to `release-please-config.json` and
    `.release-please-manifest.json`.
-6. Run `bun run lint:marketplace`.
+6. Run `bun install --lockfile-only` to add the plugin's workspace entry to
+   `bun.lock`.
+7. Run `bun run lint:marketplace`.
 
-Step 6 is not optional: a plugin directory that exists but is unlisted fails
-validation, and so does one whose three versions disagree.
+Step 7 is not optional: a plugin directory that exists but is unlisted fails
+validation, and so does one whose four versions disagree.
 
 ## Stonks OAuth documentation site
 

@@ -32,7 +32,7 @@ export async function failedChecksOnEntry(
 
 // Null once the pull request is ready, or the reason it was left as it is: this machine holds no
 // workspace of the task, and the wait's repair marks it where one does (design D5). A failed check
-// or a failed marking is the error. A check still running refuses nothing: an AFK code review
+// or a failed marking is the error. A check still running refuses nothing: an AFK QA
 // transitions seconds after its last push.
 export async function markReady(
     state: string,

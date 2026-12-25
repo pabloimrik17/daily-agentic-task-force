@@ -65,49 +65,60 @@ The command SHALL NOT write to IBKR, the tracking sheet, the SWS portfolio or th
 
 ### Requirement: Gate between phases
 
-After phase 1, the command SHALL evaluate the gate.
-
-- **Gate trips.** If any finding affects the watchlist, as `stonks-reconciliation` defines, the command SHALL stop. The pause SHALL show the whole phase-1 report: every finding of every check, severity and ticker, not only the findings that tripped the gate. The affected tickers are listed and marked within it. The user can therefore fix everything in one go.
-- **User replies "sigue".** The command SHALL re-read the tracking sheet live and recompute every check and the gate, using the IBKR, SWS portfolio and Cartera Viva data already read in the same run. It then prints what remains, in full, and continues to phase 2. The gate pauses a run exactly once; it never stops it again after "sigue", whatever remains.
-- **User asks to stop.** The run ends without phase 2.
-- **Gate does not trip.** If no finding affects the watchlist, the command SHALL continue to phase 2 without asking.
-
-Warnings and informational findings SHALL never trip the gate. There is no separate command to resume after the gate: the user's reply continues the same run, and a run that ended before phase 2 is resumed with `/stonks:sync --only watchlist`.
+After phase 1, the command SHALL evaluate the gate. If any finding affects the watchlist, as `stonks-reconciliation` defines, the gate trips and the command SHALL pause before phase 2. If no finding affects the watchlist, the command SHALL continue to phase 2 without asking. Warnings and informational findings SHALL never trip the gate.
 
 #### Scenario: A finding affects the watchlist
 
 - **WHEN** phase 1 reports a Roger entry for ticker `ACME` while `ACME` is not in the Cartera Viva
-- **THEN** the command stops after the report, lists `ACME` as affected, and does not start phase 2
-
-#### Scenario: All findings in one pause
-
-- **WHEN** phase 1 finds a watchlist-affecting finding on `ACME`, a quantity mismatch on `GLBX`, a trailing mismatch warning on `INIT` and a missing-in-SWS Discrepancy on `HOOL`
-- **THEN** the command pauses once and shows all four findings, and the user can fix every one of them before replying
-
-#### Scenario: User fixes the sheet and continues
-
-- **WHEN** the gate has stopped the run and the user, having edited the tracking sheet, says "sigue"
-- **THEN** the tracking sheet is read again, the checks and the gate are recomputed with the new sheet, the recomputed findings are printed, and phase 2 starts from the new sheet
-
-#### Scenario: User continues without fixing everything
-
-- **WHEN** the gate has stopped the run and the user says "sigue" while a watchlist-affecting finding remains in the re-read sheet
-- **THEN** the remaining finding is printed and phase 2 starts, without a second pause
+- **THEN** the command pauses after phase 1 and does not start phase 2
 
 #### Scenario: Only warnings
 
 - **WHEN** phase 1 reports only a trailing mismatch warning and an informational pending buy
 - **THEN** the command continues to phase 2 without asking
 
+### Requirement: Whole report at the gate pause
+
+When the gate trips, the pause SHALL show the whole phase-1 report: every finding of every check, severity and ticker, not only the findings that tripped the gate. The affected tickers SHALL be listed and marked within it, so the user can fix everything in one go.
+
+#### Scenario: All findings in one pause
+
+- **WHEN** phase 1 finds a watchlist-affecting finding on `ACME`, a quantity mismatch on `GLBX`, a trailing mismatch warning on `INIT` and a missing-in-SWS Discrepancy on `HOOL`
+- **THEN** the command pauses once and shows all four findings, with `ACME` marked as affected, and the user can fix every one of them before replying
+
+### Requirement: Continuing after the gate
+
+When the user replies "sigue" at the pause, the command SHALL re-read the tracking sheet live and recompute every check and the gate, using the IBKR, SWS portfolio and Cartera Viva data already read in the same run. It SHALL then print what remains, in full, and continue to phase 2. The gate SHALL NOT pause a run a second time after "sigue", whatever remains. The user's reply continues the same run.
+
+#### Scenario: User fixes the sheet and continues
+
+- **WHEN** the gate has paused the run and the user, having edited the tracking sheet, says "sigue"
+- **THEN** the tracking sheet is read again, the checks and the gate are recomputed with the new sheet, the recomputed findings are printed, and phase 2 starts from the new sheet
+
+#### Scenario: User continues without fixing everything
+
+- **WHEN** the gate has paused the run and the user says "sigue" while a watchlist-affecting finding remains in the re-read sheet
+- **THEN** the remaining finding is printed and phase 2 starts, without a second pause
+
+### Requirement: Ending the run at the gate
+
+When the user asks to stop at the pause, the run SHALL end without phase 2. There SHALL be no separate command to resume after the gate: a run that ended before phase 2 is resumed with `/stonks:sync --only watchlist`.
+
+#### Scenario: User stops at the pause
+
+- **WHEN** the gate has paused the run and the user asks to end it
+- **THEN** the run ends and phase 2 does not start
+- **AND** the user can later bring the watchlist in step with `/stonks:sync --only watchlist`
+
 ### Requirement: Stop conditions
 
-The run SHALL stop, naming the cause, without producing a report from partial inputs and without starting phase 2, when any of the following happens:
+The run SHALL stop, naming the cause, without a report from partial inputs and without starting phase 2, on any of:
 
 - the configuration is invalid;
 - the tracking sheet contains an unknown Estado or a row without a ticker;
-- an input cannot be read or does not validate after its recovery path has been exhausted.
+- an input cannot be read or does not validate after its recovery path is exhausted.
 
-The recovery paths are logging in again after a login wall, and, for IBKR, re-authentication through `/mcp` followed by the confirmed screenshot fallback (see `stonks-inputs`).
+The recovery paths are logging in again after a login wall and, for IBKR, re-authentication through `/mcp` followed by the confirmed screenshot fallback (see `stonks-inputs`).
 
 #### Scenario: Unknown Estado
 
@@ -125,9 +136,9 @@ The command SHALL pre-approve, for the duration of its own run, exactly these to
 
 - the IBKR position read, `mcp__ibkr__get_account_positions`;
 - the IBKR order read, `mcp__ibkr__get_account_orders`;
-- the `bun` rule, `Bash(bun:*)`, which the engine needs because every step runs as `bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <step>`. It pre-approves any `bun` command for the duration of the run.
+- the `bun` rule, `Bash(bun:*)`, needed because every step runs as `bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" <step>`. It pre-approves any `bun` command for the run.
 
-The plugin and the user's managed settings SHALL NOT add a global allow rule for any IBKR tool. The only IBKR rules in the managed settings SHALL be the existing denies of `mcp__ibkr__create_order_instruction` and `mcp__ibkr__delete_order_instruction`. Any other tool the run needs asks for permission as usual.
+Any other tool the run needs asks for permission as usual.
 
 #### Scenario: IBKR reads without prompts
 
@@ -137,19 +148,28 @@ The plugin and the user's managed settings SHALL NOT add a global allow rule for
 #### Scenario: Order instruction tools
 
 - **WHEN** anything in a run tries to call `mcp__ibkr__create_order_instruction` or `mcp__ibkr__delete_order_instruction`
-- **THEN** it is denied by the managed settings, and the command pre-approves neither
+- **THEN** the command pre-approves neither
 - **AND** `mcp__ibkr__get_order_instructions` is not pre-approved either, and the command never calls it
+
+### Requirement: No global IBKR allow rule
+
+The plugin and the user's managed settings SHALL NOT add a global allow rule for any IBKR tool. The only IBKR rules in the managed settings SHALL be the existing denies of `mcp__ibkr__create_order_instruction` and `mcp__ibkr__delete_order_instruction`.
 
 #### Scenario: Outside the command
 
 - **WHEN** the user, in an ordinary conversation, makes Claude call an IBKR read
 - **THEN** the permission rules of the user's settings apply, because the plugin adds no global allow
 
+#### Scenario: Managed-settings denies
+
+- **WHEN** anything tries to call `mcp__ibkr__create_order_instruction` or `mcp__ibkr__delete_order_instruction`
+- **THEN** the call is denied by the managed settings
+
 ### Requirement: User configuration file
 
 The personal values the command needs SHALL live in one JSON file outside the plugin, at `~/.config/stonks/config.json`, unless the environment variable `STONKS_CONFIG` names another path.
 
-The file SHALL be identified by `schema: "stonks.config.v1"` and SHALL hold:
+The file SHALL be identified by `schema: "stonks.config.v1"`, SHALL carry no credentials, and SHALL hold:
 
 - the tracking sheet's spreadsheet id and tab name;
 - the SWS portfolio URL;
@@ -157,9 +177,14 @@ The file SHALL be identified by `schema: "stonks.config.v1"` and SHALL hold:
 - the Cartera Viva URL;
 - the list of Excluded tickers.
 
-It SHALL carry no credentials.
+#### Scenario: Path from the environment
 
-The file SHALL be validated strictly before any input is read. A missing file, a missing field, a mistyped field or an unknown field SHALL be an error naming the path, never a default. The error for a missing file SHALL point to the example the plugin ships. That example SHALL hold placeholders only.
+- **WHEN** `STONKS_CONFIG` names another path
+- **THEN** the configuration is read from that path instead of `~/.config/stonks/config.json`
+
+### Requirement: Strict configuration validation
+
+The configuration file SHALL be validated strictly before any input is read. A missing file, a missing field, a mistyped field or an unknown field SHALL be an error naming the path, never a default. The error for a missing file SHALL point to the example the plugin ships. That example SHALL hold placeholders only.
 
 #### Scenario: Missing file
 

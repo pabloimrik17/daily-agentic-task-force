@@ -391,6 +391,77 @@ describe("detect: the triage label", () => {
     });
 });
 
+// Spec label-contract, "The no-loop label".
+describe("detect: the no-loop label", () => {
+    it("Task without no-loop: work, AFK and proposal are complete and nothing reports no-loop missing", () => {
+        const detection = detect(task(["work", "AFK", "proposal"]), rules());
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("no-loop");
+    });
+
+    it("Triage of a task that carries no-loop: judges autonomy and stage as for any task", () => {
+        const detection = detect(task(["personal", "no-loop"]), rules());
+        expect(detection.marked).toBe(false);
+        expect(detection.groups).toEqual({
+            scope: { status: "present", labels: ["personal"] },
+            autonomy: { status: "missing", evidence: [] },
+            stage: { status: "missing", evidence: [] },
+        });
+    });
+
+    it("never makes a group missing or in conflict", () => {
+        expect(isCompleteLabelSet(["work", "AFK", "proposal", "no-loop"])).toBe(true);
+    });
+});
+
+// Spec label-contract, "The bug label" and "One spelling per label".
+describe("detect: the bug label", () => {
+    it("Bug task with its usual labels: complete for every group and nothing reports bug", () => {
+        const detection = detect(
+            task(["work", "AFK", "proposal", "bug"], { source: "linear", id: "DOT-1" }),
+            rules(),
+        );
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("bug");
+        expect(isCompleteLabelSet(["work", "AFK", "proposal", "bug"])).toBe(true);
+    });
+
+    it("Task without bug: complete for every group and nothing reports bug missing", () => {
+        const detection = detect(task(["personal", "HITL", "implement"]), rules());
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("bug");
+    });
+
+    it("Near-miss bug: Bug is no contract label and changes no group", () => {
+        const detection = detect(
+            task(["work", "AFK", "Bug"], { source: "linear", id: "DOT-1" }),
+            rules(),
+        );
+        expect(detection.groups).toEqual({
+            scope: { status: "present", labels: ["work"] },
+            autonomy: { status: "present", labels: ["AFK"] },
+            stage: { status: "missing", evidence: [] },
+        });
+    });
+});
+
+describe("detect: the by-autonomous label", () => {
+    it("Task without by-autonomous: complete for every group and nothing reports by-autonomous missing", () => {
+        const detection = detect(task(["work", "AFK", "proposal"]), rules());
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("by-autonomous");
+        expect(isCompleteLabelSet(["work", "AFK", "proposal"])).toBe(true);
+    });
+
+    it("Task with by-autonomous: complete for every group and nothing reports by-autonomous in conflict", () => {
+        const labels = ["personal", "HITL", "implement", "by-autonomous"];
+        const detection = detect(task(labels), rules());
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("by-autonomous");
+        expect(isCompleteLabelSet(labels)).toBe(true);
+    });
+});
+
 describe("isCompleteLabelSet", () => {
     it("is true with a scope, an autonomy and a stage", () => {
         expect(isCompleteLabelSet(["work", "AFK", "proposal"])).toBe(true);

@@ -75,3 +75,10 @@ export function envelope(collector: string, runId: string, dataExpression: strin
     };
 })()`;
 }
+
+/**
+ * The links a holding or watchlist row carries: a stock's `/stocks/` link or
+ * an ETF's `/etfs/` link. Quoted with double quotes, so it sits inside a
+ * single-quoted string of the printed sources.
+ */
+export const LISTING_LINKS = 'a[href*="/stocks/"], a[href*="/etfs/"]';

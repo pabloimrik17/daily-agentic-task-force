@@ -1,5 +1,6 @@
 // The LLM judgement (spec label-triage, "Derive labels by rule first, then by
-// judgement"): a batch of tasks whose missing groups no evidence decides goes
+// judgement", "Judgement batches and cap" and "Unusable judgements are
+// discarded"): a batch of tasks whose missing groups no evidence decides goes
 // to `claude -p` with a JSON schema, the prompt on stdin. The envelope and the
 // payload are validated strictly; a task the answer leaves out, or answers
 // outside the contract, is not judged rather than guessed.

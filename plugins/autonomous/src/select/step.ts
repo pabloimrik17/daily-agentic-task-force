@@ -1,24 +1,25 @@
 // The select step (spec work-selection): every read fails closed, and a failed
 // or rejected comparison makes the step not evaluable with no fallback order.
-// It never writes and never contributes questions.
+// It writes only with --apply (it marks an external-review draft ready and
+// finishes a ready-to-merge task whose pull request was merged: close, remove
+// the label, remove a clean workspace) and never contributes questions.
 
+import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { AutonomousConfig, Scope, SelectionConfig } from "../config.ts";
+import { NO_LOOP_LABEL } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { readStuck } from "../loop/files.ts";
+import { liveTaskLoops, type TaskLoops } from "../loop/task-loops.ts";
+import { type MergeCheck, mergeCheck } from "../merge/wait.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
-import {
-    labelledThisRun,
-    repositoryChecks,
-    selectCandidates,
-    type SlotsFull,
-} from "./candidates.ts";
+import { repositoryChecks, selectCandidates, type SlotsFull } from "./candidates.ts";
 import { choose } from "./compare.ts";
-import { readMachineScope } from "./machine-scope.ts";
+import { acceptedScopes, readMachineScope } from "./machine-scope.ts";
 import {
     dropRemembered,
     judgePrerequisites,
@@ -26,7 +27,7 @@ import {
     rememberedTasks,
 } from "./prerequisites.ts";
 import { byReason, renderSelect } from "./render.ts";
-import { type StageSplit, splitByStage } from "./stage.ts";
+import { type ChoiceSplit, splitForChoice } from "./stage.ts";
 import type {
     Candidate,
     Excluded,
@@ -37,11 +38,9 @@ import type {
     WorkReader,
     WorkTask,
 } from "./types.ts";
-import { reviewBotsCheck } from "./wait.ts";
+import { type ReviewBotsCheck, reviewBotsCheck, type WrapUpCheck, wrapUpCheck } from "./wait.ts";
 
 const SELECT = "select";
-
-const GITHUB_NOT_EVALUATED = "github: dependencies";
 
 // The chosen tasks whose prerequisites one run checks (design D4).
 const MAX_CHOICES = 4;
@@ -53,7 +52,6 @@ const EMPTY: SelectData = {
     setAside: [],
     excluded: [],
     readyToClose: [],
-    notEvaluated: [],
     comparison: null,
     unreadable: null,
 };
@@ -82,27 +80,35 @@ export const selectStep: Step<SelectData> = {
             return result("not-evaluable", [scope.error], EMPTY);
         }
         const read = await readTasks(ctx.io.work(config));
-        const notEvaluated = config.sources.github.enabled ? [GITHUB_NOT_EVALUATED] : [];
-        const known = { ...EMPTY, machineScope: scope.scope, notEvaluated };
+        const known = { ...EMPTY, machineScope: scope.scope };
         if (!read.ok) {
             return result("not-evaluable", [read.error], known);
         }
-
-        return selectAmong(ctx, config, scope.scope, read.value, known);
+        // Named as soon as the tasks are read, so a later failure still carries them.
+        const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
+        return selectAmong(ctx, config, scope.scope, read.value, withNoLoop);
     },
     render: renderSelect,
 };
 
-// Only an iteration of the loop binds the slots, and only when `capacity` could tell.
+// Only an iteration of the loop binds the slots, and only when `capacity` could tell; an iteration
+// of a task loop does not (design D6 of add-task-loop).
 export function slots(ctx: RunContext): { full?: SlotsFull } {
     const capacity = ctx.results.find((r) => r.step === "capacity")?.data as
         | CapacityData
         | null
         | undefined;
-    if (!ctx.args.loop || capacity === null || capacity === undefined) {
+    const bound = ctx.args.loop && ctx.args.task === undefined;
+    if (!bound || capacity === null || capacity === undefined) {
         return {};
     }
-    return { full: { grill: capacity.grill.full, work: capacity.work.full } };
+    return {
+        full: {
+            grill: capacity.grill.full,
+            work: capacity.work.full,
+            merge: capacity.merge.full,
+        },
+    };
 }
 
 // A read error carries the command; the source in front of it names the
@@ -111,12 +117,12 @@ function inSource<T>(source: WorkReader["source"], read: TrackerResult<T>): Trac
     return read.ok ? read : { ok: false, error: `${source}: ${read.error}` };
 }
 
-// Lists every reader in order and returns the tasks with a `detail` that goes to
-// the reader of the task's own source.
+// Lists every reader in order and returns the tasks with a `details` that splits its
+// tasks by source.
 async function readTasks(readers: WorkReader[]): Promise<
     TrackerResult<{
         tasks: WorkTask[];
-        detail: (task: WorkTask) => Promise<TrackerResult<WorkTask>>;
+        details: WorkReader["details"];
     }>
 > {
     const tasks: WorkTask[] = [];
@@ -127,10 +133,34 @@ async function readTasks(readers: WorkReader[]): Promise<
         }
         tasks.push(...listed.value);
     }
-    const bySource = new Map(readers.map((reader) => [reader.source, reader]));
-    const detail = async (task: WorkTask) =>
-        inSource(task.source, await bySource.get(task.source)!.detail(task));
-    return { ok: true, value: { tasks, detail } };
+    return { ok: true, value: { tasks, details: (given) => detailsBySource(readers, given) } };
+}
+
+// One call per source with a task to detail, in the readers' order, and none for the others; the
+// first failure ends the read. The detailed tasks come back in the order given.
+async function detailsBySource(
+    readers: readonly WorkReader[],
+    tasks: readonly WorkTask[],
+): Promise<TrackerResult<WorkTask[]>> {
+    const detailed = new Map<WorkTask, WorkTask>();
+    for (const reader of readers) {
+        const own = tasks.filter((task) => task.source === reader.source);
+        if (own.length === 0) {
+            continue;
+        }
+        const read = inSource(reader.source, await reader.details(own));
+        if (!read.ok) {
+            return read;
+        }
+        own.forEach((task, index) => detailed.set(task, read.value[index]!));
+    }
+    return { ok: true, value: tasks.map((task) => detailed.get(task)!) };
+}
+
+function noLoopOf(tasks: readonly WorkTask[]): NonNullable<SelectData["noLoop"]> {
+    return tasks
+        .filter((task) => !task.closed && task.labels.includes(NO_LOOP_LABEL))
+        .map(({ source, id, title }) => ({ source, id, title }));
 }
 
 function summary({ task, scope, stage }: Candidate): SelectData["candidates"][number] {
@@ -164,24 +194,33 @@ async function readChecks(
     }
 }
 
-async function selectAmong(
+// The loop's effective interval is the flag, which only a loop has, over the file's.
+function mergeCheckOf(
     ctx: RunContext,
     config: AutonomousConfig,
-    machineScope: Scope,
-    { tasks, detail }: Tasks,
-    known: SelectData,
-): Promise<StepResult<SelectData>> {
-    const read = await readChecks(ctx, config);
-    if (!read.ok) {
-        return result("not-evaluable", [read.error], known);
-    }
-    const found = await selectCandidates(tasks, {
-        config,
-        labelledThisRun: labelledThisRun(ctx.results),
-        detail,
-        ...slots(ctx),
-        records: read.value.records,
-        workspace: repositoryChecks(read.value.repositories),
+    records: readonly AttemptRecord[],
+) {
+    return mergeCheck({
+        state: ctx.io.state,
+        records,
+        now: ctx.now,
+        askAgainIterations: config.merge.askAgainIterations,
+        intervalMinutes: ctx.args.interval ?? config.runner.intervalMinutes,
+        apply: ctx.args.apply,
+        pullRequests: ctx.io.pullRequests,
+        git: ctx.io.git,
+        tracker: (source) => ctx.io.trackers(config)[source],
+    });
+}
+
+// Design D7 of add-task-loop: the review-bots and merge checks of select, which a task loop's
+// launch also passes, with wrap-up's waits on a person.
+export function stageWaitChecks(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    records: readonly AttemptRecord[],
+): { wait: ReviewBotsCheck; wrapUp: WrapUpCheck; merge: MergeCheck } {
+    return {
         wait: reviewBotsCheck({
             config: config.review.external,
             state: ctx.io.state,
@@ -189,6 +228,43 @@ async function selectAmong(
             apply: ctx.args.apply,
             now: ctx.now,
         }),
+        wrapUp: wrapUpCheck({
+            bots: config.review.external.bots,
+            state: ctx.io.state,
+            pullRequests: ctx.io.pullRequests,
+        }),
+        merge: mergeCheckOf(ctx, config, records),
+    };
+}
+
+// A task loop that cannot be read excludes nothing and is named in the data (design D5 of
+// add-task-loop); none leaves the data as it was.
+function withUnreadable(data: SelectData, { unreadable }: TaskLoops): SelectData {
+    return unreadable.length === 0 ? data : { ...data, taskLoopsUnreadable: unreadable };
+}
+
+async function selectAmong(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    machineScope: Scope,
+    { tasks, details }: Tasks,
+    given: SelectData,
+): Promise<StepResult<SelectData>> {
+    const loops = await liveTaskLoops(ctx.io.state);
+    const known = withUnreadable(given, loops);
+    const read = await readChecks(ctx, config);
+    if (!read.ok) {
+        return result("not-evaluable", [read.error], known);
+    }
+    const found = await selectCandidates(tasks, {
+        config,
+        details,
+        followed: loops.live,
+        machineScope,
+        ...slots(ctx),
+        records: read.value.records,
+        workspace: repositoryChecks(read.value.repositories),
+        ...stageWaitChecks(ctx, config, read.value.records),
     });
     if (!found.ok) {
         return result("not-evaluable", [found.error], known);
@@ -213,7 +289,7 @@ interface Election {
     env: PrerequisiteEnv;
 }
 
-type Round = { split: StageSplit<Candidate>; tier: StepTier } & (
+type Round = { split: ChoiceSplit<Candidate>; tier: StepTier } & (
     | { kind: "selected"; selected: SelectedUnit }
     | { kind: "failed"; chosen: Candidate; excluded: Excluded }
     | { kind: "broken"; error: string; unreadable?: Unreadable }
@@ -224,8 +300,9 @@ async function round(
     election: Election,
     excluded: readonly Excluded[],
 ): Promise<Round> {
-    const split = splitByStage(remaining);
     const { machineScope, settings, selection, env } = election;
+    // A failed prerequisite may have removed the last work candidate.
+    const split = splitForChoice(remaining, acceptedScopes(machineScope));
     const chosen = await choose(split.kept, machineScope, settings, selection);
     if (!chosen.ok) {
         return { split, tier: chosen.tier, kind: "broken", error: chosen.error };
@@ -252,6 +329,7 @@ async function elect(
     let remaining = [...candidates];
     const failed: Excluded[] = [];
     let tier: StepTier = "code";
+    let tiers = acceptedScopes(election.machineScope);
     while (remaining.length > 0 && failed.length < MAX_CHOICES) {
         const next = await round(remaining, election, [...data.excluded, ...failed]);
         tier = next.tier === "llm" ? "llm" : tier;
@@ -259,9 +337,10 @@ async function elect(
             return ended(next, { data, failed, tier, settings: election.settings });
         }
         failed.push(next.excluded);
+        tiers = [next.chosen.scope];
         remaining = remaining.filter((candidate) => candidate !== next.chosen);
     }
-    const split = remaining.length > 0 ? splitByStage(remaining) : { kept: [], setAside: [] };
+    const split = splitForChoice(remaining, tiers);
     const excluded = [...data.excluded, ...failed];
     const reasons = [choicesFailed(failed.length), ...waitReasons(excluded)];
     return result(
@@ -281,12 +360,12 @@ interface Outcome {
 
 function outcomeData(
     { data, failed, tier, settings }: Outcome,
-    { kept, setAside }: StageSplit<Candidate>,
+    { kept, setAside }: ChoiceSplit<Candidate>,
 ): SelectData {
     return {
         ...data,
         candidates: kept.map(summary),
-        setAside: setAside.map(summary),
+        setAside: setAside.map(({ candidate, reason }) => ({ ...summary(candidate), reason })),
         excluded: [...data.excluded, ...failed],
         comparison: tier === "llm" ? { model: settings.model, effort: settings.effort } : null,
     };

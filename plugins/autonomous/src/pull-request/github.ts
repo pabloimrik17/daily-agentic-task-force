@@ -2,6 +2,7 @@
 // every `git` command names the directory with `-C`.
 
 import { CLI_TIMEOUT_MS, type Exec, execCommand } from "../exec.ts";
+import { READ_BACK_TRIES, type Wait, readUntil } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import {
     type Json,
@@ -15,11 +16,16 @@ import {
 } from "../validate.ts";
 import {
     type CheckRun,
+    type CheckSuite,
+    MINIMUM_GH_VERSION,
+    type OwnerPlan,
+    type PullRequestComment,
     type DiffSide,
     EMPTY_COMMIT_SUBJECT,
     type NewThread,
     type PostedReview,
     type PullRequest,
+    type PullRequestLifecycle,
     type PullRequests,
     type PullRequestsFactory,
     type PullRequestState,
@@ -52,6 +58,7 @@ interface GitHubExecs {
     gh: Exec;
     git: Exec;
     hooked: Exec;
+    wait?: Wait; // between the reads of a merge state that is still UNKNOWN; tests pass their own
 }
 
 async function run(exec: Exec, label: string, args: string[]): Promise<Result<string>> {
@@ -90,14 +97,35 @@ function readDefaultBranch(json: unknown): string {
 }
 
 // `--head` matches the branch name alone, so a pull request from a fork with the same branch name
-// is skipped.
-function readFirstPullRequest(json: unknown): PullRequest | null {
-    const list = array(json, "output");
-    const own = list.findIndex((item, index) => {
+// is skipped: the first one listed whose head is in this repository, or -1.
+function ownIndex(list: unknown[]): number {
+    return list.findIndex((item, index) => {
         const path = `output[${index}]`;
         return !boolean(object(item, path), "isCrossRepository", path);
     });
+}
+
+function readFirstPullRequest(json: unknown): PullRequest | null {
+    const list = array(json, "output");
+    const own = ownIndex(list);
     return own === -1 ? null : readPullRequest(list[own], `output[${own}]`);
+}
+
+const LIFECYCLES: readonly PullRequestLifecycle[] = ["OPEN", "MERGED", "CLOSED"];
+
+// The newest first, as `gh pr list` orders it; a fork's pull request with the same branch name is
+// skipped as in readFirstPullRequest.
+function readFirstAnyPullRequest(
+    json: unknown,
+): (PullRequest & { state: PullRequestLifecycle }) | null {
+    const list = array(json, "output");
+    const own = ownIndex(list);
+    if (own === -1) {
+        return null;
+    }
+    const path = `output[${own}]`;
+    const state = choice(object(list[own], path), "state", path, LIFECYCLES);
+    return { ...readPullRequest(list[own], path), state };
 }
 
 function readCommentBodies(json: unknown): string[] {
@@ -105,6 +133,15 @@ function readCommentBodies(json: unknown): string[] {
     return comments.map((comment, index) => {
         const path = `output.comments[${index}]`;
         return string(object(comment, path), "body", path);
+    });
+}
+
+function readCommentRecords(json: unknown): PullRequestComment[] {
+    const comments = array(object(json, "output").comments, "output.comments");
+    return comments.map((comment, index) => {
+        const path = `output.comments[${index}]`;
+        const item = object(comment, path);
+        return { url: string(item, "url", path), body: string(item, "body", path) };
     });
 }
 
@@ -156,7 +193,7 @@ function onPullRequest(selection: string): string {
 }
 
 const COMMENTS_FIELDS =
-    "pageInfo { hasNextPage endCursor } nodes { id body url author { login } createdAt }";
+    "pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt }";
 
 const THREADS_QUERY = `query ReviewThreads(${PULL_REQUEST_VARIABLES}, $after: String) {
   ${onPullRequest(`reviewThreads(first: 100, after: $after) {
@@ -338,6 +375,13 @@ async function collect<T>(
     return { ok: true, value: all };
 }
 
+// GitHub's `authorAssociation`; left out when absent, which reads as untrusted (src/trust.ts).
+function association(json: Json, path: string): { association?: string } {
+    return json.authorAssociation === undefined
+        ? {}
+        : { association: string(json, "authorAssociation", path) };
+}
+
 function readComment(value: unknown, path: string): ThreadComment {
     const json = object(value, path);
     const author = json.author === null ? null : object(json.author, `${path}.author`);
@@ -346,6 +390,7 @@ function readComment(value: unknown, path: string): ThreadComment {
         body: string(json, "body", path),
         url: string(json, "url", path),
         author: author === null ? "" : string(author, "login", `${path}.author`),
+        ...association(json, path),
         createdAt: string(json, "createdAt", path),
     };
 }
@@ -545,7 +590,7 @@ async function postReview(
 // dismissal wants the numeric id instead, and the two are not interchangeable.
 
 const STATE_QUERY = `query PullRequestState(${PULL_REQUEST_VARIABLES}) {
-  ${onPullRequest(`isDraft
+  ${onPullRequest(`state mergeStateStatus isDraft isMergeQueueEnabled baseRefName
     commits(last: 1) { nodes { commit { oid committedDate } } }
     timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
       nodes { ... on ReadyForReviewEvent { createdAt } }
@@ -555,7 +600,7 @@ const STATE_QUERY = `query PullRequestState(${PULL_REQUEST_VARIABLES}) {
 const REVIEWS_QUERY = `query Reviews(${PULL_REQUEST_VARIABLES}, $after: String) {
   ${onPullRequest(`reviews(first: 100, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { id author { login } state commit { oid } body url }
+    nodes { id author { login } authorAssociation state commit { oid } body url }
   }`)}
 }`;
 
@@ -574,7 +619,11 @@ function readState(data: Json): PullRequestState {
     const [ready] = array(events.nodes, `${path}.timelineItems.nodes`);
     const readyPath = `${path}.timelineItems.nodes[0]`;
     return {
+        state: choice(pullRequest, "state", path, LIFECYCLES),
+        mergeStateStatus: string(pullRequest, "mergeStateStatus", path),
         draft: boolean(pullRequest, "isDraft", path),
+        mergeQueue: boolean(pullRequest, "isMergeQueueEnabled", path),
+        base: string(pullRequest, "baseRefName", path),
         head: {
             sha: string(head, "oid", headPath),
             committedAt: string(head, "committedDate", headPath),
@@ -591,6 +640,7 @@ function readReview(value: unknown, path: string): Review {
     return {
         id: string(json, "id", path),
         author: author === null ? "" : string(author, "login", `${path}.author`),
+        ...association(json, path),
         state: string(json, "state", path),
         commit: commit === null ? null : string(commit, "oid", `${path}.commit`),
         body: string(json, "body", path),
@@ -613,9 +663,10 @@ function listReviews(gh: Exec, pullNumber: number): Promise<Result<Review[]>> {
     );
 }
 
-// The listing is wrapped in { total_count, check_runs } and held to 100 a page, so a page is
-// known to be the last one from the count alone, with no cursor.
-const CHECK_RUNS_PER_PAGE = 100;
+// The check runs and check suites listings are wrapped in { total_count, check_runs } and
+// { total_count, check_suites }. Both are held to 100 a page, so a page is known to be the
+// last one from the count alone, with no cursor.
+const CHECKS_PER_PAGE = 100;
 
 function readCheckRun(value: unknown, path: string): CheckRun {
     const json = object(value, path);
@@ -641,7 +692,7 @@ function readCheckRunPage(page: number): (json: unknown) => Page<CheckRun> {
         const runs = array(listing.check_runs, "output.check_runs").map((run, index) =>
             readCheckRun(run, `output.check_runs[${index}]`),
         );
-        const more = runs.length > 0 && page * CHECK_RUNS_PER_PAGE < total;
+        const more = runs.length > 0 && page * CHECKS_PER_PAGE < total;
         return { nodes: runs, next: more ? String(page + 1) : null };
     };
 }
@@ -653,30 +704,102 @@ function listCheckRuns(gh: Exec, sha: string): Promise<Result<CheckRun[]>> {
         const endpoint = `repos/{owner}/{repo}/commits/${sha}/check-runs`;
         const out = await run(gh, label, [
             "api",
-            `${endpoint}?per_page=${CHECK_RUNS_PER_PAGE}&page=${page}`,
+            `${endpoint}?per_page=${CHECKS_PER_PAGE}&page=${page}`,
         ]);
         return out.ok ? parseJson(label, out.value, readCheckRunPage(page)) : out;
     }, null);
 }
 
+// A suite without a creation time carries no push time, so it reads as null and is left out.
+function readCheckSuite(value: unknown, path: string): CheckSuite | null {
+    const createdAt = nullableString(object(value, path), "created_at", path);
+    if (createdAt !== null && Number.isNaN(Date.parse(createdAt))) {
+        throw new ParseError(`${path}.created_at must be a date`);
+    }
+    return createdAt === null ? null : { createdAt };
+}
+
+function readCheckSuitePage(page: number): (json: unknown) => Page<CheckSuite> {
+    return (json) => {
+        const listing = object(json, "output");
+        const total = number(listing, "total_count", "output");
+        const listed = array(listing.check_suites, "output.check_suites");
+        const suites = listed.flatMap((suite, index) => {
+            const read = readCheckSuite(suite, `output.check_suites[${index}]`);
+            return read === null ? [] : [read];
+        });
+        const more = listed.length > 0 && page * CHECKS_PER_PAGE < total;
+        return { nodes: suites, next: more ? String(page + 1) : null };
+    };
+}
+
+function listCheckSuites(gh: Exec, sha: string): Promise<Result<CheckSuite[]>> {
+    const label = `gh api commits/${sha}/check-suites`;
+    return collect(async (after) => {
+        const page = after === null ? 1 : Number(after);
+        const endpoint = `repos/{owner}/{repo}/commits/${sha}/check-suites`;
+        const out = await run(gh, label, [
+            "api",
+            `${endpoint}?per_page=${CHECKS_PER_PAGE}&page=${page}`,
+        ]);
+        return out.ok ? parseJson(label, out.value, readCheckSuitePage(page)) : out;
+    }, null);
+}
+
 type ExternalReviewMethods = Pick<
     PullRequests,
-    "state" | "ready" | "checkRuns" | "reviews" | "dismiss"
+    "state" | "ready" | "merge" | "checkRuns" | "checkSuites" | "reviews" | "dismiss"
 >;
 
-function externalReview(gh: Exec): ExternalReviewMethods {
+// GitHub computes the merge state lazily, so an open pull request may answer UNKNOWN for a while.
+// A merged or closed one has no merge state to wait for.
+function isSettled(state: PullRequestState): boolean {
+    return state.state !== "OPEN" || state.mergeStateStatus !== "UNKNOWN";
+}
+
+// Only the merge guards wait for a merge state; every other reader takes UNKNOWN as read.
+async function readPullRequestState(
+    gh: Exec,
+    pullNumber: number,
+    settle: { wait: Wait | undefined } | null, // null: one read
+): Promise<Result<PullRequestState>> {
+    const label = `gh api graphql state ${pullNumber}`;
+    const variables = pullRequestVariables(pullNumber);
+    const read = () => graphql(gh, label, STATE_QUERY, variables, readState);
+    if (settle === null) {
+        return read();
+    }
+    const state = await readUntil(read, isSettled, settle.wait);
+    return !state.ok || isSettled(state.value)
+        ? state
+        : {
+              ok: false,
+              error: `${label}: unreadable: mergeStateStatus UNKNOWN, ${READ_BACK_TRIES}`,
+          };
+}
+
+function externalReview(gh: Exec, wait: Wait | undefined): ExternalReviewMethods {
     return {
-        state: (pullNumber) =>
-            graphql(
+        state: (pullNumber, options) =>
+            readPullRequestState(
                 gh,
-                `gh api graphql state ${pullNumber}`,
-                STATE_QUERY,
-                pullRequestVariables(pullNumber),
-                readState,
+                pullNumber,
+                options?.settleMergeState === true ? { wait } : null,
             ),
         ready: (pullNumber) =>
             runVoid(gh, `gh pr ready ${pullNumber}`, ["pr", "ready", String(pullNumber)]),
+        // No `--delete-branch`, `--auto` or `--admin`: the head is the commit the human saw.
+        merge: (pullNumber, { method, head }) =>
+            runVoid(gh, `gh pr merge ${pullNumber}`, [
+                "pr",
+                "merge",
+                String(pullNumber),
+                `--${method}`,
+                "--match-head-commit",
+                head,
+            ]),
         checkRuns: (sha) => listCheckRuns(gh, sha),
+        checkSuites: (sha) => listCheckSuites(gh, sha),
         reviews: (pullNumber) => listReviews(gh, pullNumber),
         // The review is named by its node id alone, so the pull request number is not sent.
         dismiss: (_pullNumber, review, message) =>
@@ -722,8 +845,107 @@ function reviewThreads(gh: Exec): ReviewThreadMethods {
     };
 }
 
+// What the QA comment needs of the pull request (design D6 and D7 of add-qa-stage). The comment, its
+// files and nothing else go in one command: a failure names it whole, and no fallback posts the text
+// without its attachments.
+
+const VERSION_PATTERN = /^gh version (\d+)\.(\d+)\.(\d+)/m;
+
+function versionParts(version: string): number[] {
+    return version.split(".").map(Number);
+}
+
+function isOlder(found: number[], needed: number[]): boolean {
+    const differing = found.findIndex((part, index) => part !== needed[index]);
+    return differing !== -1 && (found[differing] ?? 0) < (needed[differing] ?? 0);
+}
+
+function checkVersion(stdout: string): Result<void> {
+    const match = VERSION_PATTERN.exec(stdout);
+    if (match === null) {
+        const shown = JSON.stringify(stdout.trim());
+        return { ok: false, error: `gh --version: unparseable output: no version in ${shown}` };
+    }
+    const found = match.slice(1).join(".");
+    return isOlder(versionParts(found), versionParts(MINIMUM_GH_VERSION))
+        ? {
+              ok: false,
+              error: `gh ${found} cannot attach files to a comment: gh ${MINIMUM_GH_VERSION} or newer is needed`,
+          }
+        : { ok: true, value: undefined };
+}
+
+interface Owner {
+    login: string;
+    organization: boolean;
+}
+
+function readOwner(json: unknown): Owner {
+    const owner = object(object(json, "output").owner, "output.owner");
+    return {
+        login: string(owner, "login", "output.owner"),
+        organization: string(owner, "type", "output.owner") === "Organization",
+    };
+}
+
+// GitHub gives the plan of the authenticated account in `user`, and of an organization in `orgs/<login>`
+// to its owners alone: for anyone else the field is missing, which is not an error.
+function readPlan(json: unknown): { login: string; plan: string | null } {
+    const account = object(json, "output");
+    const plan = account.plan === undefined ? null : object(account.plan, "output.plan");
+    return {
+        login: string(account, "login", "output"),
+        plan: plan === null ? null : string(plan, "name", "output.plan").toLowerCase(),
+    };
+}
+
+async function readOwnerPlan(gh: Exec): Promise<Result<OwnerPlan>> {
+    const repository = "gh api repos/{owner}/{repo}";
+    const found = await run(gh, repository, ["api", "repos/{owner}/{repo}"]);
+    const owner = found.ok ? parseJson(repository, found.value, readOwner) : found;
+    if (!owner.ok) {
+        return owner;
+    }
+    const { login, organization } = owner.value;
+    const endpoint = organization ? `orgs/${login}` : "user";
+    const label = `gh api ${endpoint}`;
+    const account = await run(gh, label, ["api", endpoint]);
+    const read = account.ok ? parseJson(label, account.value, readPlan) : account;
+    // An account GitHub will not show (an organization behind SAML SSO, a token with no user of its
+    // own) is an unknown plan, as a missing field is; only the repository read fails the port.
+    // `user` is the token's own account, which says nothing of another owner's plan.
+    const known = read.ok && read.value.login === login ? read.value.plan : null;
+    return { ok: true, value: { owner: login, plan: known } };
+}
+
+type QaCommentMethods = Pick<
+    PullRequests,
+    "commentAttached" | "checkAttach" | "commentRecords" | "ownerPlan"
+>;
+
+function qaComment(gh: Exec): QaCommentMethods {
+    return {
+        commentAttached(pullNumber, file, attachments) {
+            const files = attachments.flatMap((attachment) => ["--attach", attachment]);
+            const args = ["pr", "comment", String(pullNumber), "--body-file", file, ...files];
+            return runVoid(gh, `gh ${args.join(" ")}`, args);
+        },
+        async checkAttach() {
+            const out = await run(gh, "gh --version", ["--version"]);
+            return out.ok ? checkVersion(out.value) : out;
+        },
+        async commentRecords(pullNumber) {
+            const label = `gh pr view ${pullNumber}`;
+            const args = ["pr", "view", String(pullNumber), "--json", "comments"];
+            const out = await run(gh, label, args);
+            return out.ok ? parseJson(label, out.value, readCommentRecords) : out;
+        },
+        ownerPlan: () => readOwnerPlan(gh),
+    };
+}
+
 export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullRequests {
-    const { gh, git, hooked } = execs;
+    const { gh, git, hooked, wait } = execs;
     const inDirectory = ["-C", directory];
 
     return {
@@ -741,6 +963,16 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
                 "number,url,title,isCrossRepository",
             ]);
             return out.ok ? parseJson(label, out.value, readFirstPullRequest) : out;
+        },
+        async findAny(branch) {
+            const label = `gh pr list --head ${branch} --state all`;
+            const args = ["pr", "list", "--head", branch, "--state", "all"];
+            const out = await run(gh, label, [
+                ...args,
+                "--json",
+                "number,url,title,state,isCrossRepository",
+            ]);
+            return out.ok ? parseJson(label, out.value, readFirstAnyPullRequest) : out;
         },
         async ahead(base) {
             const fetchArgs = [...inDirectory, "fetch", "origin", base];
@@ -786,6 +1018,10 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             ];
             return runVoid(gh, `gh pr edit ${pullNumber}`, args);
         },
+        addLabels(pullNumber, labels) {
+            const args = ["pr", "edit", String(pullNumber), "--add-label", labels.join(",")];
+            return runVoid(gh, `gh ${args.join(" ")}`, args);
+        },
         comment(pullNumber, file) {
             const args = ["pr", "comment", String(pullNumber), "--body-file", file];
             return runVoid(gh, `gh pr comment ${pullNumber}`, args);
@@ -802,7 +1038,8 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             return out.ok ? parseJson(label, out.value, readCommentBodies) : out;
         },
         ...reviewThreads(gh),
-        ...externalReview(gh),
+        ...externalReview(gh, wait),
+        ...qaComment(gh),
     };
 }
 

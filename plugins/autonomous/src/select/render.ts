@@ -1,23 +1,30 @@
 import { plural } from "../label-triage/render.ts";
+import { timeFormatter } from "../loop/time.ts";
 import type { StepResult } from "../runner.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
 import { botStateText } from "../review-bots/render.ts";
-import type { Excluded, Exclusion, SelectData, SelectedUnit } from "./types.ts";
+import type { Excluded, Exclusion, SelectData, SelectedUnit, SetAsideReason } from "./types.ts";
 
 // The exclusions in the order they are checked (design D3), as the report names them.
 const EXCLUSION_NAMES: Record<Exclusion, string> = {
     classification: "classification",
+    "task-loop": "task loop",
     "open-attempt": "open attempt",
     taken: "taken",
     "triage-me": "triage-me",
-    "labelled-this-run": "labelled this run",
+    "no-loop": "no-loop",
     "unsupported-stage": "unsupported stage",
     blocked: "blocked",
     split: "split",
     repository: "repository",
     "repository-prerequisites": "repository prerequisites",
+    "waiting-for-replies": "waiting for your replies",
+    "waiting-for-review": "waiting for a review",
     "waiting-for-review-bots": "waiting for review bots",
+    merged: "merged",
+    "asked-later": "asked later",
     "no-free-slot": "no free slot",
+    "scope-not-accepted": "scope not accepted on this machine",
     prerequisites: "prerequisites",
     "unreadable-prerequisites": "unreadable prerequisites",
 };
@@ -40,8 +47,8 @@ export function renderSelect(result: StepResult<SelectData>): string {
         setAside,
         excluded,
         readyToClose,
-        notEvaluated,
         comparison,
+        taskLoopsUnreadable = [],
     } = result.data;
     const lines = [`[${result.step}] ${result.outcome} (${result.tier})`];
 
@@ -52,7 +59,7 @@ export function renderSelect(result: StepResult<SelectData>): string {
         lines.push(...renderSelected(selected));
     }
     lines.push(...renderCandidates("candidates", candidates));
-    lines.push(...renderCandidates("set aside for a candidate at a more advanced stage", setAside));
+    lines.push(...renderSetAside(setAside));
     lines.push(...renderStuck(excluded.filter((task) => task.stuck)));
     lines.push(...renderExcluded(excluded.filter((task) => !task.stuck)));
     if (readyToClose.length > 0) {
@@ -61,7 +68,7 @@ export function renderSelect(result: StepResult<SelectData>): string {
             ...readyToClose.map((t) => `    ${t.source} → ${t.id} → ${t.title}`),
         );
     }
-    lines.push(...notEvaluated.map((part) => `  not evaluated: ${part}`));
+    lines.push(...taskLoopsUnreadable.map((entry) => `  unreadable task loop: ${entry}`));
     if (comparison !== null) {
         lines.push(`  comparison: ${comparison.model} (${comparison.effort})`);
     }
@@ -90,9 +97,28 @@ function renderExcluded(excluded: readonly Excluded[]): string[] {
         `  excluded: ${plural(excluded.length, "task")}`,
         ...byReason(excluded).flatMap((group) => [
             `    ${group.name}: ${group.tasks.length}`,
-            ...group.tasks.map((t) => `      ${t.source} → ${t.id} → ${t.title}${waitLine(t)}`),
+            ...group.tasks.map((t) => `      ${t.source} → ${t.id} → ${t.title}${explanation(t)}`),
         ]),
     ];
+}
+
+// The exclusions whose detail follows the task's title in the report.
+const NAMED_DETAIL: readonly Exclusion[] = [
+    "merged",
+    "task-loop",
+    "waiting-for-replies",
+    "waiting-for-review",
+];
+
+// What follows a task's title: the wait of external review, when an asked-later wait ends, how a
+// merged task was or was not finished, or the task loop that follows it.
+function explanation(task: Excluded): string {
+    if (task.until !== undefined) {
+        return ` → waits until ${timeFormatter()(new Date(task.until))}`;
+    }
+    return NAMED_DETAIL.includes(task.reason) && task.detail !== null
+        ? ` → ${task.detail}`
+        : waitLine(task);
 }
 
 // The settled check's reasons name the bots still reviewing or waiting, with the minutes left, and
@@ -128,16 +154,30 @@ function renderCandidates(heading: string, list: SelectData["candidates"]): stri
     ];
 }
 
+const SET_ASIDE_NAMES: Record<SetAsideReason, string> = {
+    "lower-scope-tier": "lower scope tier",
+    "less-advanced-stage": "less advanced stage",
+};
+
+function renderSetAside(list: SelectData["setAside"]): string[] {
+    if (list.length === 0) {
+        return [];
+    }
+    return [
+        `  set aside: ${plural(list.length, "task")}`,
+        ...list.map(
+            (c) =>
+                `    ${c.source} → ${c.id} → ${c.title} (${c.scope}, ${c.stage}, ${SET_ASIDE_NAMES[c.reason]})`,
+        ),
+    ];
+}
+
 function renderSelected(selected: SelectedUnit): string[] {
-    const lines = [
+    return [
         `  selected  ${selected.source} → ${selected.id} → ${selected.title}`,
         `    stage        ${selected.stage}`,
         `    autonomy     ${selected.autonomy ?? "none"}`,
         `    scope        ${selected.scope}`,
         `    explanation  ${selected.explanation}`,
     ];
-    if (selected.exception !== null) {
-        lines.push(`    exception    outside the machine scope: ${selected.exception}`);
-    }
-    return lines;
 }

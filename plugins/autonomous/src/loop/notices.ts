@@ -2,7 +2,9 @@
 // summary line", "Detail lines", "Notice symbols"; design D3, D4): one summary line, then a detail
 // line for each thing that happened. A session waiting for a person has no detail line. Symbols:
 // ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
-// ↻ an update check the person need not act on.
+// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ⌂ the host
+// inventory and a host that is in it, ▷ the loop started, ⋯ a step of the running iteration
+// (design D4) or its wait for the run lock.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
@@ -11,10 +13,15 @@ import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { RunReport } from "../report.ts";
 import type { StepResult } from "../runner.ts";
+import { acceptedScopes } from "../select/machine-scope.ts";
 import type { Excluded, Exclusion, SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
+import type { CapacityData } from "../capacity/step.ts";
+import type { HostState } from "../hosts/inventory.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
+import type { ObservedOutcome, StepFact } from "./step-observer.ts";
+import type { FormatTime } from "./time.ts";
 
 const MARKS_NAMED = 5;
 const DETAIL = "  ";
@@ -24,23 +31,29 @@ export interface NoticeTimes {
     next: string;
 }
 
-function finalised({ id, before, state, stageNow }: ReconciledAttempt): string[] {
+// A QA attempt's announcement ends its line, so the loop tells it once, with the attempt.
+function withQa(line: string, { qa }: ReconciledAttempt): string {
+    return qa === undefined ? line : `${line} · ${qa}`;
+}
+
+function finalised(attempt: ReconciledAttempt): string[] {
+    const { id, before, state, stageNow } = attempt;
     const parsed = parseAttemptId(id);
     if (before !== "started" || state !== "completed" || parsed === null) {
         return [];
     }
     const { task, stage } = parsed;
-    return [
-        `${DETAIL}✔ ${task.source}:${task.id} ${stage} → ${stageNow ?? "no single stage label"}`,
-    ];
+    const line = `${DETAIL}✔ ${task.source}:${task.id} ${stage} → ${stageNow ?? "no single stage label"}`;
+    return [withQa(line, attempt)];
 }
 
 // Told once: only by the iteration that moves the attempt to retained.
-function retained({ id, before, state, detail }: ReconciledAttempt): string[] {
+function retained(attempt: ReconciledAttempt): string[] {
+    const { id, before, state, detail } = attempt;
     if (before === "retained" || state !== "retained") {
         return [];
     }
-    return [`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`];
+    return [withQa(`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`, attempt)];
 }
 
 // A proposed or failed mark changed nothing, and a task that already carried the label is
@@ -73,14 +86,14 @@ function stepData<D>(report: RunReport, step: string): D | undefined {
 }
 
 // Only a launch that recorded its attempt (design D3).
-function launchData(report: RunReport): Partial<LaunchData> | null {
+function launchData(report: Pick<RunReport, "steps">): Partial<LaunchData> | null {
     const launch = report.steps.find((result) => result.step === "launch");
     return launch?.outcome === "advance" && launch.data !== null
         ? (launch.data as Partial<LaunchData>)
         : null;
 }
 
-function launchedLine(report: RunReport): string | null {
+export function launchedLine(report: Pick<RunReport, "steps">): string | null {
     const { task, stage, attempt } = launchData(report) ?? {};
     if (!attempt || !task || !stage) {
         return null;
@@ -95,7 +108,29 @@ function notLaunched(report: RunReport): string {
     const step =
         report.steps.find((result) => result.outcome !== "advance") ??
         report.steps.find((result) => result.step === "launch");
-    return step === undefined ? withoutStep(report) : stepLine(step);
+    if (step === undefined) {
+        return withoutStep(report);
+    }
+    return slotsFullLine(report, step) ?? stepLine(step);
+}
+
+const KINDS = ["grill", "work", "merge"] as const;
+
+function slotsFullLine(report: RunReport, { step, outcome }: StepResult): string | null {
+    if (step !== "select" || outcome !== "wait") {
+        return null;
+    }
+    const waiting = (stepData<SelectData>(report, "select")?.excluded ?? []).filter(
+        ({ reason }) => reason === "no-free-slot",
+    ).length;
+    const capacity = stepData<CapacityData>(report, "capacity");
+    const full = KINDS.flatMap((kind) => {
+        const slots = capacity?.[kind];
+        return slots?.full ? [`${kind} ${slots.occupied}/${slots.limit}`] : [];
+    });
+    return waiting === 0 || full.length === 0
+        ? null
+        : `⏸ nothing to launch: slots full: ${full.join(", ")} · ${waiting} wait for a slot`;
 }
 
 function withoutStep({ outcome }: RunReport): string {
@@ -114,24 +149,53 @@ function whatHappened(report: RunReport): string {
     return launchedLine(report) ?? notLaunched(report);
 }
 
-// Told or not: the person is needed for every stuck task of the machine scope.
-function needYou(report: RunReport): string {
-    const data = stepData<SelectData>(report, "select");
-    const count = (data?.excluded ?? []).filter(
-        ({ stuck, scope }) => stuck && scope !== null && scope === data?.machineScope,
-    ).length;
-    return count === 0 ? "" : ` · ${count} need you`;
+function ofAcceptedScope({ scope }: Excluded, data: SelectData | undefined): boolean {
+    const machine = data?.machineScope ?? null;
+    return scope !== null && machine !== null && acceptedScopes(machine).includes(scope);
+}
+
+const counted = (count: number, what: string) => (count === 0 ? "" : ` · ${count} ${what}`);
+
+function needYou(data: SelectData | undefined): string {
+    const stuck = (data?.excluded ?? []).filter(
+        (task) => task.stuck && ofAcceptedScope(task, data),
+    );
+    return counted(stuck.length, "need you");
+}
+
+function scopeCounts(data: SelectData | undefined): string {
+    const excluded = (data?.excluded ?? []).filter(({ reason }) => reason === "scope-not-accepted");
+    const behind = (data?.setAside ?? []).filter(({ reason }) => reason === "lower-scope-tier");
+    return `${counted(excluded.length, "scope not accepted")}${counted(behind.length, "lower scope tier")}`;
 }
 
 function summaryLine(report: RunReport, { ended, next }: NoticeTimes): string {
-    return `${ended} ${whatHappened(report)}${needYou(report)} · next ${next}`;
+    const data = stepData<SelectData>(report, "select");
+    return `${ended} ${whatHappened(report)}${scopeCounts(data)}${needYou(data)} · next ${next}`;
 }
 
-// The summary line first, then the detail lines; `stuck` are the lines stuckNotices made.
+// `null` when the select step did not read the tasks, so the loop keeps waiting to tell them.
+export function noLoopNotice(report: RunReport): string[] | null {
+    const noLoop = stepData<SelectData>(report, "select")?.noLoop;
+    if (noLoop === undefined) {
+        return null;
+    }
+    if (noLoop.length === 0) {
+        return [];
+    }
+    const names = noLoop.slice(0, MARKS_NAMED).map(({ source, id }) => `${source}:${id}`);
+    if (noLoop.length > MARKS_NAMED) {
+        names.push("…");
+    }
+    return [`${DETAIL}⏭ no-loop ${noLoop.length}: ${names.join(", ")}`];
+}
+
+// `stuck` are stuckNotices' lines; `last` the detail lines that follow them.
 export function iterationNotices(
     report: RunReport,
     stuck: readonly string[],
     times: NoticeTimes,
+    last: readonly string[] = [],
 ): string[] {
     const attempts = stepData<ReconcileData>(report, "reconcile")?.attempts ?? [];
     return [
@@ -139,6 +203,7 @@ export function iterationNotices(
         ...attempts.flatMap((attempt) => [...finalised(attempt), ...retained(attempt)]),
         ...newlyMarked(report),
         ...stuck,
+        ...last,
     ].map(oneLine);
 }
 
@@ -202,8 +267,7 @@ function stuckLines(told: StuckEntry[]): string[] {
     return lines;
 }
 
-// An entry of another scope is recorded, never told: select reads the recorded
-// prerequisites entries back whatever their scope (design D6).
+// Record every scope because selection reuses prerequisite failures across scopes.
 export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[]): StuckTold {
     const select = report.steps.find((result) => result.step === "select");
     const data = select?.data as SelectData | undefined;
@@ -211,15 +275,128 @@ export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[])
         (data?.excluded ?? []).filter(({ stuck }) => stuck),
         recorded,
     );
-    const ofMachine = fresh.filter(({ scope }) => scope !== null && scope === data?.machineScope);
+    const accepted = fresh.filter((task) => ofAcceptedScope(task, data));
     return {
-        notices: stuckLines(byUrgency(ofMachine).map(entryOf)),
+        notices: stuckLines(byUrgency(accepted).map(entryOf)),
         entries: [...fresh.map(entryOf), ...unreadOnce(data, recorded)],
     };
 }
 
 export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
+}
+
+export function startNotice(time: string, hosts = false): string {
+    const running = hosts ? "host inventory running" : "first iteration running";
+    return oneLine(`${time} ▷ loop started · ${running}`);
+}
+
+export function stepNotice(time: string, step: string, fact?: StepFact): string {
+    const told = fact === undefined ? "" : `${fact.separator}${fact.text}`;
+    return oneLine(`${time} ⋯ ${step}${told}`);
+}
+
+export interface LockWait {
+    holder: string; // read from the lock file
+    since: Date | null; // null when the lock does not say when it was taken
+    until: Date; // when the wait runs out
+}
+
+export function waitingNotice(time: string, wait: LockWait, formatTime: FormatTime): string {
+    const { holder, since, until } = wait;
+    const held = since === null ? holder : `${holder} since ${formatTime(since)}`;
+    return oneLine(`${time} ⋯ busy: run lock held by ${held} · waiting until ${formatTime(until)}`);
+}
+
+// The log forms: ISO 8601 UTC to the second, as text or one JSON object per line.
+const utc = (at: Date) => at.toISOString().replace(/\.\d{3}Z$/, "Z");
+
+export function startLogLine(at: Date, json: boolean): string {
+    return json
+        ? JSON.stringify({ at: utc(at), event: "loop-started" })
+        : oneLine(`${utc(at)} ▷ loop started`);
+}
+
+export function waitingLogLine(at: Date, wait: LockWait, json: boolean): string {
+    if (json) {
+        const { holder, since, until } = wait;
+        return JSON.stringify({
+            at: utc(at),
+            event: "lock-wait",
+            holder: oneLine(holder),
+            since: since === null ? null : utc(since),
+            until: utc(until),
+        });
+    }
+    return waitingNotice(utc(at), wait, utc);
+}
+
+function inventoryHeader(hosts: readonly HostState[], runner: string | null): string {
+    const count = hosts.filter(({ state }) => state === "in").length;
+    const from = runner === null ? "" : ` · running from ${runner}`;
+    return `⌂ hosts: ${count} of ${hosts.length} in${from}`;
+}
+
+// A host's detail can be a whole usage text or a Rex error naming every endpoint it tried: the
+// notice keeps its start, and the JSON log entry keeps it whole.
+const DETAIL_CHARS = 160;
+
+function shortDetail(detail: string): string {
+    return detail.length <= DETAIL_CHARS
+        ? detail
+        : `${detail.slice(0, DETAIL_CHARS - 1).trimEnd()}…`;
+}
+
+function hostLine(host: HostState): string {
+    return host.state === "in"
+        ? `${DETAIL}⌂ ${host.label} in · autonomous ${host.version} · ${host.scope} · ${host.email}`
+        : `${DETAIL}⚠ ${host.label} out: ${host.reason}: ${shortDetail(host.detail)}`;
+}
+
+export function inventoryNotices(
+    time: string,
+    hosts: readonly HostState[],
+    runner: string | null,
+): string[] {
+    return [`${time} ${inventoryHeader(hosts, runner)}`, ...hosts.map(hostLine)].map(oneLine);
+}
+
+export function inventoryLogEntry(
+    at: Date,
+    hosts: readonly HostState[],
+    runner: string | null,
+    json: boolean,
+): string {
+    if (json) {
+        return JSON.stringify({ at: utc(at), event: "host-inventory", runner, hosts });
+    }
+    return inventoryNotices(utc(at), hosts, runner).join("\n");
+}
+
+export function stepStartedLogLine(
+    at: Date,
+    step: string,
+    fact: StepFact | undefined,
+    json: boolean,
+): string {
+    if (json) {
+        return JSON.stringify({ at: utc(at), event: "step-started", step, fact: fact?.text });
+    }
+    const told = fact === undefined ? "" : `${fact.separator}${fact.text}`;
+    return oneLine(`${utc(at)} ⋯ ${step} started${told}`);
+}
+
+export function stepEndedLogLine(
+    at: Date,
+    step: string,
+    outcome: ObservedOutcome,
+    ms: number,
+    json: boolean,
+): string {
+    if (json) {
+        return JSON.stringify({ at: utc(at), event: "step-ended", step, outcome, ms });
+    }
+    return oneLine(`${utc(at)} ⋯ ${step} ended: ${outcome} in ${(ms / 1000).toFixed(1)}s`);
 }
 
 // The update lines (design D7): the restart and held lines stand on their own after the

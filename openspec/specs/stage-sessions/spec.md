@@ -8,17 +8,45 @@ Runs one fresh agent session per attempt to advance a task's stage, through repl
 
 ### Requirement: An attempt
 
-An attempt SHALL be one launch of a managed session for one stage of one task, identified as `<source>:<task>:<stage>:<n>`, where `n` counts the attempts of that task and stage from 1. Its record SHALL hold the task, the stage, the attempt number, its state, the time of each state change, the workspace, the session, whether `taken` was added and removed, the last observation, and any retention or pending cleanup. The record SHALL be kept outside every tracker and outside the workspace. The stages an attempt MAY name SHALL be `test` and every stage the system declares, registered or not: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`. A record of a declared stage SHALL be read whether or not the running build registers an implementation for it. `ready-to-merge` is a stage label only and no attempt names it.
+An attempt SHALL be one launch of a managed session for one stage of one task, identified as `<source>:<task>:<stage>:<n>`, where `n` counts the attempts of that task and stage from 1.
 
 #### Scenario: Second attempt of a stage
 
 - **WHEN** Linear `DOT-109` was attempted once for `grill-me` and is launched again for it
 - **THEN** the new attempt is `linear:DOT-109:grill-me:2`
 
+### Requirement: The attempt record
+
+An attempt's record SHALL hold the task, the stage, the attempt number, its state, the time of each state change, the workspace, the session, whether `taken` was added and removed, the last observation, any retention or pending cleanup, and whether its launch was named. The launch SHALL be recorded when the record is first written and SHALL NOT change afterwards. The record SHALL be kept outside every tracker and outside the workspace.
+
 #### Scenario: Record outside the workspace
 
 - **WHEN** an attempt is launched for a task whose worktree is `/w/repo-worktrees/feature-DOT-109`
 - **THEN** no file of the attempt is written under that worktree
+
+#### Scenario: Launch of a task loop
+
+- **WHEN** an iteration of the task loop of `linear:DOT-120` launches `linear:DOT-120:implement:1`
+- **THEN** the attempt's record says that its launch was named
+
+#### Scenario: Launch with a supplied task
+
+- **WHEN** `/autonomous:run --apply --task linear:DOT-120` launches an attempt
+- **THEN** the attempt's record says that its launch was named
+
+#### Scenario: Launch chosen by selection
+
+- **WHEN** an iteration of the loop, or `/autonomous:run --apply` without `--task`, launches `beads:X-12:proposal:1`
+- **THEN** the attempt's record says that its launch was not named
+
+#### Scenario: Record written before the launch was recorded
+
+- **WHEN** the state holds a record that does not say whether its launch was named
+- **THEN** the record is read, and the run goes on as for any other record
+
+### Requirement: Stages an attempt names
+
+The stages an attempt MAY name SHALL be `test` and every stage the system declares, registered or not: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` and `ready-to-merge`. A record of a declared stage SHALL be read whether or not the running build registers an implementation for it.
 
 #### Scenario: Record of a stage this build does not implement
 
@@ -28,7 +56,7 @@ An attempt SHALL be one launch of a managed session for one stage of one task, i
 #### Scenario: Record naming ready-to-merge
 
 - **WHEN** a record names the stage `ready-to-merge`
-- **THEN** it does not match the attempt schema
+- **THEN** it matches the attempt schema and is read
 
 ### Requirement: Attempt states
 
@@ -55,11 +83,11 @@ Attempt records and their files SHALL live under a state directory, `$XDG_STATE_
 
 ### Requirement: Run lock
 
-A run that reads or writes attempts SHALL hold a lock in the state directory for its duration. A run that finds the lock held by a live process SHALL be `not-evaluable`, naming the other run. A lock left by a process that no longer exists SHALL be reclaimed. A lock with no readable owner, because it is empty or unparsable, SHALL be treated as held until it is older than a grace period of 10 s, and reclaimed after that.
+A run that reads or writes attempts SHALL hold a lock in the state directory for its duration. A run that finds the lock held by a live process SHALL wait for it, and SHALL be `not-evaluable`, naming the other run, only when it is still held once the wait has run out. A lock left by a process that no longer exists SHALL be reclaimed. A lock with no readable owner, because it is empty or unparsable, SHALL be treated as held until it is older than a grace period of 10 s, and reclaimed after that.
 
 #### Scenario: Overlapping runs
 
-- **WHEN** a run starts while another run holds the lock and is still alive
+- **WHEN** a run starts while another run holds the lock, and that run is alive and still holds it 5 minutes later
 - **THEN** the new run is `not-evaluable` with a reason naming the active run and writes nothing
 
 #### Scenario: Stale lock
@@ -70,7 +98,7 @@ A run that reads or writes attempts SHALL hold a lock in the state directory for
 #### Scenario: Lock being written
 
 - **WHEN** the lock exists but holds no readable owner and is younger than the grace period
-- **THEN** the run is `not-evaluable` as for a live holder and writes nothing
+- **THEN** the run waits as for a live holder and writes nothing meanwhile
 
 #### Scenario: Abandoned empty lock
 
@@ -79,7 +107,7 @@ A run that reads or writes attempts SHALL hold a lock in the state directory for
 
 ### Requirement: The reconcile step
 
-`/autonomous:run` SHALL run a `reconcile` step first, before `quota-gate`, so a completed stage is recorded and its session removed even when no quota is left. The step SHALL resolve `pending` attempts, observe every `created` or `started` attempt, finalise, retain or report each as the requirements below define, retry pending cleanups, and SHALL NOT return `wait`. Without `--apply` it SHALL observe and report what it would do, writing nothing.
+`/autonomous:run` SHALL run a `reconcile` step first, before `quota-gate`, so a completed stage is recorded and its session removed even when no quota is left. The step SHALL resolve `pending` attempts, observe every `created` or `started` attempt it takes, finalise, retain or report each as the requirements below define, retry pending cleanups, and SHALL NOT return `wait`. Without `--apply` it SHALL observe and report what it would do, writing nothing.
 
 #### Scenario: Quota exhausted
 
@@ -117,7 +145,7 @@ The session integration SHALL reduce what it observes to `open`, `exited` or `go
 
 ### Requirement: Completion needs two proofs
 
-An attempt's stage SHALL count as completed only when a valid result marker exists for that attempt and the stage's own check against the task's tracker holds. A marker is valid when it parses, names that attempt's id and reports outcome `completed`, or `round-ended` as an ended round defines. A marker that is missing, malformed, or names another attempt SHALL count as absent and be reported.
+An attempt's stage SHALL count as completed only when a valid result marker exists for that attempt and the stage's own check against the task's tracker holds. A marker is valid when it parses, names that attempt's id and reports outcome `completed`, or `round-ended` as an ended round defines, or `deferred` as a deferred merge defines. A marker that is missing, malformed, or names another attempt SHALL count as absent and be reported.
 
 #### Scenario: Marker from another attempt
 
@@ -139,9 +167,14 @@ An attempt's stage SHALL count as completed only when a valid result marker exis
 - **WHEN** the marker of a `verify` attempt reports `round-ended`
 - **THEN** the marker counts as absent and is reported
 
+#### Scenario: Deferred in a stage that asks no merge
+
+- **WHEN** the marker of a `verify` attempt reports `deferred`
+- **THEN** the marker counts as absent and is reported
+
 ### Requirement: Finalisation
 
-An eligible attempt SHALL be finalised only when its session is `open` without being running, `exited` or `gone`; a session reporting `running`, `starting` or `creating` SHALL be left alone. Finalisation SHALL, in order: save the agent's conversation id and a capture of the session in the attempt directory, remove the session, mark the attempt `completed`, then remove `taken` from the task. The attempt directory and the workspace SHALL be kept.
+An eligible attempt SHALL be finalised only when its session is `open` without being running, `exited` or `gone`; a session reporting `running`, `starting` or `creating` SHALL be left alone. Finalisation SHALL, in order: save the agent's conversation id and a capture of the session in the attempt directory, remove the session, mark the attempt `completed`, then remove `taken` from the task. The attempt directory SHALL be kept, and the workspace too, except after a merge.
 
 #### Scenario: Agent still running
 
@@ -152,6 +185,11 @@ An eligible attempt SHALL be finalised only when its session is `open` without b
 
 - **WHEN** both proofs are present and the session reports `idle`
 - **THEN** the session is removed, the attempt reads `completed`, `taken` is removed from the task and the worktree still exists
+
+#### Scenario: Finalisation after a merge
+
+- **WHEN** a `ready-to-merge` attempt whose marker reports `completed` is finalised and its worktree has no uncommitted change
+- **THEN** the session is removed, the attempt reads `completed`, `taken` is removed from the task, the worktree is removed and its branch still exists
 
 ### Requirement: Captures are never fatal
 
@@ -183,7 +221,7 @@ When the session cannot be removed after both proofs are present, the attempt SH
 
 ### Requirement: Retained attempts
 
-When a `started` attempt's session is `exited` or `gone` and the stage is not completed, the attempt SHALL be marked `retained`, with the reason and the time, and the last lines of the session captured into the attempt directory when the session still exists. A retained attempt SHALL keep `taken`, keep its session, and SHALL NOT be retried, relaunched or removed by any run. Every run SHALL list it until the user discards it. An attempt of a stage the running build registers no implementation for SHALL NOT be retained or finalised by that build, whatever its session reports: it is only observed, so the build that implements the stage can still finish it.
+Except as "Attempts of unimplemented stages" defines, when a `started` attempt's session is `exited` or `gone` and the stage is not completed, the attempt SHALL be marked `retained`, with the reason and the time, and the session's last lines captured into the attempt directory when the session still exists. A retained attempt SHALL keep `taken` and its session, and SHALL NOT be retried, relaunched or removed by any run. Every run SHALL list it until the user discards it.
 
 #### Scenario: Session exited without result
 
@@ -195,6 +233,10 @@ When a `started` attempt's session is `exited` or `gone` and the stage is not co
 - **WHEN** a run reconciles a retained attempt
 - **THEN** it is listed in the report and nothing changes
 
+### Requirement: Attempts of unimplemented stages
+
+An attempt of a stage the running build registers no implementation for SHALL NOT be retained or finalised by that build, whatever its session reports: it is only observed, so the build that implements the stage can still finish it.
+
 #### Scenario: Ended session of a stage this build does not implement
 
 - **WHEN** the session of the started attempt `linear:DOT-121:code-review:1` reports `stopped` or is gone, a valid marker exists, and the running build registers no implementation for `code-review`
@@ -202,11 +244,11 @@ When a `started` attempt's session is `exited` or `gone` and the stage is not co
 
 ### Requirement: Recovery of a pending attempt
 
-A `pending` attempt SHALL be resolved before anything else, adopting only a session the runner created. The title of the session SHALL be recorded before it is created. A candidate is a session at the attempt's workspace path whose title equals that recorded title; the title narrows a path match and SHALL never identify a session on its own. One candidate is adopted and the attempt becomes `created`; none aborts the attempt; several retain it for the user with that reason.
+A `pending` attempt SHALL be resolved before anything else, adopting only a session the runner created. The title of the session SHALL be recorded before it is created. A candidate is a session the attempt's session manager finds for the attempt; a title SHALL never identify a session on its own. One candidate is adopted and the attempt becomes `created`; none aborts the attempt; several retain it for the user with that reason.
 
 #### Scenario: Session was created before the crash
 
-- **WHEN** exactly one session has the pending attempt's workspace path and the attempt's recorded title
+- **WHEN** the attempt's session manager is Agent of Empires and exactly one session has the pending attempt's workspace path and the attempt's recorded title
 - **THEN** the attempt reads `created` with that session's id, and nothing is created again
 
 #### Scenario: Manual session with the same path
@@ -216,8 +258,23 @@ A `pending` attempt SHALL be resolved before anything else, adopting only a sess
 
 #### Scenario: Ambiguous recovery
 
-- **WHEN** two sessions have the pending attempt's workspace path and recorded title
+- **WHEN** the attempt's session manager is Agent of Empires and two sessions have the pending attempt's workspace path and recorded title
 - **THEN** the attempt is retained with that reason and neither session is touched
+
+#### Scenario: Rex terminal was created before the crash
+
+- **WHEN** the attempt's session manager is Rex and exactly one terminal is labelled with the pending attempt's id
+- **THEN** the attempt reads `created` with that terminal's id, and nothing is created again
+
+#### Scenario: Rex terminal at the same path without the label
+
+- **WHEN** the attempt's session manager is Rex and a terminal the user opened by hand runs in the pending attempt's workspace path
+- **THEN** it is not adopted, and the attempt is resolved as if no session matched
+
+#### Scenario: Creation repeated after a timeout
+
+- **WHEN** creating the Rex session of an attempt times out after Rex created it, and the creation is asked again for the same attempt
+- **THEN** Rex holds one tab for the attempt, not two
 
 ### Requirement: Created attempts are started
 
@@ -263,7 +320,7 @@ An attempt SHALL be open when it is `pending`, `created`, `started` or `retained
 
 ### Requirement: The launch step
 
-`/autonomous:run` SHALL run a `launch` step last, after `select`. It SHALL take the selected work unit and, before anything else, check that the stage has an implementation, that a repository is inferred, that the stage's prerequisites hold for the task and that repository, that the task read again from its tracker carries no `taken`, and that no attempt of the task is open. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
+`/autonomous:run` SHALL run a `launch` step after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
 
 #### Scenario: Stage without implementation
 
@@ -330,26 +387,56 @@ A managed session SHALL be identified by the id the session manager assigns at c
 
 ### Requirement: Session title and group
 
-A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description, falling back to the task title's first words when the inference fails, times out or returns something invalid. The group SHALL be the project's, derived from the repository as the existing `ghd-aoe` integration does. The report SHALL say whether the name came from the LLM or the fallback.
+A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description. When the LLM's answer is invalid (more or fewer than one to four words, characters outside letters, digits, apostrophes and hyphens, or an answer that does not match the schema), the runner SHALL ask the LLM once more, with the same prompt plus the rejected answer and its error inside the fenced untrusted-data block, and SHALL ask no more than once. The name SHALL fall back to the task title's first words when the inference fails or times out, without a second call, or when the second answer is also invalid or its call fails. The group SHALL be the project's, as the attempt's session manager places it. The report SHALL say which of three paths the name took: the LLM's first answer (`llm`), the LLM's second answer (`llm-retry`) or the fallback (`fallback`), in text and in JSON, in the dry run and with `--apply`, and the attempt record SHALL keep that value as the title's source. A record saved with `llm` or `fallback` SHALL still load.
 
 #### Scenario: Name inferred
 
 - **WHEN** the LLM returns a valid name for Linear `DOT-109` at stage `test`
-- **THEN** the session is titled `auto 🧪 <name> (DOT-109)` and the report says the name was inferred
+- **THEN** the session is titled `auto 🧪 <name> (DOT-109)`, the report says the name was inferred and the source is `llm`
 
 #### Scenario: Inference times out
 
 - **WHEN** the LLM does not answer within its time limit
-- **THEN** the session is titled with the fallback name, the launch proceeds and the report says the fallback was used
+- **THEN** the session is titled with the fallback name, no second call is made, the launch proceeds and the report says the fallback was used
+
+#### Scenario: Failed call is not retried
+
+- **WHEN** the first `claude` call exits with an error
+- **THEN** exactly one call was made, the session is titled with the fallback name and the source is `fallback`
+
+#### Scenario: Invalid first answer, valid second
+
+- **WHEN** the LLM first answers with five words and, asked again with that answer and its error, answers with three
+- **THEN** exactly two calls were made, the session is titled with the second answer, the source is `llm-retry` and the report says the name came from the second try
+
+#### Scenario: Retry prompt carries the rejection
+
+- **WHEN** the first answer is invalid
+- **THEN** the second call's prompt holds the rejected answer and its error inside the fenced block that the prompt marks as untrusted data
+
+#### Scenario: Two invalid answers
+
+- **WHEN** both answers are invalid
+- **THEN** exactly two calls were made, the session is titled with the fallback name, the source is `fallback` and the reported error is the second answer's
+
+#### Scenario: Earlier record
+
+- **WHEN** an attempt record saved with title source `llm` or `fallback` is read
+- **THEN** it loads without error
 
 ### Requirement: Session creation arguments
 
-The session SHALL be created with the configured tool, in the workspace path, with the stage's agent arguments, and with an initial instruction that tells the agent to read the attempt's prompt file and follow it. The prompt file SHALL carry the attempt id, the task, the stage's instructions, and the absolute path and expected content of the result marker. The session SHALL never be created with the tool's permission bypass.
+The session SHALL be created with the configured tool, in the workspace path, with the agent arguments the launch settled, and with an initial instruction that tells the agent to read the attempt's prompt file and follow it. The agent arguments SHALL be the stage's fixed arguments, or, for the Claude session of an advised stage, its session advice's pair. The prompt file SHALL carry the attempt id, the task, the stage's instructions, and the absolute path and expected content of the result marker. The session SHALL never be created with the tool's permission bypass.
 
 #### Scenario: Prompt as a file
 
 - **WHEN** a session is created for an attempt
 - **THEN** the prompt file exists in the attempt directory before the session is created, and the initial instruction names its absolute path
+
+#### Scenario: Advised arguments
+
+- **WHEN** a `verify` attempt's session advice reads `sonnet` and `high`
+- **THEN** its session is created with `--model sonnet --effort high`
 
 ### Requirement: Supported session tools
 
@@ -380,32 +467,41 @@ The runner SHALL act only on sessions whose id is recorded in an attempt. It SHA
 
 ### Requirement: Stage contract
 
-A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, its agent arguments, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`. A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt. A stage SHALL be launchable only when an implementation is registered for its id: a declared stage with none makes `launch` wait, saying the stage has no implementation. Registering a stage SHALL require no change to `reconcile` or `launch`.
-
-#### Scenario: Stage registered later
-
-- **WHEN** an implementation for `grill-me` is registered
-- **THEN** `launch` can launch `grill-me` units without any change to the steps
+A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, either fixed agent arguments or that its Claude session is advised, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`. A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt.
 
 #### Scenario: Stage without prerequisites
 
 - **WHEN** the `test` stage is launched
 - **THEN** its prerequisites hold without any check
 
-#### Scenario: Supplied task in a stage with no implementation
-
-- **WHEN** a task is supplied with `--task` and carries `qa`, which is declared and has no implementation
-- **THEN** `launch` waits with `<source>:<id> is excluded: unsupported stage` and writes nothing
-
-#### Scenario: Declared stage without implementation reaches launch
-
-- **WHEN** `launch` is reached with the declared stage `qa`, which has no implementation
-- **THEN** `launch` waits with `stage qa has no implementation` and writes nothing
-
 #### Scenario: Stage with rounds
 
 - **WHEN** the `external-review` stage is registered
 - **THEN** its contract declares both the completion check and the check of an ended round
+
+#### Scenario: Fixed arguments
+
+- **WHEN** the `test` stage is registered
+- **THEN** its contract declares the fixed arguments `--model haiku --effort low`
+
+### Requirement: Registered stage implementations
+
+A stage SHALL be launchable only when an implementation is registered for its id: a declared stage with none makes `launch` wait, saying the stage has no implementation. Registering a stage SHALL require no change to `reconcile` or `launch`.
+
+#### Scenario: Stage registered later
+
+- **WHEN** an implementation for `grill-me` is registered
+- **THEN** `launch` can launch `grill-me` units without any change to the steps
+
+#### Scenario: Supplied task in a stage with no implementation
+
+- **WHEN** a task is supplied with `--task` and carries the label of a stage that is declared and has no implementation
+- **THEN** `launch` waits with `<source>:<id> is excluded: unsupported stage` and writes nothing
+
+#### Scenario: Declared stage without implementation reaches launch
+
+- **WHEN** `launch` is reached with a declared stage `<stage>` that has no implementation
+- **THEN** `launch` waits with `stage <stage> has no implementation` and writes nothing
 
 ### Requirement: The test stage
 
@@ -423,7 +519,7 @@ A stage `test` with emoji 🧪 SHALL exist whose prompt asks the agent only to w
 
 ### Requirement: Supplied task
 
-With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and give that task to `launch` as the selected unit, with the task's next stage, or the stage named by `--stage`. `launch` SHALL apply every precondition as usual. `--stage` SHALL be accepted only together with `--task` and SHALL name a registered stage.
+With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and give that task to `launch` as the selected unit, with the task's next stage, or the stage named by `--stage`. `launch` SHALL apply every precondition as usual, except that a `retained` attempt of the task SHALL make it `wait` first, naming the attempt. `--stage` SHALL be accepted only together with `--task` and SHALL name a registered stage.
 
 #### Scenario: Supplied task with the test stage
 
@@ -439,6 +535,11 @@ With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and 
 
 - **WHEN** the supplied task carries no scope label
 - **THEN** `launch` is `wait` with the exclusion reason
+
+#### Scenario: Supplied task with a retained attempt
+
+- **WHEN** the supplied task carries `taken` and its attempt `linear:DOT-109:implement:1` is `retained`
+- **THEN** `launch` is `wait` with the reason `attempt linear:DOT-109:implement:1 is retained`, not the exclusion `taken`
 
 ### Requirement: Discard mode
 
@@ -527,21 +628,31 @@ The run report SHALL show, for `reconcile`, every attempt observed with its id, 
 
 ### Requirement: Session and workspace commands are bounded
 
-Every session manager command SHALL be bounded by the plugin's CLI time limit, and workspace preparation by 120 s. A command that exceeds its limit SHALL count as failed.
+Every session manager command SHALL be bounded by the plugin's CLI time limit, and workspace preparation by 120 s. A command that exceeds its limit SHALL count as failed. No session manager or workspace command SHALL wait for input: a command given no input SHALL read end of input, so it never waits on input until its limit.
 
 #### Scenario: Worktree preparation hangs
 
 - **WHEN** preparing the worktree takes longer than 120 s
 - **THEN** the launch fails with a reason naming the workspace command, and no `taken` is written
 
+#### Scenario: The session manager asks a question
+
+- **WHEN** a session manager command asks a question on its standard input
+- **THEN** it reads end of input and finishes, whatever it does with it, without waiting for the CLI time limit
+
 ### Requirement: The attempt keeps its agent arguments
 
-The attempt's record SHALL hold the agent arguments its stage declared when the attempt was launched, so a later change to a stage does not change what an attempt reports. A record written before this requirement holds none and SHALL still be read.
+The attempt's record SHALL hold the agent arguments its session was created with, as the launch settled them, so a later change to a stage or to the configuration does not change what an attempt reports. A record written before this requirement holds none and SHALL still be read.
 
 #### Scenario: Grill-me attempt launched
 
-- **WHEN** a grill-me attempt is launched with the `claude` tool
+- **WHEN** a grill-me attempt is launched with the `claude` tool and the advice switched off
 - **THEN** its record holds `--model opus --effort high`
+
+#### Scenario: Advised attempt launched
+
+- **WHEN** a proposal attempt is launched and its advice reads `opus` and `xhigh`
+- **THEN** its record holds `--model opus --effort xhigh`
 
 #### Scenario: Older record
 
@@ -568,7 +679,7 @@ A stage MAY declare repository prerequisites: checks that read only the reposito
 
 #### Scenario: OpenSpec stages
 
-- **WHEN** the repository of a task in `proposal`, `implement`, `verify`, `code-review` or `external-review` has no OpenSpec root
+- **WHEN** the repository of a task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` has no OpenSpec root
 - **THEN** the stage's repository prerequisites fail with a reason naming the repository and the missing OpenSpec root
 
 #### Scenario: Stage with no repository prerequisites
@@ -627,3 +738,437 @@ A marker reporting `round-ended` SHALL be valid only for a stage whose contract 
 
 - **WHEN** the same marker exists and the attempt's directory holds no publish receipt
 - **THEN** the attempt is not completed, and it is retained when its session ends
+
+#### Scenario: Wrap-up round that opened decision threads
+
+- **WHEN** the marker of `linear:DOT-121:wrap-up:2` reports `round-ended`, the task carries `wrap-up`, the round opened two decision threads, and the attempt holds both receipts, the publish receipt current
+- **THEN** the attempt is eligible for finalisation, its slot is freed, and the task keeps `wrap-up`
+
+### Requirement: Session creation trusts the workspace
+
+The session SHALL be created trusting the workspace's hooks and project MCP servers, whichever session manager creates it, so creating it never asks for that trust. In Rex, which has no trust switch, this SHALL apply to Claude Code when it already trusts `workspace.root`, and the creation command SHALL enable the project's MCP servers. This trust SHALL NOT be the tool's permission bypass, which the session is still never created with.
+
+#### Scenario: Workspace with a project MCP configuration not yet trusted
+
+- **WHEN** a session is created in a workspace that has a project MCP configuration and whose path has never been trusted, and, in Rex, Claude Code trusts `workspace.root`
+- **THEN** the session is created without asking anything, and the attempt reads `created`
+
+#### Scenario: Trust is not the permission bypass
+
+- **WHEN** a session is created for an attempt
+- **THEN** the creation command carries the session manager's trust of the workspace (in Agent of Empires its hooks and project MCP servers, in Rex for Claude Code the project MCP servers) and does not carry the tool's permission bypass
+
+#### Scenario: Rex session in a workspace never trusted
+
+- **WHEN** the session manager is Rex, Claude Code trusts `workspace.root`, and a session is created in a new worktree under it that has a project MCP configuration
+- **THEN** the agent starts on the attempt's prompt file without asking to trust the folder or its MCP servers
+
+### Requirement: A deferred merge completes its attempt
+
+A marker reporting `deferred` SHALL be valid only for an attempt of the `ready-to-merge` stage. Its attempt SHALL count as completed when the task still carries `ready-to-merge` and the attempt's directory holds the record of the answer `later`. It SHALL then be finalised as any completed attempt, and the task keeps its stage label.
+
+#### Scenario: Merge deferred
+
+- **WHEN** the marker of `linear:DOT-121:ready-to-merge:1` reports `deferred`, the task carries `ready-to-merge`, and the attempt holds the record of the answer `later`
+- **THEN** the attempt is eligible for finalisation, its slot is freed, and the task keeps `ready-to-merge`
+
+#### Scenario: Deferred without a recorded answer
+
+- **WHEN** the same marker exists and the attempt's directory holds no record of the answer `later`
+- **THEN** the attempt is not completed, and it is retained when its session ends
+
+### Requirement: Which attempts reconcile takes
+
+In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. Every other run SHALL take every attempt except those of a task that a live task loop follows. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
+
+#### Scenario: Attempt of a followed task
+
+- **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-120` is alive and `linear:DOT-120:proposal:1` has completed its stage
+- **THEN** the loop's `reconcile` leaves that attempt alone, and the task loop's next iteration finalises it and tells it
+
+#### Scenario: Task loop that died
+
+- **WHEN** the task loop of `linear:DOT-120` died while `linear:DOT-120:proposal:1` was started, and that attempt has since completed
+- **THEN** the loop's next iteration finalises it
+
+### Requirement: Supported session managers
+
+The session manager SHALL be `rex` or `aoe`. A launch SHALL use the one the run selects: the `--session-manager` flag, else `sessions.manager` of the user's file, else the shipped default. Any other value of the setting SHALL be rejected by the configuration with its path.
+
+#### Scenario: Unsupported manager
+
+- **WHEN** the configuration sets `sessions.manager` to `tmux`
+- **THEN** the configuration is rejected with the path of that key
+
+#### Scenario: Neither flag nor setting
+
+- **WHEN** the file has no `sessions.manager`, the run has no `--session-manager`, and a session is launched
+- **THEN** the session is created in Rex, and the report lists `sessions.manager` among the keys that took a shipped default
+
+#### Scenario: Flag over the file
+
+- **WHEN** the file sets `sessions.manager` to `rex` and the run is given `--session-manager aoe`
+- **THEN** the session is created in Agent of Empires
+
+### Requirement: An attempt keeps its session manager
+
+The attempt record SHALL hold the session manager that launched the attempt, written before the session is created. Every later action on the attempt's session (recovering, starting, observing, capturing and removing it) SHALL use that manager, whichever one the run selects.
+
+#### Scenario: Attempt opened in Agent of Empires before the default changed
+
+- **WHEN** `reconcile` runs with Rex selected and a started attempt's record names Agent of Empires
+- **THEN** the attempt is observed through Agent of Empires, and no Rex command is run for it
+
+#### Scenario: Attempts of both managers
+
+- **WHEN** `reconcile` runs with one open attempt recorded in Rex and one recorded in Agent of Empires
+- **THEN** each is observed through its own manager, and the report shows both
+
+#### Scenario: Discard with the other manager selected
+
+- **WHEN** an attempt recorded in Agent of Empires is discarded while the user's file selects Rex
+- **THEN** its session is captured and removed through Agent of Empires
+
+### Requirement: No fallback between session managers
+
+When the selected session manager cannot be reached, `launch` SHALL create no session, in that manager or in the other, and the step SHALL be `not-evaluable` with a reason naming the command that failed. In `reconcile`, a manager that cannot be reached SHALL be an error of the attempts recorded in it only.
+
+#### Scenario: Rex is not installed
+
+- **WHEN** Rex is selected, the `rex` command is not found and a unit is selected for launch
+- **THEN** the step is `not-evaluable` naming the `rex` command, no record, label or session is written, and nothing is created in Agent of Empires
+
+#### Scenario: One manager down during reconcile
+
+- **WHEN** `reconcile` runs, Agent of Empires cannot be reached, and open attempts are recorded in both managers
+- **THEN** the attempts recorded in Agent of Empires are reported with the failed command and left unchanged, and the attempts recorded in Rex are reconciled
+
+### Requirement: Session placement
+
+The group of a managed session SHALL be decided by its session manager from the repository directory's name, compared case-insensitively with `/`, `_` and `-` read as spaces. Each manager SHALL use the existing group that matches, or else a new one named with the directory's name in sentence case. Without `--apply` nothing SHALL be created.
+
+#### Scenario: Rex session of the project exists
+
+- **WHEN** a session is launched in Rex for the repository `daily-agentic-task-force` and a Rex session is labelled `Daily agentic task force`
+- **THEN** the managed session is a tab of that Rex session, and no Rex session is created
+
+#### Scenario: No Rex session of the project
+
+- **WHEN** a session is launched in Rex for the repository `daily-agentic-task-force` and no Rex session's label matches
+- **THEN** a Rex session labelled `Daily agentic task force` is created, and the managed session is its tab
+
+#### Scenario: Two Rex sessions match
+
+- **WHEN** two Rex sessions have a label that matches the repository's name
+- **THEN** the first in Rex's own order is used
+
+#### Scenario: Dry run with no Rex session
+
+- **WHEN** the run is invoked without `--apply`, Rex is selected and no Rex session's label matches
+- **THEN** the step reports the label of the Rex session it would create, and Rex holds no new session
+
+#### Scenario: Agent of Empires group of the project exists
+
+- **WHEN** a session is launched in Agent of Empires for the repository `someNewRepo` and exactly one existing group's last segment matches
+- **THEN** the session is created in that group
+
+#### Scenario: No matching group in Agent of Empires
+
+- **WHEN** a session is launched in Agent of Empires for the repository `someNewRepo` and no group's last segment matches
+- **THEN** the session is created in a group named `Some new repo`, which Agent of Empires creates with the session
+
+#### Scenario: Several matching groups in Agent of Empires
+
+- **WHEN** a session is launched in Agent of Empires and more than one group's last segment matches the repository's name
+- **THEN** the session is created in a group named with the repository's name in sentence case, as when none matches
+
+#### Scenario: Dry run with no Agent of Empires group
+
+- **WHEN** the run is invoked without `--apply`, Agent of Empires is selected and no single group matches
+- **THEN** the step reports the name of the group it would create, and Agent of Empires holds no new group
+
+### Requirement: A managed session in Rex
+
+A managed session in Rex SHALL be one tab that holds one terminal, titled with the session's title, and identified by the terminal's id. It SHALL be opened without taking the focus, and SHALL stay after the agent exits until the runner removes it. Removing it SHALL close that tab only; the runner SHALL never close a Rex session. The runner SHALL reach the terminal in whichever Rex session holds it, wherever the runner was started.
+
+#### Scenario: Launch while the person works in Rex
+
+- **WHEN** a session is launched in the Rex session the person is looking at
+- **THEN** the tab the person had active is still the active one
+
+#### Scenario: Agent exits
+
+- **WHEN** the agent of a Rex managed session exits
+- **THEN** its tab is still there, its screen can be captured, and the session is observed as `exited`
+
+#### Scenario: Last managed tab removed
+
+- **WHEN** the runner removes the only tab of a Rex session it created
+- **THEN** the tab is closed and the runner asks Rex to close no session
+
+#### Scenario: Tab moved to another Rex session
+
+- **WHEN** the person moves the tab of a started attempt to another Rex session
+- **THEN** the attempt is still observed by the terminal's id, and nothing changes
+
+#### Scenario: Runner started from a pane of another Rex session
+
+- **WHEN** the runner is started from a terminal of one Rex session, and an attempt's session is placed in another Rex session
+- **THEN** the session is created and started, and the attempt is `started` with no "not found" error
+
+#### Scenario: Live terminal in another Rex session
+
+- **WHEN** the runner is started from a terminal of one Rex session, and a started attempt's agent still runs in a terminal of another Rex session
+- **THEN** the session is observed as `open`, not `gone`, and its screen can be captured
+
+#### Scenario: Tab removed from another Rex session
+
+- **WHEN** the runner is started from a terminal of one Rex session, and it removes an attempt's tab in another Rex session
+- **THEN** that tab is closed
+
+#### Scenario: Closed terminal seen from another Rex session
+
+- **WHEN** the runner is started from a terminal of one Rex session, and an attempt's terminal no longer exists in any Rex session
+- **THEN** the session is observed as `gone`, and removing it counts as done
+
+### Requirement: Observed session state in Rex
+
+For Rex, a terminal that no longer exists SHALL be `gone`; one whose agent exited, or no longer runs the agent, SHALL be `exited`; any other SHALL be `open`. An open session SHALL need a person when any status the agent reported is `blocked`, and SHALL be busy when any is `working` or when the agent reported none. `idle`, `done`, `error` and an unknown status SHALL be open and neither.
+
+#### Scenario: Blocked on a permission
+
+- **WHEN** the agent of a started attempt reports `blocked`
+- **THEN** the attempt is reported as open and needing a person, and nothing changes
+
+#### Scenario: Working
+
+- **WHEN** the agent reports `working` and its result marker exists
+- **THEN** the attempt is not finalised
+
+#### Scenario: Agent that reports no status
+
+- **WHEN** the agent runs in the terminal and has reported no status
+- **THEN** the session is open and busy, and does not need a person
+
+#### Scenario: Idle without a result
+
+- **WHEN** the agent reports `idle` and no result marker exists
+- **THEN** the attempt stays `started` and the report lists it as idle without a result
+
+#### Scenario: Tab closed by hand
+
+- **WHEN** the person closes the tab of a started attempt
+- **THEN** the session is observed as `gone`
+
+#### Scenario: Rex restarted and the agent resumed
+
+- **WHEN** the Rex server restarts and brings the agent back in the same terminal
+- **THEN** the session is observed as `open` under the same id
+
+#### Scenario: Rex restarted and the agent did not resume
+
+- **WHEN** the Rex server restarts and the terminal comes back as a plain shell
+- **THEN** the session is observed as `exited`
+
+### Requirement: Recovery candidates of each session manager
+
+The candidates of a `pending` attempt SHALL be, in Agent of Empires, the sessions at the attempt's workspace path whose title equals the recorded title, where the title narrows the path match; and in Rex, the terminals labelled with the attempt's id, a label the runner sets when it creates the session.
+
+#### Scenario: Candidate in Agent of Empires
+
+- **WHEN** a pending attempt is recorded in Agent of Empires and one session has its workspace path and its recorded title
+- **THEN** that session is the only candidate
+
+#### Scenario: Candidate in Rex
+
+- **WHEN** a pending attempt is recorded in Rex, one terminal is labelled with its id and another terminal runs in the same workspace path
+- **THEN** the labelled terminal is the only candidate
+
+### Requirement: The report names the session manager
+
+The run report SHALL name, for `launch`, the session manager and the group of the session launched or that it would launch, and for `reconcile`, the session manager of every attempt observed. With `--json` the steps' data SHALL carry the same information.
+
+#### Scenario: Dry run names the manager
+
+- **WHEN** the run is invoked without `--apply`, Rex is selected and every precondition holds
+- **THEN** the `launch` step names Rex and the Rex session the tab would go to
+
+#### Scenario: Reconcile names each manager
+
+- **WHEN** `reconcile` observes one attempt recorded in Rex and one recorded in Agent of Empires
+- **THEN** the report names the session manager beside each attempt
+
+### Requirement: Records readable by an earlier version
+
+The launch of an attempt SHALL be kept apart from the record's other fields, so that a version that does not record the launch still reads the record of every attempt this version launched, whatever its state.
+
+#### Scenario: Record read by an earlier version
+
+- **WHEN** a version that does not record the launch reads the state after this version launched `linear:DOT-120:implement:1` from a task loop, whether the attempt is open, finished or discarded
+- **THEN** it reads the attempt's record and goes on, counting the attempt as it counts every attempt
+
+### Requirement: The record at the top of an attempt's directory
+
+Only the record file at the top of an attempt's directory, `<state>/attempts/<source>/<task id>/<stage>/<n>/record.json`, SHALL be read as an attempt record. The stage position SHALL accept any directory name; the record itself SHALL still be checked against the stages the system declares. A record file anywhere deeper in an attempt's directory, or elsewhere off that shape, SHALL be ignored without notice, whatever its folders are called.
+
+#### Scenario: Record among a session's working files
+
+- **WHEN** the state holds a record that does not parse at `<state>/attempts/beads/X-1/qa/1/scratch/state/attempts/beads/X-1/qa/1/record.json`, and a valid record at `<state>/attempts/beads/X-1/qa/1/record.json`
+- **THEN** the run reads only the valid record, and goes on as if the other file were not there
+
+#### Scenario: Valid record among a session's working files
+
+- **WHEN** a session's working files hold a valid record of another attempt, below its own attempt's directory
+- **THEN** that record is not read, and no attempt is listed for it
+
+#### Scenario: GitHub record
+
+- **WHEN** an attempt of GitHub `owner/name#12` at stage `qa` has its record at `<state>/attempts/github/owner/name#12/qa/1/record.json`
+- **THEN** the record is read
+
+#### Scenario: Record off the attempt's shape
+
+- **WHEN** record files sit at `<state>/attempts/beads/X-1/record.json`, `<state>/attempts/beads/X-1/qa/notes/record.json`, `<state>/attempts/beads/X-1/qa/0/record.json` and `<state>/attempts/backup/X-1/qa/1/record.json`
+- **THEN** none of them is read
+
+#### Scenario: Record of a stage this version does not declare
+
+- **WHEN** a record file sits at `<state>/attempts/beads/X-1/review/1/record.json` and names the stage `review`
+- **THEN** the record is read and cannot be parsed, as for any record of an undeclared stage
+
+### Requirement: Attempt records that cannot be read
+
+A run that reads the attempt records SHALL read every record at its own location before it fails. When any of them cannot be read, the run SHALL fail as a whole, with a reason that names the first unreadable record in path order and, when others cannot be read either, how many.
+
+#### Scenario: One unreadable record
+
+- **WHEN** `reconcile` runs and one record at its own location does not parse
+- **THEN** the step is `not-evaluable` with one reason naming that file
+
+#### Scenario: Several unreadable records
+
+- **WHEN** `reconcile` runs and three records at their own locations do not parse
+- **THEN** the step is `not-evaluable` with one reason naming the first of the three in path order and saying that 2 more cannot be read, and every later run with the same files gives the same reason
+
+#### Scenario: Unreadable record only among a session's working files
+
+- **WHEN** `reconcile` runs and the only record that does not parse sits below an attempt's directory, among its session's working files
+- **THEN** the step is not `not-evaluable` on that account
+
+### Requirement: Workspace preparation from any directory
+
+Workspace preparation SHALL reuse the worktree that already holds the task's branch whatever directory the run is started from, the worktree itself included. The workspace tool's report that it is already at that worktree SHALL count as a reuse: the reported path is the workspace and nothing was created. A report of an action the runner does not recognise SHALL fail the launch with a reason naming the workspace command.
+
+#### Scenario: Run started inside the task's worktree
+
+- **WHEN** a task loop is started from inside the worktree of `feature/DOT-200-accept-wt-switch-s-already-at-action-whe`, and the workspace tool reports that it is already at that worktree
+- **THEN** the attempt uses that worktree, no branch is created, and the launch goes on to create the session instead of reporting the step `not-evaluable`
+
+#### Scenario: Run started elsewhere
+
+- **WHEN** the same branch already has a worktree and the run is started from any other directory
+- **THEN** the attempt uses that worktree and no branch is created, as before
+
+#### Scenario: Unknown action
+
+- **WHEN** the workspace tool reports an action other than a created, an existing or an already-at worktree
+- **THEN** the launch fails with a reason naming the workspace command and the action, and no `taken` is written
+
+### Requirement: The wait for the run lock
+
+A run that finds the run lock held SHALL wait for it up to 5 minutes, trying at least twice a second, and SHALL proceed as soon as it gets it. This SHALL apply to an iteration of the loop or of a task loop, to a run started by hand, with or without `--apply`, and to a discard. A lock file that cannot be read or written SHALL be reported at once, without a wait.
+
+#### Scenario: Lock released during the wait
+
+- **WHEN** a run starts while another run holds the lock, and that run ends 3 minutes later
+- **THEN** the waiting run takes the lock, runs its steps and reports their outcome
+
+#### Scenario: Holder dies during the wait
+
+- **WHEN** a run waits and the process that holds the lock disappears
+- **THEN** the waiting run reclaims the lock and proceeds
+
+#### Scenario: Discard during an iteration
+
+- **WHEN** `--apply --discard <attempt>` is invoked while the loop's iteration holds the lock, and the iteration ends within 5 minutes
+- **THEN** the discard waits, then discards the attempt and exits with code 0
+
+#### Scenario: Discard refused
+
+- **WHEN** a discard has waited 5 minutes and the lock is still held
+- **THEN** it changes nothing, reports `not-evaluable` with a reason naming the active run, and exits with code 3
+
+#### Scenario: Dry run during an iteration
+
+- **WHEN** a dry run starts while the loop's iteration holds the lock
+- **THEN** the dry run waits and then runs, and neither of the two is `not-evaluable` because of the other
+
+#### Scenario: State directory not writable
+
+- **WHEN** the lock file cannot be created because the state directory is not writable
+- **THEN** the run is `not-evaluable` at once, naming the file and the error
+
+### Requirement: Update checks and the run lock
+
+The wait for the run lock SHALL NOT apply to the loop's update check between iterations nor to the restart's update checks: a lock they find held still puts the check off. The update check mode SHALL keep its own wait.
+
+#### Scenario: Update check between iterations
+
+- **WHEN** the loop's update check is due and a task loop's iteration holds the lock
+- **THEN** the check does not wait, and the loop tries it again after its next iteration
+
+### Requirement: The run lock names its holder
+
+The run lock SHALL say who holds it, beside its process id and start time: the loop, the task loop of a named task, a run started by hand, a discard or an update check. A lock that names no holder SHALL be as valid as one that does.
+
+#### Scenario: Task loop
+
+- **WHEN** an iteration of the task loop of `linear:DOT-120` holds the run lock
+- **THEN** the lock names the task loop of `linear:DOT-120` as its holder
+
+#### Scenario: Lock of an earlier version
+
+- **WHEN** a run finds a lock with a live process id and a start time but no holder
+- **THEN** it waits for that lock as for any other, and names its holder by its process id
+
+### Requirement: The clock of a run that waited
+
+The steps of a run SHALL take the time at which the run got the run lock as the present, for the attempts they record and for every age or deadline they judge. The report's start time SHALL stay the time at which the run was started.
+
+#### Scenario: Launch after a wait
+
+- **WHEN** a run is started at 10:00, gets the lock at 10:04 and launches an attempt
+- **THEN** the report starts at 10:00, and no time in the attempt's record is earlier than 10:04
+
+### Requirement: Time limit of a run started by hand that waited
+
+A run started by hand that waited for the run lock SHALL have a deadline 9 minutes after its start, inside the Bash tool's 10-minute limit. Each model call of its triage and selection, and each call of its update check, SHALL get at most the time left before the deadline, and SHALL NOT start after it. A run that got the lock at its first try, and an iteration of a loop, SHALL have no such deadline.
+
+#### Scenario: Comparison after a long wait
+
+- **WHEN** a run started by hand gets the lock after 4 minutes and starts its comparison 6 minutes after its start
+- **THEN** the comparison gets at most 3 minutes, and when it does not end in them the `select` step is `not-evaluable`
+
+#### Scenario: No wait
+
+- **WHEN** a run started by hand from a shell gets the lock at once and its triage needs three judgement batches
+- **THEN** every batch gets its usual time limit
+
+### Requirement: No launch without enough time
+
+When a run started by hand has a deadline and less than 2 minutes are left before it, the `launch` step SHALL NOT start its launch sequence. It SHALL be `wait`, with a reason that says how long the run waited for the run lock and that it can be run again, and SHALL have written nothing: no workspace, no attempt and no `taken`. A launch sequence that has started SHALL NOT be cut by the deadline.
+
+#### Scenario: Too little time left
+
+- **WHEN** a run started by hand with `--apply` gets the lock after 5 minutes and reaches the launch 7 minutes and 30 seconds after its start
+- **THEN** it launches nothing, no attempt is recorded, the task does not carry `taken`, and the run exits with code 2 with that reason
+
+#### Scenario: Enough time left
+
+- **WHEN** the same run reaches the launch 6 minutes after its start
+- **THEN** it launches the session
+
+#### Scenario: Dry run
+
+- **WHEN** a dry run reaches the launch with less than 2 minutes left
+- **THEN** it reports what it would launch

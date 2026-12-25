@@ -177,7 +177,7 @@ describe("label triage questions: the description excerpt", () => {
     });
 });
 
-describe("label triage questions: Questions for the human", () => {
+describe("label triage questions: Questions for the human, Order of triage questions, What a triage question shows, Options of a triage question, Header and id of a triage question", () => {
     it("Judgement below the threshold: offers AFK, HITL, grill-me and Later, HITL prefixed with its judgement", () => {
         const listed = task("beads", "X-12", ["work"]);
         const [question] = questionsFor(

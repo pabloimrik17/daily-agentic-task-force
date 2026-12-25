@@ -6,7 +6,7 @@ const ESLINT_FILES = /\.(?:ts|ya?ml)$/;
 const MARKDOWN_FILES = /\.(?:md|markdown)$/;
 const FALLOW_FILES = /\.(?:ts|js|cjs|mjs|json|jsonc|md)$/;
 const RENOVATE_FILES = /(?:^|\/)renovate\.json$/;
-const WORKFLOW_FILES = /^\.github\/workflows\/.+\.ya?ml$/;
+const WORKFLOW_FILES = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
 function toRelativePath(filename: string): string {
     return path.relative(process.cwd(), filename).replaceAll("\\", "/");
@@ -52,10 +52,11 @@ export default defineConfig({
             ...whenStaged(FALLOW_FILES, "bun run fallow audit", filenames),
             ...forStaged(
                 RENOVATE_FILES,
-                "bunx --minimum-release-age 1d --package renovate@44.101.2 renovate-config-validator --strict",
+                "bunx --minimum-release-age 1d --package renovate@44.239.1 renovate-config-validator --strict",
                 filenames,
             ),
             ...forStaged(WORKFLOW_FILES, "mise x -- zizmor --offline", filenames),
+            // No shellcheck: actionlint 1.7.12 can deadlock on it (rhysd/actionlint#650); CI runs it.
             ...forStaged(WORKFLOW_FILES, "mise x -- actionlint -shellcheck= -pyflakes=", filenames),
         ],
     ],

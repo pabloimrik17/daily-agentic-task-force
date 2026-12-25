@@ -2,6 +2,8 @@ import { rmSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { timeFormatter } from "../loop/time.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
 import { buildReport, renderJson } from "../report.ts";
 import { run } from "../review-bots/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
@@ -19,7 +21,19 @@ import {
     selectWorkspace,
     type SelectWorkspace,
 } from "./test-fixtures.ts";
-import type { ReviewBotsWait, SelectData, SelectionAnswer } from "./types.ts";
+import type { ReviewBotsWait, SelectData, SelectionAnswer, StageName } from "./types.ts";
+
+// Every declared stage is supported, so this file's tasks in
+// `wrap-up` stand for tasks in a stage this build does not support.
+const unsupported = vi.hoisted(() => new Set<string>(["wrap-up"]));
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
 
 let workspace: SelectWorkspace;
 
@@ -33,14 +47,18 @@ afterEach(async () => {
     await workspace.remove();
 });
 
-// Two candidates of either scope and one task excluded under each of three reasons.
 function readers(calls: string[]) {
     return [
         locatedReader(
             "beads",
             [
-                workTask("beads", "B-7", ["work", "grill-me"], { title: "Rotate the API keys" }),
+                workTask("beads", "B-7", ["personal", "grill-me"], {
+                    title: "Rotate the API keys",
+                }),
                 workTask("beads", "B-1", ["grill-me"], { title: "Untriaged idea" }),
+                workTask("beads", "B-9", ["work", "AFK", "implement"], {
+                    title: "Ship the release",
+                }),
             ],
             calls,
         ),
@@ -53,7 +71,7 @@ function readers(calls: string[]) {
                 workTask("linear", "DOT-4", ["personal", "grill-me", "taken"], {
                     title: "Being worked on",
                 }),
-                workTask("linear", "DOT-5", ["personal", "AFK", "qa"], {
+                workTask("linear", "DOT-5", ["personal", "AFK", "wrap-up"], {
                     title: "Build the feature",
                 }),
             ],
@@ -73,16 +91,17 @@ async function renderWith(answer: SelectionAnswer): Promise<string> {
 
 const OTHER_SECTIONS = [
     "  candidates: 2 tasks",
-    "    beads → B-7 → Rotate the API keys (work, grill-me)",
+    "    beads → B-7 → Rotate the API keys (personal, grill-me)",
     "    linear → DOT-120 → Select the next work unit (personal, grill-me)",
-    "  excluded: 3 tasks",
+    "  excluded: 4 tasks",
     "    classification: 1",
     "      beads → B-1 → Untriaged idea",
     "    taken: 1",
     "      linear → DOT-4 → Being worked on",
     "    unsupported stage: 1",
     "      linear → DOT-5 → Build the feature",
-    "  not evaluated: github: dependencies",
+    "    scope not accepted on this machine: 1",
+    "      beads → B-9 → Ship the release",
     "  comparison: sonnet (high)",
 ];
 
@@ -92,7 +111,6 @@ describe("renderSelect", () => {
             source: "linear",
             id: "DOT-120",
             explanation: "It unblocks two tasks.",
-            exception: null,
         });
         expect(text).toBe(
             [
@@ -110,7 +128,7 @@ describe("renderSelect", () => {
         );
     });
 
-    it("says that dependencies were not evaluated for GitHub, and keeps its task out of the blocked", async () => {
+    it("has no not-evaluated line with GitHub enabled, and lists its task as a candidate", async () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
@@ -120,7 +138,7 @@ describe("renderSelect", () => {
             }),
         );
         const lines = selectStep.render(result).split("\n");
-        expect(lines).toContain("  not evaluated: github: dependencies");
+        expect(lines.join("\n")).not.toContain("not evaluated:");
         expect(lines).toContain(
             "    github → owner/repo#1 → Task owner/repo#1 (personal, grill-me)",
         );
@@ -153,33 +171,109 @@ describe("renderSelect", () => {
                 "    explanation  It was the only candidate.",
                 "  candidates: 1 task",
                 "    linear → DOT-1 → Task DOT-1 (personal, grill-me)",
-                "  not evaluated: github: dependencies",
                 "  reasons:",
                 "    - selected linear → DOT-1 for grill-me, from 1 candidate",
             ].join("\n"),
         );
     });
 
-    it("marks a choice outside the machine scope with its exception reason", async () => {
-        const text = await renderWith({
-            source: "beads",
-            id: "B-7",
-            explanation: "The keys expire today.",
-            exception: "A work deadline today.",
-        });
+    it("Personal task selected on a work machine: gives its scope as personal and no exception line", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                chezmoi: fakeChezmoi({ machineType: "work" }, calls),
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-1", ["personal", "grill-me"]),
+                            workTask("linear", "DOT-2", ["work", "grill-me", "taken"]),
+                        ],
+                        calls,
+                    ),
+                ],
+            }),
+        );
+        const text = selectStep.render(result);
         expect(text).toBe(
             [
-                "[select] advance (llm)",
-                "  machine scope  personal",
-                "  selected  beads → B-7 → Rotate the API keys",
+                "[select] advance (code)",
+                "  machine scope  work",
+                "  selected  linear → DOT-1 → Task DOT-1",
                 "    stage        grill-me",
                 "    autonomy     none",
-                "    scope        work",
-                "    explanation  The keys expire today.",
-                "    exception    outside the machine scope: A work deadline today.",
-                ...OTHER_SECTIONS,
+                "    scope        personal",
+                "    explanation  It was the only candidate.",
+                "  candidates: 1 task",
+                "    linear → DOT-1 → Task DOT-1 (personal, grill-me)",
+                "  excluded: 1 task",
+                "    taken: 1",
+                "      linear → DOT-2 → Task DOT-2",
                 "  reasons:",
-                "    - selected beads → B-7 for grill-me, from 2 candidates",
+                "    - selected linear → DOT-1 for grill-me, from 1 candidate",
+            ].join("\n"),
+        );
+        expect(text).not.toContain("exception");
+    });
+
+    it("Personal task behind a work task: lists it as set aside with the reason lower scope tier", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                chezmoi: fakeChezmoi({ machineType: "work" }, calls),
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "P-1", ["personal", "AFK", "implement"]),
+                            workTask("linear", "W-1", ["work", "grill-me"]),
+                        ],
+                        calls,
+                    ),
+                ],
+            }),
+        );
+        const lines = selectStep.render(result).split("\n");
+        expect(lines).toContain("  selected  linear → W-1 → Task W-1");
+        const heading = lines.indexOf("  set aside: 1 task");
+        expect(lines.slice(heading, heading + 2)).toEqual([
+            "  set aside: 1 task",
+            "    linear → P-1 → Task P-1 (personal, implement, lower scope tier)",
+        ]);
+    });
+
+    it("lists one line per task excluded as scope not accepted on this machine", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "W-1", ["work", "grill-me"]),
+                            workTask("linear", "W-2", ["work", "AFK", "implement"]),
+                        ],
+                        calls,
+                    ),
+                ],
+            }),
+        );
+        expect(selectStep.render(result)).toBe(
+            [
+                "[select] wait (code)",
+                "  machine scope  personal",
+                "  excluded: 2 tasks",
+                "    scope not accepted on this machine: 2",
+                "      linear → W-1 → Task W-1",
+                "      linear → W-2 → Task W-2",
+                "  reasons:",
+                "    - 2 scope not accepted on this machine",
             ].join("\n"),
         );
     });
@@ -194,7 +288,7 @@ describe("renderSelect", () => {
                     locatedReader(
                         "beads",
                         ["B-1", "B-2", "B-3"].map((id) =>
-                            workTask("beads", id, ["personal", "AFK", "qa"]),
+                            workTask("beads", id, ["personal", "AFK", "wrap-up"]),
                         ),
                         calls,
                     ),
@@ -217,7 +311,6 @@ describe("renderSelect", () => {
                 "      beads → B-1 → Task B-1",
                 "      beads → B-2 → Task B-2",
                 "      beads → B-3 → Task B-3",
-                "  not evaluated: github: dependencies",
                 "  reasons:",
                 "    - 1 taken",
                 "    - 3 unsupported stage",
@@ -263,7 +356,6 @@ describe("renderSelect", () => {
                 "      linear → DOT-9 → Parent with work left",
                 "  ready to close: 1 task",
                 "    linear → DOT-8 → Parent of finished work",
-                "  not evaluated: github: dependencies",
                 "  reasons:",
                 "    - 2 split",
             ].join("\n"),
@@ -304,7 +396,14 @@ describe("renderSelect: candidates set aside", () => {
             },
         ],
         setAside: [
-            { source: "beads", id: "G-1", title: "Think it", scope: "personal", stage: "grill-me" },
+            {
+                source: "beads",
+                id: "G-1",
+                title: "Think it",
+                scope: "personal",
+                stage: "grill-me",
+                reason: "less-advanced-stage",
+            },
         ],
         excluded: [
             {
@@ -318,20 +417,20 @@ describe("renderSelect: candidates set aside", () => {
             },
         ],
         readyToClose: [],
-        notEvaluated: [],
+        noLoop: [],
         comparison: null,
         unreadable: null,
     };
 
-    it("lists a set-aside candidate with its stage, apart from the excluded tasks", () => {
+    it("lists a set-aside candidate with its stage and reason, apart from the excluded tasks", () => {
         const lines = selectStep
             .render({ step: "select", tier: "code", outcome: "advance", reasons: [], data })
             .split("\n");
 
         const heading = lines.findIndex((line) => line.includes("set aside"));
         expect(lines.slice(heading, heading + 2)).toEqual([
-            "  set aside for a candidate at a more advanced stage: 1 task",
-            "    beads → G-1 → Think it (personal, grill-me)",
+            "  set aside: 1 task",
+            "    beads → G-1 → Think it (personal, grill-me, less advanced stage)",
         ]);
         expect(heading).toBeGreaterThan(lines.indexOf("  candidates: 1 task"));
         expect(heading).toBeLessThan(lines.indexOf("  excluded: 1 task"));
@@ -383,7 +482,7 @@ describe("renderSelect: candidates set aside", () => {
                         source: "linear",
                         id: "L-1",
                         title: "Done now",
-                        reason: "labelled-this-run",
+                        reason: "unsupported-stage",
                         detail: null,
                         stuck: false,
                         scope: "personal",
@@ -394,7 +493,43 @@ describe("renderSelect: candidates set aside", () => {
 
         expect(text).toContain("    triage-me: 1\n      linear → M-1 → Doubtful");
         expect(text.indexOf("triage-me: 1")).toBeGreaterThan(text.indexOf("taken: 1"));
-        expect(text.indexOf("triage-me: 1")).toBeLessThan(text.indexOf("labelled this run: 1"));
+        expect(text.indexOf("triage-me: 1")).toBeLessThan(text.indexOf("unsupported stage: 1"));
+    });
+
+    // Spec work-selection, "No-loop task in the report".
+    it("names the no-loop exclusion after triage-me, among the excluded tasks and not the stuck ones", () => {
+        const excluded = (
+            id: string,
+            title: string,
+            reason: "triage-me" | "no-loop" | "unsupported-stage",
+        ) => ({
+            source: "linear" as const,
+            id,
+            title,
+            reason,
+            detail: null,
+            stuck: false,
+            scope: "personal" as const,
+        });
+        const text = selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: [],
+            data: {
+                ...data,
+                excluded: [
+                    excluded("L-1", "Done now", "unsupported-stage"),
+                    excluded("DOT-142", "Keep the loop off", "no-loop"),
+                    excluded("M-1", "Doubtful", "triage-me"),
+                ],
+            },
+        });
+
+        expect(text).toContain("    no-loop: 1\n      linear → DOT-142 → Keep the loop off");
+        expect(text).not.toContain("stuck");
+        expect(text.indexOf("no-loop: 1")).toBeGreaterThan(text.indexOf("triage-me: 1"));
+        expect(text.indexOf("no-loop: 1")).toBeLessThan(text.indexOf("unsupported stage: 1"));
     });
 
     it("names the no-free-slot exclusion last", () => {
@@ -441,19 +576,20 @@ describe("renderSelect: waiting for review bots", () => {
         }
     });
 
-    // Greptile has no check run 18 minutes after the head commit, and main is running.
-    async function waiting() {
+    // Greptile has no check run 8 minutes after the head commit, and main is running.
+    async function waiting(
+        checkRuns = [
+            run("CodeRabbit"),
+            run("pullfrog", { conclusion: "cancelled", title: "Review was cancelled" }),
+            run("main", { status: "in_progress", conclusion: null, completedAt: null }),
+        ],
+    ) {
         const calls: string[] = [];
         const { state, workspace: path } = await stateWithWorkspace({
             source: "linear",
             id: "DOT-7",
         });
         kept.push(state, path);
-        const checkRuns = [
-            run("CodeRabbit"),
-            run("pullfrog", { conclusion: "cancelled", title: "Review was cancelled" }),
-            run("main", { status: "in_progress", conclusion: null, completedAt: null }),
-        ];
         return selectStep.run(
             selectContext({
                 workspace,
@@ -478,8 +614,7 @@ describe("renderSelect: waiting for review bots", () => {
                 "  machine scope  personal",
                 "  excluded: 1 task",
                 "    waiting for review bots: 1",
-                "      linear → DOT-7 → Task DOT-7 → pull request #12: checks still running: main; greptile is waiting, 12 minutes left; coderabbit: reported; pullfrog: not reviewing: Review was cancelled",
-                "  not evaluated: github: dependencies",
+                "      linear → DOT-7 → Task DOT-7 → pull request #12: checks still running: main; greptile is waiting, 2 minutes left; coderabbit: reported; pullfrog: not reviewing: Review was cancelled",
                 "  reasons:",
                 "    - 1 waiting for review bots",
             ].join("\n"),
@@ -503,14 +638,52 @@ describe("renderSelect: waiting for review bots", () => {
             draft: null,
             bots: [
                 { bot: "coderabbit", state: { kind: "reported" } },
-                { bot: "greptile", state: { kind: "waiting", minutesLeft: 12 } },
+                { bot: "greptile", state: { kind: "waiting", minutesLeft: 2 } },
                 {
                     bot: "pullfrog",
                     state: { kind: "not-reviewing", reason: "Review was cancelled" },
                 },
             ],
             running: ["main"],
-            reasons: ["checks still running: main", "greptile is waiting, 12 minutes left"],
+            reasons: ["checks still running: main", "greptile is waiting, 2 minutes left"],
+        });
+    });
+
+    // CodeRabbit's check run started 12 minutes ago, with the shipped cap of 30.
+    function reviewing() {
+        const startedAt = new Date(NOW.getTime() - 12 * 60_000).toISOString();
+        return waiting([
+            run("CodeRabbit", {
+                status: "in_progress",
+                conclusion: null,
+                startedAt,
+                completedAt: null,
+            }),
+            run("Greptile Review"),
+            run("pullfrog"),
+        ]);
+    }
+
+    it("Reviewing bot in the text report: names CodeRabbit as reviewing with 18 minutes left", async () => {
+        expect(selectStep.render(await reviewing())).toContain(
+            "pull request #12: coderabbit is reviewing, 18 minutes left; greptile: reported; pullfrog: reported",
+        );
+    });
+
+    it("Reviewing bot in the JSON report: holds the same minutes", async () => {
+        const report = JSON.parse(
+            renderJson(
+                buildReport(
+                    new Date(0),
+                    { results: [await reviewing()], questions: [], outcome: "wait" },
+                    { apply: false, noHandoff: false },
+                ),
+            ),
+        ) as { steps: { data: SelectData }[] };
+
+        expect(report.steps[0]?.data.excluded[0]?.wait?.bots[0]).toEqual({
+            bot: "coderabbit",
+            state: { kind: "reviewing", minutesLeft: 18 },
         });
     });
 
@@ -538,6 +711,39 @@ describe("renderSelect: waiting for review bots", () => {
             },
         });
     }
+
+    it.each([
+        [
+            "waiting-for-replies",
+            "waiting for your replies",
+            "waiting for your replies in 2 decision threads",
+        ],
+        ["waiting-for-review", "waiting for a review", "waiting for a new review from octocat"],
+    ] as const)("names a task %s with its wait", (reason, name, detail) => {
+        const text = selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: [],
+            data: {
+                ...EMPTY_DATA,
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "DOT-7",
+                        title: "Away",
+                        reason,
+                        detail,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
+            },
+        });
+
+        expect(text).toContain(`    ${name}: 1\n      linear → DOT-7 → Away → ${detail}`);
+        expect(text).not.toContain("stuck");
+    });
 
     it("names the reason a pull request cannot be read, with no pull request to name", () => {
         const text = renderWaiting("Away", {
@@ -600,7 +806,6 @@ describe("renderSelect: stuck tasks", () => {
                 "  excluded: 1 task",
                 "    taken: 1",
                 "      beads → X-13 → Task X-13",
-                "  not evaluated: github: dependencies",
                 "  reasons:",
                 "    - 1 taken",
                 "    - 1 repository",
@@ -648,7 +853,88 @@ const EMPTY_DATA: SelectData = {
     setAside: [],
     excluded: [],
     readyToClose: [],
-    notEvaluated: [],
+    noLoop: [],
     comparison: null,
     unreadable: null,
 };
+
+describe("renderSelect: a ready-to-merge task", () => {
+    const UNTIL = "2026-09-23T13:10:00.000Z";
+
+    function renderExcluded(excluded: Partial<SelectData["excluded"][number]>): string {
+        return selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: ["1 " + (excluded.reason === "merged" ? "merged" : "asked later")],
+            data: {
+                ...EMPTY_DATA,
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "DOT-7",
+                        title: "Merge it",
+                        reason: "asked-later",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                        ...excluded,
+                    },
+                ],
+            },
+        });
+    }
+
+    it("Within the wait: the report names the end of the wait in the machine's time zone", () => {
+        const text = renderExcluded({ until: UNTIL });
+
+        expect(text).toContain("    asked later: 1");
+        expect(text).toContain(
+            `      linear → DOT-7 → Merge it → waits until ${timeFormatter()(new Date(UNTIL))}`,
+        );
+        expect(text).toContain("    - 1 asked later");
+    });
+
+    it("The end of the wait follows the time zone of the machine", () => {
+        const zone = process.env.TZ;
+        const until = new Date(UNTIL);
+        const lines: string[] = [];
+        try {
+            for (const machineZone of ["Asia/Tokyo", "America/New_York"]) {
+                process.env.TZ = machineZone;
+                const line = `waits until ${timeFormatter()(until)}`;
+                expect(renderExcluded({ until: UNTIL })).toContain(line);
+                lines.push(line);
+            }
+        } finally {
+            if (zone === undefined) {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = zone;
+            }
+        }
+
+        expect(lines[0]).not.toBe(lines[1]);
+    });
+
+    it("Merged by hand: the report says how the task was finished", () => {
+        const text = renderExcluded({
+            reason: "merged",
+            detail: "pull request #12 was merged by hand; the task is closed",
+        });
+
+        expect(text).toContain("    merged: 1");
+        expect(text).toContain(
+            "      linear → DOT-7 → Merge it → pull request #12 was merged by hand; the task is closed",
+        );
+    });
+
+    it("Merged by hand: a failure to finish is reported with its reason", () => {
+        const text = renderExcluded({
+            reason: "merged",
+            detail: "pull request #12 was merged by hand; cannot finish the task: offline; the next run tries again",
+        });
+
+        expect(text).toContain("cannot finish the task: offline; the next run tries again");
+    });
+});

@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { LinearConfig } from "../../config.ts";
 import type { Exec, ExecResult } from "../../exec.ts";
 import comments from "./fixtures/linear-comments.json";
+import gitAutomation from "./fixtures/linear-git-automation.json";
+import teamList from "./fixtures/linear-team-list.json";
+import teamStates from "./fixtures/linear-team-states.json";
 import { linearTracker, readAuthoredComments } from "./linear.ts";
 
 const CONFIG: LinearConfig = { enabled: true };
@@ -30,7 +33,7 @@ function node(
             type: overrides.stateType ?? "triage",
             position: 0,
         },
-        labels: { nodes: [{ name: "bug", color: "#eb5757" }] },
+        labels: [{ name: "bug", color: "#eb5757" }],
     };
 }
 
@@ -39,13 +42,13 @@ describe("linearTracker", () => {
         it("lists issues across all teams with the exact argv", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({ nodes: [node({})], pageInfo: {} }),
+                stdout: JSON.stringify([node({})]),
             }));
             const tracker = linearTracker(exec, CONFIG);
             const result = await tracker.listTasks();
 
             expect(exec.calls).toEqual([
-                ["issue", "query", "--all-teams", "--limit", "0", "--json"],
+                ["issue", "query", "--all-teams", "--limit", "all", "--json"],
             ]);
             expect(result).toEqual({
                 ok: true,
@@ -67,26 +70,23 @@ describe("linearTracker", () => {
         it("drops completed, canceled and Duplicate issues, keeping the rest", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [
-                        node({ identifier: "DOT-1", stateName: "Done", stateType: "completed" }),
-                        node({ identifier: "DOT-2", stateName: "Canceled", stateType: "canceled" }),
-                        node({
-                            identifier: "DOT-3",
-                            stateName: "Duplicate",
-                            stateType: "unstarted",
-                        }),
-                        node({ identifier: "DOT-4", stateName: "duplicate", stateType: "backlog" }),
-                        node({ identifier: "DOT-5", stateName: "Triage", stateType: "triage" }),
-                        node({ identifier: "DOT-6", stateName: "Backlog", stateType: "backlog" }),
-                        node({
-                            identifier: "DOT-7",
-                            stateName: "In Progress",
-                            stateType: "started",
-                        }),
-                    ],
-                    pageInfo: {},
-                }),
+                stdout: JSON.stringify([
+                    node({ identifier: "DOT-1", stateName: "Done", stateType: "completed" }),
+                    node({ identifier: "DOT-2", stateName: "Canceled", stateType: "canceled" }),
+                    node({
+                        identifier: "DOT-3",
+                        stateName: "Duplicate",
+                        stateType: "unstarted",
+                    }),
+                    node({ identifier: "DOT-4", stateName: "duplicate", stateType: "backlog" }),
+                    node({ identifier: "DOT-5", stateName: "Triage", stateType: "triage" }),
+                    node({ identifier: "DOT-6", stateName: "Backlog", stateType: "backlog" }),
+                    node({
+                        identifier: "DOT-7",
+                        stateName: "In Progress",
+                        stateType: "started",
+                    }),
+                ]),
             }));
             const tracker = linearTracker(exec, CONFIG);
             const result = await tracker.listTasks();
@@ -148,14 +148,14 @@ describe("linearTracker", () => {
         it("reports the wrong shape naming the command and the JSON path", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({ nodes: "not-an-array" }),
+                stdout: JSON.stringify({ nodes: [] }),
             }));
             const tracker = linearTracker(exec, CONFIG);
             const result = await tracker.listTasks();
 
             expect(result).toEqual({
                 ok: false,
-                error: "linear issue query --all-teams: output does not match the expected shape: $.nodes must be an array",
+                error: "linear issue query --all-teams: output does not match the expected shape: $ must be an array",
             });
         });
     });
@@ -166,7 +166,7 @@ describe("linearTracker", () => {
             title: "some task",
             description: "the body",
             state: { name: "Triage", color: "#000" },
-            labels: { nodes: [{ name: "bug", color: "#eb5757" }] },
+            labels: [{ name: "bug", color: "#eb5757" }],
         };
 
         function typeReply(type: string): string {
@@ -430,7 +430,7 @@ describe("linearTracker", () => {
         it("returns the bodies oldest first whatever order the CLI prints them in", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({ ...comments, nodes: [...comments.nodes].reverse() }),
+                stdout: JSON.stringify([...comments].reverse()),
             }));
             const result = await linearTracker(exec, CONFIG).readComments("DOT-82");
 
@@ -438,7 +438,7 @@ describe("linearTracker", () => {
         });
 
         it("names each comment's author: the user, else the external user or the bot, else none", async () => {
-            const [first, second] = comments.nodes;
+            const [first, second] = comments;
             const nodes = [
                 first,
                 { ...second, user: null, externalUser: { name: "Outside Person" } },
@@ -447,7 +447,7 @@ describe("linearTracker", () => {
             ];
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({ ...comments, nodes }),
+                stdout: JSON.stringify(nodes),
             }));
             const result = await readAuthoredComments(exec, "DOT-82");
 
@@ -462,29 +462,23 @@ describe("linearTracker", () => {
         it("reads an issue without comments as an empty list", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [],
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                }),
+                stdout: JSON.stringify([]),
             }));
             const result = await linearTracker(exec, CONFIG).readComments("DOT-82");
 
             expect(result).toEqual({ ok: true, value: [] });
         });
 
-        it("fails rather than return a partial listing when another page exists", async () => {
+        it("fails naming the path when the listing is the old { nodes } object", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    ...comments,
-                    pageInfo: { hasNextPage: true, endCursor: "next" },
-                }),
+                stdout: JSON.stringify({ nodes: comments, pageInfo: { hasNextPage: false } }),
             }));
             const result = await linearTracker(exec, CONFIG).readComments("DOT-82");
 
             expect(result).toEqual({
                 ok: false,
-                error: "linear issue comment list DOT-82: more than one page of comments; the listing would be incomplete",
+                error: "linear issue comment list DOT-82: output does not match the expected shape: $ must be an array",
             });
         });
 
@@ -504,16 +498,13 @@ describe("linearTracker", () => {
         it("reports the wrong shape naming the command and the JSON path", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [{ createdAt: "x" }],
-                    pageInfo: { hasNextPage: false },
-                }),
+                stdout: JSON.stringify([{ createdAt: "x" }]),
             }));
             const result = await linearTracker(exec, CONFIG).readComments("DOT-82");
 
             expect(result).toEqual({
                 ok: false,
-                error: "linear issue comment list DOT-82: output does not match the expected shape: $.nodes[0].body must be a string",
+                error: "linear issue comment list DOT-82: output does not match the expected shape: $[0].body must be a string",
             });
         });
     });
@@ -522,19 +513,16 @@ describe("linearTracker", () => {
         it("lists labels with the exact argv, workspace and team scopes", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [
-                        { id: "l1", name: "AFK", description: "", color: "#5E6AD2", team: null },
-                        {
-                            id: "l2",
-                            name: "bug",
-                            description: "",
-                            color: "#EB5757",
-                            team: { key: "DOT", name: "Dot" },
-                        },
-                    ],
-                    pageInfo: {},
-                }),
+                stdout: JSON.stringify([
+                    { id: "l1", name: "AFK", description: "", color: "#5E6AD2", team: null },
+                    {
+                        id: "l2",
+                        name: "bug",
+                        description: "",
+                        color: "#EB5757",
+                        team: { key: "DOT", name: "Dot" },
+                    },
+                ]),
             }));
             const tracker = linearTracker(exec, CONFIG);
             const result = await tracker.listLabels();
@@ -552,12 +540,10 @@ describe("linearTracker", () => {
         it("fills the id of a workspace label and of a team label", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [
-                        { id: "uuid-1", name: "AFK", color: "#5e6ad2", team: null },
-                        { id: "uuid-2", name: "AFK", color: "#5e6ad2", team: { key: "DOT" } },
-                    ],
-                }),
+                stdout: JSON.stringify([
+                    { id: "uuid-1", name: "AFK", color: "#5e6ad2", team: null },
+                    { id: "uuid-2", name: "AFK", color: "#5e6ad2", team: { key: "DOT" } },
+                ]),
             }));
             const result = await linearTracker(exec, CONFIG).listLabels();
 
@@ -570,9 +556,7 @@ describe("linearTracker", () => {
         it("leaves the id absent when the listing carries none", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [{ name: "AFK", color: "#5e6ad2", team: null }],
-                }),
+                stdout: JSON.stringify([{ name: "AFK", color: "#5e6ad2", team: null }]),
             }));
             const result = await linearTracker(exec, CONFIG).listLabels();
 
@@ -585,15 +569,199 @@ describe("linearTracker", () => {
         it("reports an id that is not a string, naming the JSON path", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [{ id: 7, name: "AFK", color: "#5e6ad2", team: null }],
-                }),
+                stdout: JSON.stringify([{ id: 7, name: "AFK", color: "#5e6ad2", team: null }]),
             }));
             const result = await linearTracker(exec, CONFIG).listLabels();
 
             expect(result).toEqual({
                 ok: false,
-                error: "linear label list --all: output does not match the expected shape: $.nodes[0].id must be a string",
+                error: "linear label list --all: output does not match the expected shape: $[0].id must be a string",
+            });
+        });
+    });
+
+    describe("closeTask", () => {
+        const QUERY =
+            "query($id: String!) { issue(id: $id) { state { name type } team { key states { nodes { name type position } } } } }";
+        const READ_COMMAND = "linear api issue --variable id=DOT-82";
+        const TEAM_STATES = [
+            { name: "Triage", type: "triage", position: 0 },
+            { name: "Shipped", type: "completed", position: 5 },
+            { name: "Done", type: "completed", position: 4 },
+            { name: "Canceled", type: "canceled", position: 6 },
+        ];
+
+        function reading(state: { name: string; type: string }, states = TEAM_STATES): ExecResult {
+            return {
+                ok: true,
+                stdout: JSON.stringify({
+                    data: { issue: { state, team: { key: "DOT", states: { nodes: states } } } },
+                }),
+            };
+        }
+
+        it("reads the team's states, then moves the issue to its first completed state", async () => {
+            const exec = fakeExec((args) =>
+                args[0] === "api"
+                    ? reading({ name: "In Review", type: "started" })
+                    : { ok: true, stdout: "" },
+            );
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(exec.calls).toEqual([
+                ["api", QUERY, "--variable", "id=DOT-82"],
+                ["issue", "update", "DOT-82", "--state", "Done"],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("succeeds without updating an issue that is already completed", async () => {
+            const exec = fakeExec(() => reading({ name: "Done", type: "completed" }));
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("succeeds without updating an issue that is already canceled or a duplicate", async () => {
+            for (const state of [
+                { name: "Canceled", type: "canceled" },
+                { name: "Duplicate", type: "unstarted" },
+            ]) {
+                const exec = fakeExec(() => reading(state));
+                const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+                expect(exec.calls).toHaveLength(1);
+                expect(result).toEqual({ ok: true, value: undefined });
+            }
+        });
+
+        it("fails when the team has no completed state, without updating", async () => {
+            const exec = fakeExec(() =>
+                reading({ name: "In Review", type: "started" }, [TEAM_STATES[0]!]),
+            );
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({
+                ok: false,
+                error: `${READ_COMMAND}: the team DOT has no state of type completed`,
+            });
+        });
+
+        it("reports a failed read naming its command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "linear failed: boom" }));
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(result).toEqual({ ok: false, error: `${READ_COMMAND}: linear failed: boom` });
+        });
+
+        it("reports a reading of the wrong shape, naming the JSON path", async () => {
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: JSON.stringify({ data: { issue: null } }),
+            }));
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(result).toEqual({
+                ok: false,
+                error: `${READ_COMMAND}: output does not match the expected shape: $.data.issue must be an object`,
+            });
+        });
+
+        it("reports a failed update naming its command", async () => {
+            const exec = fakeExec((args) =>
+                args[0] === "api"
+                    ? reading({ name: "In Review", type: "started" })
+                    : { ok: false, error: "linear failed: boom" },
+            );
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "linear issue update DOT-82 --state Done: linear failed: boom",
+            });
+        });
+
+        it("maps the unauthenticated case naming linear auth login", async () => {
+            const exec = fakeExec(() => ({
+                ok: false,
+                error: "linear failed: Run `linear auth login` to authenticate.",
+            }));
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(result).toEqual({
+                ok: false,
+                error: `${READ_COMMAND}: Linear CLI is not authenticated, run \`linear auth login\``,
+            });
+        });
+    });
+
+    describe("cancelTask", () => {
+        const READ_COMMAND = "linear api issue --variable id=DOT-121";
+        const STATES = [
+            { name: "Triage", type: "triage", position: 0 },
+            { name: "Done", type: "completed", position: 4 },
+            { name: "Duplicate", type: "canceled", position: 7 },
+            { name: "Canceled", type: "canceled", position: 6 },
+        ];
+
+        function reading(state: { name: string; type: string }, states = STATES): ExecResult {
+            return {
+                ok: true,
+                stdout: JSON.stringify({
+                    data: { issue: { state, team: { key: "DOT", states: { nodes: states } } } },
+                }),
+            };
+        }
+
+        it("Linear cancellation: moves the issue to the team's first canceled state", async () => {
+            const exec = fakeExec((args) =>
+                args[0] === "api"
+                    ? reading({ name: "In Review", type: "started" })
+                    : { ok: true, stdout: "" },
+            );
+            const result = await linearTracker(exec, CONFIG).cancelTask("DOT-121", "Not needed");
+
+            expect(exec.calls.map((args) => args.slice(0, 1).concat(args.slice(2)))).toEqual([
+                ["api", "--variable", "id=DOT-121"],
+                ["issue", "DOT-121", "--state", "Canceled"],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("No canceled state: names the team and updates nothing", async () => {
+            const exec = fakeExec(() =>
+                reading({ name: "In Review", type: "started" }, [STATES[1]!]),
+            );
+            const result = await linearTracker(exec, CONFIG).cancelTask("DOT-121", "Not needed");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({
+                ok: false,
+                error: `${READ_COMMAND}: the team DOT has no state of type canceled`,
+            });
+        });
+
+        it("succeeds without updating an issue that is already closed", async () => {
+            const exec = fakeExec(() => reading({ name: "Done", type: "completed" }));
+            const result = await linearTracker(exec, CONFIG).cancelTask("DOT-121", "Not needed");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("reports a failed update naming its command", async () => {
+            const exec = fakeExec((args) =>
+                args[0] === "api"
+                    ? reading({ name: "In Review", type: "started" })
+                    : { ok: false, error: "linear failed: boom" },
+            );
+            const result = await linearTracker(exec, CONFIG).cancelTask("DOT-121", "Not needed");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "linear issue update DOT-121 --state Canceled: linear failed: boom",
             });
         });
     });
@@ -725,6 +893,130 @@ describe("linearTracker", () => {
             const result = await linearTracker(exec, CONFIG).recolourLabel(LABEL, "#5e6ad2");
 
             expect(result).toEqual({ ok: false, error: `${COMMAND}: linear failed: boom` });
+        });
+    });
+
+    describe("state mapping", () => {
+        it("Team DOT: lists the team keys from linear team list", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: JSON.stringify(teamList) }));
+            const result = await linearTracker(exec, CONFIG).listStateScopes();
+
+            expect(exec.calls).toEqual([["team", "list", "--json"]]);
+            expect(result).toEqual({ ok: true, value: ["DOT", "OPS"] });
+        });
+
+        it("reads the team's states by key, in position order, flagging the finished ones", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: JSON.stringify(teamStates) }));
+            const result = await linearTracker(exec, CONFIG).readStates("DOT");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(exec.calls[0]?.slice(0, 1)).toEqual(["api"]);
+            expect(exec.calls[0]?.slice(2)).toEqual(["--variable", "key=DOT"]);
+            // The plugin never reads a task's state to decide anything.
+            expect(exec.calls[0]?.[1]).not.toMatch(/issue\(/);
+            expect(result).toEqual({
+                ok: true,
+                value: [
+                    { name: "Backlog", finished: false, phase: null },
+                    { name: "Todo", finished: false, phase: "unstarted" },
+                    { name: "In Progress", finished: false, phase: "started" },
+                    { name: "Done", finished: true, phase: null },
+                    { name: "Canceled", finished: true, phase: null },
+                    { name: "Duplicate", finished: true, phase: null },
+                    { name: "In Review", finished: false, phase: "started" },
+                ],
+            });
+        });
+
+        it("treats a state named Duplicate as finished whatever its type", async () => {
+            const states = [{ name: "Duplicate", type: "unstarted", position: 0 }];
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: JSON.stringify({
+                    data: { teams: { nodes: [{ states: { nodes: states } }] } },
+                }),
+            }));
+            const result = await linearTracker(exec, CONFIG).readStates("DOT");
+
+            expect(result).toEqual({
+                ok: true,
+                value: [{ name: "Duplicate", finished: true, phase: "unstarted" }],
+            });
+        });
+
+        it("State the team lacks: refuses a key no team has, naming the command", async () => {
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: JSON.stringify({ data: { teams: { nodes: [] } } }),
+            }));
+            const result = await linearTracker(exec, CONFIG).readStates("XYZ");
+
+            expect(result.ok).toBe(false);
+            expect(!result.ok && result.error).toContain("linear api teams --variable key=XYZ");
+        });
+
+        it("reports a failed read naming its command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "linear failed: boom" }));
+            const result = await linearTracker(exec, CONFIG).readStates("DOT");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "linear api teams --variable key=DOT: linear failed: boom",
+            });
+        });
+
+        it("writes the state by name with linear issue update, once", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await linearTracker(exec, CONFIG).writeState("DOT-172", "In Review");
+
+            expect(exec.calls).toEqual([["issue", "update", "DOT-172", "--state", "In Review"]]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("Linear refuses the state: the failed write names its command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "linear failed: State not found" }));
+            const result = await linearTracker(exec, CONFIG).writeState("DOT-172", "Nope");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "linear issue update DOT-172 --state Nope: linear failed: State not found",
+            });
+        });
+
+        it("Automation on: reads the states one team's Git automation moves issues to", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: JSON.stringify(gitAutomation) }));
+            const result = await linearTracker(exec, CONFIG).readGitAutomation("DOT");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(exec.calls[0]?.slice(2)).toEqual(["--variable", "key=DOT"]);
+            expect(result).toEqual({ ok: true, value: ["In Progress", "In Review", "Done"] });
+        });
+
+        it("skips an automation rule with no target state and repeated names", async () => {
+            const nodes = [
+                { state: null },
+                { state: { name: "Todo" } },
+                { state: { name: "Todo" } },
+            ];
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: JSON.stringify({
+                    data: { teams: { nodes: [{ gitAutomationStates: { nodes } }] } },
+                }),
+            }));
+            const result = await linearTracker(exec, CONFIG).readGitAutomation("DOT");
+
+            expect(result).toEqual({ ok: true, value: ["Todo"] });
+        });
+
+        it("reports an automation read that fails naming its command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "linear failed: boom" }));
+            const result = await linearTracker(exec, CONFIG).readGitAutomation("DOT");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "linear api gitAutomationStates --variable key=DOT: linear failed: boom",
+            });
         });
     });
 

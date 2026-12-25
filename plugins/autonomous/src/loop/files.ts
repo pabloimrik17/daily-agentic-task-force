@@ -147,6 +147,19 @@ async function readArgsFile(state: string): Promise<{ args?: unknown; root?: unk
     }
 }
 
+// True while the file does not exist: a loop writes it only after it takes its lock.
+export async function loopArgsMissing(state: string): Promise<boolean> {
+    try {
+        await stat(argsPath(state));
+        return false;
+    } catch (error) {
+        if (isMissing(error)) {
+            return true;
+        }
+        throw error;
+    }
+}
+
 // Null when the file is missing or damaged: a restart then starts from `--apply` alone.
 export async function readLoopArgs(state: string): Promise<string[] | null> {
     const args = (await readArgsFile(state))?.args;

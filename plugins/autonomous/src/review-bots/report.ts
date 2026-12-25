@@ -1,20 +1,17 @@
-// The report of an external review round, built from the pull request by code (spec review-bots,
-// "The reported findings of a round" to "A quiet report"; design D7 to D9).
-
 import { parseAttemptId } from "../attempts/record.ts";
 import type { CheckRun, Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import { type Marker, parseMarkers, threadMarker } from "../publish/markers.ts";
 import type { Severity } from "../review-team/types.ts";
 import { locationOf } from "../stages/code-review/threads.ts";
 import type { PullRequestChecks } from "./classify.ts";
-import { botOf, externalReviewReply } from "./identify.ts";
+import { botOf, externalReviewReply, type RoundStage } from "./identify.ts";
 import { botSeverity, humanSeverity } from "./severity.ts";
 import type { ReviewBot } from "./types.ts";
 
 const STAGE = "external-review";
 
-interface ThreadLink {
-    id: string; // GraphQL node id, what a record entry's `thread` names
+export interface ThreadLink {
+    id: string; // GraphQL node id
     url: string;
 }
 
@@ -30,8 +27,7 @@ export interface ThreadFinding {
     severity: Severity;
     location: string;
     thread: ThreadLink;
-    statement: QuotedComment; // the thread's first comment
-    // The external review's last reply and every comment after it, when the thread holds one.
+    statement: QuotedComment;
     contested: { reply: QuotedComment; answer: QuotedComment[] } | null;
 }
 
@@ -45,7 +41,7 @@ export interface CheckFinding {
 }
 
 export interface ReviewBody {
-    reporter: string; // the review bot's id
+    reporter: string;
     author: string;
     state: string;
     url: string;
@@ -55,9 +51,9 @@ export interface ReviewBody {
 export interface PassedOnThread {
     thread: ThreadLink;
     location: string;
-    attempt: string; // the attempt that passed it on
+    attempt: string;
     finding: string;
-    statement: string; // the thread's first comment
+    statement: string;
 }
 
 export interface AccountedThread {
@@ -68,29 +64,29 @@ export interface AccountedThread {
 }
 
 export interface ExternalReviewReport {
-    findings: ThreadFinding[]; // the review bots' threads, contested ones included
+    findings: ThreadFinding[];
     human: ThreadFinding[];
     failedChecks: CheckFinding[];
     passedOn: PassedOnThread[];
     bodies: ReviewBody[];
     accounted: AccountedThread[];
-    fixedRounds: number; // the rounds that pushed fixes (design D9)
+    fixedRounds: number;
     quiet: boolean;
 }
 
 export interface ReportInput {
-    head: string; // the head commit's id
+    head: string;
     threads: readonly ReviewThread[];
     reviews: readonly Review[];
     checks: PullRequestChecks;
     bots: readonly ReviewBot[];
 }
 
-function quoted({ author, url, createdAt, body }: ThreadComment): QuotedComment {
+export function quoted({ author, url, createdAt, body }: ThreadComment): QuotedComment {
     return { author, url, createdAt, body };
 }
 
-function linkOf(thread: ReviewThread): ThreadLink {
+export function linkOf(thread: ReviewThread): ThreadLink {
     return { id: thread.id, url: thread.comments[0]?.url ?? "" };
 }
 
@@ -110,9 +106,8 @@ type Sorted =
     | { kind: "finding"; finding: ThreadFinding }
     | { kind: "accounted"; thread: AccountedThread };
 
-// A contested answer is judged once more (design D16): a review bot's thread that holds the replies
-// of two external review attempts is accounted for whatever follows them. Attempts are counted
-// from the replies' markers, so a reply posted twice or continued by its attempt counts once.
+// A contested answer is judged once more only. Attempts are counted from the replies' markers, so a
+// reply posted twice counts once.
 const JUDGED_ATTEMPTS = 2;
 
 function judgedTwice(comments: readonly ThreadComment[]): boolean {
@@ -133,10 +128,8 @@ function accountedReason(thread: ReviewThread, byBot: boolean): AccountedThread[
     return last !== undefined && externalReviewReply(last.body) !== null ? "answered" : null;
 }
 
-// A thread nobody marked: a review bot's or a human reviewer's. It is accounted for when it is
-// resolved, its last comment is an external review reply, or it is a review bot's judged twice,
-// and a finding otherwise. A human reviewer's thread stays a finding while a comment follows the
-// last reply, however many attempts replied.
+// A human reviewer's thread stays a finding while a comment follows the last reply, however many
+// attempts replied.
 function sortThread(
     thread: ReviewThread,
     first: ThreadComment,
@@ -171,8 +164,7 @@ function answeredByExternalReview(thread: ReviewThread): boolean {
     return last !== undefined && externalReviewReply(last.body) !== null;
 }
 
-// An open thread addressed to external review. One whose last comment is the external review's own
-// reply is accounted for as answered (design D7); a later comment passes it on again.
+// A comment after the external review's own reply passes the thread on again.
 function sortPassedOn(
     thread: ReviewThread,
     first: ThreadComment,
@@ -222,11 +214,11 @@ function sortThreads(threads: readonly ReviewThread[], bots: readonly ReviewBot[
     return result;
 }
 
-function failedCheck({ name, title, summary, url }: CheckRun): CheckFinding {
+export function failedCheck({ name, title, summary, url }: CheckRun): CheckFinding {
     return { reporter: "ci", severity: "CRITICAL", name, title, summary, url };
 }
 
-function bodiesOf(input: ReportInput): ReviewBody[] {
+export function bodiesOf(input: ReportInput): ReviewBody[] {
     return input.reviews.flatMap(({ author, state, url, body, commit }) => {
         const bot = botOf(author, input.bots);
         return bot === null || commit !== input.head || body.trim() === ""
@@ -237,20 +229,22 @@ function bodiesOf(input: ReportInput): ReviewBody[] {
 
 const FIXED_STATUS = /^Status: fixed in /mu;
 
-function fixedAttempt(marker: Marker, body: string): string | null {
-    if (marker.kind === "review" || parseAttemptId(marker.attempt)?.stage !== STAGE) {
+// A decision put to the person fixes nothing, so a round that only asked pushed no fix.
+function fixedAttempt(marker: Marker, body: string, stage: RoundStage): string | null {
+    const skipped = marker.kind === "review" || marker.kind === "decision";
+    if (skipped || parseAttemptId(marker.attempt)?.stage !== stage) {
         return null;
     }
     const fixed = marker.kind === "resolution" ? marker.state === "fixed" : FIXED_STATUS.test(body);
     return fixed ? marker.attempt : null;
 }
 
-// Distinct attempts, never an attempt's number: a discarded attempt raises it without a round.
-export function fixedRounds(threads: readonly ReviewThread[]): number {
+// Distinct attempts of `stage`, never an attempt's number: a discarded attempt raises it without a round.
+export function fixedRounds(threads: readonly ReviewThread[], stage: RoundStage = STAGE): number {
     const attempts = new Set<string>();
     for (const { body } of threads.flatMap(({ comments }) => comments)) {
         for (const marker of parseMarkers(body)) {
-            const attempt = fixedAttempt(marker, body);
+            const attempt = fixedAttempt(marker, body, stage);
             if (attempt !== null) {
                 attempts.add(attempt);
             }

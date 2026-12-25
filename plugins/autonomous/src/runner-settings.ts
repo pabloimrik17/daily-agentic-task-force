@@ -15,6 +15,7 @@ export interface Setting {
 export interface RunnerSettings {
     grills: Setting; // limit of grill slots
     parallel: Setting; // limit of work slots
+    merges: Setting; // limit of merge slots; no flag: its source is "file" or "default"
     intervalMinutes: Setting;
     updateCheckMinutes: Setting; // no flag: its source is "file" or "default"
 }
@@ -49,6 +50,7 @@ export function resolveRunnerSettings(
     return {
         grills: setting("grills", args, load),
         parallel: setting("parallel", args, load),
+        merges: fileSetting("merges", load),
         intervalMinutes: setting("intervalMinutes", args, load),
         updateCheckMinutes: fileSetting("updateCheckMinutes", load),
     };

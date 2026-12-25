@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { validateMarketplace } from "./validate-marketplace.ts";
 
 let root: string;
+let lockWorkspaces: Record<string, { name: string; version: string }>;
 
 function write(relativePath: string, contents: string): void {
     const absolute = join(root, relativePath);
@@ -36,8 +37,37 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     };
 }
 
-/** Writes a complete, internally consistent plugin at `plugins/<name>`. */
-function writePlugin(name: string, versions: { plugin?: string; package?: string } = {}): void {
+/** Writes `bun.lock` the way Bun does: JSONC, with a trailing comma after every member. */
+function writeLockfile(workspaces: Record<string, { name: string; version: string }>): void {
+    const members = Object.entries(workspaces).map(
+        ([key, ws]) =>
+            `    ${JSON.stringify(key)}: { "name": ${JSON.stringify(ws.name)}, "version": ${JSON.stringify(ws.version)}, },`,
+    );
+    write(
+        "bun.lock",
+        [
+            "{",
+            '  "lockfileVersion": 1,',
+            '  "workspaces": {',
+            '    "": { "name": "root", },',
+            ...members,
+            "  },",
+            '  "packages": {',
+            "  },",
+            "}",
+            "",
+        ].join("\n"),
+    );
+}
+
+/**
+ * Writes a complete, internally consistent plugin at `plugins/<name>`, and its
+ * workspace entry in `bun.lock` (`lock` overrides the version recorded there).
+ */
+function writePlugin(
+    name: string,
+    versions: { plugin?: string; package?: string; lock?: string } = {},
+): void {
     writeJson(`plugins/${name}/.claude-plugin/plugin.json`, {
         name,
         version: versions.plugin ?? "0.1.0",
@@ -48,10 +78,16 @@ function writePlugin(name: string, versions: { plugin?: string; package?: string
         version: versions.package ?? "0.1.0",
         private: true,
     });
+    lockWorkspaces[`plugins/${name}`] = {
+        name: `@daily-agentic-task-force/plugin-${name}`,
+        version: versions.lock ?? versions.package ?? "0.1.0",
+    };
+    writeLockfile(lockWorkspaces);
 }
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "datf-marketplace-"));
+    lockWorkspaces = {};
     mkdirSync(join(root, "plugins"), { recursive: true });
 });
 
@@ -257,6 +293,73 @@ describe("validateMarketplace", () => {
         expect(validateMarketplace(root)).toEqual([]);
     });
 
+    it("fails when the lockfile workspace entry is stale, naming the plugin and every value", () => {
+        writeJson(".claude-plugin/marketplace.json", marketplace([entry({ version: "0.2.0" })]));
+        writePlugin("datf-lab", { plugin: "0.2.0", package: "0.2.0", lock: "0.1.0" });
+
+        expect(validateMarketplace(root)).toEqual([
+            'Plugin "datf-lab" has disagreeing versions: marketplace.json=0.2.0, .claude-plugin/plugin.json=0.2.0, package.json=0.2.0, bun.lock=0.1.0',
+        ]);
+    });
+
+    it("fails when the lockfile has no workspace entry for a listed plugin", () => {
+        writeJson(".claude-plugin/marketplace.json", marketplace([entry()]));
+        writePlugin("datf-lab");
+        writeLockfile({});
+
+        expect(validateMarketplace(root)).toEqual([
+            'Plugin "datf-lab" has no workspace entry "plugins/datf-lab" in bun.lock',
+        ]);
+    });
+
+    it("fails when the lockfile workspace entry has no version", () => {
+        writeJson(".claude-plugin/marketplace.json", marketplace([entry()]));
+        writePlugin("datf-lab");
+        write("bun.lock", '{ "workspaces": { "plugins/datf-lab": { "name": "x", }, }, }');
+
+        expect(validateMarketplace(root)).toEqual([
+            'Plugin "datf-lab" workspace entry "plugins/datf-lab" in bun.lock has no "version"',
+        ]);
+    });
+
+    it("fails once, naming the lockfile, when bun.lock is missing", () => {
+        writeJson(".claude-plugin/marketplace.json", marketplace([entry()]));
+        writePlugin("datf-lab");
+        rmSync(join(root, "bun.lock"));
+
+        expect(validateMarketplace(root)).toEqual(["Lockfile bun.lock could not be read"]);
+    });
+
+    it("fails once, naming the lockfile, when bun.lock is not parseable", () => {
+        writeJson(".claude-plugin/marketplace.json", marketplace([entry()]));
+        writePlugin("datf-lab");
+        write("bun.lock", "{ not json");
+
+        const problems = validateMarketplace(root);
+
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toMatch(/^Lockfile bun\.lock is not valid JSON/);
+    });
+
+    it("fails once when bun.lock has no workspaces object", () => {
+        writeJson(".claude-plugin/marketplace.json", marketplace([entry()]));
+        writePlugin("datf-lab");
+        write("bun.lock", '{ "lockfileVersion": 1, }');
+
+        expect(validateMarketplace(root)).toEqual(['Lockfile bun.lock has no "workspaces" object']);
+    });
+
+    it("reads a lockfile with comments and trailing commas without a problem", () => {
+        writeJson(".claude-plugin/marketplace.json", marketplace([entry()]));
+        writePlugin("datf-lab");
+        write(
+            "bun.lock",
+            '// generated\n{\n  "workspaces": {\n    "plugins/datf-lab": { "name": "x", "version": "0.1.0", },\n  },\n}\n',
+        );
+
+        expect(validateMarketplace(root)).toEqual([]);
+    });
+
     it("reports every problem in a single run", () => {
         writeJson(
             ".claude-plugin/marketplace.json",
@@ -267,12 +370,14 @@ describe("validateMarketplace", () => {
         );
         writePlugin("datf-lab", { plugin: "9.9.9" });
         writePlugin("datf-orphan");
+        writeLockfile({});
 
         const problems = validateMarketplace(root);
 
         expect(problems.some((p) => /disagreeing versions/.test(p))).toBe(true);
+        expect(problems.some((p) => /no workspace entry "plugins\/datf-lab"/.test(p))).toBe(true);
         expect(problems.some((p) => /datf-broken.*does not resolve/.test(p))).toBe(true);
         expect(problems.some((p) => /datf-orphan.*no entry/.test(p))).toBe(true);
-        expect(problems.length).toBeGreaterThanOrEqual(3);
+        expect(problems.length).toBeGreaterThanOrEqual(4);
     });
 });

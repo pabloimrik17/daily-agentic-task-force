@@ -1,9 +1,10 @@
-import { readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { acquireLock, acquireLoopLock, loopIsAlive, readLoopLock } from "./lock.ts";
+import { taskLoopDir } from "../loop/task-loops.ts";
 import { tempState } from "./test-fixtures.ts";
 
 const DEAD = 2 ** 22;
@@ -51,7 +52,57 @@ describe("acquireLock", () => {
         expect(lock).toEqual({
             ok: false,
             error: `another run holds ${file} (pid ${process.pid}, started 2026-10-17T11:00:00.000Z)`,
+            held: {
+                name: `another run (pid ${process.pid})`,
+                since: new Date("2026-10-17T11:00:00.000Z"),
+            },
         });
+    });
+
+    it("writes the holder it is given, and names it in a refusal", async () => {
+        await acquireLock(state, process.pid, NOW, "the task loop of linear:DOT-120");
+        expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+            holder: "the task loop of linear:DOT-120",
+        });
+        expect(await acquireLock(state, 4242, NOW, "a discard")).toEqual({
+            ok: false,
+            error: `another run holds ${file} (pid ${process.pid}, started ${NOW.toISOString()})`,
+            held: { name: "the task loop of linear:DOT-120", since: NOW },
+        });
+    });
+
+    it("writes no holder when it is given none", async () => {
+        await acquireLock(state, 4242, NOW);
+        expect(await readFile(file, "utf8")).toBe(
+            `{"pid":4242,"startedAt":"${NOW.toISOString()}"}\n`,
+        );
+    });
+
+    it.each([7, "", null])("takes %j as no holder, and the owner as valid", async (holder) => {
+        const startedAt = "2026-10-17T11:00:00.000Z";
+        await writeFile(file, JSON.stringify({ pid: process.pid, startedAt, holder }));
+        await setAge(60_000);
+        expect(await acquireLock(state, 4242, NOW)).toMatchObject({
+            ok: false,
+            held: { name: `another run (pid ${process.pid})`, since: new Date(startedAt) },
+        });
+    });
+
+    it("has no since time for a start time that is not a date", async () => {
+        await writeFile(file, JSON.stringify({ pid: process.pid, startedAt: "soon" }));
+        expect(await acquireLock(state, 4242, NOW)).toMatchObject({
+            ok: false,
+            held: { since: null },
+        });
+    });
+
+    it("says that an error is not a held lock", async () => {
+        await writeFile(file, "");
+        const lock = await acquireLock(file, 4242, NOW);
+        expect(lock).toMatchObject({ ok: false, held: null });
+        expect(lock).toHaveProperty("error", expect.stringMatching(/^cannot take /));
     });
 
     it("reclaims a lock whose process is gone", async () => {
@@ -83,6 +134,7 @@ describe("acquireLock", () => {
         expect(await acquireLock(state, 4242, NOW)).toEqual({
             ok: false,
             error: `another run holds ${file}`,
+            held: { name: "another run", since: null },
         });
         expect(await readFile(file, "utf8")).toBe("");
     });
@@ -138,7 +190,11 @@ describe("loop lock", () => {
         expect(await acquireLoopLock(state, 4242, NOW)).toEqual({
             ok: false,
             error: `another loop holds ${loopFile()} (pid ${process.pid}, started ${NOW.toISOString()})`,
+            held: { name: `another run (pid ${process.pid})`, since: NOW },
         });
+        expect(await readFile(loopFile(), "utf8")).toBe(
+            `{"pid":${process.pid},"startedAt":"${NOW.toISOString()}"}\n`,
+        );
     });
 
     it("reclaims the lock of a loop that died", async () => {
@@ -209,7 +265,11 @@ describe("readLoopLock", () => {
 
     it("reports a live owner with its pid", async () => {
         await acquireLoopLock(state, process.pid, NOW);
-        expect(await readLoopLock(state)).toEqual({ kind: "alive", pid: process.pid });
+        expect(await readLoopLock(state)).toEqual({
+            kind: "alive",
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+        });
     });
 
     it("reports a dead owner with its pid, and leaves the file", async () => {
@@ -229,5 +289,64 @@ describe("readLoopLock", () => {
     it("ignores the run lock", async () => {
         await writeLock(process.pid);
         expect(await readLoopLock(state)).toEqual({ kind: "none" });
+    });
+});
+
+// Spec task-loop, "Task loops beside the loop": the loop lock, taken in a task loop's directory.
+describe("the loop lock of a task loop", () => {
+    const DOT = { source: "linear", id: "DOT-120" } as const;
+    const X12 = { source: "beads", id: "X-12" } as const;
+    const dirOf = (task: { source: "linear" | "beads"; id: string }) => taskLoopDir(state, task);
+
+    it("starts beside a live loop, which keeps its lock", async () => {
+        await acquireLoopLock(state, process.pid, NOW);
+        const lock = await acquireLoopLock(dirOf(DOT), process.pid, NOW);
+        expect(lock.ok).toBe(true);
+        expect(await readLoopLock(state)).toEqual({
+            kind: "alive",
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+        });
+        expect(await readLoopLock(dirOf(DOT))).toEqual({
+            kind: "alive",
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+        });
+    });
+
+    it("is held by two tasks' loops at once", async () => {
+        expect((await acquireLoopLock(dirOf(DOT), process.pid, NOW)).ok).toBe(true);
+        expect((await acquireLoopLock(dirOf(X12), process.pid, NOW)).ok).toBe(true);
+    });
+
+    it("refuses a second lock of the same task, naming the first", async () => {
+        await acquireLoopLock(dirOf(DOT), process.pid, NOW);
+        const second = await acquireLoopLock(dirOf(DOT), 4242, NOW);
+        expect(second).toEqual({
+            ok: false,
+            error: `another loop holds ${join(dirOf(DOT), "loop.lock")} (pid ${process.pid}, started ${NOW.toISOString()})`,
+            held: { name: `another run (pid ${process.pid})`, since: NOW },
+        });
+    });
+
+    it("reclaims the lock of a task loop that died", async () => {
+        await mkdir(dirOf(DOT), { recursive: true });
+        await writeFile(
+            join(dirOf(DOT), "loop.lock"),
+            JSON.stringify({ pid: DEAD, startedAt: "2026-10-17T11:00:00.000Z" }),
+        );
+        const lock = await acquireLoopLock(dirOf(DOT), process.pid, NOW);
+        expect(lock.ok).toBe(true);
+        expect(await readLoopLock(dirOf(DOT))).toEqual({
+            kind: "alive",
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+        });
+    });
+
+    it("leaves the state directory with no lock of its own, and the run lock free", async () => {
+        await acquireLoopLock(dirOf(DOT), process.pid, NOW);
+        expect(await readLoopLock(state)).toEqual({ kind: "none" });
+        expect((await acquireLock(state, 4242, NOW)).ok).toBe(true);
     });
 });

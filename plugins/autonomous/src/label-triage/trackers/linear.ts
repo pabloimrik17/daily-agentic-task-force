@@ -1,14 +1,23 @@
 // Linear tracker (spec label-triage, "Read the open tasks"; label-contract,
 // "Label bootstrap"): reads and writes through `linear` (schpet/linear-cli
-// v2.6.0), across the whole workspace. Completed, canceled and Duplicate issues
+// v4.0.0), across the whole workspace. Completed, canceled and Duplicate issues
 // are dropped from the listing; a description is only available from
 // `issue view`, and a viewed issue's state type from a read-only `linear api` query.
 
 import type { LinearConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
-import { array, boolean, type Json, object, optional, ParseError, string } from "../../validate.ts";
+import {
+    array,
+    boolean,
+    type Json,
+    number,
+    object,
+    optional,
+    ParseError,
+    string,
+} from "../../validate.ts";
 import { type AuthoredComment, authoredComments, run, runJson } from "./cli-json.ts";
-import type { Tracker, TrackerLabel, TrackerResult, TrackerTask } from "./tracker.ts";
+import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
 
 function isUnauthenticated(text: string): boolean {
     return text.includes("linear auth login") || text.includes("No API key configured");
@@ -23,11 +32,9 @@ export function mapExecError(command: string, error: string): string {
 
 function labelNames(entry: Json, path: string): string[] {
     const labelsPath = `${path}.labels`;
-    const nodesPath = `${labelsPath}.nodes`;
-    const items = array(object(entry.labels, labelsPath).nodes, nodesPath);
-    return items.map((item, index) => {
-        const nodePath = `${nodesPath}[${index}]`;
-        return string(object(item, nodePath), "name", nodePath);
+    return array(entry.labels, labelsPath).map((item, index) => {
+        const labelPath = `${labelsPath}[${index}]`;
+        return string(object(item, labelPath), "name", labelPath);
     });
 }
 
@@ -56,10 +63,8 @@ export function isExcluded(type: string, status: string): boolean {
 }
 
 function parseTasks(value: unknown): TrackerTask[] {
-    const root = object(value, "$");
-    const nodes = array(root.nodes, "$.nodes");
-    const entries = nodes.map((item, index) =>
-        listedTask(object(item, `$.nodes[${index}]`), `$.nodes[${index}]`),
+    const entries = array(value, "$").map((item, index) =>
+        listedTask(object(item, `$[${index}]`), `$[${index}]`),
     );
     return entries
         .filter(({ task, type }) => !isExcluded(type, task.status))
@@ -133,6 +138,143 @@ async function readTask(exec: Exec, id: string): Promise<TrackerResult<TrackerTa
     return { ok: true, value: { ...viewed.value, closed } };
 }
 
+const CLOSE_QUERY =
+    "query($id: String!) { issue(id: $id) { state { name type } team { key states { nodes { name type position } } } } }";
+
+interface CloseReading {
+    closed: boolean;
+    team: string;
+    states: { name: string; type: string; position: number }[];
+}
+
+function teamStates(nodes: unknown[], path: string): CloseReading["states"] {
+    return nodes.map((node, index) => {
+        const nodePath = `${path}[${index}]`;
+        const entry = object(node, nodePath);
+        return {
+            name: string(entry, "name", nodePath),
+            type: string(entry, "type", nodePath),
+            position: number(entry, "position", nodePath),
+        };
+    });
+}
+
+function firstOfType(states: CloseReading["states"], type: string): string | null {
+    const found = states.filter((state) => state.type === type);
+    found.sort((a, b) => a.position - b.position);
+    return found[0]?.name ?? null;
+}
+
+function parseCloseReading(value: unknown): CloseReading {
+    const issuePath = "$.data.issue";
+    const issue = object(object(object(value, "$").data, "$.data").issue, issuePath);
+    const statePath = `${issuePath}.state`;
+    const state = object(issue.state, statePath);
+    const teamPath = `${issuePath}.team`;
+    const team = object(issue.team, teamPath);
+    const statesPath = `${teamPath}.states`;
+    const states = object(team.states, statesPath);
+    return {
+        closed: isExcluded(string(state, "type", statePath), string(state, "name", statePath)),
+        team: string(team, "key", teamPath),
+        states: teamStates(array(states.nodes, `${statesPath}.nodes`), `${statesPath}.nodes`),
+    };
+}
+
+async function closeAs(
+    exec: Exec,
+    id: string,
+    type: "completed" | "canceled",
+): Promise<TrackerResult<void>> {
+    const reading = await runJson(
+        exec,
+        `linear api issue --variable id=${id}`,
+        ["api", CLOSE_QUERY, "--variable", `id=${id}`],
+        parseCloseReading,
+        mapExecError,
+    );
+    if (!reading.ok) {
+        return reading;
+    }
+    if (reading.value.closed) {
+        return { ok: true, value: undefined };
+    }
+    const state = firstOfType(reading.value.states, type);
+    if (state === null) {
+        return {
+            ok: false,
+            error: `linear api issue --variable id=${id}: the team ${reading.value.team} has no state of type ${type}`,
+        };
+    }
+    return run(
+        exec,
+        `linear issue update ${id} --state ${state}`,
+        ["issue", "update", id, "--state", state],
+        mapExecError,
+    );
+}
+
+// Reads the team's states by its key, never an issue's state: the plugin does not decide by a
+// task's state. The API returns them unordered; position is the order Linear shows them in.
+const TEAM_STATES_QUERY =
+    "query($key: String!) { teams(filter: { key: { eq: $key } }) { nodes { states { nodes { name type position } } } } }";
+
+const GIT_AUTOMATION_QUERY =
+    "query($key: String!) { teams(filter: { key: { eq: $key } }) { nodes { gitAutomationStates { nodes { state { name } } } } } }";
+
+// Linear's own "Duplicate" state has type duplicate in some workspaces and a plain type in others.
+function isFinishedState(type: string, name: string): boolean {
+    return isExcluded(type, name) || type === "duplicate";
+}
+
+function teamNode(value: unknown, key: string): Json {
+    const teams = object(object(object(value, "$").data, "$.data").teams, "$.data.teams");
+    const found = array(teams.nodes, "$.data.teams.nodes");
+    if (found.length !== 1) {
+        throw new ParseError(`$.data.teams.nodes must hold the team ${key}`);
+    }
+    return object(found[0], "$.data.teams.nodes[0]");
+}
+
+function parseTeamStates(key: string): (value: unknown) => TrackerState[] {
+    return (value) => {
+        const path = "$.data.teams.nodes[0].states";
+        const nodes = array(object(teamNode(value, key).states, path).nodes, `${path}.nodes`);
+        return teamStates(nodes, `${path}.nodes`)
+            .sort((a, b) => a.position - b.position)
+            .map(({ name, type }) => ({
+                name,
+                finished: isFinishedState(type, name),
+                phase: type === "unstarted" || type === "started" ? type : null,
+            }));
+    };
+}
+
+function parseGitAutomation(key: string): (value: unknown) => string[] {
+    return (value) => {
+        const path = "$.data.teams.nodes[0].gitAutomationStates";
+        const nodes = array(
+            object(teamNode(value, key).gitAutomationStates, path).nodes,
+            `${path}.nodes`,
+        );
+        // A rule with no target state moves nothing.
+        const names = nodes.flatMap((node, index) => {
+            const nodePath = `${path}.nodes[${index}]`;
+            const state = object(node, nodePath).state;
+            return state === null
+                ? []
+                : [string(object(state, `${nodePath}.state`), "name", nodePath)];
+        });
+        return [...new Set(names)];
+    };
+}
+
+function parseTeamKeys(value: unknown): string[] {
+    return array(value, "$").map((item, index) =>
+        string(object(item, `$[${index}]`), "key", `$[${index}]`),
+    );
+}
+
 const COMMENT_ACTORS = ["user", "externalUser", "botActor"];
 
 // A comment is written by a user, an external user or a bot; the others are null.
@@ -146,35 +288,22 @@ function commentAuthor(entry: Json, path: string): string | null {
     return typeof name === "string" ? name : null;
 }
 
-function parseComments(value: unknown): { comments: AuthoredComment[]; more: boolean } {
-    const root = object(value, "$");
-    const more = boolean(object(root.pageInfo, "$.pageInfo"), "hasNextPage", "$.pageInfo");
-    const nodes = array(root.nodes, "$.nodes");
+function parseComments(value: unknown): AuthoredComment[] {
     const keys = { body: "body", createdAt: "createdAt" };
-    return { comments: authoredComments(nodes, "$.nodes", keys, commentAuthor), more };
+    return authoredComments(array(value, "$"), "$", keys, commentAuthor);
 }
 
-export async function readAuthoredComments(
+export function readAuthoredComments(
     exec: Exec,
     id: string,
 ): Promise<TrackerResult<AuthoredComment[]>> {
-    const command = `linear issue comment list ${id}`;
-    const result = await runJson(
+    return runJson(
         exec,
-        command,
+        `linear issue comment list ${id}`,
         ["issue", "comment", "list", id, "--json"],
         parseComments,
         mapExecError,
     );
-    if (!result.ok) {
-        return result;
-    }
-    return result.value.more
-        ? {
-              ok: false,
-              error: `${command}: more than one page of comments; the listing would be incomplete`,
-          }
-        : { ok: true, value: result.value.comments };
 }
 
 async function readComments(exec: Exec, id: string): Promise<TrackerResult<string[]>> {
@@ -198,10 +327,8 @@ function labelEntry(entry: Json, path: string): TrackerLabel {
 }
 
 function parseLabels(value: unknown): TrackerLabel[] {
-    const root = object(value, "$");
-    const nodes = array(root.nodes, "$.nodes");
-    return nodes.map((item, index) =>
-        labelEntry(object(item, `$.nodes[${index}]`), `$.nodes[${index}]`),
+    return array(value, "$").map((item, index) =>
+        labelEntry(object(item, `$[${index}]`), `$[${index}]`),
     );
 }
 
@@ -252,7 +379,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
             return runJson(
                 exec,
                 "linear issue query --all-teams",
-                ["issue", "query", "--all-teams", "--limit", "0", "--json"],
+                ["issue", "query", "--all-teams", "--limit", "all", "--json"],
                 parseTasks,
                 mapExecError,
             );
@@ -279,6 +406,14 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 ["issue", "update", id, "--remove-label", label],
                 mapExecError,
             );
+        },
+
+        closeTask(id: string): Promise<TrackerResult<void>> {
+            return closeAs(exec, id, "completed");
+        },
+
+        cancelTask(id: string, _reason: string): Promise<TrackerResult<void>> {
+            return closeAs(exec, id, "canceled");
         },
 
         updateDescription(id: string, file: string): Promise<TrackerResult<void>> {
@@ -330,6 +465,45 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
 
         recolourLabel(label: TrackerLabel, colour: string): Promise<TrackerResult<void>> {
             return recolour(exec, label, colour);
+        },
+
+        listStateScopes(): Promise<TrackerResult<string[]>> {
+            return runJson(
+                exec,
+                "linear team list",
+                ["team", "list", "--json"],
+                parseTeamKeys,
+                mapExecError,
+            );
+        },
+
+        readStates(scope: string): Promise<TrackerResult<TrackerState[]>> {
+            return runJson(
+                exec,
+                `linear api teams --variable key=${scope}`,
+                ["api", TEAM_STATES_QUERY, "--variable", `key=${scope}`],
+                parseTeamStates(scope),
+                mapExecError,
+            );
+        },
+
+        writeState(id: string, state: string): Promise<TrackerResult<void>> {
+            return run(
+                exec,
+                `linear issue update ${id} --state ${state}`,
+                ["issue", "update", id, "--state", state],
+                mapExecError,
+            );
+        },
+
+        readGitAutomation(scope: string): Promise<TrackerResult<string[]>> {
+            return runJson(
+                exec,
+                `linear api gitAutomationStates --variable key=${scope}`,
+                ["api", GIT_AUTOMATION_QUERY, "--variable", `key=${scope}`],
+                parseGitAutomation(scope),
+                mapExecError,
+            );
         },
     };
 }

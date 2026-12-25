@@ -1,0 +1,34 @@
+[
+    {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "Alpha",
+        "key": "DOT",
+        "description": null,
+        "icon": "Gears",
+        "color": "#bec2c8",
+        "cyclesEnabled": false,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "archivedAt": null,
+        "organization": {
+            "id": "00000000-0000-4000-8000-0000000000aa",
+            "name": "Org"
+        }
+    },
+    {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "Beta",
+        "key": "OPS",
+        "description": null,
+        "icon": null,
+        "color": "#00a0ff",
+        "cyclesEnabled": false,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "archivedAt": null,
+        "organization": {
+            "id": "00000000-0000-4000-8000-0000000000aa",
+            "name": "Org"
+        }
+    }
+]

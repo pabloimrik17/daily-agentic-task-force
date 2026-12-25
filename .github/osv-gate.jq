@@ -22,7 +22,7 @@ def findings:
   | .package as $package
   | INDEX(.vulnerabilities[]?; .id) as $advisories
   | .groups[]
-  | {package: $package, ids, max_severity, blocks: blocks($advisories)};
+  | {package: $package, ids: (.ids // []), max_severity, blocks: blocks($advisories)};
 
 if $ARGS.named.output == "annotations" then
   findings

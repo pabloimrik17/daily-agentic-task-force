@@ -5,16 +5,24 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ConfigLoad } from "../config.ts";
-import { task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
+import type { AutonomousConfig, ConfigLoad } from "../config.ts";
+import type { Exec } from "../exec.ts";
+import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import { digestOf, FINDINGS_FILE, writePublishReceipt } from "../publish/receipt.ts";
+import { QA_FILE } from "../qa-comment/receipt.ts";
+import type { QaRecord } from "../qa-comment/record.ts";
+import { qaRecord, scenario } from "../qa-comment/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
 import { mapStatus } from "../sessions/aoe.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import { STAGES } from "../stages/registry.ts";
+import { selectCandidates } from "../select/candidates.ts";
+import { workTask } from "../select/test-fixtures.ts";
 import type { Stage } from "../stages/stage.ts";
+import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { testStage } from "../stages/test.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
 import { reconcileStep } from "./reconcile.ts";
@@ -30,7 +38,8 @@ import {
     writeJsonAtomic,
     writeRecord,
 } from "./state.ts";
-import { fakeSessions, record, tempState } from "./test-fixtures.ts";
+import { writeTransitioned } from "../transition/transitioned.ts";
+import { fakeSessions, record, resolverOf, tempState } from "./test-fixtures.ts";
 
 const AT = NOW.toISOString();
 const SESSION = "ef3fde3ca69c4b8b";
@@ -39,6 +48,8 @@ const ID = "linear:DOT-109:test:1";
 const PATH = "/w/dotfiles-worktrees/feature-DOT-109-stage-session-manager";
 const NOTE = `attempt ${ID} left no logbook entry (no logbook.json)`;
 const TITLE = "auto 🧪 Stage session manager (DOT-109)";
+// What a pending attempt's recovery asks its manager, as the fake logs it.
+const FIND = `find ${JSON.stringify({ path: PATH, title: TITLE, attempt: ID })}`;
 
 // A session listed at the workspace path, titled as the record names it unless told otherwise.
 const listed = (id: string, title = TITLE) => ({ id, title });
@@ -87,18 +98,22 @@ function failingRemoval(calls: string[]): Trackers {
     return fakes;
 }
 
+// One fake answers for every manager, unless each manager is given its own.
 function context(options: {
-    sessions: SessionManager;
+    sessions: SessionManager | Partial<Record<SessionManagerName, SessionManager>>;
     trackers: Trackers;
     apply?: boolean;
-    config?: ConfigLoad;
+    config?: ConfigLoad | AutonomousConfig;
+    git?: Exec;
 }): RunContext {
     const base = triageContext({
         trackers: options.trackers,
         args: { apply: options.apply ?? true },
         ...(options.config === undefined ? {} : { config: options.config }),
     });
-    return { ...base, io: { ...base.io, sessions: () => options.sessions, state } };
+    const git = options.git ?? base.io.git;
+    const sessions = () => resolverOf(options.sessions);
+    return { ...base, io: { ...base.io, sessions, state, git } };
 }
 
 async function given(...records: AttemptRecord[]): Promise<void> {
@@ -141,7 +156,7 @@ describe("reconcile: the step", () => {
                 state,
                 sessions: () => {
                     built++;
-                    return fakeSessions({});
+                    return resolverOf(fakeSessions({}));
                 },
             },
         };
@@ -183,6 +198,38 @@ describe("reconcile: the step", () => {
         expect(result.outcome).toBe("not-evaluable");
         expect(result.reasons).toHaveLength(1);
         expect(result.reasons[0]).toContain(recordPath(dir));
+        expect(sessions.calls).toEqual([]);
+    });
+
+    it("is not evaluable for several malformed records, naming the first in path order and the count", async () => {
+        const files = ["DOT-3", "DOT-1", "DOT-2"].map((task) => {
+            const dir = attemptDir(state, `linear:${task}:test:1`);
+            return { dir, file: recordPath(dir) };
+        });
+        for (const { dir, file } of files) {
+            await mkdir(dir, { recursive: true });
+            writeFileSync(file, "{ not json");
+        }
+        const sessions = fakeSessions({});
+        const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons).toHaveLength(1);
+        expect(result.reasons[0]).toContain(files[1]?.file);
+        expect(result.reasons[0]).toMatch(/; 2 more attempt records cannot be read$/);
+        expect(sessions.calls).toEqual([]);
+    });
+
+    it("is not blocked by a malformed record only among a session's working files", async () => {
+        const nested = join(attemptDir(state, ID), "scratch", "state", "attempts", "linear");
+        await mkdir(nested, { recursive: true });
+        writeFileSync(join(nested, "record.json"), "{ not json");
+        const dir = join(nested, "DOT-109", "test", "1");
+        await mkdir(dir, { recursive: true });
+        writeFileSync(recordPath(dir), "{ not json");
+        const sessions = fakeSessions({});
+        const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
+        expect(result.outcome).toBe("advance");
+        expect(result.reasons).toEqual(["nothing to reconcile"]);
         expect(sessions.calls).toEqual([]);
     });
 
@@ -251,7 +298,7 @@ describe("reconcile: the step", () => {
         await given(pending());
         const before = rawRecord();
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, findByPath: () => ok([]) });
+        const sessions = fakeSessions({ calls, find: () => ok([]) });
         const result = await reconcileStep.run(
             context({ sessions, trackers: linear(calls), apply: false }),
         );
@@ -260,8 +307,53 @@ describe("reconcile: the step", () => {
             state: "pending",
             action: "aborted",
         });
-        expect(calls).toEqual([`findByPath ${PATH}`]);
+        expect(calls).toEqual([FIND]);
         expect(rawRecord()).toBe(before);
+    });
+});
+
+describe("reconcile: the named attempts it hands to capacity", () => {
+    const OTHER_ID = "linear:DOT-120:test:1";
+    const other = (overrides: Partial<AttemptRecord> = {}) =>
+        record({
+            id: OTHER_ID,
+            task: { source: "linear", id: "DOT-120", title: "Other" },
+            ...overrides,
+        });
+    const idle = () => fakeSessions({ observe: () => ok(seen("idle")) });
+
+    it("Named attempt taken: its id is in named", async () => {
+        await given(record({ named: true }));
+        const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
+
+        expect(result.data.attempts.map(({ id }) => id)).toEqual([ID]);
+        expect(result.data.named).toEqual([ID]);
+    });
+
+    it("lists the named ids in record order, and leaves out launches that were not named", async () => {
+        await given(
+            record({ named: true }),
+            other({ named: true }),
+            record({ id: "linear:DOT-109:test:2", attempt: 2, named: false }),
+        );
+        const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
+
+        expect(result.data.named).toEqual([ID, OTHER_ID]);
+    });
+
+    it("Legacy record taken: named is absent", async () => {
+        await given(record({ named: null }));
+        const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
+
+        expect(result.data.attempts.map(({ id }) => id)).toEqual([ID]);
+        expect(result.data).not.toHaveProperty("named");
+    });
+
+    it("Named attempt that does not hold its task: named is absent", async () => {
+        await given(record({ named: true, state: "completed" }));
+        const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
+
+        expect(result.data).not.toHaveProperty("named");
     });
 });
 
@@ -351,16 +443,17 @@ describe("reconcile: completion needs two proofs", () => {
     it.each(["idle", "stopped", "gone"])(
         "reads a record of a stage this build does not implement and only observes it, its session %s",
         async (status) => {
+            withoutImplementation("wrap-up");
             const declared = record({
-                id: "linear:DOT-121:qa:1",
-                task: { source: "linear", id: "DOT-121", title: "QA stage" },
-                stage: "qa",
+                id: "linear:DOT-121:wrap-up:1",
+                task: { source: "linear", id: "DOT-121", title: "Wrap-up stage" },
+                stage: "wrap-up",
             });
             await given(declared);
             await marker(declared.id);
             const sessions = fakeSessions({ observe: () => ok(seen(status)) });
             const fakes = trackers([], {
-                linear: [task("linear", "DOT-121", ["taken", "qa"])],
+                linear: [task("linear", "DOT-121", ["taken", "wrap-up"])],
             });
             const result = await reconcileStep.run(context({ sessions, trackers: fakes }));
             expect(result.data.attempts).toHaveLength(1);
@@ -496,6 +589,39 @@ describe("reconcile: an ended round completes its attempt", () => {
         expect(after.ok && after.value.labels).toEqual(["external-review"]);
     });
 
+    // Spec work-selection, "A task left out by no-loop": the label stops selection, not reconcile.
+    it("Round ended on a task that carries no-loop: finalises as usual, keeps external-review and is then left out as no-loop", async () => {
+        const fakes = await ended({}, ["taken", "external-review", "no-loop"]);
+        const result = await run(fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "external-review",
+        });
+        expect((await stored(ROUND)).taken.removed).toBe(AT);
+        const after = await fakes.linear.readTask("DOT-121");
+        expect(after.ok && after.value.labels).toEqual(["external-review", "no-loop"]);
+
+        const selection = await selectCandidates(
+            [
+                workTask("linear", "DOT-121", [
+                    "personal",
+                    "AFK",
+                    ...(after.ok ? after.value.labels : []),
+                ]),
+            ],
+            {
+                config: config(),
+                details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
+            },
+        );
+        expect(selection).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ id: "DOT-121", reason: "no-loop" }] },
+        });
+    });
+
     it("Round ended without a publish receipt: is not completed and is retained when its session ends", async () => {
         const open = await ended({ published: false });
         const waiting = await run(open);
@@ -543,6 +669,268 @@ describe("reconcile: an ended round completes its attempt", () => {
             },
             action: "observed",
         });
+    });
+});
+
+const MERGE: AttemptId = "linear:DOT-121:ready-to-merge:1";
+
+describe("reconcile: a deferred merge completes its attempt", () => {
+    async function deferred(answer: string[] | null, labels = ["taken", "ready-to-merge"]) {
+        await given(
+            record({
+                id: MERGE,
+                stage: "ready-to-merge",
+                task: { source: "linear", id: "DOT-121", title: "Ready to merge" },
+            }),
+        );
+        await marker(MERGE, MERGE, "deferred");
+        if (answer !== null) {
+            await writeTransitioned(attemptDir(state, MERGE), answer, NOW, "human");
+        }
+        return trackers([], { linear: [task("linear", "DOT-121", labels)] });
+    }
+
+    const run = (fakes: Trackers, status = "idle") =>
+        reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen(status)),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: fakes,
+            }),
+        );
+
+    it("Merge deferred: finalises the attempt, frees the slot and keeps ready-to-merge", async () => {
+        const fakes = await deferred(["later"]);
+        const result = await run(fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "ready-to-merge",
+        });
+        expect((await stored(MERGE)).taken.removed).toBe(AT);
+        const after = await fakes.linear.readTask("DOT-121");
+        expect(after.ok && after.value.labels).toEqual(["ready-to-merge"]);
+    });
+
+    it("Deferred without a recorded answer: is not completed and is retained when its session ends", async () => {
+        const open = await deferred(null);
+        const waiting = await run(open);
+        expect(waiting.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            action: "observed",
+        });
+        expect((await stored(MERGE)).state).toBe("started");
+        const stopped = await run(open, "stopped");
+        expect(stopped.data.attempts[0]).toMatchObject({ state: "retained", action: "retained" });
+        expect((await stored(MERGE)).retained?.reason).toBe(
+            "session stopped; deferred merge has no record of the answer later",
+        );
+    });
+
+    it("Deferred with a record of another answer: is not completed", async () => {
+        const result = await run(await deferred(["merge@4f2a9c1"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Deferred after the task left ready-to-merge: is not completed", async () => {
+        const result = await run(await deferred(["later"], ["taken", "wrap-up"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Deferred in a stage that asks no merge: counts the marker as absent and reports it", async () => {
+        const verify = record({ id: "linear:DOT-109:verify:1", stage: "verify" });
+        await given(verify);
+        await marker(verify.id, verify.id, "deferred");
+        const result = await run(trackers([], { linear: [task("linear", "DOT-109", ["verify"])] }));
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "started",
+            marker: {
+                ok: false,
+                reason: 'result marker outcome is "deferred", expected "completed"',
+            },
+            action: "observed",
+        });
+    });
+});
+
+// What a fake `git` is asked, and how it answers: the status of the worktree, then the removal.
+function fakeGit(
+    calls: string[],
+    answers: { status?: string; statusError?: string; removalError?: string },
+): Exec {
+    return (args) => {
+        calls.push(args.join(" "));
+        if (args.includes("status")) {
+            return Promise.resolve(
+                answers.statusError === undefined
+                    ? { ok: true, stdout: answers.status ?? "" }
+                    : { ok: false, error: answers.statusError },
+            );
+        }
+        return Promise.resolve(
+            answers.removalError === undefined
+                ? { ok: true, stdout: "" }
+                : { ok: false, error: answers.removalError },
+        );
+    };
+}
+
+describe("reconcile: the workspace after a merge", () => {
+    const STATUS = `-c status.showUntrackedFiles=all -C ${PATH} status --porcelain`;
+    const REMOVAL = `-c status.showUntrackedFiles=all -C /w/dotfiles worktree remove ${PATH}`;
+
+    async function merged(outcome = "completed") {
+        await given(
+            record({
+                id: MERGE,
+                stage: "ready-to-merge",
+                task: { source: "linear", id: "DOT-121", title: "Ready to merge" },
+            }),
+        );
+        await marker(MERGE, MERGE, outcome);
+        if (outcome === "deferred") {
+            await writeTransitioned(attemptDir(state, MERGE), ["later"], NOW, "human");
+        }
+    }
+
+    const run = (git: Exec, labels = ["taken"], closed = true, apply = true) =>
+        reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen("idle")),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: trackers([], {
+                    linear: [task("linear", "DOT-121", labels, { closed })],
+                }),
+                git,
+                apply,
+            }),
+        );
+
+    it("Finalisation after a merge: removes the clean worktree, never by force, after the session and taken", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}));
+        expect(calls).toEqual([STATUS, REMOVAL]);
+        expect(calls.join(" ")).not.toContain("--force");
+        expect(calls.join(" ")).not.toContain("branch");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain("no logbook entry");
+        expect((await stored(MERGE)).taken.removed).toBe(AT);
+    });
+
+    it("Clean workspace: the report carries no note about the worktree", async () => {
+        await merged();
+        const result = await run(fakeGit([], {}));
+        expect(result.data.attempts[0]?.detail).not.toContain("workspace");
+    });
+
+    it("Workspace with changes: keeps the worktree, the attempt reads completed and the report carries a note", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, { status: "?? notes.txt\n" }));
+        expect(calls).toEqual([STATUS]);
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain(
+            `workspace ${PATH} kept: it has uncommitted or untracked changes`,
+        );
+        expect((await stored(MERGE)).state).toBe("completed");
+    });
+
+    it("A removal that fails is a note and does not stop the reconcile", async () => {
+        await merged();
+        const result = await run(fakeGit([], { removalError: "git failed: worktree locked" }));
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain("kept: git failed: worktree locked");
+    });
+
+    it("A status that fails is a note and the worktree is not removed", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, { statusError: "git failed: not a repository" }));
+        expect(calls).toEqual([STATUS]);
+        expect(result.data.attempts[0]?.detail).toContain("kept: git failed: not a repository");
+    });
+
+    it("removes the clean worktree once the pending cleanup clears", async () => {
+        await merged();
+        const fakes = trackers([], {
+            linear: [task("linear", "DOT-121", ["taken"], { closed: true })],
+        });
+        const calls: string[] = [];
+        const git: Exec = (args) => {
+            calls.push(args.join(" "));
+            return Promise.resolve({ ok: true, stdout: "" });
+        };
+        const again = (sessions: SessionManager) =>
+            reconcileStep.run(context({ sessions, trackers: fakes, git }));
+
+        const first = await again(
+            fakeSessions({
+                observe: () => ok(seen("idle")),
+                capture: () => ok("pane"),
+                remove: () => fail("aoe remove: busy"),
+            }),
+        );
+        expect(first.data.attempts[0]).toMatchObject({
+            state: "completed",
+            action: "cleanup-pending",
+        });
+
+        const second = await again(
+            fakeSessions({ observe: () => ok(seen("idle")), remove: () => ok(undefined) }),
+        );
+        expect(second.data.attempts[0]).toMatchObject({ action: "cleanup-cleared" });
+        expect((await stored(MERGE)).cleanup).toBeNull();
+
+        // A later run does nothing more for it.
+        const third = await again(fakeSessions({ observe: () => ok(seen("idle")) }));
+        expect(third.data.attempts[0]).toMatchObject({ action: "none", state: "completed" });
+
+        expect(calls).toContain(REMOVAL);
+    });
+
+    it("Deferred merge: keeps the worktree and runs no git command", async () => {
+        await merged("deferred");
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}), ["taken", "ready-to-merge"], false);
+        expect(calls).toEqual([]);
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+    });
+
+    it("Without --apply: writes nothing and runs no git command", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}), ["taken"], true, false);
+        expect(calls).toEqual([]);
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "finalised" });
+    });
+
+    it("A finalised attempt of another stage keeps its worktree", async () => {
+        await given(record());
+        await marker();
+        const calls: string[] = [];
+        const result = await reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen("idle")),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: linear([]),
+                git: fakeGit(calls, {}),
+            }),
+        );
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(calls).toEqual([]);
     });
 });
 
@@ -601,6 +989,17 @@ describe("reconcile: finalisation", () => {
         expect(readFileSync(captured(), "utf8")).toBe("the last lines");
         const labels = await fakes.linear.readTask("DOT-109");
         expect(labels.ok && labels.value.labels).toEqual(["grill-me"]);
+    });
+
+    it("finalisation removes taken and keeps by-autonomous", async () => {
+        await given(record());
+        await marker();
+        const sessions = fakeSessions({ observe: () => ok(seen("gone")) });
+        const fakes = linear([], ["taken", "grill-me", "by-autonomous"]);
+        await reconcileStep.run(context({ sessions, trackers: fakes }));
+        expect((await stored()).state).toBe("completed");
+        const read = await fakes.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toEqual(["grill-me", "by-autonomous"]);
     });
 
     it("finalises a gone session without capturing or removing it", async () => {
@@ -931,7 +1330,7 @@ describe("reconcile: retained attempts", () => {
 describe("reconcile: recovery of a pending attempt", () => {
     it("adopts the one session at the workspace path, creating nothing", async () => {
         await given(pending());
-        const sessions = fakeSessions({ findByPath: () => ok([listed(SESSION)]) });
+        const sessions = fakeSessions({ find: () => ok([listed(SESSION)]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
             before: "pending",
@@ -939,7 +1338,7 @@ describe("reconcile: recovery of a pending attempt", () => {
             action: "adopted",
             detail: SESSION,
         });
-        expect(sessions.calls).toEqual([`findByPath ${PATH}`]);
+        expect(sessions.calls).toEqual([FIND]);
         const after = await stored();
         expect(after.state).toBe("created");
         expect(after.session?.id).toBe(SESSION);
@@ -949,11 +1348,11 @@ describe("reconcile: recovery of a pending attempt", () => {
     it("removes taken and aborts when no session has the path", async () => {
         await given(pending());
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, findByPath: () => ok([]) });
+        const sessions = fakeSessions({ calls, find: () => ok([]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.data.attempts[0]).toMatchObject({ state: "aborted", action: "aborted" });
         expect(calls).toEqual([
-            `findByPath ${PATH}`,
+            FIND,
             "linear:readTask:DOT-109",
             "linear:removeLabel:DOT-109:taken",
             "linear:readTask:DOT-109",
@@ -963,27 +1362,23 @@ describe("reconcile: recovery of a pending attempt", () => {
         expect(after.taken.removed).toBe(AT);
     });
 
-    it("adopts the session with the recorded title among those at the path", async () => {
+    // The manager narrows its candidates (in AoE by the recorded title, covered in aoe.test.ts).
+    it("adopts the one candidate its manager finds, filtering it no further", async () => {
         await given(pending());
-        const sessions = fakeSessions({
-            findByPath: () => ok([listed("manual0000000000", "my own session"), listed(SESSION)]),
-        });
+        const sessions = fakeSessions({ find: () => ok([listed(SESSION, "renamed by hand")]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({ action: "adopted", detail: SESSION });
         expect((await stored()).session?.id).toBe(SESSION);
     });
 
-    it("never adopts a session at the path with another title, and aborts", async () => {
+    it("never adopts a session its manager does not find, and aborts", async () => {
         await given(pending());
         const calls: string[] = [];
-        const sessions = fakeSessions({
-            calls,
-            findByPath: () => ok([listed("manual0000000000", "my own session")]),
-        });
+        const sessions = fakeSessions({ calls, find: () => ok([]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.data.attempts[0]).toMatchObject({ state: "aborted", action: "aborted" });
         expect(calls).toEqual([
-            `findByPath ${PATH}`,
+            FIND,
             "linear:readTask:DOT-109",
             "linear:removeLabel:DOT-109:taken",
             "linear:readTask:DOT-109",
@@ -993,10 +1388,10 @@ describe("reconcile: recovery of a pending attempt", () => {
         expect(after.session?.id).toBeNull();
     });
 
-    it("removes a taken the record never showed added, without findByPath", async () => {
+    it("removes a taken the record never showed added, without find", async () => {
         await given(pending({ taken: { added: null, removed: null } }));
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, findByPath: () => ok([listed(SESSION)]) });
+        const sessions = fakeSessions({ calls, find: () => ok([listed(SESSION)]) });
         const fakes = linear(calls);
         const result = await reconcileStep.run(context({ sessions, trackers: fakes }));
         expect(result.outcome).toBe("advance");
@@ -1060,7 +1455,7 @@ describe("reconcile: recovery of a pending attempt", () => {
     it("stays pending and is not evaluable when taken cannot be removed", async () => {
         await given(pending());
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, findByPath: () => ok([]) });
+        const sessions = fakeSessions({ calls, find: () => ok([]) });
         const result = await reconcileStep.run(
             context({ sessions, trackers: failingRemoval(calls) }),
         );
@@ -1071,20 +1466,17 @@ describe("reconcile: recovery of a pending attempt", () => {
         expect((await stored()).state).toBe("pending");
     });
 
-    it("retains a recovery with two sessions of the recorded title, touching neither", async () => {
+    it("retains a recovery with two candidates, touching neither", async () => {
         await given(pending());
-        const sessions = fakeSessions({
-            findByPath: () =>
-                ok([listed("aaaa"), listed("manual0000000000", "mine"), listed("bbbb")]),
-        });
+        const sessions = fakeSessions({ find: () => ok([listed("aaaa"), listed("bbbb")]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
-        const reason = `2 sessions share ${PATH}: aaaa, bbbb`;
+        const reason = "2 sessions match the attempt: aaaa, bbbb";
         expect(result.data.attempts[0]).toMatchObject({
             state: "retained",
             action: "ambiguous",
             detail: reason,
         });
-        expect(sessions.calls).toEqual([`findByPath ${PATH}`]);
+        expect(sessions.calls).toEqual([FIND]);
         expect((await stored()).retained).toEqual({ at: AT, reason });
     });
 
@@ -1100,17 +1492,182 @@ describe("reconcile: recovery of a pending attempt", () => {
         expect(sessions.calls).toEqual([`start ${SESSION}`]);
         expect((await stored()).history.at(-1)).toEqual({ state: "started", at: AT });
     });
+
+    it("Launch cut short after the session was created: adopts and starts it without by-autonomous", async () => {
+        await given(pending());
+        const calls: string[] = [];
+        const sessions = fakeSessions({
+            calls,
+            find: () => ok([listed(SESSION)]),
+            start: () => ok(undefined),
+        });
+        const fakes = linear(calls);
+
+        const adopted = await reconcileStep.run(context({ sessions, trackers: fakes }));
+        const started = await reconcileStep.run(context({ sessions, trackers: fakes }));
+
+        expect(adopted.data.attempts[0]).toMatchObject({ action: "adopted", state: "created" });
+        expect(started.data.attempts[0]).toMatchObject({ action: "started", state: "started" });
+        expect(calls.filter((call) => call.includes(":addLabel:"))).toEqual([]);
+        const read = await fakes.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toEqual(["taken", "grill-me"]);
+    });
 });
 
 describe("reconcile: manual sessions are untouched", () => {
     it("runs no session command for a completed attempt sharing its path with a manual session", async () => {
         await given(record({ state: "completed", taken: { added: AT, removed: AT } }));
         const sessions = fakeSessions({
-            findByPath: () => ok([listed("manual0000000000", "my own session")]),
+            find: () => ok([listed("manual0000000000", "my own session")]),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]?.action).toBe("none");
         expect(sessions.calls).toEqual([]);
+    });
+});
+
+describe("reconcile: each attempt uses the session manager in its record", () => {
+    const REX_ID: AttemptId = "linear:DOT-110:test:1";
+    const BLOCK = "01900000-0000-7000-8000-000000000110";
+    const REX_PATH = "/w/dotfiles-worktrees/feature-DOT-110-rex-tab";
+    const REX_TITLE = "auto 🧪 Rex tab (DOT-110)";
+    const working: Observed = {
+        state: "open",
+        status: "working",
+        busy: true,
+        needsHuman: false,
+        agentSessionId: null,
+    };
+
+    // A started attempt of linear:DOT-110 recorded in Rex, its session a terminal block.
+    const inRex = (overrides: Partial<AttemptRecord> = {}) =>
+        record({
+            id: REX_ID,
+            task: { source: "linear", id: "DOT-110", title: "Rex tab" },
+            workspace: { ...record().workspace, branch: "feature/DOT-110-rex-tab", path: REX_PATH },
+            session: { ...record().session!, manager: "rex", id: BLOCK, title: REX_TITLE },
+            ...overrides,
+        });
+
+    const both = (calls: string[]) =>
+        trackers(calls, {
+            linear: [
+                task("linear", "DOT-109", ["taken", "grill-me"]),
+                task("linear", "DOT-110", ["taken", "grill-me"]),
+            ],
+        });
+
+    // One open attempt in each manager, each manager its own fake.
+    async function bothOpen() {
+        await given(record(), inRex());
+        const aoe = fakeSessions({ observe: () => ok(seen("running")) });
+        const rex = fakeSessions({ observe: () => ok(working) });
+        const result = await reconcileStep.run(
+            context({ sessions: { rex, aoe }, trackers: both([]) }),
+        );
+        return { aoe, rex, result };
+    }
+
+    it("Attempts of both managers: each is observed through its own manager", async () => {
+        const { aoe, rex, result } = await bothOpen();
+        expect(aoe.calls).toEqual([`observe ${SESSION}`]);
+        expect(rex.calls).toEqual([`observe ${BLOCK}`]);
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts).toMatchObject([
+            { id: ID, manager: "aoe", action: "observed", session: { status: "running" } },
+            { id: REX_ID, manager: "rex", action: "observed", session: { status: "working" } },
+        ]);
+    });
+
+    it("Reconcile names each manager: beside each attempt, and in --json", async () => {
+        const { result } = await bothOpen();
+        const text = reconcileStep.render(result);
+        expect(text).toContain(
+            `  ${ID}  started → started  manager aoe  session running/open, busy  marker no result marker  observed`,
+        );
+        expect(text).toContain(
+            `  ${REX_ID}  started → started  manager rex  session working/open, busy  marker no result marker  observed`,
+        );
+        const json = JSON.parse(JSON.stringify(result)) as typeof result;
+        expect(json.data.attempts.map(({ manager }) => manager)).toEqual(["aoe", "rex"]);
+    });
+
+    it("Attempt opened in Agent of Empires before the default changed: no Rex command runs", async () => {
+        await given(record());
+        const aoe = fakeSessions({ observe: () => ok(seen("running")) });
+        const rex = fakeSessions({});
+        const selectsRex = {
+            ...config(),
+            sessions: { ...config().sessions, manager: "rex" as const },
+        };
+        const result = await reconcileStep.run(
+            context({ sessions: { rex, aoe }, trackers: linear([]), config: selectsRex }),
+        );
+        expect(aoe.calls).toEqual([`observe ${SESSION}`]);
+        expect(rex.calls).toEqual([]);
+        expect(result.data.attempts[0]).toMatchObject({ manager: "aoe", action: "observed" });
+    });
+
+    it("One manager down: only its attempts fail, and the others are reconciled", async () => {
+        await given(record(), inRex());
+        await marker(REX_ID);
+        const before = rawRecord();
+        const aoe = fakeSessions({
+            observe: () =>
+                fail("aoe session show ef3fde3ca69c4b8b --json: aoe CLI not found on PATH"),
+        });
+        const rex = fakeSessions({
+            observe: () => ok({ ...working, status: "idle", busy: false }),
+            capture: () => ok("pane"),
+            remove: () => ok(undefined),
+        });
+        const result = await reconcileStep.run(
+            context({ sessions: { rex, aoe }, trackers: both([]) }),
+        );
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.data.errors).toEqual([
+            `${ID}: aoe session show ef3fde3ca69c4b8b --json: aoe CLI not found on PATH`,
+        ]);
+        expect(result.data.attempts).toMatchObject([
+            { id: ID, manager: "aoe", state: "started", action: "none" },
+            { id: REX_ID, manager: "rex", state: "completed", action: "finalised" },
+        ]);
+        expect(rawRecord()).toBe(before);
+        expect((await stored(REX_ID)).state).toBe("completed");
+        expect(aoe.calls).toEqual([`observe ${SESSION}`]);
+        expect(rex.calls).toEqual([`observe ${BLOCK}`, `capture ${BLOCK} 200`, `remove ${BLOCK}`]);
+    });
+
+    it("recovers a pending attempt of each manager through that manager's find", async () => {
+        const pendingInRex = inRex({
+            state: "pending",
+            history: [{ state: "pending", at: "2026-10-17T12:00:00.000Z" }],
+            session: { ...inRex().session!, id: null },
+        });
+        await given(pending(), pendingInRex);
+        const aoe = fakeSessions({ find: () => ok([listed(SESSION)]) });
+        const rex = fakeSessions({ find: () => ok([listed(BLOCK, REX_TITLE)]) });
+        const result = await reconcileStep.run(
+            context({ sessions: { rex, aoe }, trackers: both([]) }),
+        );
+        expect(aoe.calls).toEqual([FIND]);
+        expect(rex.calls).toEqual([
+            `find ${JSON.stringify({ path: REX_PATH, title: REX_TITLE, attempt: REX_ID })}`,
+        ]);
+        expect(result.data.attempts).toMatchObject([
+            { id: ID, manager: "aoe", state: "created", action: "adopted", detail: SESSION },
+            { id: REX_ID, manager: "rex", state: "created", action: "adopted", detail: BLOCK },
+        ]);
+        expect((await stored()).session).toMatchObject({ manager: "aoe", id: SESSION });
+        expect((await stored(REX_ID)).session).toMatchObject({ manager: "rex", id: BLOCK });
+    });
+
+    it("starts a created attempt through the manager in its record", async () => {
+        await given(inRex({ state: "created", history: record().history.slice(0, 2) }));
+        const rex = fakeSessions({ start: () => ok(undefined) });
+        const result = await reconcileStep.run(context({ sessions: { rex }, trackers: both([]) }));
+        expect(result.data.attempts[0]).toMatchObject({ manager: "rex", action: "started" });
+        expect(rex.calls).toEqual([`start ${BLOCK}`]);
     });
 });
 
@@ -1123,7 +1680,7 @@ describe("reconcile: the report", () => {
         expect(text).toBe(
             [
                 "[reconcile] advance (code)",
-                `  ${ID}  started → started  session waiting/open, needs a person  marker no result marker  observed`,
+                `  ${ID}  started → started  manager aoe  session waiting/open, needs a person  marker no result marker  observed`,
                 "  needs a person:",
                 `    ${ID}`,
                 "  reasons:",
@@ -1148,10 +1705,164 @@ describe("reconcile: the report", () => {
         );
         const text = reconcileStep.render(result);
         expect(text).toContain(
-            `  ${ID}  retained → retained  session not observed  marker not checked  none`,
+            `  ${ID}  retained → retained  manager aoe  session not observed  marker not checked  none`,
         );
         expect(text).toContain(`  retained:\n    ${ID}`);
         expect(text).toContain(`  cleanups:\n    ${second.id}`);
         expect(text).toContain(`cleanup-pending: busy`);
+    });
+});
+
+// Spec qa-stage, "A QA skip still closes the stage", "A partial QA skip" and "The missing-tool rule".
+describe("reconcile: a QA attempt announces what it left out", () => {
+    const QA: AttemptId = "linear:DOT-121:qa:1";
+    const QA_TASK = { source: "linear" as const, id: "DOT-121", title: "QA" };
+
+    // A QA attempt whose qa.json is the record (as given when a string; none when null).
+    async function qaAttempt(qa: QaRecord | string | null, overrides: Partial<AttemptRecord> = {}) {
+        await given(record({ id: QA, stage: "qa", task: QA_TASK, ...overrides }));
+        if (qa !== null) {
+            const text = typeof qa === "string" ? qa : JSON.stringify(qa);
+            writeFileSync(join(attemptDir(state, QA), QA_FILE), text);
+        }
+    }
+
+    // Finalises the attempt, its task now in external-review.
+    async function finalised() {
+        await marker(QA);
+        const sessions = fakeSessions({
+            observe: () => ok(seen("idle")),
+            capture: () => ok("pane"),
+            remove: () => ok(undefined),
+        });
+        const fakes = trackers([], {
+            linear: [task("linear", "DOT-121", ["taken", "external-review", "AFK"])],
+        });
+        return reconcileStep.run(context({ sessions, trackers: fakes }));
+    }
+
+    const missingDevice = qaRecord({
+        scenarios: [],
+        skip: { reason: "not-runnable-here", justification: [], missing: "an iOS device" },
+    });
+
+    it("Skip for something missing: the run's report announces the skip and names the device", async () => {
+        await qaAttempt(missingDevice);
+        const result = await finalised();
+        expect(result.data.attempts[0]).toMatchObject({
+            action: "finalised",
+            qa: "QA skip: an iOS device",
+        });
+        expect(reconcileStep.render(result)).toContain(
+            `(no logbook.json)\n    QA skip: an iOS device\n`,
+        );
+        const json = JSON.parse(JSON.stringify(result)) as typeof result;
+        expect(json.data.attempts[0]?.qa).toBe("QA skip: an iOS device");
+    });
+
+    it("One scenario needs a missing device: the run's report announces it", async () => {
+        const passed = ["a", "b", "c", "d", "e"].map((id) => scenario({ id }));
+        const left = scenario({
+            id: "f",
+            verdict: "skipped",
+            ranOn: [],
+            evidence: [],
+            missing: "a mobile device",
+        });
+        await qaAttempt(qaRecord({ scenarios: [...passed, left] }));
+        const result = await finalised();
+        expect(result.data.attempts[0]?.qa).toBe("QA skipped 1 of 6 scenarios: a mobile device");
+    });
+
+    it("Skip that reaches nobody: the run's report announces nothing missing", async () => {
+        const justification = [{ file: ".github/workflows/ci.yml", why: "CI configuration" }];
+        await qaAttempt(
+            qaRecord({ scenarios: [], skip: { reason: "no-end-user", justification } }),
+        );
+        const result = await finalised();
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
+        expect(reconcileStep.render(result)).not.toContain("QA");
+    });
+
+    it("Declared tool missing, AFK: every run lists the retained attempt with the tool", async () => {
+        const stopped = (id: string) =>
+            scenario({
+                id,
+                verdict: "not run",
+                ranOn: [],
+                evidence: [],
+                reason: "the terminal recorder is missing",
+            });
+        await qaAttempt(qaRecord({ scenarios: [scenario(), stopped("b"), stopped("c")] }), {
+            state: "retained",
+            retained: { at: AT, reason: "session stopped; no result marker" },
+        });
+        const result = await reconcileStep.run(
+            context({ sessions: fakeSessions({}), trackers: linear([]) }),
+        );
+        expect(result.data.retained).toEqual([QA]);
+        expect(result.data.attempts[0]).toMatchObject({
+            action: "none",
+            qa: "QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        });
+    });
+
+    it("announces nothing and finalises as before when qa.json is absent or invalid", async () => {
+        await qaAttempt("{ not json");
+        const result = await finalised();
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
+        rmSync(join(attemptDir(state, QA), QA_FILE));
+        await given(record({ id: QA, stage: "qa", task: QA_TASK }));
+        expect((await finalised()).data.attempts[0]).not.toHaveProperty("qa");
+    });
+
+    it("is told by the run that finalises the attempt, not by the runs after", async () => {
+        await qaAttempt(missingDevice, { state: "completed" });
+        const result = await reconcileStep.run(
+            context({ sessions: fakeSessions({}), trackers: linear([]) }),
+        );
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
+    });
+});
+
+describe("reconcile: a proposal attempt returned to the grill", () => {
+    const PROPOSAL: AttemptId = "linear:DOT-121:proposal:1";
+
+    async function returned(labels: string[]) {
+        await given(
+            record({
+                id: PROPOSAL,
+                stage: "proposal",
+                task: { source: "linear", id: "DOT-121", title: "Returned to the grill" },
+            }),
+        );
+        await marker(PROPOSAL, PROPOSAL);
+        const fakes = trackers([], { linear: [task("linear", "DOT-121", labels)] });
+        const sessions = fakeSessions({
+            observe: () => ok(seen("idle")),
+            capture: () => ok("pane"),
+            remove: () => ok(undefined),
+        });
+        return reconcileStep.run(context({ sessions, trackers: fakes }));
+    }
+
+    it("Returned to the grill: finalises the attempt with the task in grill-me", async () => {
+        const result = await returned(["taken", "personal", "HITL", "grill-me"]);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "grill-me",
+        });
+        expect((await stored(PROPOSAL)).state).toBe("completed");
+    });
+
+    it("a return cut short, with grill-me beside proposal, is not completed", async () => {
+        const result = await returned(["taken", "personal", "HITL", "grill-me", "proposal"]);
+        expect(result.data.attempts[0]).not.toMatchObject({ action: "finalised" });
+        expect((await stored(PROPOSAL)).state).toBe("started");
     });
 });

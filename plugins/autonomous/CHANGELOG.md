@@ -1,5 +1,181 @@
 # Changelog
 
+## [3.13.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.12.0...autonomous--v3.13.0) (2026-12-24)
+
+
+### Features
+
+* **autonomous:** let a session recommend the next one's model and effort (DOT-274) ([#223](https://github.com/pabloimrik17/daily-agentic-task-force/issues/223)) ([1dd96d9](https://github.com/pabloimrik17/daily-agentic-task-force/commit/1dd96d934d76f1dbfedcd720cedb83b5dc358911))
+* **autonomous:** read task details in bulk and wait up to 5 minutes for a held run lock (DOT-247) ([#199](https://github.com/pabloimrik17/daily-agentic-task-force/issues/199)) ([03a9625](https://github.com/pabloimrik17/daily-agentic-task-force/commit/03a9625f8032e84a581a1e37858d54a539a345c0))
+
+## [3.12.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.11.0...autonomous--v3.12.0) (2026-12-23)
+
+
+### Features
+
+* **autonomous:** mark the tasks the runner launches with by-autonomous (DOT-185) ([#225](https://github.com/pabloimrik17/daily-agentic-task-force/issues/225)) ([8f1238c](https://github.com/pabloimrik17/daily-agentic-task-force/commit/8f1238c1f915c73838ac1a1fabbecfd2657efb9e))
+
+## [3.11.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.10.0...autonomous--v3.11.0) (2026-12-23)
+
+
+### Features
+
+* **autonomous:** launch before the label triage (DOT-228) ([#222](https://github.com/pabloimrik17/daily-agentic-task-force/issues/222)) ([178bb16](https://github.com/pabloimrik17/daily-agentic-task-force/commit/178bb1644c42bf419484e936e43f2835c7b394f6))
+
+## [3.10.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.9.0...autonomous--v3.10.0) (2026-12-23)
+
+
+### Features
+
+* **autonomous:** let the implementation orchestrator start Codex teammates (DOT-140) ([#219](https://github.com/pabloimrik17/daily-agentic-task-force/issues/219)) ([6336891](https://github.com/pabloimrik17/daily-agentic-task-force/commit/633689168925ef5f0349896e9b05d3a1d7dd036d))
+* **autonomous:** read the P0/P1/P2 severity Pullfrog marks on its findings (DOT-244) ([#221](https://github.com/pabloimrik17/daily-agentic-task-force/issues/221)) ([d4772db](https://github.com/pabloimrik17/daily-agentic-task-force/commit/d4772dbbb2133380dac1d49cf348c1e75025301d))
+* **autonomous:** retry the session name once when the LLM breaks the word rule (DOT-134) ([#217](https://github.com/pabloimrik17/daily-agentic-task-force/issues/217)) ([e0632f1](https://github.com/pabloimrik17/daily-agentic-task-force/commit/e0632f108bc581af0526e06ebe485da5b8d81542))
+
+
+### Documentation
+
+* **autonomous:** propose a verbatim relay with one sentence of the command's own (DOT-114) ([#209](https://github.com/pabloimrik17/daily-agentic-task-force/issues/209)) ([b169556](https://github.com/pabloimrik17/daily-agentic-task-force/commit/b169556d4b7616e14dc139bb6081fb0ecefe6c85))
+* **autonomous:** select by accepted scopes before the most advanced stage (DOT-129) ([#218](https://github.com/pabloimrik17/daily-agentic-task-force/issues/218)) ([accba6d](https://github.com/pabloimrik17/daily-agentic-task-force/commit/accba6d732d5a9934bbeaaaa5bb967c7ef57ebff))
+
+## [3.9.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.8.0...autonomous--v3.9.0) (2026-12-21)
+
+
+### Features
+
+* **autonomous:** advise the model and effort of each stage session at launch (DOT-119) ([#210](https://github.com/pabloimrik17/daily-agentic-task-force/issues/210)) ([5cbc5be](https://github.com/pabloimrik17/daily-agentic-task-force/commit/5cbc5becbcff52937476e92eed1281a323ec4a99))
+* **autonomous:** keep an inventory of the hosts the loop may dispatch to (DOT-270) ([#208](https://github.com/pabloimrik17/daily-agentic-task-force/issues/208)) ([1f6617d](https://github.com/pabloimrik17/daily-agentic-task-force/commit/1f6617dc5f901dc640cdf6e0631610011ef50ada))
+
+## [3.8.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.7.0...autonomous--v3.8.0) (2026-12-20)
+
+
+### Features
+
+* **autonomous:** raise the default limit of work slots to 3 (DOT-266) ([#206](https://github.com/pabloimrik17/daily-agentic-task-force/issues/206)) ([b30a4a4](https://github.com/pabloimrik17/daily-agentic-task-force/commit/b30a4a49627a9aa10052ecc298e10a7751bd9c0a))
+
+
+### Bug Fixes
+
+* **autonomous:** sync Beads around the triage phase (DOT-263) ([#203](https://github.com/pabloimrik17/daily-agentic-task-force/issues/203)) ([abcba47](https://github.com/pabloimrik17/daily-agentic-task-force/commit/abcba473bba5413780f406d7466b3b3a085fe654))
+
+## [3.7.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.6.0...autonomous--v3.7.0) (2026-12-14)
+
+
+### Features
+
+* **autonomous:** keep the tracker state in step with the stage label (DOT-172) ([#191](https://github.com/pabloimrik17/daily-agentic-task-force/issues/191)) ([f15e739](https://github.com/pabloimrik17/daily-agentic-task-force/commit/f15e73979e19ff27de2bad4370a09747b3fbcd86))
+* **autonomous:** mark bug tasks by each tracker's own kind (DOT-226) ([#189](https://github.com/pabloimrik17/daily-agentic-task-force/issues/189)) ([a741ced](https://github.com/pabloimrik17/daily-agentic-task-force/commit/a741ced0631d31f02c17fac259b6a5a0465f00e2))
+
+## [3.6.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.5.0...autonomous--v3.6.0) (2026-12-13)
+
+
+### Features
+
+* **autonomous:** report the loop's activity before it launches its first session (DOT-227) ([#188](https://github.com/pabloimrik17/daily-agentic-task-force/issues/188)) ([70098c2](https://github.com/pabloimrik17/daily-agentic-task-force/commit/70098c2df2898fabb9fed126e0a3a7f4ba23474d))
+
+## [3.5.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.4.1...autonomous--v3.5.0) (2026-12-13)
+
+
+### Features
+
+* **autonomous:** stop waiting for review bots whose check run never appears (DOT-233) ([#192](https://github.com/pabloimrik17/daily-agentic-task-force/issues/192)) ([ae76902](https://github.com/pabloimrik17/daily-agentic-task-force/commit/ae76902a7bd065d25a520041a7ef2b0a0dbc80b9))
+
+
+### Bug Fixes
+
+* **autonomous:** accept wt switch's already_at action when preparing the workspace (DOT-200) ([#190](https://github.com/pabloimrik17/daily-agentic-task-force/issues/190)) ([a4b7727](https://github.com/pabloimrik17/daily-agentic-task-force/commit/a4b772793cfd2d076688c26560ae511466795268))
+
+## [3.4.1](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.4.0...autonomous--v3.4.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **autonomous:** read only the record at the top of each attempt's directory (agentic-task-2olz) ([#180](https://github.com/pabloimrik17/daily-agentic-task-force/issues/180)) ([98b55ea](https://github.com/pabloimrik17/daily-agentic-task-force/commit/98b55ea66db7847681cce3aefe87ddfdae51870a))
+
+## [3.4.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.3.0...autonomous--v3.4.0) (2026-12-09)
+
+
+### Features
+
+* **autonomous:** read GitHub blockers in the selection reader (DOT-121) ([#90](https://github.com/pabloimrik17/daily-agentic-task-force/issues/90)) ([282ee76](https://github.com/pabloimrik17/daily-agentic-task-force/commit/282ee76e270e537efcb20bd4a4f5dfdc931512ce))
+
+## [3.3.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.2.0...autonomous--v3.3.0) (2026-12-09)
+
+
+### Features
+
+* **autonomous:** add the obsolescence check (DOT-199) ([#145](https://github.com/pabloimrik17/daily-agentic-task-force/issues/145)) ([11f9071](https://github.com/pabloimrik17/daily-agentic-task-force/commit/11f9071b42d8f86d52214a5ab1eb6f7297749e22))
+
+## [3.2.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.1.1...autonomous--v3.2.0) (2026-12-09)
+
+
+### Features
+
+* **autonomous:** named launches occupy no slot of the loop (agentic-task-hj9z) ([#169](https://github.com/pabloimrik17/daily-agentic-task-force/issues/169)) ([7af06f1](https://github.com/pabloimrik17/daily-agentic-task-force/commit/7af06f1dbe7cfd2795ccf976fd3691aa7d956d47))
+
+## [3.1.1](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.1.0...autonomous--v3.1.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **autonomous:** scope Rex block calls to the block's own session (agentic-task-j2fm) ([#168](https://github.com/pabloimrik17/daily-agentic-task-force/issues/168)) ([8adb5cd](https://github.com/pabloimrik17/daily-agentic-task-force/commit/8adb5cdbb967eac1f561e9f4b9f7709e15f5a8f0))
+
+## [3.1.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.0.0...autonomous--v3.1.0) (2026-12-07)
+
+
+### Features
+
+* **autonomous:** add Rex as session manager (DOT-214) ([#154](https://github.com/pabloimrik17/daily-agentic-task-force/issues/154)) ([8cbe77a](https://github.com/pabloimrik17/daily-agentic-task-force/commit/8cbe77a4561cf5f77980d84d0e665fa14098ee58))
+
+## [3.0.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.12.0...autonomous--v3.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **autonomous:** the plugin reads linear-cli 4.0.0 or later only. A host must upgrade linear before it takes this release; with 2.6.0 every Linear read fails.
+
+### Bug Fixes
+
+* **autonomous:** read linear-cli 4.0 output (agentic-task-u1j6) ([#155](https://github.com/pabloimrik17/daily-agentic-task-force/issues/155)) ([9f09a79](https://github.com/pabloimrik17/daily-agentic-task-force/commit/9f09a790c0a88acdb45c3e0d9d606291857910eb))
+
+## [2.12.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.11.0...autonomous--v2.12.0) (2026-12-05)
+
+
+### Features
+
+* **autonomous:** add the wrap-up stage (DOT-147) ([#147](https://github.com/pabloimrik17/daily-agentic-task-force/issues/147)) ([529a915](https://github.com/pabloimrik17/daily-agentic-task-force/commit/529a915b35b3a729ebb59d1af186af1ffd1e9eed))
+
+## [2.11.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.10.0...autonomous--v2.11.0) (2026-12-05)
+
+
+### Features
+
+* **autonomous:** add the no-loop label (DOT-142) ([#146](https://github.com/pabloimrik17/daily-agentic-task-force/issues/146)) ([ce957b0](https://github.com/pabloimrik17/daily-agentic-task-force/commit/ce957b0da277f92668325de09b60b3e79aaf4c7b))
+
+## [2.10.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.9.0...autonomous--v2.10.0) (2026-12-03)
+
+
+### Features
+
+* **autonomous:** add the QA stage (DOT-187) ([#131](https://github.com/pabloimrik17/daily-agentic-task-force/issues/131)) ([89287d5](https://github.com/pabloimrik17/daily-agentic-task-force/commit/89287d59539bda538bcf932e812cc574a718b931))
+* **autonomous:** add the task loop (DOT-128) ([#143](https://github.com/pabloimrik17/daily-agentic-task-force/issues/143)) ([06d2133](https://github.com/pabloimrik17/daily-agentic-task-force/commit/06d21331a7a00adea3ec10208fc79876d97aca92))
+
+## [2.9.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.8.0...autonomous--v2.9.0) (2026-12-01)
+
+
+### Features
+
+* **autonomous:** add the ready-to-merge stage (DOT-186) ([#133](https://github.com/pabloimrik17/daily-agentic-task-force/issues/133)) ([d61d1fe](https://github.com/pabloimrik17/daily-agentic-task-force/commit/d61d1fe683a14d43bc274e0bac31dfe0983510a9))
+
+
+### Bug Fixes
+
+* **autonomous:** stop aoe add hanging on the repo-trust prompt (agentic-task-clgo) ([#124](https://github.com/pabloimrik17/daily-agentic-task-force/issues/124)) ([0334961](https://github.com/pabloimrik17/daily-agentic-task-force/commit/0334961456c48d7147c5c2bf25af2076c4743184))
+
+
+### Documentation
+
+* **openspec:** fit every requirement in 500 characters ([9a2902f](https://github.com/pabloimrik17/daily-agentic-task-force/commit/9a2902f1dd10cad2bc034013b055e15be35abaea))
+
 ## [2.8.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.7.0...autonomous--v2.8.0) (2026-11-29)
 
 

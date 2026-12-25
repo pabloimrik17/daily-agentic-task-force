@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+    appendLog,
     appendNotices,
     appendStuck,
     readLoopArgs,
@@ -15,6 +16,7 @@ import {
     type StuckEntry,
     writeLoopArgs,
 } from "./files.ts";
+import { taskLoopDir } from "./task-loops.ts";
 
 describe("loop.stuck", () => {
     let state = "";
@@ -184,5 +186,68 @@ describe("loop.args.json", () => {
         await writeFile(join(state, "loop.args.json"), text);
 
         expect(await readLoopRoot(state)).toBeNull();
+    });
+});
+
+// Spec task-loop, "A task loop's files": the loop's files, kept in the task loop's directory.
+describe("a task loop's files", () => {
+    let state = "";
+    let at = "";
+
+    beforeEach(async () => {
+        state = await mkdtemp(join(tmpdir(), "loop-files-"));
+        at = taskLoopDir(state, { source: "linear", id: "DOT-120" });
+    });
+
+    afterEach(async () => {
+        await rm(state, { recursive: true, force: true });
+    });
+
+    it("records its arguments with --task and its root, apart from the loop's", async () => {
+        await writeLoopArgs(state, ["--apply"], "/copy/2.9.0");
+        await startFiles(at);
+        await writeLoopArgs(
+            at,
+            ["--apply", "--task", "linear:DOT-120", "--interval", "5"],
+            "/copy/2.10.0",
+        );
+        expect(await readLoopArgs(at)).toEqual([
+            "--apply",
+            "--task",
+            "linear:DOT-120",
+            "--interval",
+            "5",
+        ]);
+        expect(await readLoopRoot(at)).toBe("/copy/2.10.0");
+        expect(await readLoopArgs(state)).toEqual(["--apply"]);
+        expect(await readLoopRoot(state)).toBe("/copy/2.9.0");
+    });
+
+    it("starts the directory it is given when it does not exist yet", async () => {
+        await startFiles(at);
+        expect((await readdir(at)).toSorted()).toEqual(["loop.notices", "loop.stuck"]);
+    });
+
+    it("keeps its notices, log and stuck entries apart from the loop's", async () => {
+        await startFiles(state);
+        await startFiles(at);
+        await appendNotices(at, ["11:02 ■ loop stopped: linear:DOT-120 is not an open task"]);
+        await appendLog(at, "task loop");
+        await appendStuck(at, { task: "linear:DOT-120", exclusion: "blocked", detail: "DOT-119" });
+        expect(await readNotices(state)).toEqual([]);
+        expect(await readStuck(state)).toEqual([]);
+        expect(await readNotices(at)).toEqual([
+            "11:02 ■ loop stopped: linear:DOT-120 is not an open task",
+        ]);
+        expect(await readStuck(at)).toHaveLength(1);
+        expect(await readFile(join(at, "loop.log"), "utf8")).toBe("task loop\n");
+        await expect(stat(join(state, "loop.log"))).rejects.toMatchObject({ code: "ENOENT" });
+    });
+
+    it("reads as empty in a directory that does not exist yet", async () => {
+        expect(await readNotices(at)).toEqual([]);
+        expect(await readStuck(at)).toEqual([]);
+        expect(await readLoopArgs(at)).toBeNull();
+        expect(await readLoopRoot(at)).toBeNull();
     });
 });

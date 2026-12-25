@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.3](https://github.com/pabloimrik17/daily-agentic-task-force/compare/stonks--v1.1.2...stonks--v1.1.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* **stonks:** read SWS ETF holdings linked under /etfs/ (pabloimrik17/daily-agentic-task-force[#89](https://github.com/pabloimrik17/daily-agentic-task-force/issues/89)) ([#125](https://github.com/pabloimrik17/daily-agentic-task-force/issues/125)) ([0691716](https://github.com/pabloimrik17/daily-agentic-task-force/commit/06917160e4d6ec4edebab3160fe7ba2addfbfaa6))
+
 ## [1.1.2](https://github.com/pabloimrik17/daily-agentic-task-force/compare/stonks--v1.1.1...stonks--v1.1.2) (2026-11-27)
 
 

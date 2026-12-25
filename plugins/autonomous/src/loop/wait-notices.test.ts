@@ -1,9 +1,10 @@
-import { appendFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
 import { tempState } from "../attempts/test-fixtures.ts";
+import { taskLoopDir } from "./task-loops.ts";
 import { DEAD, NOW } from "./test-fixtures.ts";
 import { NOTICES_POLL_MS, type NoticesIo, waitForNotices } from "./wait-notices.ts";
 
@@ -187,5 +188,71 @@ describe("waitForNotices before a loop is alive", () => {
         const h = harness(state(), () => undefined, { graceMs: 4_000 });
         expect(await waitForNotices(0, h.io)).toBe(2);
         expect(h.waits).toEqual([NOTICES_POLL_MS, NOTICES_POLL_MS]);
+    });
+});
+
+// Spec task-loop, "Waiting for a task loop's notices": the waiter is given the task loop's directory.
+describe("waitForNotices on a task loop's directory", () => {
+    const task = { source: "linear", id: "DOT-120" } as const;
+
+    function taskDir(dir: string): string {
+        const at = taskLoopDir(dir, task);
+        mkdirSync(at, { recursive: true });
+        return at;
+    }
+
+    it("prints the first notice of the task loop and next: 1, whatever the loop records", async () => {
+        const dir = state();
+        loopLock(dir, process.pid);
+        notice(dir, "the loop's notice");
+        const at = taskDir(dir);
+        loopLock(at, process.pid);
+        writeFileSync(join(at, "loop.notices"), "");
+        const h = harness(at, (n) => {
+            if (n === 2) {
+                notice(at, "11:02 ▶ launched implement linear:DOT-120 · next 11:12");
+            }
+        });
+        expect(await waitForNotices(0, h.io)).toBe(0);
+        expect(h.waits).toHaveLength(2);
+        expect(h.out).toEqual(["11:02 ▶ launched implement linear:DOT-120 · next 11:12\nnext: 1"]);
+    });
+
+    it("reads nothing of the loop's notices when the task loop is not alive", async () => {
+        const dir = state();
+        loopLock(dir, process.pid);
+        notice(dir, "the loop's notice");
+        const h = harness(taskDir(dir));
+        expect(await waitForNotices(0, h.io)).toBe(2);
+        expect(h.waits).toEqual(GRACE);
+        expect(h.out).toEqual(["loop stopped: not running"]);
+    });
+
+    it("waits the grace for a directory that does not exist yet, then says not running", async () => {
+        const dir = state();
+        const h = harness(taskLoopDir(dir, task));
+        expect(await waitForNotices(0, h.io)).toBe(2);
+        expect(h.waits).toEqual(GRACE);
+        expect(h.out).toEqual(["loop stopped: not running"]);
+    });
+
+    it("follows a task loop that starts, creating its directory, within the grace", async () => {
+        const dir = state();
+        const at = taskLoopDir(dir, task);
+        const h = harness(at, (n) => {
+            if (n === 2) {
+                mkdirSync(at, { recursive: true });
+                loopLock(at, process.pid);
+                writeFileSync(join(at, "loop.notices"), "");
+            }
+            if (n === 4) {
+                notice(at, "11:00 ■ loop stopped: linear:DOT-120 is not an open task");
+            }
+        });
+        expect(await waitForNotices(0, h.io)).toBe(0);
+        expect(h.waits).toHaveLength(4);
+        expect(h.out).toEqual([
+            "11:00 ■ loop stopped: linear:DOT-120 is not an open task\nnext: 1",
+        ]);
     });
 });

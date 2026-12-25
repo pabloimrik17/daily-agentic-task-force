@@ -1,25 +1,27 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeRecord } from "../attempts/state.ts";
 import { record } from "../attempts/test-fixtures.ts";
-import type { AutonomousConfig } from "../config.ts";
-import type { LabelTriageData } from "../label-triage/step.ts";
+import type { Exec } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, UNREAD_ONCE } from "../loop/files.ts";
 import { exitCodeFor } from "../report.ts";
 import { ALL_PASSED } from "../review-bots/test-fixtures.ts";
-import type { StepResult } from "../runner.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { implementStage } from "../stages/implement/stage.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
 import type { Stage } from "../stages/stage.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
+import blockedByCut from "./readers/fixtures/github-blockedby-cut.json";
+import { githubWorkReader } from "./readers/github.ts";
 import { selectStep } from "./step.ts";
 import {
+    closingTrackers,
     fakeChezmoi,
     fakePullRequests,
     locatedReader,
@@ -31,6 +33,7 @@ import {
     selectWorkspace,
     type SelectWorkspace,
     fakeReader,
+    readyToMergeState,
     REPOSITORY,
 } from "./test-fixtures.ts";
 
@@ -45,7 +48,26 @@ afterEach(async () => {
     vi.restoreAllMocks();
     await workspace.remove();
 });
-import type { SelectData } from "./types.ts";
+import type { SelectData, StageName } from "./types.ts";
+
+// Every declared stage is supported, so a test of a stage this
+// build does not support names it here, for that test alone.
+const unsupported = vi.hoisted(() => new Set<string>());
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
+
+function notSupported(stage: StageName): void {
+    unsupported.add(stage);
+    onTestFinished(() => {
+        unsupported.delete(stage);
+    });
+}
 
 const EMPTY: SelectData = {
     machineScope: null,
@@ -54,16 +76,8 @@ const EMPTY: SelectData = {
     setAside: [],
     excluded: [],
     readyToClose: [],
-    notEvaluated: [],
     comparison: null,
     unreadable: null,
-};
-
-const GITHUB_NOTE = ["github: dependencies"];
-
-const withoutGithub = (): AutonomousConfig => {
-    const settings = config();
-    return { ...settings, sources: { ...settings.sources, github: { enabled: false, repos: [] } } };
 };
 
 // Two in-scope grill-me candidates, one per source; the LLM picks DOT-120.
@@ -85,7 +99,6 @@ const pickDot120 = () =>
             source: "linear",
             id: "DOT-120",
             explanation: "It unblocks two tasks.",
-            exception: null,
         },
     }));
 
@@ -158,7 +171,7 @@ describe("select: the machine scope", () => {
     });
 });
 
-describe("select: reading the tasks again", () => {
+describe("select: reading the tasks itself", () => {
     it("is not evaluable naming Linear and the command when linear issue view fails", async () => {
         const calls: string[] = [];
         const result = await selectStep.run(
@@ -177,7 +190,7 @@ describe("select: reading the tasks again", () => {
             tier: "code",
             outcome: "not-evaluable",
             reasons: ["linear: linear issue view DOT-1: linear failed: boom"],
-            data: { ...EMPTY, machineScope: "personal", notEvaluated: GITHUB_NOTE },
+            data: { ...EMPTY, machineScope: "personal", noLoop: [] },
         });
     });
 
@@ -198,6 +211,25 @@ describe("select: reading the tasks again", () => {
         expect(calls).not.toContain("linear:list");
     });
 
+    it("is not evaluable naming the task when a GitHub blockedBy list is cut short", async () => {
+        const calls: string[] = [];
+        const exec = vi.fn<Exec>().mockResolvedValue({
+            ok: true,
+            stdout: JSON.stringify(blockedByCut),
+        });
+        const result = await selectStep.run(
+            selectContext({
+                calls,
+                readers: [githubWorkReader(exec, { enabled: true, repos: ["demo/one"] })],
+            }),
+        );
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons).toEqual([
+            expect.stringContaining("demo/one#7 blockedBy has totalCount 51 but 50 nodes"),
+        ]);
+        expect(result.data.selected).toBeNull();
+    });
+
     it("details each surviving task through the reader of its own source", async () => {
         const calls: string[] = [];
         await selectStep.run(
@@ -214,51 +246,60 @@ describe("select: reading the tasks again", () => {
         ]);
     });
 
-    it("excludes a task label-triage applied a label to in this run", async () => {
+    it("makes one detail call per source with a task to detail, without the excluded ones", async () => {
         const calls: string[] = [];
-        const triage: StepResult<Pick<LabelTriageData, "records">> = {
-            step: "label-triage",
-            tier: "code",
-            outcome: "advance",
-            reasons: [],
-            data: {
-                records: [
-                    {
-                        source: "linear",
-                        taskId: "DOT-120",
-                        title: "Task DOT-120",
-                        group: "stage",
-                        labels: ["grill-me"],
-                        confidence: 1,
-                        reason: "rule",
-                        tier: "code",
-                        status: "applied",
-                        detail: null,
-                    },
-                ],
-            },
-        };
+        const taken = ["personal", "grill-me", "taken"];
         const result = await selectStep.run(
-            selectContext({ workspace, calls, readers: twoCandidates(calls), results: [triage] }),
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "beads",
+                        [
+                            workTask("beads", "B-1"),
+                            workTask("beads", "B-2", taken),
+                            workTask("beads", "B-3"),
+                        ],
+                        calls,
+                        { details: { "B-1": { children: ["B-9"] } } },
+                    ),
+                    locatedReader("github", [workTask("github", "o/r#1", taken)], calls),
+                    locatedReader(
+                        "linear",
+                        [workTask("linear", "DOT-1"), workTask("linear", "DOT-2")],
+                        calls,
+                        { details: { "DOT-2": { children: ["DOT-9"] } } },
+                    ),
+                ],
+                selection: fakeSelection(() => ({
+                    ok: true,
+                    answer: {
+                        source: "linear",
+                        id: "DOT-1",
+                        explanation: "first",
+                    },
+                })),
+            }),
         );
-        expect(result.outcome).toBe("advance");
-        expect(result.data.selected?.id).toBe("B-7");
-        expect(result.data.excluded).toEqual([
-            {
-                source: "linear",
-                id: "DOT-120",
-                title: "Task DOT-120",
-                reason: "labelled-this-run",
-                detail: null,
-                stuck: false,
-                scope: "personal",
-            },
+
+        expect(calls.filter((call) => call.includes(":detail:"))).toEqual([
+            "beads:detail:B-1,B-3",
+            "linear:detail:DOT-1,DOT-2",
+        ]);
+        expect(result.data.candidates.map(({ id }) => id)).toEqual(["B-3", "DOT-1"]);
+        expect(result.data.excluded.map(({ id, reason }) => [id, reason])).toEqual([
+            ["B-1", "split"],
+            ["B-2", "taken"],
+            ["o/r#1", "taken"],
+            ["DOT-2", "split"],
         ]);
     });
 });
 
 describe("select: outcome", () => {
     it("waits with exit 2 and a count per reason when three are unsupported and one is taken", async () => {
+        notSupported("wrap-up");
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
@@ -268,7 +309,7 @@ describe("select: outcome", () => {
                     locatedReader(
                         "beads",
                         ["B-1", "B-2", "B-3"].map((id) =>
-                            workTask("beads", id, ["personal", "AFK", "qa"]),
+                            workTask("beads", id, ["personal", "AFK", "wrap-up"]),
                         ),
                         calls,
                     ),
@@ -341,7 +382,6 @@ describe("select: outcome", () => {
             autonomy: "HITL",
             scope: "personal",
             explanation: "It unblocks two tasks.",
-            exception: null,
         });
     });
 
@@ -355,7 +395,6 @@ describe("select: outcome", () => {
                     source: "linear" as const,
                     id: "DOT-999",
                     explanation: "Made up.",
-                    exception: null,
                 },
             },
         ],
@@ -438,9 +477,9 @@ describe("select: waiting for review bots", () => {
         );
     }
 
-    const waitingThirty = ["coderabbit", "greptile", "pullfrog"].map((bot) => ({
+    const waitingTen = ["coderabbit", "greptile", "pullfrog"].map((bot) => ({
         bot,
-        state: { kind: "waiting", minutesLeft: 30 },
+        state: { kind: "waiting", minutesLeft: 10 },
     }));
 
     it("Task left in external-review by an earlier version: marks the draft ready with --apply, reports it and waits", async () => {
@@ -462,12 +501,12 @@ describe("select: waiting for review bots", () => {
                 wait: {
                     pullRequest: { number: 12, url: "https://example.test/pull/12" },
                     draft: "marked-ready",
-                    bots: waitingThirty,
+                    bots: waitingTen,
                     running: [],
                     reasons: [
-                        "coderabbit is waiting, 30 minutes left",
-                        "greptile is waiting, 30 minutes left",
-                        "pullfrog is waiting, 30 minutes left",
+                        "coderabbit is waiting, 10 minutes left",
+                        "greptile is waiting, 10 minutes left",
+                        "pullfrog is waiting, 10 minutes left",
                     ],
                 },
             },
@@ -556,7 +595,6 @@ describe("select: JSON data", () => {
                 autonomy: null,
                 scope: "personal",
                 explanation: "It was the only candidate.",
-                exception: null,
             },
             candidates: [
                 {
@@ -574,7 +612,7 @@ describe("select: JSON data", () => {
                     id: "B-1",
                     title: "Task B-1",
                     reason: "classification",
-                    detail: null,
+                    detail: "scope",
                     stuck: false,
                     scope: null,
                 },
@@ -583,7 +621,7 @@ describe("select: JSON data", () => {
                     id: "B-2",
                     title: "Task B-2",
                     reason: "blocked",
-                    detail: null,
+                    detail: "B-9",
                     stuck: false,
                     scope: "work",
                 },
@@ -592,13 +630,13 @@ describe("select: JSON data", () => {
                     id: "DOT-4",
                     title: "Task DOT-4",
                     reason: "split",
-                    detail: null,
+                    detail: "linear:DOT-5",
                     stuck: false,
                     scope: "personal",
                 },
             ],
             readyToClose: [],
-            notEvaluated: GITHUB_NOTE,
+            noLoop: [],
             comparison: null,
             unreadable: null,
         });
@@ -639,8 +677,7 @@ describe("select: JSON data", () => {
             "chezmoi data --format json",
             "work",
             "linear:list",
-            "linear:detail:DOT-8",
-            "linear:detail:DOT-9",
+            "linear:detail:DOT-8,DOT-9",
         ]);
     });
 
@@ -664,19 +701,6 @@ describe("select: JSON data", () => {
         expect(result.outcome).toBe("advance");
         expect(data.selected).toMatchObject({ id: "DOT-1", stage: "grill-me", autonomy: null });
         expect(JSON.stringify(result.data)).toContain('"autonomy":null');
-    });
-
-    it("leaves the GitHub note out when GitHub is disabled", async () => {
-        const calls: string[] = [];
-        const result = await selectStep.run(
-            selectContext({
-                workspace,
-                calls,
-                config: withoutGithub(),
-                readers: [locatedReader("linear", [workTask("linear", "DOT-1")], calls)],
-            }),
-        );
-        expect(result.data.notEvaluated).toEqual([]);
     });
 });
 
@@ -719,8 +743,9 @@ const prerequisitesExcluded = (source: "beads" | "linear", id: string) => ({
 
 describe("select: what launch would refuse", () => {
     it("Attempt records cannot be read: not evaluable with the read error, and no comparison", async () => {
-        mkdirSync(join(workspace.state, "attempts", "broken"), { recursive: true });
-        writeFileSync(join(workspace.state, "attempts", "broken", "record.json"), "{");
+        const brokenDir = join(workspace.state, "attempts", "beads", "broken", "implement", "1");
+        mkdirSync(brokenDir, { recursive: true });
+        writeFileSync(join(brokenDir, "record.json"), "{");
         const calls: string[] = [];
         const selection = pickDot120();
         const result = await selectStep.run(
@@ -811,9 +836,7 @@ describe("select: what launch would refuse", () => {
             "chezmoi data --format json",
             "work",
             "beads:list",
-            "beads:detail:B-1",
-            "beads:detail:B-2",
-            "beads:detail:B-3",
+            "beads:detail:B-1,B-2,B-3",
         ]);
     });
 });
@@ -892,7 +915,7 @@ describe("select: the chosen task's prerequisites", () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
             ok: true,
-            answer: { source: "linear", id: "P-2", explanation: "Sooner.", exception: null },
+            answer: { source: "linear", id: "P-2", explanation: "Sooner." },
         }));
         const result = await selectStep.run(
             selectContext({
@@ -930,7 +953,6 @@ describe("select: the chosen task's prerequisites", () => {
                 source: "linear",
                 id: candidates[0]!.task.id,
                 explanation: "First.",
-                exception: null,
             },
         }));
         const result = await selectStep.run(
@@ -966,7 +988,6 @@ describe("select: the chosen task's prerequisites", () => {
                 source: "linear",
                 id: candidates[0]!.task.id,
                 explanation: "First.",
-                exception: null,
             },
         }));
         const result = await selectStep.run(
@@ -1135,7 +1156,7 @@ describe("select: prerequisites that failed earlier in the loop", () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
             ok: true,
-            answer: { source: "beads", id: "B-7", explanation: "Sooner.", exception: null },
+            answer: { source: "beads", id: "B-7", explanation: "Sooner." },
         }));
         await selectStep.run(
             selectContext({ workspace, calls, readers: twoCandidates(calls), selection }),
@@ -1311,7 +1332,7 @@ describe("select: stuck tasks", () => {
                         tier: "code",
                         outcome: "advance",
                         reasons: [],
-                        data: { grill: kind, work: kind },
+                        data: { grill: kind, work: kind, merge: { ...kind, full: false } },
                     },
                 ],
                 args: { loop: true },
@@ -1348,5 +1369,467 @@ describe("select: stuck tasks", () => {
                 scope: "personal",
             },
         ]);
+    });
+});
+
+describe("select: a ready-to-merge task", () => {
+    const kept: string[] = [];
+    const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
+    const MERGED = {
+        number: 12,
+        url: "https://example.test/pull/12",
+        title: "Build",
+        state: "MERGED",
+    } as const;
+    const merging = () => workTask("linear", "DOT-7", ["personal", "AFK", "ready-to-merge"]);
+    const implementing = () => workTask("linear", "DOT-8", ["personal", "AFK", "implement"]);
+
+    afterEach(() => {
+        for (const directory of kept.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    interface Options {
+        laterAt?: Date;
+        facts?: PullRequestFacts;
+        args?: Parameters<typeof selectContext>[0]["args"];
+        others?: ReturnType<typeof workTask>[];
+        detailErrors?: Record<string, string>;
+    }
+
+    async function runWith(calls: string[], options: Options = {}) {
+        const state = await readyToMergeState(
+            { source: "linear", id: "DOT-7" },
+            options.laterAt === undefined ? {} : { laterAt: options.laterAt },
+        );
+        kept.push(state);
+        return selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader("linear", [merging(), ...(options.others ?? [])], calls, {
+                        detailErrors: options.detailErrors ?? {},
+                    }),
+                ],
+                pullRequests: fakePullRequests(calls, options.facts ?? { any: null }),
+                trackers: closingTrackers(calls, "DOT-7", ["personal", "AFK", "ready-to-merge"]),
+                state,
+                args: options.args ?? {},
+                selection: fakeSelection((request) => ({
+                    ok: true,
+                    answer: {
+                        source: "linear",
+                        id: request.candidates[0]!.task.id,
+                        explanation: "only one",
+                    },
+                })),
+            }),
+        );
+    }
+
+    it("Within the wait: the report excludes it as asked later and gives when the wait ends", async () => {
+        const result = await runWith([], { laterAt: ago(30) });
+
+        expect(result.outcome).toBe("wait");
+        expect(result.reasons).toEqual(["1 asked later"]);
+        expect(result.data.excluded).toMatchObject([
+            {
+                id: "DOT-7",
+                reason: "asked-later",
+                stuck: false,
+                until: new Date(NOW.getTime() + 70 * 60_000).toISOString(),
+            },
+        ]);
+    });
+
+    it("Wait over: the task is selected", async () => {
+        const result = await runWith([], { laterAt: ago(100) });
+
+        expect(result.data.selected).toMatchObject({ id: "DOT-7", stage: "ready-to-merge" });
+    });
+
+    it("Interval changed: the loop's interval of 5 minutes ends a wait begun 50 minutes ago", async () => {
+        const result = await runWith([], { laterAt: ago(50), args: { loop: true, interval: 5 } });
+
+        expect(result.data.selected).toMatchObject({ id: "DOT-7" });
+    });
+
+    it("Interval: outside a loop the interval of the configuration counts", async () => {
+        const result = await runWith([], { laterAt: ago(95) });
+
+        expect(result.data.excluded).toMatchObject([
+            { id: "DOT-7", reason: "asked-later", until: ago(-5).toISOString() },
+        ]);
+    });
+
+    it("Task asked later does not hold the others back: the implement task is selected", async () => {
+        const result = await runWith([], { laterAt: ago(30), others: [implementing()] });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "asked-later" }]);
+        expect(result.data.selected).toMatchObject({ id: "DOT-8", stage: "implement" });
+    });
+
+    it("Merged by hand: with --apply the task is closed and loses ready-to-merge, and no session is chosen", async () => {
+        const calls: string[] = [];
+        const result = await runWith(calls, { facts: { any: MERGED }, args: { apply: true } });
+
+        expect(result.data.excluded).toMatchObject([
+            {
+                id: "DOT-7",
+                reason: "merged",
+                stuck: false,
+                detail: "pull request #12 is merged; the task is closed and no longer carries ready-to-merge",
+            },
+        ]);
+        expect(result.data.selected).toBeNull();
+        expect(calls).toContain("linear:closeTask:DOT-7");
+        expect(calls).toContain("linear:removeLabel:DOT-7:ready-to-merge");
+    });
+
+    it("Failure before the merges by hand: a detail read that fails names the source, and nothing is written", async () => {
+        const calls: string[] = [];
+        const result = await runWith(calls, {
+            facts: { any: MERGED },
+            args: { apply: true },
+            others: [implementing()],
+            detailErrors: { "DOT-8": "linear issue view: DOT-8 not found" },
+        });
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons).toEqual(["linear: linear issue view: DOT-8 not found"]);
+        expect(calls.filter((call) => /^(?:pr |linear:(?:close|add|remove))/.test(call))).toEqual(
+            [],
+        );
+    });
+
+    it("Dry run: the task is reported as merged and nothing is written", async () => {
+        const calls: string[] = [];
+        const result = await runWith(calls, { facts: { any: MERGED } });
+
+        expect(result.reasons).toEqual(["1 merged"]);
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+        expect(calls.filter((call) => call.startsWith("linear:close"))).toEqual([]);
+        expect(calls.filter((call) => call.startsWith("linear:remove"))).toEqual([]);
+    });
+
+    it("Merged during the wait: the task is excluded as merged, not as asked later", async () => {
+        const result = await runWith([], { laterAt: ago(30), facts: { any: MERGED } });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+    });
+
+    it("Pull request merged by hand: no other task changes", async () => {
+        const calls: string[] = [];
+        await runWith(calls, {
+            facts: { any: MERGED },
+            args: { apply: true },
+            others: [implementing()],
+        });
+
+        expect(
+            calls.filter(
+                (call) => call.includes("DOT-8") && /^linear:(?:close|add|remove)/.test(call),
+            ),
+        ).toEqual([]);
+    });
+
+    it("A lookup that fails makes the step not evaluable with the reason", async () => {
+        const result = await runWith([], { facts: { any: "gh: rate limited" } });
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons[0]).toContain("gh: rate limited");
+    });
+});
+
+// Spec work-selection, "Tasks that carry no-loop in the step's data", "A merged no-loop task is
+// finished" and the runner's side of "Who sets the no-loop label".
+describe("select: a no-loop task", () => {
+    const kept: string[] = [];
+    const MERGED = {
+        number: 12,
+        url: "https://example.test/pull/12",
+        title: "Build",
+        state: "MERGED",
+    } as const;
+    const LABELS = ["personal", "HITL", "ready-to-merge", "no-loop"];
+
+    afterEach(() => {
+        for (const directory of kept.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    const choosing = () =>
+        fakeSelection((request) => ({
+            ok: true,
+            answer: {
+                source: "linear",
+                id: request.candidates[0]!.task.id,
+                explanation: "only one",
+            },
+        }));
+
+    async function runMerging(
+        calls: string[],
+        options: {
+            facts?: PullRequestFacts;
+            apply?: boolean;
+            blockedBy?: string[];
+            others?: ReturnType<typeof workTask>[];
+        } = {},
+    ) {
+        const state = await readyToMergeState({ source: "linear", id: "DOT-7" });
+        kept.push(state);
+        const merging = workTask("linear", "DOT-7", LABELS, { blockedBy: options.blockedBy ?? [] });
+        return selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [locatedReader("linear", [merging, ...(options.others ?? [])], calls)],
+                pullRequests: fakePullRequests(calls, options.facts ?? { any: null }),
+                trackers: closingTrackers(calls, "DOT-7", LABELS),
+                state,
+                args: options.apply === true ? { apply: true } : {},
+                selection: choosing(),
+            }),
+        );
+    }
+
+    it("Two tasks that carry no-loop: the data lists both, one excluded as no-loop, the other as taken", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "beads",
+                        [
+                            workTask("beads", "B-1", [
+                                "personal",
+                                "AFK",
+                                "implement",
+                                "taken",
+                                "no-loop",
+                            ]),
+                        ],
+                        calls,
+                    ),
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-1", [
+                                "personal",
+                                "AFK",
+                                "implement",
+                                "no-loop",
+                            ]),
+                            workTask("linear", "DOT-2", ["personal", "AFK", "implement"]),
+                        ],
+                        calls,
+                    ),
+                ],
+                selection: choosing(),
+                args: { json: true },
+            }),
+        );
+        const data = JSON.parse(JSON.stringify(result.data)) as SelectData;
+
+        expect(data.noLoop).toEqual([
+            { source: "beads", id: "B-1", title: "Task B-1" },
+            { source: "linear", id: "DOT-1", title: "Task DOT-1" },
+        ]);
+        expect(data.excluded.map(({ id, reason }) => [id, reason])).toEqual([
+            ["B-1", "taken"],
+            ["DOT-1", "no-loop"],
+        ]);
+        expect(data.selected).toMatchObject({ id: "DOT-2" });
+        expect(calls.filter((call) => call.includes(":detail:"))).toEqual(["linear:detail:DOT-2"]);
+    });
+
+    it("lists the tasks of every scope, a closed task not", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-1", ["work", "AFK", "implement", "no-loop"]),
+                            workTask("linear", "DOT-2", [
+                                "personal",
+                                "HITL",
+                                "proposal",
+                                "no-loop",
+                            ]),
+                            workTask(
+                                "linear",
+                                "DOT-3",
+                                ["personal", "HITL", "proposal", "no-loop"],
+                                {
+                                    closed: true,
+                                },
+                            ),
+                        ],
+                        calls,
+                    ),
+                ],
+                selection: choosing(),
+            }),
+        );
+
+        expect(result.data.noLoop?.map(({ id }) => id)).toEqual(["DOT-1", "DOT-2"]);
+        expect(result.outcome).toBe("wait");
+        expect(result.reasons).toEqual(["2 no-loop"]);
+    });
+
+    it("carries the tasks when a later read fails and the step is not evaluable", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-1", [
+                                "personal",
+                                "AFK",
+                                "implement",
+                                "no-loop",
+                            ]),
+                            workTask("linear", "DOT-2", ["personal", "AFK", "implement"]),
+                        ],
+                        calls,
+                        { detailErrors: { "DOT-2": "linear issue view failed" } },
+                    ),
+                ],
+                selection: choosing(),
+            }),
+        );
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.data.noLoop).toEqual([
+            { source: "linear", id: "DOT-1", title: "Task DOT-1" },
+        ]);
+    });
+
+    it("is empty when no task carries the label", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [workTask("linear", "DOT-1", ["personal", "AFK", "implement"])],
+                        calls,
+                    ),
+                ],
+                selection: choosing(),
+            }),
+        );
+
+        expect(result.data.noLoop).toEqual([]);
+    });
+
+    it("Merged by hand while it carries no-loop: with --apply it is closed and loses ready-to-merge, and no-loop stays", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, { facts: { any: MERGED }, apply: true });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+        expect(result.data.noLoop).toEqual([
+            { source: "linear", id: "DOT-7", title: "Task DOT-7" },
+        ]);
+        expect(result.data.selected).toBeNull();
+        expect(calls).toContain("linear:closeTask:DOT-7");
+        expect(calls).toContain("linear:removeLabel:DOT-7:ready-to-merge");
+        expect(calls.filter((call) => call.includes("no-loop"))).toEqual([]);
+    });
+
+    it("Merged by hand, run without apply: it is excluded as merged and nothing is written", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, { facts: { any: MERGED } });
+
+        expect(result.reasons).toEqual(["1 merged"]);
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+        expect(calls.filter((call) => /^linear:(?:close|add|remove)/.test(call))).toEqual([]);
+    });
+
+    it("Merged by hand while blocked: it is excluded as no-loop and not finished", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, {
+            facts: { any: MERGED },
+            apply: true,
+            blockedBy: ["DOT-1"],
+        });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "no-loop" }]);
+        expect(calls.filter((call) => /^linear:(?:close|add|remove)/.test(call))).toEqual([]);
+        expect(calls.filter((call) => call.startsWith("pr "))).toEqual([]);
+    });
+
+    it("Not merged while it carries no-loop: it is excluded as no-loop and nothing is written", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, { apply: true });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "no-loop" }]);
+        expect(result.data.selected).toBeNull();
+        expect(calls.filter((call) => /^linear:(?:close|add|remove)/.test(call))).toEqual([]);
+    });
+
+    it("Merged by hand while it carries no-loop: its detail comes in the source's one call", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, {
+            facts: { any: MERGED },
+            others: [workTask("linear", "DOT-8", ["personal", "AFK", "implement"])],
+        });
+
+        expect(calls.filter((call) => call.includes(":detail:"))).toEqual([
+            "linear:detail:DOT-7,DOT-8",
+        ]);
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+    });
+
+    it("A lookup that fails for a no-loop task in ready-to-merge makes the step not evaluable", async () => {
+        const result = await runMerging([], { facts: { any: "gh: rate limited" } });
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons[0]).toContain("gh: rate limited");
+    });
+
+    it("No-loop task in external-review: it is excluded as no-loop and its pull request is not read", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-9", [
+                                "personal",
+                                "AFK",
+                                "external-review",
+                                "no-loop",
+                            ]),
+                        ],
+                        calls,
+                    ),
+                ],
+                pullRequests: fakePullRequests(calls, {}),
+                selection: choosing(),
+            }),
+        );
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-9", reason: "no-loop" }]);
+        expect(calls.filter((call) => call.startsWith("pr "))).toEqual([]);
     });
 });

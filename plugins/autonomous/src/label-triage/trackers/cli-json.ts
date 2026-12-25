@@ -29,6 +29,7 @@ export function parseJson(
 export interface AuthoredComment {
     author: string | null; // null when the tracker names none
     body: string;
+    createdAt: string; // as the tracker prints it
 }
 
 interface CommentKeys {
@@ -60,7 +61,7 @@ export function authoredComments(
         }
         return a.createdAt < b.createdAt ? -1 : 1;
     });
-    return comments.map(({ author: name, body }) => ({ author: name, body }));
+    return comments;
 }
 
 export function commentBodies(items: unknown[], path: string, keys: CommentKeys): string[] {

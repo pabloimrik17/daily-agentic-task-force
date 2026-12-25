@@ -13,6 +13,7 @@
                             "author": {
                                 "login": "pullfrog"
                             },
+                            "authorAssociation": "CONTRIBUTOR",
                             "state": "COMMENTED",
                             "commit": {
                                 "oid": "c2338a22165151255d29a376636e2af04196e085"
@@ -25,6 +26,7 @@
                             "author": {
                                 "login": "greptile-apps"
                             },
+                            "authorAssociation": "CONTRIBUTOR",
                             "state": "COMMENTED",
                             "commit": {
                                 "oid": "c2338a22165151255d29a376636e2af04196e085"
@@ -37,6 +39,7 @@
                             "author": {
                                 "login": "coderabbitai"
                             },
+                            "authorAssociation": "NONE",
                             "state": "CHANGES_REQUESTED",
                             "commit": {
                                 "oid": "c2338a22165151255d29a376636e2af04196e085"

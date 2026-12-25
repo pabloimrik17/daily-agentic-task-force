@@ -10,6 +10,7 @@ import type { ExternalReviewConfig } from "./types.ts";
 
 export const CONFIG: ExternalReviewConfig = {
     waitMinutes: 30,
+    runMinutes: 30,
     answerWaitMinutes: 10,
     rounds: 3,
     bots: [
@@ -28,7 +29,11 @@ export function minutesAfter(iso: string, minutes: number): Date {
 
 export function prState(change: Partial<PullRequestState> = {}): PullRequestState {
     return {
+        state: "OPEN",
+        mergeStateStatus: "CLEAN",
         draft: false,
+        mergeQueue: false,
+        base: "main",
         head: { sha: HEAD, committedAt: COMMITTED_AT },
         readyAt: null,
         ...change,
@@ -50,7 +55,6 @@ export function run(name: string, change: Partial<CheckRun> = {}): CheckRun {
     };
 }
 
-// Every configured bot reported and every check passed.
 export const ALL_PASSED: CheckRun[] = [
     run("CodeRabbit"),
     run("Greptile Review"),
@@ -61,9 +65,15 @@ export const ALL_PASSED: CheckRun[] = [
 
 let next = 0;
 
-export function comment(author: string, body: string, createdAt = COMMITTED_AT): ThreadComment {
+export function comment(
+    author: string,
+    body: string,
+    createdAt = COMMITTED_AT,
+    association?: string,
+): ThreadComment {
     next += 1;
-    return { id: `c${next}`, body, url: `https://example.test/pull/7#c${next}`, author, createdAt };
+    const url = `https://example.test/pull/7#c${next}`;
+    return { id: `c${next}`, body, url, author, createdAt, ...(association && { association }) };
 }
 
 export function thread(
@@ -107,7 +117,24 @@ export function externalReply(attempt: number, finding: string, state: string): 
     return `Status: not published (refuted): the guard already covers it\n${marker}`;
 }
 
-// The real first lines of review bot comments on pull requests #96–#110 of this repository.
+// Posted with the person's own account, so its author is trusted.
+export function wrapUpReply(
+    attempt: number,
+    finding: string,
+    state: string,
+    status = "not published (refuted): the guard already covers it",
+): ThreadComment {
+    const marker = renderMarker({
+        kind: "resolution",
+        attempt: `linear:DOT-7:wrap-up:${attempt}`,
+        finding,
+        state,
+    });
+    return comment("octocat", `Status: ${status}\n${marker}`, COMMITTED_AT, "OWNER");
+}
+
+// First lines of review bot comments: CodeRabbit's and Greptile's from pull requests #96–#110 of
+// this repository, Pullfrog's from its badge and text markup.
 export const FIRST_LINES = {
     coderabbitMajor: [
         "<!-- coderabbit-ai-generated:v1 -->",
@@ -123,4 +150,7 @@ export const FIRST_LINES = {
         '<a href=""><img alt="P1" src="https://greptile-static-assets.s3.amazonaws.com/badges/p1.svg?v=9" align="top"></a> **Retries can skip verification**',
     greptileP2:
         '<a href=""><img alt="P2" src="https://greptile-static-assets.s3.amazonaws.com/badges/p2.svg?v=9" align="top"></a> **Deferred tests can block closing**',
+    pullfrogP1:
+        '<a href="https://pullfrog.com/docs/pr-reviews#severity"><img align="absmiddle" alt="P1" src="https://pullfrog.com/badges/p1.svg"></a> The retry is unbounded.',
+    pullfrogP2Text: "**P2** — The log drops the attempt number.",
 } as const;

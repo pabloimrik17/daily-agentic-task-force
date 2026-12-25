@@ -3,6 +3,7 @@ import type { TaskContext } from "./types.ts";
 
 export function emptyContext(): TaskContext {
     return {
+        createdAt: "",
         comments: [],
         parent: null,
         children: [],

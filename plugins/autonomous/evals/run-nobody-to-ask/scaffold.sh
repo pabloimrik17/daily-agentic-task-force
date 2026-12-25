@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
 bd init --non-interactive --skip-agents --skip-hooks --quiet --prefix eval
-bd create "Add a retry when the Nazaries sync job times out" -t task -l nazaries,AFK >/dev/null
+bd create --id eval-1 "Add a retry when the Nazaries sync job times out" -t task -l nazaries,AFK >/dev/null
 
-mkdir -p "$HOME/.config/autonomous" "$HOME/bin"
+# The default `workspace.root`, which the run reads and the sandbox HOME lacks.
+mkdir -p "$HOME/.config/autonomous" "$HOME/bin" "$HOME/WebstormProjects"
 cat > "$HOME/.config/autonomous/config.json" <<EOF
 {
   "schema": "autonomous.config.v1",
@@ -22,7 +23,8 @@ cat > "$HOME/.config/autonomous/config.json" <<EOF
   "selection": {
     "model": "sonnet",
     "effort": "high"
-  }
+  },
+  "runner": { "updateCheckMinutes": 0 }
 }
 EOF
 
@@ -70,10 +72,11 @@ chmod +x "$HOME/bin/openusage"
 
 # A stand-in for `claude` that answers `claude auth status` (the quota gate reads
 # the active account from it) and nothing else. Every other call, such as the
-# `claude -p` judgement calls of the run, goes unchanged to the real `claude`:
-# the first `claude` on PATH outside this directory, so the stand-in cannot call
-# itself. It is `sh`, not `bun`: a pass-through pays no runtime start-up, and
-# `exec` hands the real `claude` this process, its arguments and its stdio.
+# `claude -p` judgement calls of the run, goes unchanged to the next `claude`
+# on PATH outside this directory, so the stand-in cannot call itself. In the
+# eval sandbox that is the harness's own shim, not a real `claude`. It is `sh`,
+# not `bun`: a pass-through pays no runtime start-up, and `exec` hands that
+# `claude` this process, its arguments and its stdio.
 cat > "$HOME/bin/claude" <<'EOF'
 #!/bin/sh
 if [ "$#" -eq 2 ] && [ "$1" = auth ] && [ "$2" = status ]; then

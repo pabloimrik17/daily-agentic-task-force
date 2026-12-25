@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Review, ReviewThread } from "../pull-request/port.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { pullRequestChecks } from "./classify.ts";
-import { MATERIAL_NOTICE, reportLines } from "./render.ts";
+import { MATERIAL_NOTICE, botStateText, reportLines } from "./render.ts";
 import { buildReport, fixedRounds } from "./report.ts";
 import {
     ALL_PASSED,
@@ -321,8 +321,44 @@ describe("Severity comes from the reporter's own mark", () => {
         expect(severityOf("greptile-apps", FIRST_LINES.greptileP1)).toBe("CRITICAL");
     });
 
-    it("Pullfrog comment: every Pullfrog comment is WARNING", () => {
+    it("Pullfrog comment: a Pullfrog comment with no mark is WARNING", () => {
         expect(severityOf("pullfrog", "Design D5 is the bounded wait.")).toBe("WARNING");
+    });
+
+    it("Pullfrog P0 or P1 badge: a badge whose `alt` is `P0` or `P1` is CRITICAL", () => {
+        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1)).toBe("CRITICAL");
+        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1.replaceAll("P1", "P0"))).toBe(
+            "CRITICAL",
+        );
+    });
+
+    it.each([
+        ["first", '<img alt="P1" align="absmiddle" src="p1.svg"> It loops.'],
+        ["middle", '<img align="absmiddle" alt="P1" src="p1.svg"> It loops.'],
+        ["last", '<img align="absmiddle" src="p1.svg" alt="P1"> It loops.'],
+    ])("Pullfrog P0 or P1 badge: `alt` is read as the %s attribute", (_position, line) => {
+        expect(severityOf("pullfrog", line)).toBe("CRITICAL");
+    });
+
+    it("Pullfrog P2 badge: a badge whose `alt` is `P2` is WARNING", () => {
+        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1.replaceAll("P1", "P2"))).toBe(
+            "WARNING",
+        );
+    });
+
+    it("Pullfrog text prefix: `**P0**` or `**P1**` at the start is CRITICAL, `**P2**` WARNING", () => {
+        expect(severityOf("pullfrog", "**P0** — It drops data.")).toBe("CRITICAL");
+        expect(severityOf("pullfrog", "**P1** — It loops.")).toBe("CRITICAL");
+        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP2Text)).toBe("WARNING");
+    });
+
+    it("Pullfrog text prefix: a `**P1**` later in the line is not raised", () => {
+        expect(severityOf("pullfrog", "This is not a **P1** finding.")).toBe("WARNING");
+    });
+
+    it("Pullfrog unknown level: a `P3` badge or prefix is WARNING", () => {
+        expect(severityOf("pullfrog", '<img alt="P3" src="p3.svg"> A nit.')).toBe("WARNING");
+        expect(severityOf("pullfrog", "**P3** — A nit.")).toBe("WARNING");
     });
 
     it("CodeRabbit `Minor` and Greptile `P2` are SUGGESTION and WARNING; an unrecognised mark is WARNING", () => {
@@ -369,6 +405,42 @@ describe("Rounds are counted from the pull request", () => {
         ];
         expect(fixedRounds(threads)).toBe(1);
     });
+
+    const roundReply = (stage: string, n: number, state: string, extra = "") =>
+        `Status: ${state}\n${renderMarker({ kind: "resolution", attempt: `linear:DOT-7:${stage}:${n}`, finding: `f${n}`, state })}${extra}`;
+
+    it("Wrap-up after three external review rounds: no wrap-up round has pushed fixes, and the next is round 1", () => {
+        const threads = [1, 2, 3].map((n) =>
+            thread([
+                comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+                comment("someone", roundReply("external-review", n, "fixed")),
+            ]),
+        );
+        expect(fixedRounds(threads, "wrap-up")).toBe(0);
+        expect(fixedRounds(threads, "external-review")).toBe(3);
+    });
+
+    it("Round that only answered or asked: wrap-up attempt 2 answered and put two decisions, so one wrap-up round has pushed fixes", () => {
+        const decision = (finding: string) =>
+            renderMarker({ kind: "decision", attempt: "linear:DOT-7:wrap-up:2", finding });
+        const opened = `issue (blocking): main failed\n\nStatus: asked\n${renderMarker({ kind: "finding", attempt: "linear:DOT-7:wrap-up:2", finding: "f9" })}\n${decision("f9")}`;
+        const threads = [
+            thread([
+                comment("greptile-apps", "**P1** It loops."),
+                comment("someone", roundReply("wrap-up", 1, "fixed")),
+            ]),
+            thread([
+                comment("pullfrog", "Bound it."),
+                comment("someone", roundReply("wrap-up", 2, "none")),
+            ]),
+            thread([
+                comment("coderabbitai", FIRST_LINES.coderabbitMinor),
+                comment("someone", roundReply("wrap-up", 2, "asked", `\n${decision("f2")}`)),
+            ]),
+            thread([comment("someone", opened)]),
+        ];
+        expect(fixedRounds(threads, "wrap-up")).toBe(1);
+    });
 });
 
 describe("A quiet report", () => {
@@ -389,5 +461,20 @@ describe("A quiet report", () => {
             "outdated-and-resolved",
             "answered",
         ]);
+    });
+});
+
+describe("A review bot's state as a report line names it", () => {
+    it("Reviewing bot in the text report: a reviewing bot shows its minutes left", () => {
+        expect(botStateText({ kind: "reviewing", minutesLeft: 18 })).toBe(
+            "reviewing, 18 minutes left",
+        );
+    });
+
+    it("a waiting bot shows its minutes left, a bot not reviewing its reason", () => {
+        expect(botStateText({ kind: "waiting", minutesLeft: 4 })).toBe("waiting, 4 minutes left");
+        expect(
+            botStateText({ kind: "not-reviewing", reason: "check run in progress for 30 minutes" }),
+        ).toBe("not reviewing: check run in progress for 30 minutes");
     });
 });

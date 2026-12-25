@@ -1,0 +1,9 @@
+{
+    "login": "demo",
+    "plan": {
+        "name": "free",
+        "space": 976562499,
+        "collaborators": 0,
+        "private_repos": 10000
+    }
+}

@@ -10,9 +10,11 @@ import {
     isAutonomyLabel,
     isContractLabel,
     isStageLabel,
+    isUngroupedLabel,
     isValidDecision,
     isValidGroup,
     LABELS,
+    labelsForJudge,
     MEANINGS,
     optionsFor,
     STAGE_ORDER,
@@ -25,7 +27,7 @@ function normalise(text: string): string {
 }
 
 describe("LABELS, GROUPS and COLOURS", () => {
-    it("lists exactly the fifteen contract labels", () => {
+    it("lists exactly the eighteen contract labels", () => {
         expect(LABELS).toEqual([
             "work",
             "personal",
@@ -42,6 +44,9 @@ describe("LABELS, GROUPS and COLOURS", () => {
             "ready-to-merge",
             "taken",
             "triage-me",
+            "no-loop",
+            "bug",
+            "by-autonomous",
         ]);
     });
 
@@ -84,6 +89,9 @@ describe("LABELS, GROUPS and COLOURS", () => {
             personal: "#27ae60",
             taken: "#95a2b3",
             "triage-me": "#f2c94c",
+            "no-loop": "#374151",
+            bug: "#d73a4a",
+            "by-autonomous": "#7c3aed",
         });
     });
 
@@ -161,6 +169,41 @@ describe("LABELS, GROUPS and COLOURS", () => {
         expect(MEANINGS["triage-me"]).toBeTruthy();
     });
 
+    it("keeps no-loop in the vocabulary, in no group, with its colour and a meaning", () => {
+        expect(LABELS).toContain("no-loop");
+        expect(isContractLabel("no-loop")).toBe(true);
+        expect(isUngroupedLabel("no-loop")).toBe(true);
+        for (const labels of Object.values(GROUPS)) {
+            expect(labels).not.toContain("no-loop");
+        }
+        expect(COLOURS["no-loop"]).toBe("#374151");
+        expect(MEANINGS["no-loop"]).toBeTruthy();
+    });
+
+    it("keeps bug in the vocabulary, in no group, with its colour and a meaning", () => {
+        expect(LABELS).toContain("bug");
+        expect(isContractLabel("bug")).toBe(true);
+        expect(isUngroupedLabel("bug")).toBe(true);
+        for (const labels of Object.values(GROUPS)) {
+            expect(labels).not.toContain("bug");
+        }
+        expect(COLOURS.bug).toBe("#d73a4a");
+        expect(MEANINGS.bug).toBeTruthy();
+    });
+
+    it("keeps by-autonomous in the vocabulary, in no group, with its colour and a meaning", () => {
+        expect(LABELS).toContain("by-autonomous");
+        expect(isContractLabel("by-autonomous")).toBe(true);
+        expect(isUngroupedLabel("by-autonomous")).toBe(true);
+        for (const labels of Object.values(GROUPS)) {
+            expect(labels).not.toContain("by-autonomous");
+        }
+        expect(COLOURS["by-autonomous"]).toBe("#7c3aed");
+        expect(MEANINGS["by-autonomous"]).toContain(
+            "The runner has launched at least one attempt of the task",
+        );
+    });
+
     it("states that taken means someone is advancing the task now", () => {
         expect(MEANINGS.taken).toBe(
             "An agent or a person is advancing the task now; it is not selected until the label is removed.",
@@ -227,6 +270,22 @@ describe("isContractLabel", () => {
     it("accepts taken and rejects Taken", () => {
         expect(isContractLabel("taken")).toBe(true);
         expect(isContractLabel("Taken")).toBe(false);
+    });
+
+    it("accepts no-loop and rejects No-Loop", () => {
+        expect(isContractLabel("no-loop")).toBe(true);
+        expect(isContractLabel("No-Loop")).toBe(false);
+    });
+
+    it("Near-miss bug: accepts bug and rejects Bug", () => {
+        expect(isContractLabel("bug")).toBe(true);
+        expect(isContractLabel("Bug")).toBe(false);
+    });
+
+    it("Near-miss by-autonomous: By-Autonomous does not count as carrying the label", () => {
+        expect(isContractLabel("by-autonomous")).toBe(true);
+        expect(isContractLabel("By-Autonomous")).toBe(false);
+        expect(labelsForJudge(["By-Autonomous", "by-autonomous"])).toEqual(["By-Autonomous"]);
     });
 });
 

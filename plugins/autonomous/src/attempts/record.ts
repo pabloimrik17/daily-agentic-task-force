@@ -1,10 +1,12 @@
-// The attempt record (spec stage-sessions, "An attempt", "Attempt states";
-// design D1): one launch of a managed session for one stage of one task,
+// The attempt record (spec stage-sessions, "An attempt", "The attempt record", "Stages an attempt
+// names", "Attempt states"; design D1): one launch of a managed session for one stage of one task,
 // kept as a JSON file in the local state directory, never in a tracker and
 // never in the workspace.
 
 import type { Source } from "../config.ts";
+import type { AdviceInputs, SessionAdvice } from "../sessions/advice.ts";
 import type { SessionState, SessionTool } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import { isStageId, type StageId } from "../stages/stage.ts";
 
 export const ATTEMPT_SCHEMA = "autonomous.attempt.v1";
@@ -30,6 +32,8 @@ export const OPEN_STATES: readonly AttemptState[] = ["pending", "created", "star
 
 const SOURCES: readonly Source[] = ["linear", "beads", "github"];
 
+export const ATTEMPT_NUMBER = /^[1-9]\d*$/;
+
 export function isSource(value: string): value is Source {
     return (SOURCES as readonly string[]).includes(value);
 }
@@ -49,12 +53,12 @@ export interface AttemptWorkspace {
 }
 
 export interface AttemptSession {
-    manager: "aoe";
+    manager: SessionManagerName; // the manager that launched the attempt keeps it
     profile: string | null;
     id: string | null; // null until the creation command's output was parsed
     group: string;
     title: string;
-    titleSource: "llm" | "fallback";
+    titleSource: "llm" | "llm-retry" | "fallback";
     tool: SessionTool;
     agentSessionId: string | null; // saved before the session is removed
 }
@@ -81,7 +85,12 @@ export interface AttemptRecord {
     cleanup: { pending: true; error: string } | null; // completed, session still to remove
     retained: { at: string; reason: string } | null;
     agentArgs: string[] | null; // null in records written before the field existed
+    named: boolean | null; // kept in launch.json, not record.json; null for older attempts
+    advice: AttemptAdvice | null; // kept in advice.json, not record.json; null when none was made
 }
+
+// The session advice the launch settled and what its judgement was given (design D7).
+export type AttemptAdvice = SessionAdvice & { inputs: AdviceInputs };
 
 export function isTaskRecord(record: AttemptRecord, ref: TaskRef): boolean {
     return record.task.source === ref.source && record.task.id === ref.id;
@@ -132,7 +141,7 @@ export function parseAttemptId(
         return null;
     }
     const [source = "", id = "", stage = "", n = ""] = parts;
-    if (!isSource(source) || id === "" || !isStageId(stage) || !/^[1-9]\d*$/.test(n)) {
+    if (!isSource(source) || id === "" || !isStageId(stage) || !ATTEMPT_NUMBER.test(n)) {
         return null;
     }
     const task = { source, id };

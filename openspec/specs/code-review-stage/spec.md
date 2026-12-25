@@ -8,17 +8,22 @@ The code review stage: a managed session whose orchestrator judges the quality o
 
 ### Requirement: The code review stage
 
-The system SHALL register a stage with the id `code-review` and the emoji 🧐. Its agent arguments for the `claude` tool SHALL be `--model opus --effort high`, the same for every task.
+The system SHALL register a stage with the id `code-review` and the emoji 🧐. Its Claude session SHALL be advised, with the shipped default pair `opus` and `high`, the same for every task.
 
 #### Scenario: Selected code-review unit
 
 - **WHEN** a work unit whose stage is `code-review` reaches `launch` and every precondition holds
-- **THEN** an attempt `<source>:<task>:code-review:<n>` is launched, and its session is created with `--model opus --effort high` and titled `auto 🧐 <name> (<task id>)`
+- **THEN** an attempt `<source>:<task>:code-review:<n>` is launched, and its session is created with the pair of its advice and titled `auto 🧐 <name> (<task id>)`
 
 #### Scenario: Supplied task
 
 - **WHEN** the run is invoked with `--apply --task linear:DOT-121 --stage code-review`
 - **THEN** `code-review` is accepted as a registered stage
+
+#### Scenario: Advice switched off
+
+- **WHEN** `advice.enabled` is false, the stage's default is the shipped one, and a `code-review` attempt is launched
+- **THEN** its session is created with `--model opus --effort high`
 
 ### Requirement: Code review prerequisites
 
@@ -263,7 +268,7 @@ The prompt SHALL tell the agent to look, before the report, for what an earlier 
 
 ### Requirement: The code review closing order
 
-The prompt SHALL tell the agent to end the stage in this order: confirm the checks pass and every commit is pushed; run publish mode; for `HITL`, send the walkthrough and hold the human rounds; write `stage-summary.md` and run persist mode; run the transition, naming `code-review`; write `logbook-entry.md` and run log mode; write the result marker. It SHALL say that a command's end is not the end of the turn: the agent ends its turn only to wait for the human or after the marker.
+The prompt SHALL tell the agent to end the stage in this order: confirm the checks pass and every commit is pushed; run publish mode; for `HITL`, send the walkthrough and hold the human rounds; write `stage-summary.md` and `recommendation.json`, a recommendation for `qa`, and run persist mode; run the transition, naming `code-review`; write `logbook-entry.md` and run log mode; write the result marker. It SHALL say that a command's end is not the end of the turn: the agent ends its turn only to wait for the human or after the marker.
 
 #### Scenario: Commands named
 
@@ -284,6 +289,11 @@ The prompt SHALL tell the agent to end the stage in this order: confirm the chec
 
 - **WHEN** publish mode exits 3 in an `AFK` attempt
 - **THEN** the prompt tells the agent to follow the blocked path and to run no transition
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a code review prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `qa`, before the persist command
 
 ### Requirement: The code review logbook section
 
@@ -328,7 +338,7 @@ For an `AFK` task, the prompt SHALL tell the agent what to do when it cannot fin
 
 ### Requirement: The code review leaves the pull request a draft
 
-The stage's session SHALL leave the task's pull request a draft: neither the prompt, nor publish, persist or log mode SHALL mark it ready for review. The transition the stage ends with marks it ready, as the transition into `external-review` defines.
+The stage SHALL leave the task's pull request a draft: neither the prompt, nor publish, persist or log mode, nor the transition the stage ends with SHALL mark it ready for review. The transition to `qa` writes labels only, and QA runs on the draft.
 
 #### Scenario: Before the transition
 
@@ -338,7 +348,7 @@ The stage's session SHALL leave the task's pull request a draft: neither the pro
 #### Scenario: Code review complete
 
 - **WHEN** an attempt of the code review stage completes through its transition, on a machine that holds the task's workspace
-- **THEN** the task carries `external-review` and its pull request is ready for review
+- **THEN** the task carries `qa` and its pull request is still a draft
 
 ### Requirement: Public repositories in the code review
 
@@ -351,11 +361,11 @@ The prompt SHALL forbid absolute paths and other details of the machine in the c
 
 ### Requirement: Code review completion
 
-The stage's completion check SHALL hold when the task carries `external-review` and no `code-review`. It SHALL also hold when the task is closed in its tracker.
+The stage's completion check SHALL hold when the task carries `qa` and no `code-review`. It SHALL also hold when the task is closed in its tracker.
 
 #### Scenario: Transitioned
 
-- **WHEN** the task carries `personal`, `HITL` and `external-review`
+- **WHEN** the task carries `personal`, `HITL` and `qa`
 - **THEN** the check holds
 
 #### Scenario: Transition not applied

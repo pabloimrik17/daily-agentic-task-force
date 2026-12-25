@@ -1,8 +1,9 @@
 // The result marker (spec stage-sessions, "Completion needs two proofs";
 // design D7): the file an agent writes to say its stage is done. It counts
 // only when it parses, names this attempt and reports an outcome the caller
-// accepts: `completed`, or `round-ended` for a stage that declares an ended
-// round (design D11); anything else counts as absent, with the reason for the report.
+// accepts: `completed`, `round-ended` for a stage that declares an ended
+// round (design D11), or `deferred` for one that declares a deferred merge (design D6); anything
+// else counts as absent, with the reason for the report.
 
 import { readFile } from "node:fs/promises";
 
@@ -10,7 +11,7 @@ import { array, type Json, object, ParseError, rejectUnknownKeys, string } from 
 
 export const RESULT_SCHEMA = "autonomous.result.v1";
 
-export type MarkerOutcome = "completed" | "round-ended";
+export type MarkerOutcome = "completed" | "round-ended" | "deferred";
 
 interface ResultMarker {
     schema: typeof RESULT_SCHEMA;

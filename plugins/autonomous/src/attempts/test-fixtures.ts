@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Result } from "../result.ts";
-import type { SessionManager } from "../sessions/manager.ts";
+import type { SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { ATTEMPT_SCHEMA, type AttemptRecord } from "./record.ts";
 
@@ -48,6 +49,8 @@ export function record(overrides: Partial<AttemptRecord> = {}): AttemptRecord {
         cleanup: null,
         retained: null,
         agentArgs: null,
+        named: false,
+        advice: null,
         ...overrides,
     };
 }
@@ -79,10 +82,23 @@ export function fakeSessions(
         create: (spec) => invoke(calls, "create", [spec], script.create),
         start: (id) => invoke(calls, "start", [id], script.start),
         observe: (id) => invoke(calls, "observe", [id], script.observe),
-        findByPath: (path) => invoke(calls, "findByPath", [path], script.findByPath),
-        listGroups: () => invoke(calls, "listGroups", [], script.listGroups),
+        placement: (project) => invoke(calls, "placement", [project], script.placement),
+        find: (query) => invoke(calls, "find", [query], script.find),
         capture: (id, lines) => invoke(calls, "capture", [id, lines], script.capture),
         remove: (id) => invoke(calls, "remove", [id], script.remove),
+    };
+}
+
+// One fake for every name, or one fake per name; a name with no fake throws.
+export function resolverOf(
+    managers: SessionManager | Partial<Record<SessionManagerName, SessionManager>>,
+): SessionManagerResolver {
+    return (name) => {
+        const manager = "create" in managers ? managers : managers[name];
+        if (manager === undefined) {
+            throw new Error(`no fake session manager for ${name}`);
+        }
+        return manager;
     };
 }
 
@@ -96,5 +112,31 @@ export function fakeWorkspace(
             invoke(calls, "prepare", [repository, branch], script.prepare),
         release: (repository, branch) =>
             invoke(calls, "release", [repository, branch], script.release),
+    };
+}
+
+export const LOCK_POLL_MS = 250;
+
+// The clock of a test that waits for the run lock, moved only by its waits and by `passTo`. Each
+// poll of the lock counts as 5 s, so a wait of 5 minutes is 60 real tries of the lock and not
+// 1,200; `onPoll` hears the time passed so far, always a multiple of 5 s.
+const POLL_STEP_MS = 5_000;
+
+export function lockClock(start: Date, onPoll: (elapsedMs: number) => void = () => {}) {
+    let elapsed = 0;
+    return {
+        elapsed: () => elapsed,
+        now: () => new Date(start.getTime() + elapsed),
+        passTo: (elapsedMs: number) => {
+            elapsed = Math.max(elapsed, elapsedMs);
+        },
+        wait: (ms: number) => {
+            if (ms !== LOCK_POLL_MS) {
+                return Promise.reject(new Error(`not a poll of the run lock: ${ms} ms`));
+            }
+            elapsed += POLL_STEP_MS;
+            onPoll(elapsed);
+            return Promise.resolve();
+        },
     };
 }

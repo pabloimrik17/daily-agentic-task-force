@@ -50,17 +50,7 @@ The skill SHALL judge labels against the criteria text that the `label-triage` j
 
 ### Requirement: Helper reports the state of each group
 
-The plugin SHALL provide a helper, run with `bun`, whose `prepare` mode takes the tracker (`linear`, `beads` or `github`), the repository for GitHub, and the labels the task will carry at creation, whether named by the user or inherited from a parent task. It SHALL print the criteria text, then one entry per group of the contract: present, derived from evidence (the labels and the evidence that gives them), in conflict, or to be judged. The stage SHALL be reported as derived `proposal` when the autonomy is present or derived, and as following the autonomy judgement when the autonomy is to be judged; a task that will carry `grill-me` needs no autonomy judgement. Evidence SHALL come from the contract's aliases and structural rules in the user configuration. A GitHub structural rule SHALL apply only to the repositories listed in the configuration. For any other repository, the helper SHALL derive no structural evidence and SHALL say that the contract labels may not exist there.
-
-#### Scenario: Linear with a structural rule
-
-- **WHEN** the configuration makes every Linear task `personal` and a Linear task is about to be created with no labels
-- **THEN** scope is reported as derived `personal` by that rule, autonomy as to be judged, and stage as following the autonomy
-
-#### Scenario: Unconfigured GitHub repository
-
-- **WHEN** a GitHub issue is about to be created in a repository missing from the configured list, whose rule makes GitHub `personal`
-- **THEN** scope is reported as to be judged, and the output says the contract labels may not exist in that repository
+The plugin SHALL provide a helper, run with `bun`, whose `prepare` mode takes the tracker (`linear`, `beads` or `github`), the repository for GitHub, and the labels the task will carry at creation, whether named by the user or inherited from a parent task. It SHALL print the criteria text, then one entry per group of the contract: present, derived from evidence (the labels and the evidence that gives them), in conflict, or to be judged.
 
 #### Scenario: Labels named by the user
 
@@ -72,32 +62,66 @@ The plugin SHALL provide a helper, run with `bun`, whose `prepare` mode takes th
 - **WHEN** a Beads task is about to be created under a parent that carries `work` and `AFK`, and Beads will copy those labels to it
 - **THEN** scope and autonomy are reported as present, and stage as derived `proposal`
 
-#### Scenario: Grill named by the user
-
-- **WHEN** the user asks for a task labelled `grill-me`
-- **THEN** stage is reported as present with `grill-me`, and autonomy needs no judgement
-
 #### Scenario: Both scopes named
 
 - **WHEN** the labels the task will carry include `work` and `personal`
 - **THEN** scope is reported in conflict
 
+### Requirement: Helper reports the stage from the autonomy
+
+The helper SHALL report the stage as derived `proposal` when the autonomy is present or derived, and as following the autonomy judgement when the autonomy is to be judged. For a task that will carry `grill-me`, the helper SHALL NOT report the autonomy as to be judged.
+
+#### Scenario: Grill named by the user
+
+- **WHEN** the user asks for a task labelled `grill-me`
+- **THEN** stage is reported as present with `grill-me`, and autonomy needs no judgement
+
+### Requirement: Helper derives evidence from the configuration
+
+Evidence SHALL come from the contract's aliases and structural rules in the user configuration. A GitHub structural rule SHALL apply only to the repositories listed in the configuration. For any other repository, the helper SHALL derive no structural evidence and SHALL say that the contract labels may not exist there.
+
+#### Scenario: Linear with a structural rule
+
+- **WHEN** the configuration makes every Linear task `personal` and a Linear task is about to be created with no labels
+- **THEN** scope is reported as derived `personal` by that rule, autonomy as to be judged, and stage as following the autonomy
+
+#### Scenario: Unconfigured GitHub repository
+
+- **WHEN** a GitHub issue is about to be created in a repository missing from the configured list, whose rule makes GitHub `personal`
+- **THEN** scope is reported as to be judged, and the output says the contract labels may not exist in that repository
+
 ### Requirement: Helper decides what to apply and what to ask
 
-The helper's `decide` mode SHALL take the same inputs plus the creating agent's judgement for each group to be judged, as labels and a confidence between 0 and 1. It SHALL print the labels to apply and, for every other group, the group to ask about with its labels and a reason. A group SHALL be applied when it is present and valid, when it is derived from evidence, or when it is judged at or above the threshold and valid under the contract. An applied `AFK` or `HITL` SHALL bring `proposal` with it when no stage label is named; an applied `grill-me` judgement SHALL apply `grill-me` only. A group SHALL be asked about when:
+The helper's `decide` mode SHALL take the same inputs plus the creating agent's judgement for each group to be judged, as labels and a confidence between 0 and 1. It SHALL print the labels to apply and, for every other group, the group to ask about with its labels and a reason. Each group SHALL be decided independently, except that the stage follows the autonomy.
+
+#### Scenario: One group applied, one asked
+
+- **WHEN** scope is derived by rule and autonomy is judged at 0.6
+- **THEN** the scope label is applied and autonomy is asked about
+
+### Requirement: When a group is applied
+
+A group SHALL be applied when it is present and valid, when it is derived from evidence, or when it is judged at or above the threshold and valid under the contract. An applied `AFK` or `HITL` SHALL bring `proposal` with it when no stage label is named; an applied `grill-me` judgement SHALL apply `grill-me` only.
+
+#### Scenario: Confident entry
+
+- **WHEN** autonomy is judged `AFK` at 0.97, the threshold is 0.95 and no stage label is named
+- **THEN** `AFK` and `proposal` are in the labels to apply
+
+#### Scenario: Grill judged
+
+- **WHEN** autonomy is judged `grill-me` at 0.97 and no stage label is named
+- **THEN** `grill-me` is applied, and no autonomy label and no `proposal`
+
+### Requirement: When a group is asked about
+
+A group SHALL be asked about when:
 
 - it is judged below the threshold;
 - it is invalid: two labels of one group, a label outside the group, or `grill-me` judged for a task that will carry a stage label;
 - it is in conflict;
 - it is to be judged but no judgement was given;
 - its judgement disagrees with its evidence.
-
-Each group SHALL be decided independently, except that the stage follows the autonomy.
-
-#### Scenario: Confident entry
-
-- **WHEN** autonomy is judged `AFK` at 0.97, the threshold is 0.95 and no stage label is named
-- **THEN** `AFK` and `proposal` are in the labels to apply
 
 #### Scenario: Entry below threshold
 
@@ -109,20 +133,10 @@ Each group SHALL be decided independently, except that the stage follows the aut
 - **WHEN** autonomy is judged `AFK` and `HITL` at 0.99
 - **THEN** autonomy is asked about as invalid under the contract, and neither label is applied
 
-#### Scenario: Grill judged
-
-- **WHEN** autonomy is judged `grill-me` at 0.97 and no stage label is named
-- **THEN** `grill-me` is applied, and no autonomy label and no `proposal`
-
 #### Scenario: Judgement disagrees with evidence
 
 - **WHEN** Linear is `personal` by structural rule and the agent judges scope `work` at 0.99
 - **THEN** scope is asked about, with both the evidence and the judgement in the reason
-
-#### Scenario: One group applied, one asked
-
-- **WHEN** scope is derived by rule and autonomy is judged at 0.6
-- **THEN** the scope label is applied and autonomy is asked about
 
 ### Requirement: Missing configuration degrades to asking
 
@@ -144,7 +158,7 @@ For every group the helper reports as to be judged, the creating agent SHALL jud
 
 ### Requirement: Asking the user, or leaving groups to triage
 
-When the helper returns groups to ask about and the session can ask the user, the skill SHALL ask before the create call. It SHALL ask one question per group, offering that group's labels and the helper's reason, and SHALL check the answer through the helper before using it. When the session cannot ask the user (print mode, a subagent, a scheduled loop), it SHALL create the task with the labels to apply only. Its reply SHALL name each group left out and why, so that the `label-triage` step labels it later.
+When the helper returns groups to ask about and the session can ask the user, the skill SHALL ask before the create call, one question per group with that group's labels and the helper's reason, and SHALL check the answer through the helper before using it. When the session cannot ask the user (print mode, a subagent, a scheduled loop), it SHALL create the task with the labels to apply only, and its reply SHALL name each group left out and why, for the `label-triage` step to label later.
 
 #### Scenario: Interactive session
 
@@ -158,19 +172,109 @@ When the helper returns groups to ask about and the session can ask the user, th
 
 ### Requirement: Labels are written in the create call
 
-The labels to apply SHALL be set in the create call itself, through the label option of the tool the session uses (`bd create --labels`, `gh issue create --label`, `linear issue create --label`, or the labels field of a Linear MCP create), never by a separate write afterwards. The skill SHALL NOT create, rename or remove labels on a tracker. When a tracker rejects the creation because a label does not exist there, the skill SHALL create the task again without the rejected labels. The reply SHALL name the rejected labels and say that `/autonomous:run --bootstrap-labels` creates them, for a GitHub repository only once it is in the configuration.
+The labels to apply SHALL be set in the create call itself, through the label option of the tool the session uses (`bd create --labels`, `gh issue create --label`, `linear issue create --label`, or the labels field of a Linear MCP create), never by a separate write afterwards. The bug mark the helper returns SHALL be set in the same call: `bd create --type bug`, `gh issue create --type Bug`, or the `bug` label on Linear. The skill SHALL NOT create, rename or remove labels on a tracker.
 
 #### Scenario: Beads task with both groups
 
 - **WHEN** a Beads task is created with `work`, `AFK` and `proposal` to apply
 - **THEN** a single `bd create` call carries the three labels
 
+#### Scenario: Several tasks at once
+
+- **WHEN** the session creates three Beads tasks in one request
+- **THEN** each task gets its own decision, and each `bd create` call carries that task's labels
+
+#### Scenario: GitHub bug issue
+
+- **WHEN** a GitHub issue is created with `personal`, `AFK` and `proposal` to apply and the bug mark `--type Bug`
+- **THEN** a single `gh issue create` call carries the three labels and `--type Bug`, and no `bug` label
+
+### Requirement: Creation retried without rejected labels
+
+When a tracker rejects the creation because a label does not exist there, the skill SHALL create the task again without the rejected labels. When a GitHub repository rejects the issue type `Bug`, the skill SHALL create the issue again without the type and SHALL say so in the reply. The reply SHALL name the rejected labels and say that `/autonomous:run --bootstrap-labels` creates them, for a GitHub repository only once it is in the configuration.
+
 #### Scenario: Label missing on a GitHub repository
 
 - **WHEN** `gh issue create --label personal` fails because the repository has no `personal` label
 - **THEN** the issue is created without it, no label is created, and the reply points to `--bootstrap-labels`
 
-#### Scenario: Several tasks at once
+#### Scenario: Issue type missing on a GitHub repository
 
-- **WHEN** the session creates three Beads tasks in one request
-- **THEN** each task gets its own decision, and each `bd create` call carries that task's labels
+- **WHEN** `gh issue create --type Bug` fails because the repository has no issue type `Bug`
+- **THEN** the issue is created without a type, and the reply says it was meant to be a bug and has no type `Bug`
+
+### Requirement: Helper reports whether the task is a bug
+
+The helper's `prepare` mode SHALL also take the type the user names for the task (`--type`, on Beads and GitHub only) and SHALL print one `bug` entry: named, when the user named a type or a `bug` label, with what they named, or to be judged otherwise.
+
+#### Scenario: Type named on Beads
+
+- **WHEN** a Beads task is about to be created and the user named the type `bug`
+- **THEN** the `bug` entry is reported as named, with type `bug`
+
+#### Scenario: Nothing named
+
+- **WHEN** a GitHub issue is about to be created and the user named no type and no `bug` label
+- **THEN** the `bug` entry is reported as to be judged
+
+#### Scenario: Type on Linear
+
+- **WHEN** `prepare` is given `--type bug` for Linear
+- **THEN** it prints a usage error, since Linear has no issue types
+
+### Requirement: The creating agent judges whether a task is a bug
+
+When the `bug` entry is to be judged and the creating agent thinks the task may be a bug, it SHALL pass its judgement to `decide` as `--judged bug=bug@<confidence>`, where the confidence is its honest probability that the task is a bug. When it does not think so, it SHALL pass no bug judgement.
+
+#### Scenario: Crash report
+
+- **WHEN** the user asks for a task titled "Run exits 1 when the config file is empty"
+- **THEN** the agent passes `--judged bug=bug@<confidence>` with its confidence
+
+#### Scenario: New feature
+
+- **WHEN** the user asks for a task titled "Add a --json flag to the bootstrap"
+- **THEN** the agent passes no bug judgement
+
+### Requirement: Helper returns the tracker's bug mark
+
+The helper's `decide` mode SHALL print one `bug` line, from the first input that applies. A type the user named decides first: a bug type (any case) gives the tracker's mark (`--type bug` on Beads, `--type Bug` on GitHub, `--label bug` on Linear), and any other type gives `none`. Else a named `bug` label gives the mark. Else the judgement decides: at or above `judgement.threshold` gives the mark, anything lower or no judgement gives `none`.
+
+#### Scenario: Confident bug on Beads
+
+- **WHEN** a Beads task's bug judgement is 0.97 and the threshold is 0.95
+- **THEN** the `bug` line holds `--type bug`
+
+#### Scenario: Bug label named on GitHub
+
+- **WHEN** the user asks for a GitHub issue labelled `bug` and names no type
+- **THEN** the `bug` line holds `--type Bug` without any judgement, and `bug` is not among the labels to apply
+
+#### Scenario: Other type named
+
+- **WHEN** the user names the Beads type `feature` and the agent passes a bug judgement of 0.99
+- **THEN** the `bug` line is `none`, and the user's type is kept
+
+#### Scenario: No judgement
+
+- **WHEN** a Linear issue is decided with no bug judgement and no `bug` label
+- **THEN** the `bug` line is `none` and nothing is asked about the bug
+
+### Requirement: An unsure bug judgement is asked about
+
+When the user named no type and no `bug` label, the helper SHALL print an `ask bug` line, with a reason and the options `bug` and `not a bug`, when the bug judgement is below the threshold, or when a bug judgement is given and the configuration cannot be loaded. After the answer, the session SHALL run `decide` again with the bug named, or with no bug judgement, as the user answered. A session that cannot ask SHALL create the task without the bug mark and say so in its reply.
+
+#### Scenario: Unsure bug
+
+- **WHEN** a GitHub issue's bug judgement is 0.7 and the threshold is 0.95
+- **THEN** the `bug` line is `none` and an `ask bug` line names the threshold and the confidence
+
+#### Scenario: Answer bug
+
+- **WHEN** the user answers `bug` for a GitHub issue
+- **THEN** `decide` runs again with `--type Bug` and no bug judgement, and the issue is created with `--type Bug`
+
+#### Scenario: Session that cannot ask about a bug
+
+- **WHEN** an `ask bug` line is returned in a session without an interactive user
+- **THEN** the task is created without the bug mark, and the reply says the bug was left undecided and why

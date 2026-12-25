@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { loadConfig, type ConfigLoad } from "../config.ts";
 import { config } from "../label-triage/test-fixtures.ts";
+import type { JudgedBug } from "./bug.ts";
 import { check, prepare, type CheckInput, type JudgedGroup } from "./check.ts";
 
 const configured: ConfigLoad = {
@@ -11,8 +12,13 @@ const configured: ConfigLoad = {
     defaulted: [],
 };
 
-function input(source: CheckInput["source"], labels: string[] = [], repo?: string): CheckInput {
-    return { source, labels, ...(repo ? { repo } : {}) };
+function input(
+    source: CheckInput["source"],
+    labels: string[] = [],
+    repo?: string,
+    type?: string,
+): CheckInput {
+    return { source, labels, ...(repo ? { repo } : {}), ...(type ? { type } : {}) };
 }
 
 function judged(group: JudgedGroup["group"], labels: string[], confidence: number): JudgedGroup {
@@ -32,6 +38,7 @@ describe("Helper reports the state of each group", () => {
             "scope: derived personal (every linear task is personal)",
             "autonomy: judge (AFK, HITL, grill-me)",
             "stage: follows autonomy",
+            "bug: judge (bug)",
         ]);
     });
 
@@ -42,6 +49,7 @@ describe("Helper reports the state of each group", () => {
             "scope: judge (work, personal)",
             "autonomy: judge (AFK, HITL, grill-me)",
             "stage: follows autonomy",
+            "bug: judge (bug)",
             "repository other/repo is not configured; contract labels may not exist there",
         ]);
     });
@@ -54,6 +62,7 @@ describe("Helper reports the state of each group", () => {
                 "scope: derived personal (every github task is personal)",
                 "autonomy: judge (AFK, HITL, grill-me)",
                 "stage: follows autonomy",
+                "bug: judge (bug)",
             ]);
         }
     });
@@ -63,6 +72,7 @@ describe("Helper reports the state of each group", () => {
             "scope: derived personal (every linear task is personal)",
             "autonomy: present HITL",
             "stage: derived proposal (autonomy HITL)",
+            "bug: judge (bug)",
         ]);
     });
 
@@ -71,6 +81,7 @@ describe("Helper reports the state of each group", () => {
             "scope: present work",
             "autonomy: present AFK",
             "stage: derived proposal (autonomy AFK)",
+            "bug: judge (bug)",
         ]);
     });
 
@@ -79,6 +90,7 @@ describe("Helper reports the state of each group", () => {
             "scope: derived personal (every linear task is personal)",
             "autonomy: not needed (grill-me)",
             "stage: present grill-me",
+            "bug: judge (bug)",
         ]);
     });
 
@@ -93,6 +105,7 @@ describe("Helper reports the state of each group", () => {
             "scope: judge (work, personal)",
             "autonomy: judge (AFK, HITL)",
             "stage: present proposal",
+            "bug: judge (bug)",
         ]);
     });
 
@@ -101,6 +114,7 @@ describe("Helper reports the state of each group", () => {
             "scope: judge (work, personal)",
             "autonomy: judge (AFK, HITL)",
             "stage: conflict grill-me, proposal",
+            "bug: judge (bug)",
         ]);
     });
 
@@ -109,6 +123,7 @@ describe("Helper reports the state of each group", () => {
             "scope: present work",
             "autonomy: conflict AFK, HITL",
             "stage: follows autonomy",
+            "bug: judge (bug)",
         ]);
     });
 
@@ -117,6 +132,7 @@ describe("Helper reports the state of each group", () => {
             "scope: derived personal (every linear task is personal)",
             "autonomy: derived grill-me (alias Grill Me)",
             "stage: derived grill-me (alias Grill Me)",
+            "bug: judge (bug)",
         ]);
     });
 });
@@ -125,6 +141,7 @@ describe("Helper decides what to apply and what to ask", () => {
     it("Confident entry", () => {
         expect(check(input("linear"), configured, [judged("autonomy", ["AFK"], 0.97)])).toEqual([
             "apply: personal, AFK, proposal",
+            "bug: none",
         ]);
     });
 
@@ -132,6 +149,7 @@ describe("Helper decides what to apply and what to ask", () => {
         expect(check(input("linear"), configured, [judged("autonomy", ["AFK"], 0.8)])).toEqual([
             "apply: personal",
             "ask autonomy: below threshold 0.95: 0.80; options AFK, HITL, grill-me",
+            "bug: none",
         ]);
     });
 
@@ -141,13 +159,14 @@ describe("Helper decides what to apply and what to ask", () => {
         ).toEqual([
             "apply: personal",
             "ask autonomy: invalid under the contract: AFK with HITL; options AFK, HITL, grill-me",
+            "bug: none",
         ]);
     });
 
     it("Grill judged", () => {
         expect(
             check(input("linear"), configured, [judged("autonomy", ["grill-me"], 0.97)]),
-        ).toEqual(["apply: personal, grill-me"]);
+        ).toEqual(["apply: personal, grill-me", "bug: none"]);
     });
 
     it("Judgement disagrees with evidence", () => {
@@ -163,6 +182,7 @@ describe("Helper decides what to apply and what to ask", () => {
         expect(check(input("linear"), configured, [judged("autonomy", ["AFK"], 0.6)])).toEqual([
             "apply: personal",
             "ask autonomy: below threshold 0.95: 0.60; options AFK, HITL, grill-me",
+            "bug: none",
         ]);
     });
 
@@ -189,18 +209,20 @@ describe("Helper decides what to apply and what to ask", () => {
     it("brings proposal with an autonomy label the user named", () => {
         expect(check(input("linear", ["HITL"]), configured, [])).toEqual([
             "apply: personal, HITL, proposal",
+            "bug: none",
         ]);
     });
 
     it("applies the stage the user named and never adds a second one", () => {
         expect(
             check(input("linear", ["proposal"]), configured, [judged("autonomy", ["AFK"], 0.99)]),
-        ).toEqual(["apply: personal, AFK, proposal"]);
+        ).toEqual(["apply: personal, AFK, proposal", "bug: none"]);
     });
 
     it("applies grill-me named by the user with no autonomy to ask about", () => {
         expect(check(input("linear", ["grill-me"]), configured, [])).toEqual([
             "apply: personal, grill-me",
+            "bug: none",
         ]);
     });
 
@@ -212,6 +234,7 @@ describe("Helper decides what to apply and what to ask", () => {
         ).toEqual([
             "apply: personal, proposal",
             "ask autonomy: invalid under the contract: grill-me with a stage label: proposal; options AFK, HITL",
+            "bug: none",
         ]);
     });
 
@@ -225,6 +248,7 @@ describe("Helper decides what to apply and what to ask", () => {
             ).toEqual([
                 `apply: personal, ${stage}`,
                 `ask autonomy: invalid under the contract: grill-me with a stage label: ${stage}; options AFK, HITL`,
+                "bug: none",
             ]);
         },
     );
@@ -232,6 +256,7 @@ describe("Helper decides what to apply and what to ask", () => {
     it("applies grill-me alone for a grill-me alias, with no judgement needed", () => {
         expect(check(input("linear", ["Grill Me"]), withGrillAlias(), [])).toEqual([
             "apply: personal, grill-me",
+            "bug: none",
         ]);
     });
 
@@ -251,6 +276,7 @@ describe("Helper decides what to apply and what to ask", () => {
             "apply: personal",
             "ask autonomy: no judgement given; options AFK, HITL",
             "ask stage: conflicting present labels: grill-me, proposal; options grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge",
+            "bug: none",
         ]);
     });
 
@@ -258,6 +284,7 @@ describe("Helper decides what to apply and what to ask", () => {
         expect(check(input("beads", ["work", "AFK", "HITL"]), configured, [])).toEqual([
             "apply: work",
             "ask autonomy: conflicting present labels: AFK, HITL; options AFK, HITL, grill-me",
+            "bug: none",
         ]);
     });
 });
@@ -279,8 +306,148 @@ describe("Missing configuration degrades to asking", () => {
         expect(result[1]).toBe(
             "ask autonomy: configuration unavailable; options AFK, HITL, grill-me",
         );
-        expect(result[2]).toContain("configuration /missing/config.json:");
+        expect(result[2]).toBe("bug: none");
+        expect(result[3]).toContain("configuration /missing/config.json:");
         // The stage follows the autonomy and is never asked about on its own.
-        expect(result).toHaveLength(3);
+        expect(result).toHaveLength(4);
+    });
+});
+
+const REPO = "owner/repo";
+
+function bugLines(lines: string[]): string[] {
+    return lines.filter((line) => /^(?:ask )?bug:/.test(line));
+}
+
+function bug(confidence: number): JudgedBug {
+    return { confidence };
+}
+
+describe("Helper reports whether the task is a bug", () => {
+    it("Type named on Beads", () => {
+        expect(bugLines(prepare(input("beads", [], undefined, "bug"), configured))).toEqual([
+            "bug: named (type bug)",
+        ]);
+    });
+
+    it("Nothing named", () => {
+        expect(bugLines(prepare(input("github", [], REPO), configured))).toEqual([
+            "bug: judge (bug)",
+        ]);
+    });
+
+    it("reports a bug label as named", () => {
+        expect(bugLines(prepare(input("github", ["bug"], REPO), configured))).toEqual([
+            "bug: named (label bug)",
+        ]);
+    });
+
+    it("reports another type as named", () => {
+        expect(bugLines(prepare(input("beads", [], undefined, "feature"), configured))).toEqual([
+            "bug: named (type feature)",
+        ]);
+    });
+
+    it("reports a named type, not the bug label, when both are named", () => {
+        expect(bugLines(prepare(input("beads", ["bug"], undefined, "task"), configured))).toEqual([
+            "bug: named (type task)",
+        ]);
+        expect(bugLines(prepare(input("github", ["bug"], REPO, "task"), configured))).toEqual([
+            "bug: named (type task)",
+        ]);
+    });
+});
+
+describe("Helper returns the tracker's bug mark", () => {
+    it("Confident bug on Beads", () => {
+        expect(bugLines(check(input("beads"), configured, [], bug(0.97)))).toEqual([
+            "bug: --type bug",
+        ]);
+    });
+
+    it("Bug label named on GitHub", () => {
+        const lines = check(input("github", ["bug"], REPO), configured, []);
+        expect(bugLines(lines)).toEqual(["bug: --type Bug"]);
+        expect(lines[0]).not.toContain("bug");
+    });
+
+    it("Other type named", () => {
+        expect(
+            bugLines(check(input("beads", [], undefined, "feature"), configured, [], bug(0.99))),
+        ).toEqual(["bug: none"]);
+    });
+
+    it("a named type wins over a bug label named beside it", () => {
+        expect(bugLines(check(input("beads", ["bug"], undefined, "task"), configured, []))).toEqual(
+            ["bug: none"],
+        );
+        expect(bugLines(check(input("github", ["bug"], REPO, "task"), configured, []))).toEqual([
+            "bug: none",
+        ]);
+    });
+
+    it("No judgement", () => {
+        expect(bugLines(check(input("linear"), configured, []))).toEqual(["bug: none"]);
+    });
+
+    it("marks a Linear bug with the bug label", () => {
+        expect(bugLines(check(input("linear"), configured, [], bug(0.97)))).toEqual([
+            "bug: --label bug",
+        ]);
+        expect(bugLines(check(input("linear", ["bug"]), configured, []))).toEqual([
+            "bug: --label bug",
+        ]);
+    });
+
+    it("marks a GitHub bug type named by the user without a judgement", () => {
+        expect(bugLines(check(input("github", [], REPO, "Bug"), configured, []))).toEqual([
+            "bug: --type Bug",
+        ]);
+    });
+
+    it.each([
+        ["beads", undefined, "bug", "--type bug"],
+        ["github", REPO, "bug", "--type Bug"],
+    ] as const)("matches a named bug type in any case on %s", (source, repo, mark, expected) => {
+        for (const type of [mark, "Bug", "BUG"]) {
+            expect(bugLines(check(input(source, [], repo, type), configured, []))).toEqual([
+                `bug: ${expected}`,
+            ]);
+        }
+    });
+
+    it("applies a judgement exactly at the threshold", () => {
+        expect(bugLines(check(input("beads"), configured, [], bug(0.95)))).toEqual([
+            "bug: --type bug",
+        ]);
+    });
+});
+
+describe("An unsure bug judgement is asked about", () => {
+    it("Unsure bug", () => {
+        expect(bugLines(check(input("github", [], REPO), configured, [], bug(0.7)))).toEqual([
+            "bug: none",
+            "ask bug: below threshold 0.95: 0.70; options bug, not a bug",
+        ]);
+    });
+
+    it("Answer bug", () => {
+        // The second decide runs with the bug named and no bug judgement.
+        expect(bugLines(check(input("github", [], REPO, "Bug"), configured, []))).toEqual([
+            "bug: --type Bug",
+        ]);
+    });
+
+    it("asks about a bug judgement when the configuration cannot be loaded", () => {
+        const missing = loadConfig({ AUTONOMOUS_CONFIG: "/missing/config.json" }, () => {
+            const error = new Error("not found") as NodeJS.ErrnoException;
+            error.code = "ENOENT";
+            throw error;
+        });
+        expect(bugLines(check(input("beads"), missing, [], bug(1)))).toEqual([
+            "bug: none",
+            "ask bug: configuration unavailable; options bug, not a bug",
+        ]);
+        expect(bugLines(check(input("beads"), missing, []))).toEqual(["bug: none"]);
     });
 });

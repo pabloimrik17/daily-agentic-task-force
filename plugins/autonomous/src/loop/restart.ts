@@ -9,8 +9,9 @@ import { join } from "node:path";
 
 import { parseArgs } from "../args.ts";
 import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
+import { taskKey } from "../attempts/record.ts";
 import { CLI_TIMEOUT_MS } from "../exec.ts";
-import { shellQuote } from "../sessions/aoe.ts";
+import { shellQuote } from "../shell-quote.ts";
 import { rootHeldLine } from "../update/check.ts";
 import { pendingHolds, readAcceptedHolds, readDeclaredHolds } from "../update/holds.ts";
 import type { UpdateCheck } from "../update/types.ts";
@@ -29,7 +30,8 @@ const WAIT_EXIT_CODE = 2;
 const FAILED_EXIT_CODE = 1;
 
 export interface RestartIo {
-    state: string;
+    state: string; // the loop's directory: a task loop's with a task (design D8 of add-task-loop)
+    stateDir?: string; // the state directory, where accepted holds are recorded; absent, state
     now: () => Date;
     wait: Wait;
     stdout: (text: string) => void;
@@ -47,8 +49,10 @@ function failed(io: RestartIo, message: string): number {
 }
 
 function notRunning(io: RestartIo): number {
+    const { task } = io.given;
+    const only = task === undefined ? "" : ` --task ${taskKey(task.source, task.id)}`;
     io.stdout("loop stopped: not running");
-    io.stdout("start one with /autonomous:loop --apply");
+    io.stdout(`start one with /autonomous:loop --apply${only}`);
     return WAIT_EXIT_CODE;
 }
 
@@ -84,6 +88,8 @@ function mergedFlags(recorded: LoopFlags, given: LoopFlags): LoopFlags {
         grills: given.grills ?? recorded.grills,
         parallel: given.parallel ?? recorded.parallel,
         interval: given.interval ?? recorded.interval,
+        sessionManager: given.sessionManager ?? recorded.sessionManager,
+        task: given.task ?? recorded.task,
     };
 }
 
@@ -113,9 +119,13 @@ async function ended(io: RestartIo, left: number): Promise<boolean> {
     }
 }
 
+// The line is run in a shell: a word with a character the shell reads (a GitHub id's `#`) is quoted.
 function startLine(root: string, flags: LoopFlags): string {
     const script = shellQuote(join(root, "src", "run.ts"));
-    return `start: bun ${script} --loop ${loopFlags(flags).join(" ")}`;
+    const words = loopFlags(flags).map((word) =>
+        /^[\w.:/=@-]+$/.test(word) ? word : shellQuote(word),
+    );
+    return `start: bun ${script} --loop ${words.join(" ")}`;
 }
 
 // The wait counts from the restart's start: `deadline` is 9 minutes after it, the update check
@@ -160,9 +170,9 @@ async function checkAgain(io: RestartIo): Promise<UpdateCheck | null> {
 }
 
 // A file read, as withRootHolds does: the holds the copy declares and this machine has not accepted.
-async function declaresPendingHold(state: string, root: string): Promise<boolean> {
+async function declaresPendingHold(io: RestartIo, root: string): Promise<boolean> {
     const declared = await readDeclaredHolds(root);
-    return pendingHolds(declared, await readAcceptedHolds(state)).length > 0;
+    return pendingHolds(declared, await readAcceptedHolds(io.stateDir ?? io.state)).length > 0;
 }
 
 // A hold found by the second check starts the loop again on the copy it ran from, recorded with
@@ -170,7 +180,7 @@ async function declaresPendingHold(state: string, root: string): Promise<boolean
 // /autonomous:loop --apply asks it.
 async function startPrevious(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
     const root = (await readLoopRoot(io.state)) ?? check.running.directory;
-    if (await declaresPendingHold(io.state, root)) {
+    if (await declaresPendingHold(io, root)) {
         io.stdout("loop restart: waiting for you; the loop stopped and nothing started");
         return WAIT_EXIT_CODE;
     }

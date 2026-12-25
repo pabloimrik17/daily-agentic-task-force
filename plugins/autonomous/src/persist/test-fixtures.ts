@@ -7,7 +7,13 @@ import {
     type AttemptState,
     type AttemptRecord,
 } from "../attempts/record.ts";
-import { attemptDir, definitionPath, stageSummaryPath, writeRecord } from "../attempts/state.ts";
+import {
+    attemptDir,
+    definitionPath,
+    recommendationPath,
+    stageSummaryPath,
+    writeRecord,
+} from "../attempts/state.ts";
 import { record as startedAttempt } from "../attempts/test-fixtures.ts";
 import type { Source } from "../config.ts";
 import { task, trackers } from "../label-triage/test-fixtures.ts";
@@ -26,6 +32,7 @@ export interface AttemptOptions {
     status?: AttemptState;
     definition?: string | null; // null: no definition.md
     summary?: string | null; // null: no stage-summary.md
+    recommendation?: string;
 }
 
 // An attempt record in `state` and, unless an option says null, the two files the agent writes.
@@ -54,6 +61,7 @@ export async function startAttempt(
     const files = [
         [definitionPath(dir), options.definition === undefined ? DEFINITION : options.definition],
         [stageSummaryPath(dir), options.summary === undefined ? SUMMARY : options.summary],
+        [recommendationPath(dir), options.recommendation ?? null],
     ] as const;
     for (const [file, text] of files) {
         if (text !== null) {

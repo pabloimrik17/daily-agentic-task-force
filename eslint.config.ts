@@ -111,4 +111,11 @@ export default tseslint.config(
             "yml/file-extension": "off",
         },
     },
+    // actionlint reads `.github/actionlint.yaml`, the name the other repositories use too.
+    {
+        files: [".github/actionlint.yaml"],
+        rules: {
+            "yml/file-extension": "off",
+        },
+    },
 );

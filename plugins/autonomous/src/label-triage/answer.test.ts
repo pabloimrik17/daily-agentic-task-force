@@ -25,7 +25,7 @@ async function labelsOf(
     return read.ok ? read.value.labels : [];
 }
 
-describe("answers to triage questions: Apply answers to triage questions", () => {
+describe("answers to triage questions: Apply answers to triage questions, Labels an answer writes, Answers that are not applied, Writing an answer", () => {
     afterEach(() => {
         vi.useRealTimers();
     });
@@ -615,6 +615,75 @@ describe("answers to triage questions: An answer removes the mark", () => {
             "triage-me",
             "HITL",
             "proposal",
+        ]);
+    });
+});
+
+describe("answers to triage questions: the state follows the stage an answer writes", () => {
+    const beadsMapped = (given: Trackers, calls: string[], writeError?: string) => ({
+        ...given,
+        beads: {
+            ...given.beads,
+            readStates: () =>
+                Promise.resolve({
+                    ok: true as const,
+                    value: [{ name: "open", finished: false, phase: "unstarted" as const }],
+                }),
+            writeState: (id: string, state: string) => {
+                calls.push(`beads:writeState:${id}:${state}`);
+                return Promise.resolve(
+                    writeError === undefined
+                        ? { ok: true as const, value: undefined }
+                        : { ok: false as const, error: writeError },
+                );
+            },
+        },
+    });
+
+    const mapping = (): Partial<AutonomousConfig> => {
+        const { sources } = config();
+        return {
+            sources: { ...sources, beads: { ...sources.beads, states: { proposal: "open" } } },
+        };
+    };
+
+    it("an answered autonomy writes proposal, then its mapped status", async () => {
+        const calls: string[] = [];
+        const given = beadsMapped(
+            trackers(calls, { beads: [task("beads", "X-12", ["work"])] }),
+            calls,
+        );
+        const records = await answerLabelTriage(
+            [answer("label-triage:beads:X-12:autonomy", "HITL")],
+            context(given, mapping()),
+        );
+        expect(records).toMatchObject([{ status: "applied" }]);
+        expect(calls.slice(-3)).toEqual([
+            "beads:addLabel:X-12:proposal",
+            "beads:readTask:X-12",
+            "beads:writeState:X-12:open",
+        ]);
+    });
+
+    it("a failed status write keeps the answer applied, with the notice in its detail", async () => {
+        const calls: string[] = [];
+        const error = "bd update X-12 --status open: exit 1: database locked";
+        const given = beadsMapped(
+            trackers(calls, { beads: [task("beads", "X-12", ["work"])] }),
+            calls,
+            error,
+        );
+        const records = await answerLabelTriage(
+            [answer("label-triage:beads:X-12:autonomy", "HITL")],
+            context(given, mapping()),
+        );
+        expect(records).toEqual([
+            {
+                id: "label-triage:beads:X-12:autonomy",
+                labels: ["HITL"],
+                status: "applied",
+                detail: `added HITL, proposal to beads X-12, read back; beads X-12: state open of Beads directory /repo not written: ${error}`,
+            },
         ]);
     });
 });

@@ -2,24 +2,38 @@ import { describe, expect, it } from "vitest";
 
 import type { Source } from "../config.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
+import type { HostState } from "../hosts/inventory.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { MarkRecord } from "../label-triage/write.ts";
 import type { RunReport } from "../report.ts";
+import type { Excluded, SelectData } from "../select/types.ts";
 import type { StepResult } from "../runner.ts";
+import { timeFormatter } from "./time.ts";
+import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
 import {
     heldNotice,
+    inventoryLogEntry,
+    inventoryNotices,
     iterationNotices,
     replacedReason,
     restartNotice,
+    startLogLine,
+    startNotice,
+    stepEndedLogLine,
+    stepNotice,
+    stepStartedLogLine,
     stopNotice,
     stuckNotices,
     updateFailedDetail,
     updateSkippedDetail,
+    waitingLogLine,
+    waitingNotice,
 } from "./notices.ts";
 import {
     attempt,
     launched,
+    launchWaited,
     reconciled,
     report,
     selected,
@@ -118,6 +132,34 @@ describe("iterationNotices", () => {
         ]);
     });
 
+    it("ends a finalised QA attempt's line with what it left out", () => {
+        const qa = attempt({
+            id: "linear:DOT-121:qa:1",
+            state: "completed",
+            action: "finalised",
+            stageNow: "external-review",
+            qa: "QA skip: an iOS device",
+        });
+        expect(details(report("advance", [reconciled([qa])]))).toEqual([
+            "  ✔ linear:DOT-121 qa → external-review · QA skip: an iOS device",
+        ]);
+    });
+
+    it("ends a newly retained QA attempt's line with what it did not run, told once", () => {
+        const qa = attempt({
+            id: "linear:DOT-121:qa:1",
+            state: "retained",
+            action: "retained",
+            detail: "session stopped; no result marker",
+            qa: "QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        });
+        const still = { ...qa, before: "retained" as const, action: "none" as const };
+        expect(details(report("advance", [reconciled([qa])]))).toEqual([
+            "  ⚠ retained linear:DOT-121:qa:1: session stopped; no result marker · QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        ]);
+        expect(details(report("advance", [reconciled([still])]))).toEqual([]);
+    });
+
     it("tells a retained attempt once, not in the iterations after", () => {
         const still = attempt({ before: "retained", state: "retained", action: "none" });
         expect(details(report("advance", [reconciled([still])]))).toEqual([]);
@@ -152,12 +194,45 @@ describe("iterationNotices summary line", () => {
         );
     });
 
+    it("records the same launch line when the launch warns that by-autonomous was not added", () => {
+        const step = launched("proposal", "X-12");
+        const warned = { ...step, reasons: [...step.reasons, "warning: by-autonomous: exit 1"] };
+        const plain = report("advance", [reconciled([]), step]);
+        const iteration = report("advance", [reconciled([]), warned]);
+        expect(summary(iteration)).toBe("10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50");
+        expect(summary(iteration)).toBe(summary(plain));
+        expect(details(iteration)).toEqual(details(plain));
+    });
+
     it("leaves out the emoji and its space for a stage that declares none", () => {
-        const steps = [launched("ready-to-merge", "X-12")];
+        withoutImplementation("wrap-up");
+        const steps = [launched("wrap-up", "X-12")];
         expect(summary(report("advance", steps))).toBe(
-            "10:40 ▶ launched ready-to-merge beads:X-12 · next 10:50",
+            "10:40 ▶ launched wrap-up beads:X-12 · next 10:50",
         );
     });
+
+    const unread = stopStep(LABEL_TRIAGE, "not-evaluable", ["beads: bd failed"]);
+
+    it("names the launch when the triage after it is not evaluable (triage after a launch)", () => {
+        const steps = [launched("proposal", "X-12"), unread];
+        expect(summary(report("not-evaluable", steps))).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50",
+        );
+    });
+
+    it.each([
+        ["advanced", triage([])],
+        ["was not evaluable", unread],
+    ])(
+        "names the select that waited when the triage after it %s (triage after nothing to launch)",
+        (_, after) => {
+            const steps = [stopStep("select", "wait", ["no candidate"]), after];
+            expect(summary(report("wait", steps))).toBe(
+                "10:40 ⏸ nothing to launch: select: no candidate · next 10:50",
+            );
+        },
+    );
 
     it("names the step that waited and its first reason (slots full)", () => {
         const steps = [
@@ -214,6 +289,15 @@ describe("iterationNotices summary line", () => {
         );
     });
 
+    it("names every open blocker of a task loop's task that waits (scenario Open blocker)", () => {
+        const blocked = launchWaited("linear:DOT-120 is excluded: blocked by DOT-119, DOT-118", {
+            waited: "excluded",
+        });
+        expect(summary(report("wait", [reconciled([]), blocked]))).toBe(
+            "10:40 ⏸ nothing to launch: launch: linear:DOT-120 is excluded: blocked by DOT-119, DOT-118 · next 10:50",
+        );
+    });
+
     it("says nothing was launched for a report whose steps all advanced and none launched", () => {
         expect(summary(report("advance", [reconciled([])]))).toBe(
             "10:40 ⏸ nothing to launch · next 10:50",
@@ -261,6 +345,206 @@ describe("iterationNotices stuck count in the summary line", () => {
     });
 });
 
+describe("iterationNotices stuck count follows the accepted scopes", () => {
+    it("Both scopes on a work machine: counts the stuck work and personal tasks", () => {
+        const tasks = [
+            stuckTask("W-1", { scope: "work" }),
+            stuckTask("W-2", { scope: "work" }),
+            stuckTask("P-1", { scope: "personal" }),
+        ];
+        expect(summary(report("wait", [selected(tasks, "work")]))).toContain(" · 3 need you · ");
+    });
+
+    it("Other scope: a personal machine leaves out a stuck work task", () => {
+        const tasks = [stuckTask("W-1", { scope: "work" }), stuckTask("P-1")];
+        expect(summary(report("wait", [selected(tasks, "personal")]))).toContain(
+            " · 1 need you · ",
+        );
+    });
+});
+
+describe("iterationNotices scope counts in the summary line", () => {
+    const setAside = (ids: string[]): SelectData["setAside"] =>
+        ids.map((id) => ({
+            source: "beads",
+            id,
+            title: `Task ${id}`,
+            scope: "personal",
+            stage: "implement",
+            reason: "lower-scope-tier",
+        }));
+
+    function withSetAside(
+        step: ReturnType<typeof selected>,
+        entries: SelectData["setAside"],
+    ): ReturnType<typeof selected> {
+        return { ...step, outcome: "advance", data: { ...step.data, setAside: entries } };
+    }
+
+    const notAccepted = (count: number) =>
+        Array.from({ length: count }, (_, n) =>
+            stuckTask(`W-${n}`, {
+                reason: "scope-not-accepted",
+                detail: null,
+                stuck: false,
+                scope: "work",
+            }),
+        );
+
+    it("Work tasks on a personal machine: counts them, with no detail line and no notice", () => {
+        const steps = [selected(notAccepted(12), "personal"), launched("proposal", "X-12")];
+        const iteration = report("advance", steps);
+        expect(summary(iteration)).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · 12 scope not accepted · next 10:50",
+        );
+        expect(details(iteration)).toEqual([]);
+        expect(stuckNotices(iteration, [])).toEqual({ notices: [], entries: [] });
+    });
+
+    it("Personal task behind a work task: counts the candidates set aside as lower scope tier", () => {
+        const step = withSetAside(selected([], "work"), [
+            ...setAside(["P-1", "P-2"]),
+            { ...setAside(["W-9"])[0]!, scope: "work", reason: "less-advanced-stage" },
+        ]);
+        const iteration = report("advance", [step, launched("proposal", "X-12")]);
+        expect(summary(iteration)).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · 2 lower scope tier · next 10:50",
+        );
+        expect(details(iteration)).toEqual([]);
+    });
+
+    it("carries both counts in order, before need you", () => {
+        const stuck = [stuckTask("X-1")];
+        const step = withSetAside(
+            selected([...notAccepted(3), ...stuck], "personal"),
+            setAside(["P-1"]),
+        );
+        expect(summary(report("advance", [step, launched("proposal", "X-12")]))).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · 3 scope not accepted · 1 lower scope tier · 1 need you · next 10:50",
+        );
+    });
+
+    it("Nothing excluded for scope: carries neither count", () => {
+        const line = summary(report("advance", [selected([]), launched("proposal", "X-12")]));
+        expect(line).not.toContain("scope not accepted");
+        expect(line).not.toContain("lower scope tier");
+    });
+
+    it("does not count a task excluded for its scope among those that need you", () => {
+        expect(summary(report("wait", [selected(notAccepted(2), "personal")]))).not.toContain(
+            "need you",
+        );
+    });
+});
+
+describe("iterationNotices slots full in the summary line", () => {
+    function kind(occupied: number, limit: number) {
+        return { occupied, limit, full: occupied >= limit };
+    }
+
+    // grill 1/1, work 2/2, merge 0/2: the incident's counts.
+    const capacity: StepResult = {
+        step: "capacity",
+        tier: "code",
+        outcome: "advance",
+        reasons: ["grill slots 1/1, work slots 2/2, merge slots 0/2"],
+        data: { grill: kind(1, 1), work: kind(2, 2), merge: kind(0, 2) },
+    };
+    const manyExcluded = (stuck: Excluded[] = []) => [
+        ...Array.from({ length: 242 }, (_, n) =>
+            stuckTask(`S-${n}`, { reason: "no-free-slot", detail: null, stuck: false }),
+        ),
+        ...Array.from({ length: 368 }, (_, n) =>
+            stuckTask(`C-${n}`, { reason: "classification", detail: null, stuck: false }),
+        ),
+        ...stuck,
+    ];
+
+    it("names the full kinds in order and counts the tasks that wait (scenario Work and grill slots full)", () => {
+        const steps = [reconciled([]), capacity, selected(manyExcluded())];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 10:50",
+        );
+    });
+
+    it("carries the scope count after the slots and before need you", () => {
+        const stuck = [
+            stuckTask("W-1", {
+                reason: "scope-not-accepted",
+                detail: null,
+                stuck: false,
+                scope: "work",
+            }),
+            stuckTask("X-1"),
+        ];
+        const steps = [reconciled([]), capacity, selected(manyExcluded(stuck))];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · 1 scope not accepted · 1 need you · next 10:50",
+        );
+    });
+
+    it("carries the stuck count after the slots (scenario Stuck tasks as well)", () => {
+        const stuck = [1, 2, 3].map((n) => stuckTask(`X-${n}`));
+        const steps = [reconciled([]), capacity, selected(manyExcluded(stuck))];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · 3 need you · next 10:50",
+        );
+    });
+
+    it("keeps the step's line when no task waits for a slot (scenario No task held back by a slot)", () => {
+        const classified = Array.from({ length: 368 }, (_, n) =>
+            stuckTask(`C-${n}`, { reason: "classification", detail: null, stuck: false }),
+        );
+        const waited = selected(classified);
+        const steps = [reconciled([]), capacity, { ...waited, reasons: ["368 classification"] }];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: select: 368 classification · next 10:50",
+        );
+    });
+
+    const waitingForSlot = () => ({
+        ...selected([stuckTask("S-1", { reason: "no-free-slot", detail: null, stuck: false })]),
+        reasons: ["1 no free slot"],
+    });
+
+    it("keeps the step's line when the capacity data is missing (design A9)", () => {
+        const steps = [reconciled([]), waitingForSlot()];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: select: 1 no free slot · next 10:50",
+        );
+    });
+
+    it("keeps the step's line when the capacity data shows no full kind (design A9)", () => {
+        const none = {
+            ...capacity,
+            data: { grill: kind(0, 1), work: kind(1, 2), merge: kind(0, 2) },
+        };
+        const steps = [reconciled([]), none, waitingForSlot()];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: select: 1 no free slot · next 10:50",
+        );
+    });
+
+    it("lists the merge kind last when it is full as well", () => {
+        const all = {
+            ...capacity,
+            data: { grill: kind(1, 1), work: kind(0, 2), merge: kind(2, 2) },
+        };
+        const steps = [all, selected(manyExcluded())];
+        expect(summary(report("wait", steps))).toContain("slots full: grill 1/1, merge 2/2 · ");
+    });
+
+    it("keeps the capacity line when every kind is full (scenario Slots full)", () => {
+        const steps = [
+            reconciled([]),
+            stopStep("capacity", "wait", ["every kind of slot is full: grill 1/1, work 2/2"]),
+        ];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: capacity: every kind of slot is full: grill 1/1, work 2/2 · next 10:50",
+        );
+    });
+});
+
 describe("notice symbols", () => {
     it("starts both lines with the warning symbol for a retained attempt and a stuck task (one symbol per kind)", () => {
         const retained = attempt({ state: "retained", action: "retained", detail: "gone" });
@@ -302,6 +586,13 @@ describe("iterationNotices of newly marked tasks", () => {
         ]);
     });
 
+    it("names them when the triage follows a launch or a select that waits", () => {
+        const marked = triage([mark("beads", "X-13")]);
+        const line = ["  ⚠ triage-me +1: beads:X-13"];
+        expect(details(report("advance", [launched("proposal", "X-12"), marked]))).toEqual(line);
+        expect(details(report("wait", [selected([]), marked]))).toEqual(line);
+    });
+
     it("names five tasks and ends with an ellipsis when more were marked (many tasks newly marked)", () => {
         const marked = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => mark("beads", id));
         expect(details(report("advance", [triage(marked)]))).toEqual([
@@ -337,7 +628,7 @@ describe("iterationNotices of newly marked tasks", () => {
     });
 
     it("records no detail line for an iteration that launches and tells nothing (nothing beyond the summary)", () => {
-        const steps = [reconciled([]), triage([]), launched("proposal", "X-12")];
+        const steps = [reconciled([]), launched("proposal", "X-12"), triage([])];
         expect(iterationNotices(report("advance", steps), [], TIMES)).toHaveLength(1);
     });
 
@@ -431,6 +722,17 @@ describe("stuckNotices", () => {
             ...second.entries,
         ]);
         expect(third).toEqual({ notices: [], entries: [] });
+    });
+
+    it("Personal task on a work machine: tells it", () => {
+        const told = stuckNotices(report("wait", [selected([stuckTask("X-12")], "work")]), []);
+        expect(told.notices).toEqual([`  ⚠ stuck beads:X-12: ${REPOSITORY}`]);
+    });
+
+    it("tells a work task on a work machine", () => {
+        const work = stuckTask("X-12", { scope: "work" });
+        const told = stuckNotices(report("wait", [selected([work], "work")]), []);
+        expect(told.notices).toEqual([`  ⚠ stuck beads:X-12: ${REPOSITORY}`]);
     });
 
     it("does not let a task of another scope take one of the five", () => {
@@ -536,6 +838,14 @@ describe("a notice is one line", () => {
         expect(summary).not.toMatch(/\p{Cc}/u);
     });
 
+    it("flattens a task loop's long stop reason into one line (design D11 of add-task-loop)", () => {
+        const why = `needs you: linear:DOT-120:implement:1 retained: ${"session exited ".repeat(20)}\nwith code 1`;
+        const line = stopNotice("11:02", `linear:DOT-120 ${why}`);
+        expect(line.startsWith("11:02 ■ loop stopped: linear:DOT-120 needs you:")).toBe(true);
+        expect(line).not.toMatch(/[\r\n]/);
+        expect(line.endsWith("session exited with code 1")).toBe(true);
+    });
+
     it("flattens the line breaks of the stop reason", () => {
         expect(stopNotice("11:02", "runner error: boom\n    at run\n")).toBe(
             "11:02 ■ loop stopped: runner error: boom at run",
@@ -590,5 +900,215 @@ describe("update notices", () => {
         expect(replacedReason("2.7.0", false)).toBe(
             "autonomous 2.7.0 may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply",
         );
+    });
+});
+
+describe("step notices and log lines", () => {
+    const at = new Date("2026-12-12T09:05:07.891Z");
+    const madrid = timeFormatter("es-ES", "Europe/Madrid")(at);
+    const fact = { text: "4 open attempts", separator: " · " } as const;
+    const launch = { text: "🔥 grill-me linear:DOT-227", separator: " " } as const;
+
+    it("tells the start with the time in the user's locale and zone", () => {
+        expect(startNotice(madrid)).toBe("10:05 ▷ loop started · first iteration running");
+    });
+
+    it("tells a step with and without its fact", () => {
+        expect(stepNotice(madrid, "reconcile")).toBe("10:05 ⋯ reconcile");
+        expect(stepNotice(madrid, "reconcile", fact)).toBe("10:05 ⋯ reconcile · 4 open attempts");
+        expect(stepNotice(madrid, "launch", launch)).toBe(
+            "10:05 ⋯ launch 🔥 grill-me linear:DOT-227",
+        );
+    });
+
+    it("logs the text forms in UTC to the second", () => {
+        expect(startLogLine(at, false)).toBe("2026-12-12T09:05:07Z ▷ loop started");
+        expect(stepStartedLogLine(at, "launch", launch, false)).toBe(
+            "2026-12-12T09:05:07Z ⋯ launch started 🔥 grill-me linear:DOT-227",
+        );
+        expect(stepStartedLogLine(at, "select", undefined, false)).toBe(
+            "2026-12-12T09:05:07Z ⋯ select started",
+        );
+        expect(stepEndedLogLine(at, "select", "advance", 1234, false)).toBe(
+            "2026-12-12T09:05:07Z ⋯ select ended: advance in 1.2s",
+        );
+        expect(stepEndedLogLine(at, "select", "error", 40, false)).toBe(
+            "2026-12-12T09:05:07Z ⋯ select ended: error in 0.0s",
+        );
+    });
+
+    it("logs the JSON forms, one object per line", () => {
+        expect(startLogLine(at, true)).toBe('{"at":"2026-12-12T09:05:07Z","event":"loop-started"}');
+        expect(stepStartedLogLine(at, "reconcile", fact, true)).toBe(
+            '{"at":"2026-12-12T09:05:07Z","event":"step-started","step":"reconcile","fact":"4 open attempts"}',
+        );
+        expect(stepStartedLogLine(at, "select", undefined, true)).toBe(
+            '{"at":"2026-12-12T09:05:07Z","event":"step-started","step":"select"}',
+        );
+        expect(stepEndedLogLine(at, "select", "wait", 1234, true)).toBe(
+            '{"at":"2026-12-12T09:05:07Z","event":"step-ended","step":"select","outcome":"wait","ms":1234}',
+        );
+    });
+
+    it("holds no escape character or line break in a step line", () => {
+        const dirty = { text: "a\x1b[31mb\nc", separator: " · " } as const;
+        const lines = [
+            startNotice("10:05\x1b"),
+            stepNotice("10:05", "st\x1bep\n", dirty),
+            stepStartedLogLine(at, "st\x1bep", dirty, false),
+            stepEndedLogLine(at, "st\x1bep\n", "advance", 5, false),
+        ];
+        for (const line of lines) {
+            expect(line).not.toMatch(/\p{Cc}/u);
+        }
+    });
+});
+
+describe("inventory notices", () => {
+    const EMAIL = "person@example.com";
+    const UNREACHABLE = "laptop: connecting to Rex server failed";
+    const studio: HostState = {
+        label: "studio",
+        state: "in",
+        version: "3.9.0",
+        scope: "work",
+        email: EMAIL,
+    };
+    const laptop: HostState = {
+        label: "laptop",
+        state: "out",
+        reason: "unreachable",
+        detail: UNREACHABLE,
+    };
+
+    it("records the count line, then each host in order, in or out with its reason (one host in, one out)", () => {
+        expect(inventoryNotices("10:38", [studio, laptop], null)).toEqual([
+            "10:38 ⌂ hosts: 1 of 2 in",
+            `  ⌂ studio in · autonomous 3.9.0 · work · ${EMAIL}`,
+            `  ⚠ laptop out: unreachable: ${UNREACHABLE}`,
+        ]);
+    });
+
+    it("starts the line and the in host's line with ⌂, and the out host's line with ⚠ (inventory lines)", () => {
+        const [line, inHost, outHost] = inventoryNotices("10:38", [studio, laptop], null);
+        expect(line).toMatch(/^10:38 ⌂ /);
+        expect(inHost).toMatch(/^ {2}⌂ /);
+        expect(outHost).toMatch(/^ {2}⚠ /);
+    });
+
+    it("shortens a long detail to 160 characters ending with an ellipsis", () => {
+        const usage = `--host-status failed: unrecognised argument: ${"x".repeat(400)}`;
+        const [, outHost] = inventoryNotices("10:38", [{ ...laptop, detail: usage }], null);
+        const detail = outHost!.slice("  ⚠ laptop out: unreachable: ".length);
+        expect(detail).toHaveLength(160);
+        expect(detail.endsWith("…")).toBe(true);
+        expect(usage.startsWith(detail.slice(0, -1))).toBe(true);
+    });
+
+    it("says on the line that the hosts run from AUTONOMOUS_HOST_RUNNER, with its path", () => {
+        const runner = "~/src/autonomous/plugins/autonomous/src/run.ts";
+        expect(inventoryNotices("10:38", [studio], runner)[0]).toBe(
+            `10:38 ⌂ hosts: 1 of 1 in · running from ${runner}`,
+        );
+    });
+
+    it("follows the start line with the inventory's lines at the time it ended (inventory at the start)", () => {
+        const lines = [startNotice("10:37", true), ...inventoryNotices("10:38", [studio], null)];
+        expect(lines).toEqual([
+            "10:37 ▷ loop started · host inventory running",
+            "10:38 ⌂ hosts: 1 of 1 in",
+            `  ⌂ studio in · autonomous 3.9.0 · work · ${EMAIL}`,
+        ]);
+    });
+
+    it("logs the same lines in UTC, or one JSON object with every host's state", () => {
+        const at = new Date("2026-12-12T09:38:07.891Z");
+        expect(inventoryLogEntry(at, [studio, laptop], null, false).split("\n")).toEqual([
+            "2026-12-12T09:38:07Z ⌂ hosts: 1 of 2 in",
+            `  ⌂ studio in · autonomous 3.9.0 · work · ${EMAIL}`,
+            `  ⚠ laptop out: unreachable: ${UNREACHABLE}`,
+        ]);
+        expect(JSON.parse(inventoryLogEntry(at, [studio, laptop], null, true))).toEqual({
+            at: "2026-12-12T09:38:07Z",
+            event: "host-inventory",
+            runner: null,
+            hosts: [studio, laptop],
+        });
+    });
+
+    it("holds no escape character or line break in any inventory line (no control sequences)", () => {
+        const dirty: HostState = {
+            label: "lap\x1btop",
+            state: "out",
+            reason: "version unreadable",
+            detail: "--host-status failed: \x1b[31mno such file\nat line 2",
+        };
+        const lines = [
+            startNotice("10:37", true),
+            ...inventoryNotices("10:38", [{ ...studio, email: "a\x1b@b" }, dirty], "~/a\x1bb"),
+            ...inventoryLogEntry(new Date(0), [dirty], null, false).split("\n"),
+        ];
+        expect(lines).toHaveLength(6);
+        for (const line of lines) {
+            expect(line).not.toMatch(/\p{Cc}/u);
+        }
+    });
+});
+
+describe("waiting line", () => {
+    const formatTime = timeFormatter("es-ES", "Europe/Madrid");
+    const at = new Date("2026-12-12T15:07:00.412Z");
+    const wait = {
+        holder: "the loop",
+        since: new Date("2026-12-12T15:05:00.900Z"),
+        until: new Date("2026-12-12T15:11:00.000Z"),
+    };
+    const unnamed = { ...wait, holder: "another run (pid 1234)" };
+    const unowned = { ...wait, holder: "another run", since: null };
+
+    it("tells the holder, since when it holds the lock and when the wait runs out", () => {
+        expect(waitingNotice(formatTime(at), wait, formatTime)).toBe(
+            "16:07 ⋯ busy: run lock held by the loop since 16:05 · waiting until 16:11",
+        );
+    });
+
+    it("names a holder without a name by its process id", () => {
+        expect(waitingNotice("16:07", unnamed, formatTime)).toBe(
+            "16:07 ⋯ busy: run lock held by another run (pid 1234) since 16:05 · waiting until 16:11",
+        );
+    });
+
+    it("leaves out the time the lock was taken when it has no owner", () => {
+        expect(waitingNotice("16:07", unowned, formatTime)).toBe(
+            "16:07 ⋯ busy: run lock held by another run · waiting until 16:11",
+        );
+        expect(waitingLogLine(at, unowned, false)).toBe(
+            "2026-12-12T15:07:00Z ⋯ busy: run lock held by another run · waiting until 2026-12-12T15:11:00Z",
+        );
+        expect(JSON.parse(waitingLogLine(at, unowned, true))).toMatchObject({ since: null });
+    });
+
+    it("logs the same facts with the times in UTC, as text or JSON", () => {
+        expect(waitingLogLine(at, wait, false)).toBe(
+            "2026-12-12T15:07:00Z ⋯ busy: run lock held by the loop since 2026-12-12T15:05:00Z · waiting until 2026-12-12T15:11:00Z",
+        );
+        expect(waitingLogLine(at, wait, true)).toBe(
+            '{"at":"2026-12-12T15:07:00Z","event":"lock-wait","holder":"the loop","since":"2026-12-12T15:05:00Z","until":"2026-12-12T15:11:00Z"}',
+        );
+    });
+
+    it("holds no escape character or line break from the holder", () => {
+        const dirty = { ...wait, holder: "the\x1b loop\nof\x9b one" };
+        const lines = [
+            waitingNotice("16:07", dirty, formatTime),
+            waitingLogLine(at, dirty, false),
+            waitingLogLine(at, dirty, true),
+        ];
+        for (const line of lines) {
+            expect(line).not.toMatch(/\p{Cc}/u);
+        }
+        expect(JSON.parse(waitingLogLine(at, dirty, true))).toMatchObject({
+            holder: "the loop of one",
+        });
     });
 });

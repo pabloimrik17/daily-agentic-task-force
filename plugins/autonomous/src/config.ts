@@ -1,10 +1,5 @@
-// The user configuration file (spec label-contract, "User configuration
-// file"): per-user parts of the label contract live in one JSON file outside
-// the plugin, validated strictly. A missing file, a missing required field, a
-// mistyped field or an unknown field is an error naming the path, never a
-// default. The one exception is the optional `sessions`, `workspace`,
-// `naming`, `runner` and `review` blocks: a key absent from the file takes the shipped
-// default, and the load records which keys did (design D13; review-team design D12).
+// Only missing keys in optional blocks inherit shipped defaults. Report every
+// defaulted key and identify configuration errors by path.
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -16,7 +11,9 @@ import {
     isContractLabel,
     isUngroupedLabel,
     isScope,
+    isStageLabel,
     type Scope,
+    type StageLabel,
 } from "./label-contract/contract.ts";
 import type { ExternalReviewConfig, ReviewBot } from "./review-bots/types.ts";
 import {
@@ -28,6 +25,8 @@ import {
     type TierThreshold,
 } from "./review-team/types.ts";
 import type { SessionTool } from "./sessions/manager.ts";
+import { isSessionManagerName, SESSION_MANAGER_NAMES } from "./sessions/names.ts";
+import type { SessionManagerName } from "./sessions/names.ts";
 import {
     array,
     boolean,
@@ -64,10 +63,16 @@ export interface SourceRules {
     aliases?: Partial<Record<ContractLabel, string[]>>;
 }
 
-export type LinearConfig = SourceRules;
+// A stage left out is unmapped; the values are the tracker's own state names.
+export type StageMapping = Readonly<Partial<Record<StageLabel, string>>>;
+
+export interface LinearConfig extends SourceRules {
+    states?: Readonly<Record<string, StageMapping>>; // keyed by team key
+}
 
 export interface BeadsConfig extends SourceRules {
     directory: string;
+    states?: StageMapping;
 }
 
 export interface GithubConfig extends SourceRules {
@@ -89,6 +94,7 @@ export interface SelectionConfig {
 
 interface SessionsConfig {
     tool: SessionTool;
+    manager: SessionManagerName;
     profile: string | null; // the session manager's profile; null for its default
     binary: string | null; // the agent binary or wrapper; null for the tool's own
 }
@@ -99,11 +105,54 @@ interface WorkspaceConfig {
 
 type NamingConfig = SelectionConfig;
 
+export type MergeMethod = "merge" | "squash" | "rebase";
+
+interface MergeConfig {
+    method: MergeMethod; // how a pull request is merged
+    askAgainIterations: number; // iterations of the loop a task asked later waits
+}
+
+interface ObsolescenceConfig {
+    fullJudgementAfterDays: number;
+}
+
+interface HostConfig {
+    label: string; // a Rex host label; unique ignoring case
+}
+
 export interface RunnerConfig {
     grills: number; // grill slots: open attempts at the grill-me stage
-    parallel: number; // work slots: open attempts at any other stage
+    parallel: number; // work slots: open attempts at any stage other than grill-me and ready-to-merge
+    merges: number; // merge slots: open attempts at the ready-to-merge stage
     intervalMinutes: number; // time between two iterations of the loop
     updateCheckMinutes: number; // time between two update checks of the loop; 0 turns them off
+}
+
+export const ADVISED_STAGES = [
+    "grill-me",
+    "proposal",
+    "implement",
+    "verify",
+    "code-review",
+    "qa",
+    "external-review",
+    "wrap-up",
+    "ready-to-merge",
+] as const;
+
+export type AdvisedStage = (typeof ADVISED_STAGES)[number];
+
+export interface AdviceConfig {
+    enabled: boolean; // false turns the advice off: every session keeps its stage's default pair
+    judge: SelectionConfig; // the model and effort of the judgement call
+    stages: Record<AdvisedStage, { model: string; effort: string; pin: boolean }>;
+}
+
+export interface TeammatesConfig {
+    codex: {
+        mode: "auto" | "off";
+        minWeeklyRemainingPercent: number; // 0 to 100 inclusive
+    };
 }
 
 export interface AutonomousConfig {
@@ -116,6 +165,11 @@ export interface AutonomousConfig {
     naming: NamingConfig;
     runner: RunnerConfig;
     review: ReviewConfig;
+    merge: MergeConfig;
+    obsolescence: ObsolescenceConfig;
+    hosts: readonly HostConfig[]; // the hosts the loop may dispatch to; empty by default
+    advice: AdviceConfig;
+    teammates: TeammatesConfig;
 }
 
 // The shipped values of the optional blocks, as the JSON file holds them.
@@ -125,6 +179,11 @@ interface ConfigDefaults {
     naming: Json;
     runner: Json;
     review: Json;
+    merge: Json;
+    obsolescence: Json;
+    hosts: unknown;
+    advice: Json;
+    teammates: Json;
 }
 
 // `missing` marks the failure of a file that does not exist, for the one consumer that
@@ -211,6 +270,11 @@ function config(
             "naming",
             "runner",
             "review",
+            "merge",
+            "obsolescence",
+            "hosts",
+            "advice",
+            "teammates",
         ],
         "$",
     );
@@ -243,12 +307,20 @@ function config(
     };
 }
 
-const SESSIONS_KEYS = ["tool", "profile", "binary"];
+const SESSIONS_KEYS = ["tool", "manager", "profile", "binary"];
 const WORKSPACE_KEYS = ["root"];
 const NAMING_KEYS = ["model", "effort"];
-const RUNNER_KEYS = ["grills", "parallel", "intervalMinutes", "updateCheckMinutes"];
+const RUNNER_KEYS = ["grills", "parallel", "merges", "intervalMinutes", "updateCheckMinutes"];
+const MERGE_KEYS = ["method", "askAgainIterations"];
+const OBSOLESCENCE_KEYS = ["fullJudgementAfterDays"];
+const MERGE_METHODS: readonly string[] = ["merge", "squash", "rebase"];
 const REVIEW_KEYS = ["tiers", "team", "security", "external"];
-const EXTERNAL_KEYS = ["waitMinutes", "answerWaitMinutes", "rounds", "bots"];
+const ADVICE_KEYS = ["enabled", "judge", "stages"];
+const ADVICE_STAGE_KEYS = ["model", "effort", "pin"];
+const TEAMMATES_KEYS = ["codex"];
+const TEAMMATES_CODEX_KEYS = ["mode", "minWeeklyRemainingPercent"];
+const TEAMMATES_CODEX_MODES: readonly string[] = ["auto", "off"];
+const EXTERNAL_KEYS = ["waitMinutes", "runMinutes", "answerWaitMinutes", "rounds", "bots"];
 
 // Design D13. The filled values are validated afterwards, by the caller. `label` names the
 // block in the list of defaulted keys.
@@ -273,7 +345,7 @@ function fill(
 
 function overlay(
     root: Json,
-    block: keyof ConfigDefaults,
+    block: Exclude<keyof ConfigDefaults, "hosts">,
     keys: readonly string[],
     defaults: ConfigDefaults,
     defaulted: string[],
@@ -303,11 +375,102 @@ function overlayExternal(root: Json, review: Json, defaults: ConfigDefaults, def
     return { ...review, external: filled };
 }
 
+function overlayTeammates(root: Json, defaults: ConfigDefaults, defaulted: string[]): Json {
+    const given = "teammates" in root ? object(root.teammates, "$.teammates") : {};
+    rejectUnknownKeys(given, TEAMMATES_KEYS, "$.teammates");
+    const path = "$.teammates.codex";
+    const shipped = object(object(defaults.teammates, "$.teammates").codex, path);
+    const codex = fill(
+        "codex" in given ? object(given.codex, path) : {},
+        path,
+        TEAMMATES_CODEX_KEYS,
+        shipped,
+        "teammates.codex",
+        defaulted,
+    );
+    return { codex };
+}
+
+// `advice.stages` fills stage by stage and each stage key by key, so a file may set
+// `advice.stages.implement.pin` alone (design D3). An absent stage is defaulted whole.
+function overlayAdviceStages(advice: Json, defaults: ConfigDefaults, defaulted: string[]): Json {
+    const shipped = object(object(defaults.advice, "$.advice").stages, "$.advice.stages");
+    const path = "$.advice.stages";
+    const given = object(advice.stages, path);
+    rejectUnknownKeys(given, ADVISED_STAGES, path);
+    const filled: Json = {};
+    for (const stage of ADVISED_STAGES) {
+        if (stage in given) {
+            filled[stage] = fill(
+                object(given[stage], `${path}.${stage}`),
+                `${path}.${stage}`,
+                ADVICE_STAGE_KEYS,
+                object(shipped[stage], `${path}.${stage}`),
+                `advice.stages.${stage}`,
+                defaulted,
+            );
+        } else {
+            filled[stage] = shipped[stage];
+            defaulted.push(`advice.stages.${stage}`);
+        }
+    }
+    return { ...advice, stages: filled };
+}
+
+// `advice.judge` fills key by key like a stage entry, so a file may set `model` alone and keep
+// the shipped effort (spec label-contract, "Configuration holds advice settings").
+function overlayAdvice(root: Json, defaults: ConfigDefaults, defaulted: string[]): Json {
+    const given = "advice" in root ? object(root.advice, "$.advice") : {};
+    let filled = overlay(root, "advice", ADVICE_KEYS, defaults, defaulted);
+    if ("judge" in given) {
+        const path = "$.advice.judge";
+        const shipped = object(object(defaults.advice, "$.advice").judge, path);
+        const judge = fill(
+            object(given.judge, path),
+            path,
+            NAMING_KEYS,
+            shipped,
+            "advice.judge",
+            defaulted,
+        );
+        filled = { ...filled, judge };
+    }
+    return "stages" in given ? overlayAdviceStages(filled, defaults, defaulted) : filled;
+}
+
+function adviceConfig(entry: Json, path: string): AdviceConfig {
+    const enabled = boolean(entry, "enabled", path);
+    const judge = selectionConfig(object(entry.judge, `${path}.judge`), `${path}.judge`);
+    const given = object(entry.stages, `${path}.stages`);
+    const stages = {} as AdviceConfig["stages"];
+    for (const stage of ADVISED_STAGES) {
+        const stagePath = `${path}.stages.${stage}`;
+        const value = object(given[stage], stagePath);
+        stages[stage] = {
+            ...modelSettings(value, stagePath),
+            pin: boolean(value, "pin", stagePath),
+        };
+    }
+    return { enabled, judge, stages };
+}
+
 function optionalConfig(
     root: Json,
     defaults: ConfigDefaults,
     home: string,
-): Pick<AutonomousConfig, "sessions" | "workspace" | "naming" | "runner" | "review"> & {
+): Pick<
+    AutonomousConfig,
+    | "sessions"
+    | "workspace"
+    | "naming"
+    | "runner"
+    | "review"
+    | "merge"
+    | "obsolescence"
+    | "hosts"
+    | "advice"
+    | "teammates"
+> & {
     defaulted: string[];
 } {
     const defaulted: string[] = [];
@@ -317,12 +480,27 @@ function optionalConfig(
     const runner = overlay(root, "runner", RUNNER_KEYS, defaults, defaulted);
     const review = overlay(root, "review", REVIEW_KEYS, defaults, defaulted);
     const external = "review" in root ? overlayExternal(root, review, defaults, defaulted) : review;
+    const merge = overlay(root, "merge", MERGE_KEYS, defaults, defaulted);
+    const obsolescence = overlay(root, "obsolescence", OBSOLESCENCE_KEYS, defaults, defaulted);
+    // An array does not overlay key by key: a list in the file replaces the shipped one whole.
+    let hosts = root.hosts;
+    if (!("hosts" in root)) {
+        hosts = defaults.hosts;
+        defaulted.push("hosts");
+    }
+    const advice = overlayAdvice(root, defaults, defaulted);
+    const teammates = overlayTeammates(root, defaults, defaulted);
     return {
         sessions: sessionsConfig(sessions, "$.sessions"),
         workspace: workspaceConfig(workspace, "$.workspace", home),
         naming: modelSettings(naming, "$.naming"),
         runner: runnerConfig(runner, "$.runner"),
         review: reviewConfig(external, "$.review"),
+        merge: mergeConfig(merge, "$.merge"),
+        obsolescence: obsolescenceConfig(obsolescence, "$.obsolescence"),
+        hosts: hostsConfig(hosts, "$.hosts"),
+        advice: adviceConfig(advice, "$.advice"),
+        teammates: teammatesConfig(teammates, "$.teammates"),
         defaulted,
     };
 }
@@ -352,8 +530,14 @@ function sessionsConfig(entry: Json, path: string): SessionsConfig {
     if (!isSessionTool(tool)) {
         throw new ParseError(`${path}.tool must be "claude" or "codex"`);
     }
+    const manager = string(entry, "manager", path);
+    if (!isSessionManagerName(manager)) {
+        const names = SESSION_MANAGER_NAMES.map((name) => `"${name}"`).join(" or ");
+        throw new ParseError(`${path}.manager must be ${names}`);
+    }
     return {
         tool,
+        manager,
         profile: nullableString(entry, "profile", path),
         binary: nullableString(entry, "binary", path),
     };
@@ -379,12 +563,61 @@ function runnerConfig(entry: Json, path: string): RunnerConfig {
     return {
         grills: integerAtLeast(entry, "grills", path, 0),
         parallel: integerAtLeast(entry, "parallel", path, 0),
+        merges: integerAtLeast(entry, "merges", path, 0),
         intervalMinutes: integerAtLeast(entry, "intervalMinutes", path, 1),
         updateCheckMinutes: integerAtLeast(entry, "updateCheckMinutes", path, 0),
     };
 }
 
-function expandHome(value: string, home: string): string {
+function teammatesConfig(entry: Json, path: string): TeammatesConfig {
+    const codexPath = `${path}.codex`;
+    const codex = object(entry.codex, codexPath);
+    const share = number(codex, "minWeeklyRemainingPercent", codexPath);
+    if (share < 0 || share > 100) {
+        throw new ParseError(`${codexPath}.minWeeklyRemainingPercent must be between 0 and 100`);
+    }
+    return {
+        codex: {
+            mode: oneOf(codex, "mode", codexPath, TEAMMATES_CODEX_MODES) as "auto" | "off",
+            minWeeklyRemainingPercent: share,
+        },
+    };
+}
+
+function mergeConfig(entry: Json, path: string): MergeConfig {
+    return {
+        method: oneOf(entry, "method", path, MERGE_METHODS) as MergeMethod,
+        askAgainIterations: integerAtLeast(entry, "askAgainIterations", path, 1),
+    };
+}
+
+function obsolescenceConfig(entry: Json, path: string): ObsolescenceConfig {
+    return { fullJudgementAfterDays: integerAtLeast(entry, "fullJudgementAfterDays", path, 1) };
+}
+
+function hostsConfig(value: unknown, path: string): HostConfig[] {
+    const seen = new Map<string, number>();
+    return array(value, path).map((raw, index) => {
+        const entryPath = `${path}[${index}]`;
+        const entry = object(raw, entryPath);
+        rejectUnknownKeys(entry, ["label"], entryPath);
+        const label = string(entry, "label", entryPath);
+        if (label === "") {
+            throw new ParseError(`${entryPath}.label must not be empty`);
+        }
+        const key = label.toLowerCase();
+        const first = seen.get(key);
+        if (first !== undefined) {
+            throw new ParseError(
+                `${entryPath}.label repeats ${label} (already at ${path}[${first}].label)`,
+            );
+        }
+        seen.set(key, index);
+        return { label };
+    });
+}
+
+export function expandHome(value: string, home: string): string {
     if (value === "~") {
         return home;
     }
@@ -396,13 +629,33 @@ function expandHome(value: string, home: string): string {
 function readDefaults(): ConfigDefaults {
     try {
         const root = object(JSON.parse(readFileSync(DEFAULTS_PATH, "utf8")), "$");
-        rejectUnknownKeys(root, ["sessions", "workspace", "naming", "runner", "review"], "$");
+        rejectUnknownKeys(
+            root,
+            [
+                "sessions",
+                "workspace",
+                "naming",
+                "runner",
+                "review",
+                "merge",
+                "obsolescence",
+                "hosts",
+                "advice",
+                "teammates",
+            ],
+            "$",
+        );
         const defaults = {
             sessions: object(root.sessions, "$.sessions"),
             workspace: object(root.workspace, "$.workspace"),
             naming: object(root.naming, "$.naming"),
             runner: object(root.runner, "$.runner"),
             review: object(root.review, "$.review"),
+            merge: object(root.merge, "$.merge"),
+            obsolescence: object(root.obsolescence, "$.obsolescence"),
+            hosts: array(root.hosts, "$.hosts"),
+            advice: object(root.advice, "$.advice"),
+            teammates: object(root.teammates, "$.teammates"),
         };
         optionalConfig({}, defaults, "/");
         return defaults;
@@ -457,19 +710,59 @@ function aliasesValue(
     return result;
 }
 
+function stageMapping(value: unknown, path: string): StageMapping {
+    const entry = object(value, path);
+    const result: Partial<Record<StageLabel, string>> = {};
+    for (const key of Object.keys(entry)) {
+        if (!isStageLabel(key)) {
+            throw new ParseError(`${path}.${key} is not a stage label`);
+        }
+        result[key] = nonEmpty(entry, key, path);
+    }
+    return result;
+}
+
+function linearStates(
+    parent: Json,
+    key: string,
+    path: string,
+): Readonly<Record<string, StageMapping>> {
+    const teams = object(parent[key], `${path}.${key}`);
+    return Object.fromEntries(
+        Object.keys(teams).map((team) => [
+            team,
+            stageMapping(teams[team], `${path}.${key}.${team}`),
+        ]),
+    );
+}
+
+function beadsStates(parent: Json, key: string, path: string): StageMapping {
+    const mapping = stageMapping(parent[key], `${path}.${key}`);
+    for (const [stage, status] of Object.entries(mapping)) {
+        if (status === "closed") {
+            throw new ParseError(
+                `${path}.${key}.${stage} is "closed", a finished status; a stage cannot map to it`,
+            );
+        }
+    }
+    return mapping;
+}
+
 function linearConfig(entry: Json, path: string): LinearConfig {
-    rejectUnknownKeys(entry, ["enabled", "scope", "aliases"], path);
-    return sourceRules(entry, path);
+    rejectUnknownKeys(entry, ["enabled", "scope", "aliases", "states"], path);
+    const states = optional(entry, "states", path, linearStates);
+    return { ...sourceRules(entry, path), ...(states === undefined ? {} : { states }) };
 }
 
 function beadsConfig(entry: Json, path: string): BeadsConfig {
-    rejectUnknownKeys(entry, ["enabled", "scope", "aliases", "directory"], path);
+    rejectUnknownKeys(entry, ["enabled", "scope", "aliases", "directory", "states"], path);
     const rules = sourceRules(entry, path);
+    const states = optional(entry, "states", path, beadsStates);
     const directory = string(entry, "directory", path);
     if (directory === "") {
         throw new ParseError(`${path}.directory must not be empty`);
     }
-    return { ...rules, directory };
+    return { ...rules, directory, ...(states === undefined ? {} : { states }) };
 }
 
 const REPO = /^[^/\s]+\/[^/\s]+$/;
@@ -549,6 +842,7 @@ function externalConfig(entry: Json, path: string): ExternalReviewConfig {
     rejectUnknownKeys(entry, EXTERNAL_KEYS, path);
     return {
         waitMinutes: integerAtLeast(entry, "waitMinutes", path, 0),
+        runMinutes: integerAtLeast(entry, "runMinutes", path, 0),
         answerWaitMinutes: integerAtLeast(entry, "answerWaitMinutes", path, 0),
         rounds: integerAtLeast(entry, "rounds", path, 1),
         bots: botsConfig(entry.bots, `${path}.bots`),
@@ -703,6 +997,11 @@ function patterns(entry: Json, key: string, path: string): string[] {
 // The shipped `review` block, for a run with no configuration file.
 export function shippedReview(): ReviewConfig {
     return reviewConfig(SHIPPED_DEFAULTS.review, "$.review");
+}
+
+// The shipped `advice` block, for a fixture that needs a whole configuration.
+export function shippedAdvice(): AdviceConfig {
+    return adviceConfig(SHIPPED_DEFAULTS.advice, "$.advice");
 }
 
 // Last, so every constant the validators read is initialised first.

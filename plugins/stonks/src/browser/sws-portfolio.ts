@@ -1,16 +1,16 @@
 // SWS portfolio collector (design D8). It gathers facts only: the holding
-// rows' stock links, the page's own holdings counter and the path. Links
-// outside the holdings table or list (footer, navigation) are not gathered, so
-// a footer ticker never reaches the engine.
+// rows' stock and ETF links (`/stocks/` and `/etfs/`), the page's own holdings
+// counter and the path. Links outside the holdings table or list (footer,
+// navigation) are not gathered, so a footer ticker never reaches the engine.
 
-import { envelope } from "./envelope.ts";
+import { envelope, LISTING_LINKS } from "./envelope.ts";
 
 const DATA = String.raw`(function () {
     var scope =
         document.querySelector("table, [role=table], [role=grid]") ||
         document.querySelector("main") ||
         document.body;
-    var anchors = scope.querySelectorAll('a[href*="/stocks/"]');
+    var anchors = scope.querySelectorAll('${LISTING_LINKS}');
     var links = [];
     for (var i = 0; i < anchors.length; i++) {
         var a = anchors[i];

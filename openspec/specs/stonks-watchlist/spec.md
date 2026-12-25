@@ -60,10 +60,7 @@ Every planned removal SHALL be applied before any addition. The capacity SHALL b
 
 ### Requirement: Additions use the exact listing
 
-Each addition SHALL be resolved to one exact `EXCHANGE:TICKER` listing, preferring the US primary listing (NYSE or a Nasdaq tier). The command SHALL search Simply Wall St by company name and SHALL select only the search result whose exchange-qualified symbol equals the resolved listing.
-
-- The command SHALL NOT take the first result, a result whose ticker merely starts with or resembles the wanted one, or a result chosen by screen position alone.
-- When no result matches exactly, or only a non-US listing exists, the ticker SHALL NOT be added. It SHALL be reported as unresolved, and the command SHALL ask the user for the exact listing.
+Each addition SHALL be resolved to one exact `EXCHANGE:TICKER` listing, preferring the US primary listing (NYSE or a Nasdaq tier). The command SHALL search Simply Wall St by company name and SHALL select only the search result whose exchange-qualified symbol equals the resolved listing. It SHALL NOT take the first result, a result whose ticker merely starts with or resembles the wanted one, or a result chosen by screen position alone.
 
 #### Scenario: Similar tickers in the results
 
@@ -75,6 +72,10 @@ Each addition SHALL be resolved to one exact `EXCHANGE:TICKER` listing, preferri
 - **WHEN** adding `ACME`, and the search shows `TSX:ACME` first and `NYSE:ACME` among its other listings
 - **THEN** `NYSE:ACME` is selected
 
+### Requirement: Unresolved additions are not added
+
+When no search result matches exactly, or only a non-US listing exists, the ticker SHALL NOT be added. It SHALL be reported as unresolved, and the command SHALL ask the user for the exact listing.
+
 #### Scenario: No exact match
 
 - **WHEN** adding `CRUX`, and no search result is exactly `CRUX` on a US exchange
@@ -82,9 +83,9 @@ Each addition SHALL be resolved to one exact `EXCHANGE:TICKER` listing, preferri
 
 ### Requirement: Every change is verified
 
-After each removal and each addition, the command SHALL check that a fresh read of the watchlist differs from the previous read by exactly that change. Simply Wall St's confirmations name no ticker, so they SHALL NOT be taken as proof of a change.
+After each removal and each addition, the command SHALL check that a fresh read of the watchlist differs from the previous read by exactly that change. Simply Wall St's confirmations name no ticker, so they SHALL NOT be taken as proof.
 
-Any other outcome SHALL stop phase 2 at once and report the difference. Other outcomes include a different ticker added, an extra ticker removed, or a ticker missing that should stay. The command SHALL NOT try to repair the difference by experimenting on the watchlist.
+Any other outcome, such as a different ticker added, an extra ticker removed or a ticker missing that should stay, SHALL stop phase 2 at once and report the difference. The command SHALL NOT try to repair it by experimenting on the watchlist.
 
 #### Scenario: Wrong ticker added
 
@@ -105,9 +106,9 @@ The command SHALL remove only tickers in the plan's removals. It SHALL NOT remov
 - **WHEN** removing `OSCP` fails and the command investigates the page
 - **THEN** no desired ticker is removed during the investigation
 
-### Requirement: Final verification and resumption
+### Requirement: Final verification
 
-At the end of phase 2 the command SHALL read the watchlist again and compare its ticker set with the desired set exactly. The report SHALL list:
+At the end of phase 2 the command SHALL read the watchlist again and compare its ticker set exactly with the desired set. The report SHALL list:
 
 - the tickers removed;
 - the tickers added;
@@ -115,12 +116,16 @@ At the end of phase 2 the command SHALL read the watchlist again and compare its
 - the final list;
 - the count against the capacity.
 
-A difference SHALL be reported as an incomplete watchlist, naming the tickers. Because phase 2 always plans from the live tracking sheet and the live watchlist, running `/stonks:sync --only watchlist` again SHALL resume an interrupted phase 2 without repeating the changes already made.
+A difference SHALL be reported as an incomplete watchlist, naming the tickers.
 
 #### Scenario: Watchlist matches
 
 - **WHEN** the final read equals the desired set
 - **THEN** the report shows the removals, the additions and the final list with its count and capacity
+
+### Requirement: Interrupted phase 2 resumes
+
+Because phase 2 always plans from the live tracking sheet and the live watchlist, running `/stonks:sync --only watchlist` again SHALL resume an interrupted phase 2 without repeating the changes already made.
 
 #### Scenario: Interrupted run resumed
 
