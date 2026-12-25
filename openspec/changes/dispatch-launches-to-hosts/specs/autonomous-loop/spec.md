@@ -57,8 +57,8 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 
 #### Scenario: First iteration finds the run lock held
 
-- **WHEN** the first iteration of a loop finds the run lock held by another process, so no step runs
-- **THEN** its notices hold the start line and its summary line, and the second iteration records no step line
+- **WHEN** the first iteration of a loop finds the run lock held by another process until its wait runs out, so no step runs
+- **THEN** its notices hold the start line, its waiting line and its summary line and no step line, and the second iteration records no step line
 
 #### Scenario: First iteration with nothing to launch
 
@@ -96,7 +96,7 @@ The `reconcile` step line SHALL end with `· <n> open attempts` (`· 1 open atte
 
 ### Requirement: Iteration summary line
 
-Every iteration SHALL record exactly one summary line, whatever its outcome, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task, and the host when it is another one; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
+Every iteration SHALL record exactly one summary line, whatever its outcome, unless a stop ended its wait for the run lock, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task, and the host when it is another one; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
 
 #### Scenario: Launch
 
@@ -110,7 +110,7 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, in 
 
 #### Scenario: Not evaluable
 
-- **WHEN** an iteration finds the run lock held by another process
+- **WHEN** an iteration finds the run lock still held by another process once its wait has run out
 - **THEN** its summary line carries `✖ not evaluable:` and the reason
 
 #### Scenario: Between iterations
@@ -135,7 +135,7 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, in 
 
 ### Requirement: Detail lines
 
-After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line; a host with open dispatched attempts that stopped answering, or that answers again. A line about a dispatched attempt SHALL name its host. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line; a host with open dispatched attempts that stopped answering, or that answers again; a dispatched attempt that its host failed to settle in two iterations in a row, because it could not reconcile it or finish its cleanup, told again only after the host has settled it. A line about a dispatched attempt SHALL name its host. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
 
 #### Scenario: Stage completed
 
@@ -181,6 +181,16 @@ After its summary line, an iteration SHALL record one detail line, indented by t
 
 - **WHEN** `studio`, which holds two open dispatched attempts, does not answer for the first time
 - **THEN** a detail line starts with `⌂ studio unreachable:` and says that its 2 attempts keep their slots
+
+#### Scenario: Host that keeps failing to settle an attempt
+
+- **WHEN** `studio` answers in three iterations in a row that it cannot reconcile `linear:DOT-9:implement:1`, with the reason `rex: no server`
+- **THEN** the second iteration records the detail line `⚠ cannot reconcile linear:DOT-9:implement:1 on studio: rex: no server · it keeps its slot`, and the first and the third record none about it
+
+#### Scenario: Run lock held between two failures
+
+- **WHEN** `studio` fails to settle an attempt in one iteration, answers the next while another run there holds its run lock, and fails again in the one after
+- **THEN** that third iteration records the detail line
 
 ### Requirement: Notice symbols
 

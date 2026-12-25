@@ -22,7 +22,7 @@ The task's host SHALL be the host that holds the task's latest attempt, the loca
 
 ### Requirement: Hosts that can take a task
 
-A host SHALL be able to take a task when all of these hold: it is the local host, or it is in the inventory and answered this iteration's `status` call; its quota gate advances; its scope is `work`, or the task is `personal`; exactly one of its repositories is inferred for the task; the task has no host, or this is it; and the task is not from Beads, or this is the local host.
+A host SHALL be able to take a task when all of these hold: it is the local host, or it is another machine, in the inventory, that answered this iteration's `status` call; its quota gate advances; its scope is `work`, or the task is `personal`; exactly one of its repositories is inferred for the task; the task has no host, or this is it; and the task is not from Beads, or this is the local host.
 
 #### Scenario: Personal task on a work host
 
@@ -74,7 +74,7 @@ An iteration of a loop with hosts listed SHALL run a `dispatch` step after `sele
 
 ### Requirement: A task whose host is out is excluded
 
-In an iteration, a task whose host cannot take it now, because it is out, did not answer, has no quota or is no longer listed, SHALL be excluded as **its host is out**. The exclusion SHALL name the host and the reason. It SHALL apply after blocked and split and before every check of a repository or a wait, and SHALL NOT make the task stuck.
+In an iteration, a task whose host is out, did not answer, has no quota or is no longer listed SHALL be excluded as **its host is out**. So SHALL one whose host is in but could not check it, its run lock held or a read failed, or, unless the reason is the repository, left it out of its answer or checked it for another stage. The exclusion SHALL name the host and the reason. It SHALL apply after blocked and split and before every check of a repository or a wait, and SHALL NOT make the task stuck.
 
 #### Scenario: Host unreachable
 
@@ -85,6 +85,11 @@ In an iteration, a task whose host cannot take it now, because it is out, did no
 
 - **WHEN** `studio` answers in a later iteration and nothing else excludes the task
 - **THEN** the task is a candidate, and dispatch sends it to `studio`
+
+#### Scenario: Host in that could not check the task
+
+- **WHEN** `linear:DOT-9`'s host is `studio`, which is in with quota, and another run holds the run lock of `studio` when it answers the `status` call
+- **THEN** the task is excluded as its host is out, with `studio` and the run lock held there, is not stuck, and another candidate can be selected in the same iteration
 
 ### Requirement: A task no host can take is excluded
 
@@ -183,7 +188,7 @@ A host SHALL answer a launch request as `launched`, with the attempt and the lau
 
 ### Requirement: A launch that waits on a host
 
-After a `waits` answer, the iteration's `launch` SHALL be `wait` with the host and the reason, and no other task SHALL be launched. When the reason is a prerequisite, that host SHALL NOT be able to take the task at that stage until the next inventory. While no other host can take it, the task SHALL be excluded as prerequisites with the host's reason, and so be stuck.
+After a `waits` answer, the iteration's `launch` SHALL be `wait` with the host and the reason, and no other task SHALL be launched. When a prerequisite is unmet, or could not be read in two launches in a row (at most 3 such tasks per host), that host SHALL NOT be able to take the task at that stage until the next inventory. While no other host can take it, the task SHALL be excluded as prerequisites with the host's reason, and so be stuck.
 
 #### Scenario: Prerequisite missing on one host
 

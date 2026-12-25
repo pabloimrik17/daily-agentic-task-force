@@ -137,3 +137,27 @@ A `personal` machine SHALL accept only `personal` tasks; a `work` machine SHALL 
 
 - **WHEN** an iteration's machine scope is `personal`, `studio` is in with scope `work`, and a `work` task is a candidate
 - **THEN** it is not excluded for its scope
+
+### Requirement: A failed bulk read
+
+A bulk read SHALL be complete or failed. When the call fails, or its answer lacks a task it was asked for, the step SHALL be `not-evaluable` with a reason naming the source and the command, SHALL NOT retry it, and SHALL have finished no task merged by hand in that run, except those that another host finished in its `status` call.
+
+#### Scenario: One issue gone
+
+- **WHEN** one of the 40 issues of a batch was deleted after the listing, so `linear issue view` fails
+- **THEN** the step is `not-evaluable`, and the reason names Linear, `linear issue view` and the issue that the CLI reports
+
+#### Scenario: Issue missing from the answer
+
+- **WHEN** `linear issue view` succeeds with 39 of the 40 issues asked for
+- **THEN** the step is `not-evaluable`, and the reason names the missing issue
+
+#### Scenario: Failure before the merges by hand
+
+- **WHEN** a run with `--apply` lists a task in `ready-to-merge` whose pull request was merged by hand, and a bulk read fails
+- **THEN** the step is `not-evaluable` and that task is unchanged
+
+#### Scenario: Merge finished on another host
+
+- **WHEN** `studio`, the host of a task merged by hand, finishes it in its `status` call, and a bulk read of the same iteration's `select` then fails
+- **THEN** the step is `not-evaluable`, the task stays closed, and the next iteration of that loop whose `select` runs to its end tells the merge

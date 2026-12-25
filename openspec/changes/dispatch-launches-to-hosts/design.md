@@ -7,7 +7,7 @@ See proposal.md for the motivation, and [pull request #207](https://github.com/p
 - **The inventory** (`hosts/inventory.ts`, `loop/host-inventory.ts`) is kept in the loop's memory as `HostState[]`, and nothing reads it. It knows each host's install path when it reaches the status step, but `HostState` does not keep it.
 - **The host contract** (`hosts/rex.ts`) runs a command in a detached block of a temporary Rex session, with a time limit, and kills that session at the end. It runs `sh` with `~/.bun/bin` and `~/.local/bin` added to the `PATH`. The block goes through the account's login shell, but not through its interactive startup files.
 - **The steps** share a `RunContext`. `reconcile` returns `ReconciledAttempt[]`, and `capacity` counts from them, by attempt id.
-- **Records** are read strictly: an unknown key rejects the file, and one unreadable record makes `listRecords`, and so the run, fail. Extra facts already live beside the record (`launch.json`, `advice.json`).
+- **Records** are read strictly: an unknown key rejects the file, and one unreadable record makes `listRecords`, and so the run, fail. Extra facts already live beside the record (`launch.json`, `advice.json`). This change adds two such files, `dispatch.json` and `outside-loop.json` (D5).
 - **`launch` tries one task** and waits when a precondition fails (spec stage-sessions, "Launch never tries another task").
 
 ## Goals / Non-Goals
@@ -103,6 +103,8 @@ Alternative: extending `--host-status` to v2. Rejected: every release that touch
 
 The file also keeps whether the attempt had a session and the last state the host answered.
 
+`outside-loop.json` is the other file this change puts beside a record. A run by hand with `--apply` and no `--task` writes it, before the record. Its attempt occupies a slot while it is open, but the loop did not launch it, so the dispatch order leaves it out of the attempts it counts. An attempt from an earlier version has no such file and counts until it ends.
+
 A closed pointer with no attempt id, or whose attempt never had a session, does not make a host the task's host. The others are kept for good; they are small, and the rule that ties a task to its host needs them.
 
 A pointer that cannot be read makes `reconcile` `not-evaluable`, as an unreadable record does: launching without knowing what is open could launch twice.
@@ -136,7 +138,8 @@ With hosts listed but none in an inventory yet, the task stays on this machine.
 | `status` past 120 s, or no connection | unreachable for this iteration |
 | `status`: from a host that is in, or out only for its quota, an answer that the loop cannot use | out for this iteration, `cannot be read`, with the reason |
 | `launch`: `failed`, no answer, past 10 minutes | out, `launch failed`, until the next inventory; the pointer stays open until a `status` answer settles it (D5) |
-| `launch`: `waits` on a prerequisite | this host does not take this task at this stage until the next inventory |
+| `launch`: `waits` on an unmet prerequisite | this host does not take this task at this stage until the next inventory |
+| `launch`: `waits` on a prerequisite that could not be read | nothing the first time; at the second launch in a row, the same as an unmet one, for at most 3 tasks at once per host |
 | `launch`: `waits` for another reason, or `busy` | nothing; the next iteration reads again |
 | Schema not read, either way | out, `version unreadable`, until the loop ends (`StickyHosts`) |
 | Quota spent | not chosen in this iteration |
@@ -178,13 +181,13 @@ Alternative: ask GitHub for each repository with each account. Rejected for now:
 - [A hung host with open attempts adds more than the 120 s limit of its `status` call to every iteration: a few seconds when Rex still answers there, and up to 50 s when each call that ends the wait and cleans up hangs too, 170 s in all] → it is the price of asking again each time; a host without attempts is asked only while it is in.
 - [A single tracker command that hangs on the host can use the whole limit of the `status` call] → the host then counts as unreachable for that iteration, and its attempts keep their slots. A host judges at most 4 waiting tasks at once.
 - [A person who launches a stage by hand on a host makes an attempt that the loop knows nothing about, so it does not count as the task's host] → `taken` still protects the running attempt. The later stage can go to another host, as today between machines.
-- [The iteration holds the loop machine's run lock through its host calls, up to 10 minutes for a launch and the same 50 s after it, and a person's run there finds it held] → as with a slow local launch today. [#199](https://github.com/pabloimrik17/daily-agentic-task-force/pull/199) makes a run wait a few minutes for the lock.
+- [The iteration holds the loop machine's run lock through its host calls, up to 10 minutes for a launch and the same 50 s after it, and a person's run there finds it held] → as with a slow local launch today. [#199](https://github.com/pabloimrik17/daily-agentic-task-force/pull/199) has merged: a run by hand now waits up to 5 minutes for the lock. A host that answers a request does not wait: `launch` and `discard` answer `busy`, and `status` answers without changing anything.
 - [A host that runs a loop of its own is `busy` for much of the time, and its loop can launch the next stage of a dispatched task itself] → not supported: one loop per group of machines, said in the README. `taken` still prevents two sessions on one task.
 - [Pull requests #218 and #222 edit the same steps and requirements] → #218 has merged. It changed none of the requirements that this change modified then, and "Scopes with hosts listed" is reconciled with its "Scope not accepted on this machine" and "Scope tier before stage" (D10). #222 has merged too, during the verification. It put `label-triage` after `launch` and changed five of the requirements that this change modifies, whose blocks were copied again. `label-triage` also runs despite a `dispatch` that does not advance (D6).
 - [A host's active `gh` account may have no access to the task's repository, although the repository is cloned] → not detected before the launch (D13). A read that fails during the launch is that host's `failed` or `waits`, with the reason; one that fails later is told by the session. On the host of the trial the active account saw every cloned repository, and the README says that each host needs the right active account.
 - [The loop dies right after it asks for a launch, and restarts before the host's runner takes its run lock] → `status` can answer that there is no attempt, which closes the pointer, and that session then runs without the loop following it. `taken` still prevents a second one, but no iteration of the loop finalises it: the task stays excluded as taken until a person runs `/autonomous:run --apply` on that host. The window is the few seconds between the request and the lock, and a loop that restarts makes its inventory before its first `status`. The crash test stops the loop at each step, but not in this window.
 - [A task that would stay on this machine and fails a prerequisite here is told as stuck, even if another host could take it] → accepted: the reason names the prerequisite to fix.
-- [Only an unmet prerequisite is remembered for a host, not one that could not be read there] → such a task can be tried again in each iteration.
+- [A prerequisite that a host cannot read ends the iteration that asked for the launch] → at the second launch in a row that ends so, the task is remembered for that host until the next inventory, as with an unmet one, for at most 3 tasks at once per host. When an inventory follows every iteration, the task can still be tried in each one.
 
 ## Migration Plan
 
@@ -211,3 +214,13 @@ None. Without `hosts`, and with no pointer, no path changes. Rollback: empty the
 - A task whose launch on another host is still open is moved by that host, as a task whose host it is. Reason: its guards read what is there, and moving it on the loop's machine checked nothing. Decided by the human.
 - `--discard` with an attempt id that no record on this machine and no pointer names, while the launch of that task and stage on another host has no answer, is refused and names the host. Reason: the loop does not know the id of that launch's attempt yet, and guessing could discard another one. Decided by the human.
 - `main` was merged a third time, for #225, whose launch adds `by-autonomous` and only warns when it cannot. A `launched` answer now carries the launch's warnings, which the loop reports with the host's name. Reason: the answer held only the attempt, so that warning was lost for every launch on a host. A host asked again for the same launch answers with none, since they are not in the record. Decided by the human.
+- The notices tell a dispatched attempt that its host fails to settle in two iterations in a row: `⚠ cannot reconcile <attempt> on <host>: <reason> · it keeps its slot`. It is told once, and again only after the host has settled it. Reason: the error was only in the report of each iteration, while the attempt kept its slot. Decided by the human.
+- The capacity report of a host names the machine whose loop launched a dispatched attempt, in the text and with `--json`. Reason: the host kept the name, and its report only said that it was another machine. Decided by the human.
+- "Its host is out" is also the reason for a task whose host is in but could not check it, left it out of its answer or checked it for another stage. Reason: the loop has no check of the task to use in that iteration, and the next one asks again.
+- A task that the configuration of its host leaves out is excluded as repository, with the host and the setting, whatever the stage the host answered for. Reason: the host dropped it from its answer, so the task waited as its host is out and nobody was told.
+- A prerequisite that a host could not read in two launches in a row sets the task aside there until the next inventory (D8). Reason: the task was tried again in every iteration, and no other candidate was ever launched.
+- A listed label that is the loop's own machine is never dispatched to nor asked for its status as a host of the inventory, and the `dispatch` report says why. Reason: every iteration chose it, found its own run lock taken and launched nothing.
+- When the answer of a transition or a discard on another host is lost, the reason says that the host may have done it all the same. Reason: the same transition typed again moved the task a second time.
+- The dispatch order leaves out the attempts of runs by hand without `--task`, which `outside-loop.json` tells apart (D5). Reason: they were counted as launched by the loop, so the next task went to another host instead of staying on the loop's machine.
+- `main` was merged again for #199, which makes a run wait for the run lock. The two requirements of `autonomous-loop` that both change, "Step lines in the notices" and "Iteration summary line", carry its words too. Reason: a MODIFIED block replaces the whole requirement, so the archive would have undone them.
+- A host's `status` and `launch` requests hold its run lock as `the loop of another machine`, and its `discard` requests as `a discard`; the delta of `stage-sessions` modifies "The run lock names its holder" for it. Reason: #199 made the lock name its holder, and its list had none for a request.

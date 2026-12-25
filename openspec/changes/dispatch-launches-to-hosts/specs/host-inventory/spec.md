@@ -4,7 +4,7 @@
 
 ### Requirement: Listed hosts
 
-The hosts the loop may dispatch to SHALL be the local host, which is never listed, and the hosts of the configuration's `hosts` block, in their order. The loop SHALL never probe a host that Rex knows but the block does not list, nor use one, except to follow, discard or transition the attempts it already dispatched there. A label that Rex does not know SHALL be probed like any other and left out as unreachable.
+The hosts the loop may dispatch to SHALL be the local host, which is never listed, and the hosts of the configuration's `hosts` block, in their order, except a label that is the local host itself. The loop SHALL never probe a host that Rex knows but the block does not list, nor use one, except to follow, discard or transition the attempts it already dispatched there. A label that Rex does not know SHALL be probed like any other and left out as unreachable.
 
 #### Scenario: No hosts block
 

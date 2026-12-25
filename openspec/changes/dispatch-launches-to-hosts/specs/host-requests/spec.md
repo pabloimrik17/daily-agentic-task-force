@@ -31,7 +31,7 @@ A host given a request of a schema it does not read SHALL carry out nothing and 
 
 ### Requirement: One status call per host in an iteration
 
-An iteration of the loop SHALL make exactly one `status` call to each host in the inventory, to each host out only for `no quota`, and to each host that holds an open dispatched attempt, whatever the number of attempts. The calls SHALL start when the iteration starts, run in parallel with each other and with the local part of `reconcile`, and go through the host contract, so none opens a visible block.
+An iteration of the loop SHALL make exactly one `status` call to each host in the inventory or out only for `no quota`, except the loop's own machine, and to each host that holds an open dispatched attempt, whatever the number of attempts. The calls SHALL start once the iteration holds the run lock, run in parallel with each other and with the local part of `reconcile`, and go through the host contract, so none opens a visible block.
 
 #### Scenario: Several attempts on one host
 
@@ -96,7 +96,7 @@ A `status` request SHALL make the host reconcile the attempts of the launches it
 
 ### Requirement: The host's run lock
 
-`status`, `launch` and `discard` SHALL hold the host's run lock while they read or write attempts. When another run holds it, `status` SHALL still answer the scope, the quota, the repositories and the attempts as their records stand, changing nothing, and `launch` and `discard` SHALL do nothing and answer that the host is busy. A busy host SHALL NOT count as a host that failed.
+`status`, `launch` and `discard` SHALL hold the host's run lock while they read or write attempts, and SHALL NOT wait for it, a `discard` included. When another run holds it, `status` SHALL still answer the scope, the quota, the repositories and the attempts as their records stand, changing nothing, and `launch` and `discard` SHALL do nothing and answer that the host is busy. A busy host SHALL NOT count as a host that failed.
 
 #### Scenario: Launch still running on the host
 

@@ -88,7 +88,7 @@ A task with an open pointer SHALL be excluded as open attempt, in the loop and i
 
 ### Requirement: Checks of a task on its host
 
-For a task whose host is another one and which has no open attempt, `select` SHALL use what that host answered in this iteration instead of its own checks of the repository, its prerequisites, the review bots, the replies and reviews of a person, a merge by hand and a merge asked later. The interval and `merge.askAgainIterations` SHALL be the loop's. When the task's stage is not the one the host answered for, the task SHALL be left for the next iteration.
+For a task whose host is another one and which has no open attempt, `select` SHALL use what that host answered in this iteration instead of its own checks of the repository, its prerequisites, the review bots, the replies and reviews of a person, a merge by hand and a merge asked later. The interval and `merge.askAgainIterations` SHALL be the loop's. When the task's stage is not the one the host answered for, it SHALL be left for the next iteration, unless the host excluded it as repository.
 
 #### Scenario: Merge asked later on the host
 
@@ -116,7 +116,7 @@ For a task whose host is another one and which has no open attempt, `select` SHA
 
 ### Requirement: Transition of a task on another host
 
-`--transition` on the loop's machine, for a task whose host is another one or whose launch on another host is still open, SHALL be carried out by that host: its guards, the reading of its receipts, its writes and the marking of its pull request as ready. The loop's machine SHALL print the host's report, its question included, and SHALL send the answer to that question to the same host. When the host does not answer, nothing SHALL change and the run SHALL exit with code 3 and the reason.
+`--transition` on the loop's machine, for a task whose host is another one or whose launch on another host is still open, SHALL be carried out by that host: its guards, receipts and writes, and marking its pull request ready. The loop's machine SHALL print the host's report and question, and send the answer to the same host. When the host does not answer, nothing SHALL change on the loop's machine, and the run SHALL exit with code 3 and the reason, which says if the host may have moved the task.
 
 #### Scenario: Leaving QA from the loop's machine
 

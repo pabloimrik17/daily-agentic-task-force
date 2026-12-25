@@ -63,7 +63,7 @@ An open attempt SHALL occupy exactly one slot, for as long as it is open, when s
 
 ### Requirement: Capacity report
 
-The text report of `capacity` SHALL show, per kind, the occupied slots, the limit, where the limit came from (`flag`, `file` or `default`) and the attempts that occupy the slots, then the open attempts of named launches of that kind, each marked as not counted. An attempt the loop dispatched SHALL be listed among those that occupy its slots, with its host; on that host it SHALL be listed apart, as dispatched by another machine and not counted. It SHALL say when a kind is over its limit. With `--json` the step's data SHALL carry the same information, with the named attempts apart from the counted ones.
+The text report of `capacity` SHALL show, per kind, the occupied slots, the limit, where the limit came from (`flag`, `file` or `default`) and the attempts that occupy the slots, then the open attempts of named launches of that kind, each marked as not counted. An attempt the loop dispatched SHALL be listed among those that occupy its slots, with its host; on that host it SHALL be listed apart, as dispatched by another machine, with that machine's name, and not counted. It SHALL say when a kind is over its limit. With `--json` the step's data SHALL carry the same information, with the named attempts apart from the counted ones.
 
 #### Scenario: Over the limit
 
@@ -94,3 +94,8 @@ The text report of `capacity` SHALL show, per kind, the occupied slots, the limi
 
 - **WHEN** a person runs `/autonomous:run` on `studio` while that attempt is open
 - **THEN** its report shows no work slot occupied by it and lists it as dispatched, not counted
+
+#### Scenario: Machine that launched a dispatched attempt
+
+- **WHEN** the loop of `laptop` launched `linear:DOT-9:implement:1` on `studio`, and a run on `studio` reports its capacity while that attempt is open
+- **THEN** the text lists the attempt as `dispatched by another machine (laptop), not counted`, and with `--json` the work kind's data names the attempt and `laptop` among those dispatched there

@@ -180,3 +180,27 @@ With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in o
 
 - **WHEN** `--discard linear:DOT-9` finds an attempt that still holds the task on the loop's machine and an open one on `studio`
 - **THEN** nothing changes and the run reports both, each with its host
+
+### Requirement: The run lock names its holder
+
+The run lock SHALL say who holds it, beside its process id and start time: the loop, the task loop of a named task, a run started by hand, a discard or an update check. On a host, a `status` or `launch` request SHALL hold it as the loop of another machine, and a `discard` request as a discard. A lock that names no holder SHALL be as valid as one that does.
+
+#### Scenario: Task loop
+
+- **WHEN** an iteration of the task loop of `linear:DOT-120` holds the run lock
+- **THEN** the lock names the task loop of `linear:DOT-120` as its holder
+
+#### Scenario: Lock of an earlier version
+
+- **WHEN** a run finds a lock with a live process id and a start time but no holder
+- **THEN** it waits for that lock as for any other, and names its holder by its process id
+
+#### Scenario: Launch asked by another machine
+
+- **WHEN** a person starts a run by hand on `studio` while a launch that the loop of `laptop` asked for holds the run lock there
+- **THEN** the lock names the loop of another machine as its holder, and the run waits for it as for any other
+
+#### Scenario: Waiting line on the host
+
+- **WHEN** an iteration of a task loop on `studio` has waited one minute for the lock that the same launch holds
+- **THEN** its waiting line says `run lock held by the loop of another machine`

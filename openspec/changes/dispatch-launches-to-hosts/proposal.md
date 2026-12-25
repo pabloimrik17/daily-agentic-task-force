@@ -49,16 +49,16 @@ Not in this change: `--host` for named launches and task loops (DOT-268), moving
 - `host-inventory`: a host out for `no quota` returns with its quota, a failed launch puts a host out, and a host no longer listed is still asked about its open attempts.
 - `slot-limits`: a dispatched attempt occupies a slot of the loop and none of its host's, and the capacity report says so.
 - `quota-gate`: an iteration goes on while any host in the inventory has quota.
-- `work-selection`: the repository and prerequisite checks of a task that another host would run, and the scopes an iteration accepts with hosts listed.
+- `work-selection`: the repository and prerequisite checks of a task that another host would run, the scopes an iteration accepts with hosts listed, and the merges by hand that a host finished before a bulk read failed.
 - `autonomous-run`: the `dispatch` step in the order of steps.
 - `autonomous-loop`: the `dispatch` step in an iteration, the host in the step, summary and detail lines, and the symbol of the host lines.
 - `task-loop`: a task loop ends when its task's host is another machine with no attempt open there, and attempts on other hosts count for how it ends.
-- `stage-sessions`: the machine that an attempt's number is counted on, the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, the loop following its dispatched attempts of a task that a task loop follows, and discard on another host.
+- `stage-sessions`: the machine that an attempt's number is counted on, the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, the loop following its dispatched attempts of a task that a task loop follows, discard on another host, and who holds a host's run lock during a request.
 
 ## Impact
 
 - **Code** (`plugins/autonomous/src`): new `dispatch/` (the step and its rules) and `hosts/` modules (request, answer, the host's side of each operation, the pointers); changes in `run.ts`, `args.ts`, `runner.ts`, `attempts/` (`reconcile`, `launch`, `discard`), `capacity/`, `quota-gate/step.ts`, `select/`, `sessions/naming.ts`, `transition/` and `loop/`.
-- **State**: a new directory of pointers in the loop's state directory and one new file beside a dispatched attempt's record on its host. Existing records keep their format.
+- **State**: a new directory of pointers in the loop's state directory, one new file beside a dispatched attempt's record on its host, and one beside the record of an attempt launched by hand without `--task`. Existing records keep their format.
 - **Hosts**: besides what the inventory needs, a host needs what a launch needs on any machine: its own configuration file, `worktrunk`, `gh`, `git`, `openspec` and the tracker tools, each logged in.
 - **Overlap**: [#218](https://github.com/pabloimrik17/daily-agentic-task-force/pull/218) (accepted scopes) must land first: it is what stops a `personal` machine with no hosts listed, or given `--task`, from running a `work` task. [#222](https://github.com/pabloimrik17/daily-agentic-task-force/pull/222) (launch before triage) changes the same step order.
 - **Release**: a minor, `feat(autonomous)`.
