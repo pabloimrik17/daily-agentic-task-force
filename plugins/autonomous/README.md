@@ -845,7 +845,10 @@ of a dispatched task itself.
 
 **The order.** Among the machines that can take the task, the one with the fewest
 open attempts of this loop runs it. On a tie, the loop's machine does, and
-otherwise the first in the order of `hosts`.
+otherwise the first in the order of `hosts`. An attempt that a run without
+`--task` launched is not one of this loop's, though it occupies a slot. One
+launched before the version that records this still counts as the loop's until it
+ends or is discarded.
 
 **The task's host.** A task's later stages run on the machine that holds its
 latest attempt, because each stage reads what the one before left there. The
@@ -5889,6 +5892,7 @@ directory, nested by source, task, stage and attempt number:
     launch.json    whether the launch was named, schema autonomous.launch.v1
     advice.json    the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
     dispatch.json  the launch's identifier and the loop's machine, schema autonomous.dispatch.v1; only when a loop on another machine asked for it
+    outside-loop.json  says that a run without `--task` launched it, outside the loop, schema autonomous.outside-loop.v1; none otherwise
     prompt.md      what the agent is asked to do
     result.json    the result marker, written by the agent
     capture.txt    the last lines of the session, when one was taken
@@ -6211,6 +6215,8 @@ attempts, which `occupied`, `attempts` and `full` leave out. When there are any,
 `dispatched` holds the attempts on other hosts, which `occupied` and `full` count,
 and `dispatchedHere` the ones a loop on another machine launched here, which they
 do not, each as `{ "attempt": "<attempt id>", "loopMachine": "<hostname>" }`.
+`outsideLoop` holds those of `attempts` recorded as launched by a run without
+`--task`, which `occupied` and `full` count, when there are any.
 
 ## The `launch` step
 

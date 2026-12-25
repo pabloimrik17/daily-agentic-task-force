@@ -102,6 +102,15 @@ describe("The dispatch order", () => {
         );
         expect(data.host).toEqual(LOCAL);
     });
+
+    it("does not count the attempts of a run outside the loop", async () => {
+        const { data } = await dispatch(
+            { able: [LOCAL, STUDIO], refused: [] },
+            { ...here(2), outsideLoop: OPEN, ...onStudio },
+        );
+        expect(data.host).toEqual(LOCAL);
+        expect(data.why).toBe("it has the fewest open attempts of this loop, 0");
+    });
 });
 
 describe("The dispatch step", () => {

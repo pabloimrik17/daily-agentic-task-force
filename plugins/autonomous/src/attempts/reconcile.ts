@@ -103,6 +103,7 @@ export interface ReconcileData {
     leftOpen?: AttemptId[]; // open attempts this run left to another runner
     named?: AttemptId[]; // named attempts that held their task when read, taken or left open
     dispatchedHere?: { attempt: AttemptId; loopMachine: string }[]; // the same, launched here for a loop on another machine
+    outsideLoop?: AttemptId[]; // the same, launched by a run without --task
     // The hosts that held a dispatched attempt when the run began, with what is still open there;
     // absent when none. No list of ids above holds one of theirs.
     hosts?: FollowedHost[];
@@ -215,7 +216,7 @@ async function takenBy(
 function carriedIds(
     records: readonly AttemptRecord[],
     leftOpen: readonly AttemptId[],
-): Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere"> {
+): Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere" | "outsideLoop"> {
     const named = records
         .filter((record) => record.named === true && holdsTask(record))
         .map(({ id }) => id);
@@ -224,10 +225,14 @@ function carriedIds(
             ? [{ attempt: record.id, loopMachine: record.dispatch.loopMachine }]
             : [],
     );
+    const outsideLoop = records
+        .filter((record) => record.outsideLoop === true && holdsTask(record))
+        .map(({ id }) => id);
     return {
         ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
         ...(named.length === 0 ? {} : { named }),
         ...(dispatchedHere.length === 0 ? {} : { dispatchedHere }),
+        ...(outsideLoop.length === 0 ? {} : { outsideLoop }),
     };
 }
 
@@ -799,7 +804,7 @@ async function removeOwedWorkspace(
 function summarise(
     done: readonly Reconciled[],
     ctx: RunContext,
-    carried: Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere">,
+    carried: Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere" | "outsideLoop">,
 ): StepResult<ReconcileData> {
     const attempts = done.map((entry) => entry.attempt);
     const ids = (keep: (entry: Reconciled) => boolean) =>

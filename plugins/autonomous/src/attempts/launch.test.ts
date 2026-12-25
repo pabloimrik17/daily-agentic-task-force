@@ -2417,6 +2417,7 @@ describe("launch: the launch kind in the record", () => {
         const final = await readAttempt();
         expect(final.state).toBe("started");
         expect(final.named).toBe(true);
+        expect(final).not.toHaveProperty("outsideLoop");
     });
 
     it("Iteration of a task loop: writes named true", async () => {
@@ -2424,7 +2425,9 @@ describe("launch: the launch kind in the record", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt(GRILL)).named).toBe(true);
+        const written = await readAttempt(GRILL);
+        expect(written.named).toBe(true);
+        expect(written).not.toHaveProperty("outsideLoop");
     });
 
     it("Run without --task: writes named false, and keeps it once started", async () => {
@@ -2439,6 +2442,7 @@ describe("launch: the launch kind in the record", () => {
         const final = await readAttempt(GRILL);
         expect(final.state).toBe("started");
         expect(final.named).toBe(false);
+        expect(final.outsideLoop).toBe(true);
     });
 
     it("Iteration of the loop: writes named false", async () => {
@@ -2450,7 +2454,21 @@ describe("launch: the launch kind in the record", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt(GRILL)).named).toBe(false);
+        const written = await readAttempt(GRILL);
+        expect(written.named).toBe(false);
+        expect(written).not.toHaveProperty("outsideLoop");
+    });
+
+    it("Asked by another machine's loop: is not a run outside the loop", async () => {
+        const { ctx } = setup({ tasks: [moved], args: { task: undefined, stage: undefined } });
+        const dispatch = { launch: "launch-1", loopMachine: "laptop" };
+        const unit = { task: { source: "linear", id: "DOT-109" }, stage: "grill-me" } as const;
+
+        await launchStepFor(dispatch, unit).run(ctx);
+
+        const written = await readAttempt(GRILL);
+        expect(written.dispatch).toEqual(dispatch);
+        expect(written).not.toHaveProperty("outsideLoop");
     });
 });
 

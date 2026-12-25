@@ -940,6 +940,9 @@ function begin(
         named: ctx.args.task !== undefined,
         advice: plan.advice,
         ...(dispatch === null ? {} : { dispatch }),
+        ...(dispatch === null && !ctx.args.loop && ctx.args.task === undefined
+            ? { outsideLoop: true }
+            : {}),
     };
     const tracker = ctx.io.trackers(config)[task.source];
     return {

@@ -50,6 +50,8 @@ const ADVICE_FILE = "advice.json";
 export const ADVICE_SCHEMA = "autonomous.advice.v1";
 const DISPATCH_FILE = "dispatch.json";
 export const DISPATCH_SCHEMA = "autonomous.dispatch.v1";
+const OUTSIDE_LOOP_FILE = "outside-loop.json";
+export const OUTSIDE_LOOP_SCHEMA = "autonomous.outside-loop.v1";
 
 export function resolveStateDir(env: Record<string, string | undefined>): string {
     const override = env.AUTONOMOUS_STATE;
@@ -88,6 +90,10 @@ export function advicePath(dir: string): string {
 
 export function dispatchPath(dir: string): string {
     return join(dir, DISPATCH_FILE);
+}
+
+export function outsideLoopPath(dir: string): string {
+    return join(dir, OUTSIDE_LOOP_FILE);
 }
 
 export function promptPath(dir: string): string {
@@ -150,10 +156,10 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
 }
 
 // Kept out of record.json, whose strict parser in earlier builds rejects unknown keys.
-// Written before the record, so no record lacks its launch kind, its advice or its dispatch.
+// Written before the record, so no record lacks what they say.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
     const dir = attemptDir(state, record.id);
-    const { named, advice, dispatch, ...rest } = record;
+    const { named, advice, dispatch, outsideLoop, ...rest } = record;
     const pendingAt = record.history[0]?.at;
     if (named !== null && pendingAt !== undefined) {
         await writeJsonAtomic(launchPath(dir), { schema: LAUNCH_SCHEMA, named, pendingAt });
@@ -168,6 +174,9 @@ export async function writeRecord(state: string, record: AttemptRecord): Promise
             loopMachine: dispatch.loopMachine,
             pendingAt,
         });
+    }
+    if (outsideLoop === true && pendingAt !== undefined) {
+        await writeJsonAtomic(outsideLoopPath(dir), { schema: OUTSIDE_LOOP_SCHEMA, pendingAt });
     }
     await writeJsonAtomic(recordPath(dir), rest);
 }
@@ -373,6 +382,7 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
     const launch = await readLaunch(launchPath(dirname(file)));
     const advice = await readAdvice(advicePath(dirname(file)));
     const dispatch = await readDispatch(dispatchPath(dirname(file)));
+    const outsideLoop = await readOutsideLoop(outsideLoopPath(dirname(file)));
     // A file left beside no record by an interrupted launch can sit beside a later one.
     const pendingAt = record.history[0]?.at;
     return {
@@ -381,6 +391,9 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
         advice: advice !== null && advice.pendingAt === pendingAt ? advice.advice : null,
         ...(dispatch !== null && dispatch.pendingAt === pendingAt
             ? { dispatch: dispatch.dispatch }
+            : {}),
+        ...(outsideLoop !== null && outsideLoop.pendingAt === pendingAt
+            ? { outsideLoop: true }
             : {}),
     };
 }
@@ -496,6 +509,18 @@ function parseDispatch(input: unknown): { dispatch: Dispatch; pendingAt: string 
 }
 
 const readDispatch = (file: string) => readBeside(file, "dispatch", DISPATCH_SCHEMA, parseDispatch);
+
+function parseOutsideLoop(input: unknown): { pendingAt: string } {
+    const root = object(input, "$");
+    rejectUnknownKeys(root, ["schema", "pendingAt"], "$");
+    if (string(root, "schema", "$") !== OUTSIDE_LOOP_SCHEMA) {
+        throw new ParseError(`$.schema must be ${OUTSIDE_LOOP_SCHEMA}`);
+    }
+    return { pendingAt: pendingTime(root) };
+}
+
+const readOutsideLoop = (file: string) =>
+    readBeside(file, "outside-loop", OUTSIDE_LOOP_SCHEMA, parseOutsideLoop);
 
 // The directory levels a source's task id takes under `<state>/attempts/<source>`; a GitHub id
 // (`owner/name#12`) nests one deeper. A directory of any other name is not scanned.

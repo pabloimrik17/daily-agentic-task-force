@@ -31,6 +31,26 @@ describe("What occupies a slot", () => {
     });
 });
 
+describe("An attempt of a run outside the loop", () => {
+    const OUTSIDE = "linear:DOT-1:test:1";
+    const attempts = [attempt(OUTSIDE), attempt("linear:DOT-2:test:1")];
+
+    it("occupies its slot and reads as any other, and the data tells it apart", async () => {
+        const plain = await capacity({ attempts });
+        const told = await capacity({ attempts, outsideLoop: [OUTSIDE] });
+        const { outsideLoop, ...work } = told.result.data!.work;
+        expect(outsideLoop).toEqual([OUTSIDE]);
+        expect(work).toStrictEqual(plain.result.data!.work);
+        expect(told.result.data!.grill).not.toHaveProperty("outsideLoop");
+        expect(told.text).toBe(plain.text);
+    });
+
+    it("is not told apart when it is named", async () => {
+        const { result } = await capacity({ attempts, named: [OUTSIDE], outsideLoop: [OUTSIDE] });
+        expect(result.data?.work).not.toHaveProperty("outsideLoop");
+    });
+});
+
 describe("Capacity report", () => {
     it("Limits across hosts", async () => {
         const { result, text } = await capacity({

@@ -34,6 +34,7 @@ function reconciled(
     named: AttemptId[] = [],
     dispatchedHere: NonNullable<ReconcileData["dispatchedHere"]> = [],
     hosts: FollowedHost[] = [],
+    outsideLoop: AttemptId[] = [],
 ): StepResult<ReconcileData> {
     return {
         step: "reconcile",
@@ -50,6 +51,7 @@ function reconciled(
             ...(named.length === 0 ? {} : { named }),
             ...(dispatchedHere.length === 0 ? {} : { dispatchedHere }),
             ...(hosts.length === 0 ? {} : { hosts }),
+            ...(outsideLoop.length === 0 ? {} : { outsideLoop }),
         },
     };
 }
@@ -61,6 +63,7 @@ interface Options {
     named?: AttemptId[];
     dispatchedHere?: NonNullable<ReconcileData["dispatchedHere"]>;
     hosts?: FollowedHost[]; // with what is still open on each
+    outsideLoop?: AttemptId[];
     args?: Partial<RunArgs>;
     config?: AutonomousConfig;
     defaulted?: string[];
@@ -100,6 +103,7 @@ export function capacityContext(options: Options = {}): RunContext {
                 options.named,
                 options.dispatchedHere,
                 options.hosts,
+                options.outsideLoop,
             ),
         ],
     };

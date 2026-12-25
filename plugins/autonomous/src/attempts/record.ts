@@ -88,6 +88,7 @@ export interface AttemptRecord {
     named: boolean | null; // kept in launch.json, not record.json; null for older attempts
     advice: AttemptAdvice | null; // kept in advice.json, not record.json; null when none was made
     dispatch?: Dispatch; // kept in dispatch.json, not record.json; absent unless another machine's loop asked
+    outsideLoop?: true; // kept in outside-loop.json, not record.json; a run without --task launched it, not the loop
 }
 
 // What another machine's loop said when it asked for the launch.

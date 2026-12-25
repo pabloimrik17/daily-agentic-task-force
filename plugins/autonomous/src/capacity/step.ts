@@ -18,6 +18,7 @@ export interface KindCapacity {
     limit: number;
     source: SettingSource;
     attempts: AttemptId[]; // the open attempts of this machine that occupy slots, in id order
+    outsideLoop?: AttemptId[]; // those of `attempts` that a run without --task launched; absent when none
     dispatched?: DispatchedSlot[]; // the ones on other hosts that occupy slots too; absent when none
     named: AttemptId[]; // open attempts of named launches, not counted, in id order
     dispatchedHere?: ReconcileData["dispatchedHere"]; // open ones a loop on another machine launched here, not counted; absent when none
@@ -43,18 +44,24 @@ function result(
 function kindOf(
     ids: readonly AttemptId[],
     dispatched: DispatchedSlot[],
-    { named = [], dispatchedHere = [] }: Pick<ReconcileData, "named" | "dispatchedHere">,
+    {
+        named = [],
+        dispatchedHere = [],
+        outsideLoop = [],
+    }: Pick<ReconcileData, "named" | "dispatchedHere" | "outsideLoop">,
     { value, source }: Setting,
 ): KindCapacity {
     const forOthers = dispatchedHere.filter(({ attempt }) => ids.includes(attempt));
     const here = ids.filter((id) => !forOthers.some(({ attempt }) => attempt === id));
     const counted = here.filter((id) => !named.includes(id));
+    const outside = counted.filter((id) => outsideLoop.includes(id));
     const occupied = counted.length + dispatched.length;
     return {
         occupied,
         limit: value,
         source,
         attempts: counted,
+        ...(outside.length === 0 ? {} : { outsideLoop: outside }),
         ...(dispatched.length === 0 ? {} : { dispatched }),
         named: here.filter((id) => named.includes(id)),
         ...(forOthers.length === 0 ? {} : { dispatchedHere: forOthers }),

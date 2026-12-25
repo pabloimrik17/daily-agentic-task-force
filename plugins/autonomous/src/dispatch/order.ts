@@ -6,14 +6,16 @@ import type { StepResult } from "../runner.ts";
 import { sameHost } from "./eligible.ts";
 import type { HostRef } from "./pointers.ts";
 
-// As the `capacity` step counted them, by host.
+// As the `capacity` step counted them, by host; an attempt of a run outside the loop is not one.
 export function openAttempts(results: readonly StepResult[]): (host: HostRef) => number {
     const capacity = results.find(({ step }) => step === "capacity")?.data as
         | CapacityData
         | null
         | undefined;
     const kinds = capacity ? [capacity.grill, capacity.work, capacity.merge] : [];
-    const here = kinds.flatMap(({ attempts }) => attempts).length;
+    const here = kinds.flatMap(({ attempts, outsideLoop = [] }) =>
+        attempts.filter((id) => !outsideLoop.includes(id)),
+    ).length;
     const elsewhere = kinds.flatMap(({ dispatched = [] }) => dispatched);
     return (host) =>
         host.kind === "local"

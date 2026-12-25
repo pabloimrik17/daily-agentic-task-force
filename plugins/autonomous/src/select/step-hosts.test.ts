@@ -858,6 +858,14 @@ describe("The chosen task's prerequisites are checked", () => {
         });
     });
 
+    it("a task that dispatch keeps here, past a run outside the loop, is checked here", async () => {
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue(unmet());
+        const slots = capacity(2, ["studio"]);
+        (slots.data as CapacityData).work.outsideLoop = [ATTEMPT];
+        const result = await select([personalDot9], { hosts: [studio()], slots });
+        expect(exclusionOf(result)).toMatchObject({ reason: "prerequisites" });
+    });
+
     it("the repository of a task that goes to another host is not checked here", async () => {
         const checks = vi.spyOn(proposalStage, "repositoryPrerequisites");
         await select([OTHER], { hosts: [studio()], quota: "wait" });
