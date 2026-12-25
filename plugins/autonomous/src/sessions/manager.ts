@@ -56,6 +56,10 @@ export type SessionManagerFactory = (config: AutonomousConfig) => SessionManager
 
 // An attempt stays with the manager that launched it: the launch asks for the
 // selected name, and every later action for the name in the attempt's record.
-export type SessionManagerResolver = (name: SessionManagerName) => SessionManager;
+// Without `profile` it is the configuration's; a recorded `null` is no profile at all.
+export type SessionManagerResolver = (
+    name: SessionManagerName,
+    profile?: string | null,
+) => SessionManager;
 
 export type SessionResolverFactory = (config: AutonomousConfig) => SessionManagerResolver; // tests: fakes

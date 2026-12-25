@@ -36,10 +36,15 @@ function withQa(line: string, { qa }: ReconciledAttempt): string {
     return qa === undefined ? line : `${line} · ${qa}`;
 }
 
+// `completed` before is a cleared cleanup, told when the attempt was finalised.
+export function finalisedThisRun({ before, state }: ReconciledAttempt): boolean {
+    return (before === "created" || before === "started") && state === "completed";
+}
+
 function finalised(attempt: ReconciledAttempt): string[] {
-    const { id, before, state, stageNow } = attempt;
+    const { id, stageNow } = attempt;
     const parsed = parseAttemptId(id);
-    if (before !== "started" || state !== "completed" || parsed === null) {
+    if (!finalisedThisRun(attempt) || parsed === null) {
         return [];
     }
     const { task, stage } = parsed;
@@ -54,6 +59,15 @@ function retained(attempt: ReconciledAttempt): string[] {
         return [];
     }
     return [withQa(`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`, attempt)];
+}
+
+// Told by every iteration in which reconcile fails on the attempt, so without its QA announcement.
+function reconcileFailed(attempt: ReconciledAttempt): string[] {
+    const { id, action, detail } = attempt;
+    if (action !== "reconcile-failed") {
+        return [];
+    }
+    return [`${DETAIL}⚠ reconcile failed ${id}: ${detail ?? "no reason recorded"}`];
 }
 
 // A proposed or failed mark changed nothing, and a task that already carried the label is
@@ -200,7 +214,11 @@ export function iterationNotices(
     const attempts = stepData<ReconcileData>(report, "reconcile")?.attempts ?? [];
     return [
         summaryLine(report, times),
-        ...attempts.flatMap((attempt) => [...finalised(attempt), ...retained(attempt)]),
+        ...attempts.flatMap((attempt) => [
+            ...finalised(attempt),
+            ...retained(attempt),
+            ...reconcileFailed(attempt),
+        ]),
         ...newlyMarked(report),
         ...stuck,
         ...last,

@@ -51,6 +51,7 @@ function end(done: RunReport, memory: TaskLoopMemory = { unreadable: false }): s
 
 const TAKEN = excludedAs("taken");
 const NOT_OPEN = launchWaited(`${REF} is not an open task`, { waited: "not-open" });
+const CARRIES_TAKEN = launchWaited(`${REF} carries taken`, { waited: "taken" });
 
 describe("taskLoopEnd: the rows of design D3", () => {
     it("ends on an attempt the iteration retains, naming it and the reason", () => {
@@ -103,17 +104,23 @@ describe("taskLoopEnd: the rows of design D3", () => {
         );
     });
 
-    it("names the stage the finalised attempt reached when it has no stage yet (scenario Next stage without an implementation)", () => {
-        const review = own({
-            id: "linear:DOT-120:external-review:1" as AttemptId,
-            state: "completed",
-            action: "finalised",
-            stageNow: "wrap-up",
-        });
-        expect(
-            end(iteration(excludedAs("unsupported-stage", null, "unsupported stage"), [review])),
-        ).toBe(`${REF} reached wrap-up, which has no stage yet`);
-    });
+    it.each(["started", "created"] as const)(
+        "names the stage reached by an attempt finalised from %s when it has no stage yet (scenario Next stage without an implementation)",
+        (before) => {
+            const review = own({
+                id: "linear:DOT-120:external-review:1" as AttemptId,
+                before,
+                state: "completed",
+                action: "finalised",
+                stageNow: "wrap-up",
+            });
+            expect(
+                end(
+                    iteration(excludedAs("unsupported-stage", null, "unsupported stage"), [review]),
+                ),
+            ).toBe(`${REF} reached wrap-up, which has no stage yet`);
+        },
+    );
 
     it("names the stage the exclusion's detail gives for a task loop started at it", () => {
         expect(
@@ -155,8 +162,7 @@ describe("taskLoopEnd: the rows of design D3", () => {
     });
 
     it("ends on taken when launch's own check found it, with no attempt of the task open", () => {
-        const carriesTaken = launchWaited(`${REF} carries taken`, { waited: "taken" });
-        expect(end(iteration(carriesTaken))).toBe(`${REF} taken by someone else`);
+        expect(end(iteration(CARRIES_TAKEN))).toBe(`${REF} taken by someone else`);
     });
 
     it("gives the stuck reason of a task with no repository (scenario No repository)", () => {
@@ -211,6 +217,24 @@ describe("taskLoopEnd: a closed task whose attempt is still open", () => {
             stageNow: "closed",
         });
         expect(end(iteration(NOT_OPEN, [finalised]))).toBe(`${REF} is not an open task`);
+    });
+});
+
+describe("taskLoopEnd: reconcile fails on an attempt of the task", () => {
+    const failure = { action: "reconcile-failed", detail: "aoe: exit 1" } as const;
+    const open = own({ before: "created", state: "created", ...failure });
+    const owed = own({ before: "completed", state: "completed", ...failure });
+
+    it.each([
+        ["is not open", NOT_OPEN],
+        ["lacks a label group", excludedAs("classification")],
+        ["is excluded as taken", TAKEN],
+        ["carries taken", CARRIES_TAKEN],
+    ])("waits while the task %s and an open attempt or a cleanup fails", (_, launch) => {
+        expect(end(iteration(launch, [open]))).toBeNull();
+        const step = reconciled([owed]);
+        step.data.cleanups = [IMPLEMENT];
+        expect(end(report("wait", [step, launch]))).toBeNull();
     });
 });
 

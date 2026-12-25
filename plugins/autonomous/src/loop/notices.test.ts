@@ -186,6 +186,65 @@ describe("iterationNotices", () => {
     });
 });
 
+describe("iterationNotices of an attempt reconcile failed on", () => {
+    const failing = attempt({
+        id: "beads:X-12:grill-me:1",
+        before: "created",
+        state: "created",
+        action: "reconcile-failed",
+        detail: "aoe session start: exit 1",
+    });
+    const LINE = "  ⚠ reconcile failed beads:X-12:grill-me:1: aoe session start: exit 1";
+
+    it("names the attempt and the error", () => {
+        expect(details(report("advance", [reconciled([failing])]))).toEqual([LINE]);
+    });
+
+    it("keeps the launch line and counts no one who needs you (scenario Another task is launched)", () => {
+        const held = stuckTask("X-12", { reason: "open-attempt", stuck: false });
+        const iteration = report("advance", [
+            reconciled([failing]),
+            selected([held]),
+            launched("proposal", "DOT-98", "linear"),
+        ]);
+        expect(iterationNotices(iteration, [], TIMES)).toEqual([
+            "10:40 ▶ launched 📝 proposal linear:DOT-98 · next 10:50",
+            LINE,
+        ]);
+        expect(stuckNotices(iteration, []).notices).toEqual([]);
+    });
+
+    it("keeps a multi-line error on one line, without what a QA attempt left out", () => {
+        const qa = {
+            ...failing,
+            detail: "aoe session start:\n  exit 1",
+            qa: "QA skip: an iOS device",
+        };
+        expect(details(report("advance", [reconciled([qa])]))).toEqual([LINE]);
+    });
+
+    it("tells a failed pending cleanup as a failure only", () => {
+        const owed = { ...failing, before: "completed" as const, state: "completed" as const };
+        expect(details(report("advance", [reconciled([owed])]))).toEqual([LINE]);
+    });
+
+    it("names the stage of an attempt finalised from created (scenario Created attempt finalised)", () => {
+        const gone = { ...finalised, before: "created" as const };
+        expect(details(report("advance", [reconciled([gone])]))).toEqual([
+            "  ✔ linear:DOT-98 grill-me → proposal",
+        ]);
+    });
+
+    it("tells no finalisation for a cleared cleanup", () => {
+        const cleared = {
+            ...finalised,
+            before: "completed" as const,
+            action: "cleanup-cleared" as const,
+        };
+        expect(details(report("advance", [reconciled([cleared])]))).toEqual([]);
+    });
+});
+
 describe("iterationNotices summary line", () => {
     it("names the stage with its emoji and the task of a launch (launch)", () => {
         const steps = [reconciled([]), launched("proposal", "X-12")];

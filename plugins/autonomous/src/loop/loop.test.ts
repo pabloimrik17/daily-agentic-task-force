@@ -282,6 +282,25 @@ describe("runLoop notices", () => {
         ]);
     });
 
+    it("names an attempt reconcile failed on in each of two iterations (scenario Start keeps failing)", async () => {
+        const dir = state();
+        const failing = attempt({
+            id: "beads:X-12:grill-me:1",
+            before: "created",
+            state: "created",
+            action: "reconcile-failed",
+            detail: "aoe session start: exit 1",
+        });
+        const h = harness(
+            dir,
+            () => Promise.resolve(report("advance", [reconciled([failing])])),
+            2,
+        );
+        await runLoop(h.io);
+        const line = "  ⚠ reconcile failed beads:X-12:grill-me:1: aoe session start: exit 1";
+        expect(notices(dir)).toEqual([summary(), line, summary(), line, stopLine()]);
+    });
+
     it("records the summary line alone for an iteration with nothing else to tell", async () => {
         const dir = state();
         const waiting = attempt({

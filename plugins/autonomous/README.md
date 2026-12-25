@@ -1054,6 +1054,9 @@ line:
 
 - an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
   where the last part is the stage label the task now carries, or `closed`;
+- `reconcile` fails on an attempt: `⚠ reconcile failed <attempt>: <error>`.
+  Every iteration that has the failure records it, whether or not an earlier one
+  did. It produces no stuck task notice and is not counted in `need you`;
 - an iteration newly retains an attempt: `⚠ retained <attempt>: <reason>`.
   A QA attempt's line, finalised or retained, ends with `·` and what it left
   out (see [The QA skip](#the-qa-skip));
@@ -4263,7 +4266,7 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | ------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sessions.tool`                             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                                              |
 | `sessions.manager`                          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected                                        |
-| `sessions.profile`                          | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                             |
+| `sessions.profile`                          | `null`               | A setting of AoE only: the default profile of `aoe` commands; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                                 |
 | `sessions.binary`                           | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own                              |
 | `workspace.root`                            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                                                           |
 | `naming.model`                              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
@@ -5633,7 +5636,7 @@ is in exactly one state:
 | `created`   | The session exists and has not been started                           |
 | `started`   | The session was started                                               |
 | `completed` | Both proofs held and the session was removed (it may carry a cleanup) |
-| `retained`  | Its session exited without completing the stage                       |
+| `retained`  | Its session ended without completing the stage, or several matched it |
 | `aborted`   | No session was ever created                                           |
 | `discarded` | It was discarded with `--discard`                                     |
 
@@ -5692,9 +5695,9 @@ A GitHub id contains a `/`, so its directory nests one level deeper:
 `<state>/attempts/github/owner/name#12/test/1/`. Writes go through a temporary
 file and a rename, so a reader never sees a partial record. A record that
 cannot be parsed, because a key is unknown or its state or stage is outside the
-schema, makes `reconcile` `not-evaluable`. The run reads every record first.
-Its reason names the first unreadable record in path order and, when others fail
-too, how many, as `; <k> more attempt record(s) cannot be read`. `--discard`
+schema, makes `reconcile` `not-evaluable`, and so do records that cannot be
+listed or read. The run reads every record first. Its reason names the first
+unreadable record in path order and, when others fail too, how many, as `; <k> more attempt record(s) cannot be read`. `--discard`
 cannot resolve such a record either, so its directory is removed by hand. The
 run lock lives in the same directory (see [The run lock](#the-run-lock)).
 
@@ -5703,7 +5706,13 @@ run lock lives in the same directory (see [The run lock](#the-run-lock)).
 In order of attempt id, by state:
 
 - `pending` is resolved first (recovery, below).
-- `created` is started, with `--apply`, and becomes `started`.
+- `created` is started, with `--apply`, and becomes `started`. Its session is
+  observed only when the start fails. When that session is `gone`, the two
+  proofs are checked and the attempt is finalised or retained, as a `started`
+  one is. Otherwise, a failed observation or task read included, it stays
+  `created`, is reported as failed and every later `reconcile` with `--apply`
+  tries the start again, with no limit. Without `--apply` it is neither started
+  nor observed.
 - `started` is observed, its two proofs are checked, and it is then finalised,
   retained or only reported.
 - `completed` with a pending cleanup has its cleanup retried.
@@ -5786,15 +5795,17 @@ A finalised attempt whose directory holds no `logbook.json` (see
 the step's outcome. Two endings leave no entry legitimately: a task the human
 closed in the grill, and the parent of a split with no pull request.
 
-**Retention.** A `started` attempt whose session is `exited` or `gone` while
-the proofs do not hold becomes `retained`, with the reason and the time; the
+**Retention.** A `started` attempt whose session is `exited` or `gone`, or a
+`created` one whose start failed and whose session is `gone`, becomes
+`retained` while the proofs do not hold, with the reason and the time; the
 last lines of the session are captured first when it still exists. A retained
 attempt keeps its session and `taken`, and no run retries it, relaunches it or
 removes it. The user discards it with `--discard` (see
 [Discard mode](#discard-mode)). An attempt of a stage this build has no
 implementation for is never retained or finalised here, whatever its session
 reports: it is only observed, so the build that implements the stage can still
-finish it.
+finish it. A `created` one is still started; when that fails and the session is
+`gone`, it stays `created` and is reported as failed with the start's error.
 
 **Pending cleanup.** When the session cannot be removed after both proofs hold,
 or `taken` cannot be removed afterwards, the attempt is marked `completed` with
@@ -5818,24 +5829,34 @@ without the label is never adopted:
 | None           | `taken` is removed from the task and the attempt becomes `aborted`                    |
 | Several        | The attempt is retained with that reason, and neither session is touched              |
 
+**A failure of one attempt.** When a session manager or tracker command fails
+while `reconcile` handles an attempt, such as a start, an observation, a task
+read, a session search or the removal of `taken` on abort, only that attempt
+fails. It keeps its state, or its pending cleanup, and is reported as failed,
+and the other attempts are reconciled. It still counts as open: it keeps the
+slot it occupies, if any, its task is excluded for the open attempt, and the
+failure does not make the task stuck. A session or `taken` removal that fails
+during finalisation or a cleanup retry is a pending cleanup instead. A failed
+start whose session is `gone` finalises or retains the attempt when that can be
+decided, and a failed capture is only a note.
+
 ### Outcome and report
 
-The step is `advance` when nothing failed, with reasons that summarise the
-counts: attempts observed, adopted, aborted, retained as ambiguous, started,
-finalised, newly retained, cleanups cleared, then the totals retained,
-cleanups pending and attempts needing a person, and `nothing changed` when no
-attempt changed. With no record on disk the reason is `nothing to reconcile`
-and no session manager command is run. Without `--apply` the counts read
-`would-finalise`, `would-retain` and so on, and the attempt's `action` in the
-data is what would be done.
+The step is `not-evaluable` only when the configuration did not load or the
+attempt records cannot be listed or read. Otherwise it is `advance`, whatever
+failed on the attempts, and the run goes on. The reasons first list each attempt
+`reconcile` failed on, as `<attempt>: <error>`, then the counts: attempts
+observed, adopted, aborted, retained as ambiguous, started, finalised, newly
+retained, cleanups cleared, then the totals retained, cleanups pending and
+attempts needing a person, and `nothing changed` when no attempt changed. With
+no record on disk the reason is `nothing to reconcile` and no session manager
+command is run. Without `--apply` the counts read `would-finalise`,
+`would-retain` and so on, and the attempt's `action` in the data is what would
+be done.
 
-The step is `not-evaluable` when the configuration did not load, a record
-cannot be parsed, or a session manager or tracker command fails for an attempt.
-A manager that cannot be reached is an error of the attempts recorded in it
-only: the attempts recorded in the other manager are reconciled. That attempt keeps its state, the error is listed prefixed with the attempt's
-id, and the attempts already written stay written. A failed session removal or
-`taken` removal during finalisation is not one of these: it is a pending
-cleanup and the step stays `advance`.
+A manager that cannot be reached fails the attempts recorded in it only: the
+attempts recorded in the other manager are reconciled. The attempts already
+written stay written.
 
 The text report prints one line per attempt, then the lists that need a
 person, then the reasons:
@@ -5864,18 +5885,22 @@ With `--json`, the step's `data` carries the same information:
 | `retained`   | The ids in state `retained` after the step                                                         |
 | `cleanups`   | The ids `completed` with a cleanup still pending after the step                                    |
 | `needsHuman` | The ids whose session is open and needs a person                                                   |
-| `errors`     | The failed manager or tracker commands, one per attempt that hit one                               |
+| `errors`     | One `<attempt>: <error>` per attempt whose action is `reconcile-failed`                            |
 
 In an attempt, `manager` is the session manager recorded in the record, and is
-absent (not `null`) when the record names no session, and
-`before` is the state read from disk and `state` the state
-after the step (the same without `--apply`). `session` is
-`{ state, status, busy, needsHuman }`, or `null` when the session was not
-observed. `marker` is `{ ok: true }`, `{ ok: false, reason }`, or `null` when
-it was not checked. `action` is one of `none`, `adopted`, `aborted`,
-`ambiguous`, `started`, `observed`, `completing`, `finalised`, `retained`,
-`cleanup-pending` and `cleanup-cleared`. `detail` is free text: the retention
-reason, the cleanup error, the adopted session id, or `null`.
+absent (not `null`) when the record names no session, and `before` is the state
+read from disk and `state` the state after the step (the same without
+`--apply`). `session` is `{ state, status, busy, needsHuman }`, or `null` when
+the session was not observed. `marker` is `{ ok: true }`, `{ ok: false, reason
+}`, or `null` when it was not checked. `action` is one of `none`, `adopted`,
+`aborted`, `ambiguous`, `started`, `observed`, `completing`, `finalised`,
+`retained`, `cleanup-pending`, `cleanup-cleared` and `reconcile-failed`, for an
+attempt a command failed on. `detail` is free text: the retention reason, the
+cleanup error, the adopted session id, the error of an attempt `reconcile`
+failed on, or `null`. When a second command fails after a failed start, it holds
+both errors, the start's first. When a run finalises or retains an attempt after
+a failed start, its `detail` on that run also holds `start failed: <error>`,
+which neither the record's retention reason nor `errors` carries.
 
 ## Slots and the `capacity` step
 
@@ -9987,12 +10012,14 @@ launched the attempt, written before the session is created. Recovering,
 starting, observing, capturing and removing that session, in `reconcile` and in
 `--discard`, use the record's manager, whichever one the run selects. A run can
 therefore follow attempts of both. The flag changes nothing for the attempts
-already open.
+already open. When the record holds a session id, `reconcile` also uses the
+record's Agent of Empires profile, and no profile when it is `null`, whatever
+`sessions.profile` now names.
 
 **No fallback.** When the selected manager cannot be reached, `launch` creates
 no session, in that manager or in the other: the step is `not-evaluable` and
-names the command that failed. In `reconcile`, an unreachable manager is an
-error of the attempts recorded in it only.
+names the command that failed. In `reconcile`, an unreachable manager fails
+only the attempts recorded in it, and the step stays `advance`.
 
 #### Placement
 
@@ -10057,9 +10084,10 @@ agent after a server restart.
 
 Attempts opened in AoE are still followed through AoE after the default
 changes to Rex. Keep `aoe` installed until they are finalised or discarded; with
-it gone, each reconcile reports the failed command for them and leaves them as
-they are. `"manager": "aoe"` under `sessions`, or `--session-manager aoe`, keeps
-the old behaviour for new launches. Attempts opened in Rex stay in Rex.
+it gone, each reconcile reports the failed command for them, leaves them as
+they are and goes on. `"manager": "aoe"` under `sessions`, or
+`--session-manager aoe`, keeps the old behaviour for new launches. Attempts
+opened in Rex stay in Rex.
 
 The change of default ships as a minor release, with the update hold
 `rex-session-manager` (see [Update holds](#update-holds)). Its reason reads:

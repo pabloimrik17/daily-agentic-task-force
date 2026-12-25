@@ -50,6 +50,7 @@ const CAPTURE_LINES = 200;
 
 type ReconcileAction =
     | "none"
+    | "reconcile-failed"
     | "adopted"
     | "aborted"
     | "ambiguous"
@@ -90,7 +91,7 @@ export interface ReconcileData {
     retained: AttemptId[];
     cleanups: AttemptId[]; // ids completed with cleanup still pending
     needsHuman: AttemptId[]; // ids whose session is open and needs a person
-    errors: string[]; // manager/tracker command failures, one per attempt that hit one
+    errors: string[]; // one `<attempt>: <error>` per attempt whose action is `reconcile-failed`
     leftOpen?: AttemptId[]; // open attempts this run left to another runner
     named?: AttemptId[]; // named attempts that held their task when read, taken or left open
 }
@@ -267,7 +268,7 @@ function failed(
     return reported(
         record,
         record,
-        { ...parts, action: "none", detail: error },
+        { ...parts, action: "reconcile-failed", detail: error },
         `${record.id}: ${error}`,
     );
 }
@@ -285,7 +286,8 @@ async function save(
     return next;
 }
 
-// The recorded session and the manager that launched it, whichever one the run selects.
+// The recorded session and the manager that launched it, in the recorded profile, whichever ones
+// the run selects: AoE reports a session of another profile as gone.
 interface RecordedSession {
     id: string;
     sessions: SessionManager;
@@ -296,7 +298,7 @@ function recordedSession(r: Reconciler, record: AttemptRecord): RecordedSession 
     if (session === null || session.id === null) {
         return null;
     }
-    return { id: session.id, sessions: r.sessions(session.manager) };
+    return { id: session.id, sessions: r.sessions(session.manager, session.profile) };
 }
 
 const noSession = (record: AttemptRecord) => `record in state ${record.state} names no session`;
@@ -374,10 +376,29 @@ async function reconcileCreated(r: Reconciler, record: AttemptRecord): Promise<R
     }
     const started = await recorded.sessions.start(recorded.id);
     if (!started.ok) {
-        return failed(record, started.error);
+        return startFailed(r, record, recorded, started.error);
     }
     const after = await save(r, record, { state: "started" });
     return reported(record, after, { action: "started" });
+}
+
+// Design D3: a session created but never started can read as exited, so only a gone one is
+// conclusive.
+async function startFailed(
+    r: Reconciler,
+    record: AttemptRecord,
+    recorded: RecordedSession,
+    startError: string,
+): Promise<Reconciled> {
+    const seen = await recorded.sessions.observe(recorded.id);
+    if (!seen.ok) {
+        return failed(record, afterStart(startError, seen.error));
+    }
+    const observed = seen.value;
+    if (observed.state !== "gone") {
+        return failed(record, startError, { session: sessionView(observed) });
+    }
+    return settle(r, record, { ...recorded, observed }, startError);
 }
 
 interface Proofs {
@@ -556,6 +577,17 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
     if (!seen.ok) {
         return seen.failure;
     }
+    return settle(r, record, seen, null);
+}
+
+// What an observed session leads to: finalised, retained, or only reported. `startError` is that
+// of a created attempt whose start failed (design D4), which is failed when it stays `created`.
+async function settle(
+    r: Reconciler,
+    record: AttemptRecord,
+    seen: Seen,
+    startError: string | null,
+): Promise<Reconciled> {
     const { id, sessions, observed } = seen;
     const current = r.apply
         ? await save(r, record, { observed: observation(r, observed) })
@@ -564,13 +596,21 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
     const decision = decideFor(record, observed, proofs.holds);
     const parts = viewParts(observed, proofs, decision);
     if (proofs.error !== null) {
-        return failed(current, proofs.error, parts);
+        return failed(current, afterStart(startError, proofs.error), parts);
     }
     if (!r.apply || decision === "completing" || decision === "observe") {
-        return reported(record, current, { ...parts, action: DRY_ACTIONS[decision] });
+        return startError === null
+            ? reported(record, current, { ...parts, action: DRY_ACTIONS[decision] })
+            : failed(current, startError, parts);
     }
-    const target = { record, current, id, sessions, observed, parts, outcome: proofs.outcome };
+    const notes = startError === null ? [] : [`start failed: ${startError}`];
+    const { outcome } = proofs;
+    const target = { record, current, id, sessions, observed, parts, outcome, notes };
     return decision === "finalise" ? finalise(r, target) : retain(r, target, proofs.failure);
+}
+
+function afterStart(startError: string | null, error: string): string {
+    return startError === null ? error : `${startError}; ${error}`;
 }
 
 function viewParts(
@@ -592,6 +632,7 @@ interface Target extends Seen {
     current: AttemptRecord; // with the observation written
     parts: Partial<ReconciledAttempt>;
     outcome: MarkerOutcome | null; // the marker's
+    notes: string[]; // for the detail only, never the record's reason
 }
 
 async function saveCapture(
@@ -633,7 +674,7 @@ function joined(notes: string[]): string | null {
 async function retain(r: Reconciler, target: Target, failure: string | null): Promise<Reconciled> {
     const { record, current, observed, parts } = target;
     const reason = `session ${observed.status}; ${failure ?? "stage not completed"}`;
-    const notes = await saveCapture(r, current, target);
+    const notes = [...target.notes, ...(await saveCapture(r, current, target))];
     const after = await save(r, current, { state: "retained", retained: { at: r.at, reason } });
     return reported(record, after, {
         ...parts,
@@ -648,6 +689,7 @@ async function retain(r: Reconciler, target: Target, failure: string | null): Pr
 async function finalise(r: Reconciler, target: Target): Promise<Reconciled> {
     const { record, observed, parts } = target;
     const notes = [
+        ...target.notes,
         ...(await saveCapture(r, target.current, target)),
         ...(await missingLogbook(r, record)),
     ];
@@ -780,10 +822,8 @@ function summarise(
         errors: done.flatMap((entry) => (entry.error === null ? [] : [entry.error])),
         ...carried,
     };
-    if (data.errors.length > 0) {
-        return result("not-evaluable", data.errors, data);
-    }
-    return result("advance", counts(data, ctx.args.apply), data);
+    // An attempt reconcile failed on is named first and never changes the outcome.
+    return result("advance", [...data.errors, ...counts(data, ctx.args.apply)], data);
 }
 
 // The third element is what a dry run says instead.

@@ -31,6 +31,8 @@ import {
     recordPath,
     writeRecord,
 } from "./attempts/state.ts";
+import type { AttemptId } from "./attempts/record.ts";
+import type { SessionManager } from "./sessions/manager.ts";
 import { capacityStep } from "./capacity/step.ts";
 import { type AutonomousConfig, CONFIG_SCHEMA, EXAMPLE_PATH } from "./config.ts";
 import type { ContextReader } from "./context/types.ts";
@@ -1035,7 +1037,7 @@ describe("main with the real steps", () => {
     }
 
     // What `launch` needs to start a session of the task `selecting` chooses.
-    function launching(calls: string[]): Partial<MainDeps> {
+    function launching(calls: string[], script: Partial<SessionManager> = {}): Partial<MainDeps> {
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         vi.spyOn(grillMeStage, "prompt").mockReturnValue("the prompt");
         const sessions = fakeSessions({
@@ -1044,6 +1046,7 @@ describe("main with the real steps", () => {
             create: () =>
                 Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" } }),
             start: () => Promise.resolve({ ok: true, value: undefined }),
+            ...script,
         });
         const prepared = { path: join(dir, "WebstormProjects", "dotfiles"), created: true };
         return {
@@ -1105,6 +1108,76 @@ describe("main with the real steps", () => {
         expect(report.steps.at(-1)?.reasons).toContain(
             "beads questions skipped: the pull failed: exit 1",
         );
+    });
+
+    it("Task of an attempt that failed: counts its slot, leaves its task out and launches another", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const failing: AttemptId = "beads:X-12:grill-me:1";
+        const stuckSession = "0000000000000012";
+        await writeRecord(
+            stateDir,
+            record({
+                id: failing,
+                task: { source: "beads", id: "X-12", title: "Task X-12" },
+                stage: "grill-me",
+                state: "created",
+                session: { ...record().session!, id: stuckSession },
+            }),
+        );
+        const script: Partial<SessionManager> = {
+            start: (id) =>
+                Promise.resolve(
+                    id === stuckSession
+                        ? { ok: false, error: "aoe session start: exit 1" }
+                        : { ok: true, value: undefined },
+                ),
+            observe: () =>
+                Promise.resolve({
+                    ok: true,
+                    value: {
+                        state: "open",
+                        status: "idle",
+                        busy: false,
+                        needsHuman: false,
+                        agentSessionId: null,
+                    },
+                }),
+        };
+        const { exit, report } = await triaged(["--apply"], calls, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
+            work: () => [
+                fakeReader(
+                    "beads",
+                    [workTask("beads", "X-12", ["personal", "grill-me", "taken", "monolab"])],
+                    calls,
+                ),
+                fakeReader(
+                    "linear",
+                    [
+                        workTask("linear", "DOT-120", ["personal", "HITL", "grill-me"], {
+                            project: "Dotfiles",
+                        }),
+                    ],
+                    calls,
+                ),
+            ],
+            ...launching(calls, script),
+        });
+
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(exit).toBe(0);
+        const dataOf = (step: string) => report.steps.find((s) => s.step === step)?.data;
+        expect(report.steps[0]?.reasons[0]).toContain(`${failing}: aoe session start: exit 1`);
+        expect(dataOf("capacity")).toMatchObject({
+            grill: { occupied: 1, attempts: [failing] },
+        });
+        expect((dataOf("select") as SelectData).excluded).toContainEqual(
+            expect.objectContaining({ id: "X-12", reason: "open-attempt", stuck: false }),
+        );
+        expect(dataOf("launch")).toMatchObject(STARTED);
+        const path = recordPath(attemptDir(stateDir, failing));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "created" });
     });
 
     it("Triage not evaluable after a launch: exits 3 with the launch in the report and its attempt kept", async () => {

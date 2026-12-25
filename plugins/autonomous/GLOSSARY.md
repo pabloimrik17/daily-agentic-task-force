@@ -600,9 +600,10 @@ attempt that deferred a merge is completed when the task still carries
 `ready-to-merge` and its directory holds the record of the answer `later`.
 
 **Retained attempt**:
-A started attempt whose session exited, or is gone, without the stage having
-completed. It keeps its session and the taken label, and no run retries,
-relaunches or removes it. Every run lists it until a person discards it.
+A started attempt whose session exited or is gone, or a created attempt whose
+session is gone, without the stage having completed. It keeps its session and
+the taken label, and no run retries, relaunches or removes it. Every run lists
+it until a person discards it.
 _Avoid_: failed attempt
 
 **Pending cleanup**:
