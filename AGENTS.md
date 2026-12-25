@@ -119,7 +119,7 @@ network (the OSV API). Do not use
 
 pre-commit and pre-push both stop on their first line, before any other check,
 with a one-line hint to install mise when `mise` is not on `PATH`. Both then run
-`mise lock --check` and `mise install` before any other check, on the working
+`mise install` and `mise lock --check` before any other check, on the working
 tree's `mise.toml` and `mise.lock` rather than the staged copies; a failure
 blocks the commit or push.
 

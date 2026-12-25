@@ -84,7 +84,7 @@ shellcheck, which CI uses for workflow linting. The `main` check runs
 `mise lock --check`, which fails on a pin without a complete lock entry.
 Tool versions are pinned in `mise.toml`, with checksums in `mise.lock`.
 
-The hooks check every lock platform with `mise lock --check`, run `mise install` in locked mode and resolve Gitleaks with `mise which gitleaks`. An installation or lookup failure blocks the commit or push. CI installs all pinned tools and caches only downloads keyed by OS, architecture and the hash of `mise.lock`.
+The hooks run `mise install` in locked mode, check every lock platform with `mise lock --check` and resolve Gitleaks with `mise which gitleaks`. An installation or lookup failure blocks the commit or push. CI installs all pinned tools and caches only downloads keyed by OS, architecture and the hash of `mise.lock`.
 
 To scan the lockfile by hand, run:
 
@@ -104,7 +104,7 @@ The Secret scan does not read a merge commit with three or more parents: git pri
 To run it by hand as CI runs it, over the full history of `HEAD`, run:
 
 ```bash
-mise lock --check && mise install && gitleaks_bin="$(mise which gitleaks)" &&
+mise install && mise lock --check && gitleaks_bin="$(mise which gitleaks)" &&
     "$gitleaks_bin" git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
 ```
 
@@ -190,7 +190,7 @@ Commits and pushes are gated by husky. Branches must match
 
 - **pre-commit** stops on its first line, before any other check, with a
   one-line hint to install mise when `mise` is not on your PATH. Next it runs
-  `mise lock --check` and `mise install` on the working tree's `mise.toml` and
+  `mise install` and `mise lock --check` on the working tree's `mise.toml` and
   `mise.lock`, not the staged copies; a failure blocks the commit. Then it checks
   only what is staged: `validate-branch-name`, then
   `lint-staged` (oxfmt, ESLint on staged TypeScript and YAML, markdownlint, the Renovate
@@ -203,7 +203,7 @@ Commits and pushes are gated by husky. Branches must match
   rebase. CI enforces the branch name on pull requests.
 - **commit-msg** runs `commitlint`.
 - **pre-push** stops on its first line with the same hint when `mise` is not on
-  your PATH. Next it runs `mise lock --check` and `mise install` on the working
+  your PATH. Next it runs `mise install` and `mise lock --check` on the working
   tree's `mise.toml` and `mise.lock`; a failure blocks the push. Then it runs, in
   order: gitleaks over the commits on `HEAD` that no
   remote has yet, including the diffs of merge commits and ignoring inline

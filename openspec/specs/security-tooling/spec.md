@@ -60,7 +60,12 @@ The repository's contributor documentation SHALL give a single command that inst
 
 ### Requirement: Hooks run the pinned binaries through mise
 
-The pre-commit and pre-push hooks SHALL check every lock platform with `mise lock --check`, run `mise install` in locked mode and invoke the path returned by `mise which gitleaks`. A failed check, install or lookup SHALL stop the hook before the scan. Other declared security binaries SHALL run through `mise x --`. mise SHALL be required to commit and push: when `mise` is not on `PATH`, the pre-commit and pre-push hooks SHALL fail on their first line, before any other check runs, with a single line telling the contributor to install mise.
+The pre-commit and pre-push hooks SHALL run `mise install` in locked mode, then check every lock platform with `mise lock --check`, and invoke the path returned by `mise which gitleaks`. A failed check, install or lookup SHALL stop the hook before the scan. Other declared security binaries SHALL run through `mise x --`. mise SHALL be required to commit and push: when `mise` is not on `PATH`, the pre-commit and pre-push hooks SHALL fail on their first line, before any other check runs, with a single line telling the contributor to install mise.
+
+#### Scenario: Fresh clone
+
+- **WHEN** a contributor commits or pushes from a clone that mise has never trusted
+- **THEN** the locked install trusts the repository's `mise.toml`, and the lock check that follows can read it
 
 #### Scenario: Unmanaged copy on PATH
 
