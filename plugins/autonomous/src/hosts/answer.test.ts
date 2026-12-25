@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -8,6 +8,7 @@ import { tempState } from "../attempts/test-fixtures.ts";
 import { selectContext } from "../select/test-fixtures.ts";
 import { answerCompare } from "./answer-compare.ts";
 import { answerDiscard } from "./answer-discard.ts";
+import { answerLaunch } from "./answer-launch.ts";
 import { answerStatus } from "./answer-status.ts";
 import { answerTransition } from "./answer-transition.ts";
 import { answerHostRequest } from "./answer.ts";
@@ -24,6 +25,7 @@ import { failedAnswer, type HostRequest } from "./request.ts";
 
 vi.mock("./answer-compare.ts");
 vi.mock("./answer-discard.ts");
+vi.mock("./answer-launch.ts");
 vi.mock("./answer-status.ts");
 vi.mock("./answer-transition.ts");
 
@@ -67,6 +69,7 @@ describe("The host's run lock", () => {
                 outcome: "busy",
             });
             expect(answerDiscard).not.toHaveBeenCalled();
+            expect(answerLaunch).not.toHaveBeenCalled();
             expect(existsSync(lock)).toBe(true);
         },
     );
@@ -103,6 +106,28 @@ describe("The host's run lock", () => {
         expect(await ask(DISCARD)).toEqual(failedAnswer("discard", "no such record"));
         expect(held).toEqual([true]);
         expect(existsSync(lock)).toBe(false);
+    });
+
+    it("names its holder, for a run here that it refuses", async () => {
+        const holders: unknown[] = [];
+        const look = (op: HostRequest["op"]) => () => {
+            const { holder } = JSON.parse(readFileSync(lock, "utf8")) as { holder?: string };
+            holders.push([op, holder]);
+            return Promise.reject(new Error("looked"));
+        };
+        vi.mocked(answerStatus).mockImplementation(look("status"));
+        vi.mocked(answerLaunch).mockImplementation(look("launch"));
+        vi.mocked(answerDiscard).mockImplementation(look("discard"));
+
+        for (const request of [STATUS, LAUNCH, DISCARD]) {
+            await ask(request);
+        }
+
+        expect(holders).toEqual([
+            ["status", "the loop of another machine"],
+            ["launch", "the loop of another machine"],
+            ["discard", "a discard"],
+        ]);
     });
 
     it("does not stop transition nor compare", async () => {

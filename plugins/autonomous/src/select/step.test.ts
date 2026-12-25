@@ -245,6 +245,56 @@ describe("select: reading the tasks itself", () => {
             "linear:detail:DOT-120",
         ]);
     });
+
+    it("makes one detail call per source with a task to detail, without the excluded ones", async () => {
+        const calls: string[] = [];
+        const taken = ["personal", "grill-me", "taken"];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "beads",
+                        [
+                            workTask("beads", "B-1"),
+                            workTask("beads", "B-2", taken),
+                            workTask("beads", "B-3"),
+                        ],
+                        calls,
+                        { details: { "B-1": { children: ["B-9"] } } },
+                    ),
+                    locatedReader("github", [workTask("github", "o/r#1", taken)], calls),
+                    locatedReader(
+                        "linear",
+                        [workTask("linear", "DOT-1"), workTask("linear", "DOT-2")],
+                        calls,
+                        { details: { "DOT-2": { children: ["DOT-9"] } } },
+                    ),
+                ],
+                selection: fakeSelection(() => ({
+                    ok: true,
+                    answer: {
+                        source: "linear",
+                        id: "DOT-1",
+                        explanation: "first",
+                    },
+                })),
+            }),
+        );
+
+        expect(calls.filter((call) => call.includes(":detail:"))).toEqual([
+            "beads:detail:B-1,B-3",
+            "linear:detail:DOT-1,DOT-2",
+        ]);
+        expect(result.data.candidates.map(({ id }) => id)).toEqual(["B-3", "DOT-1"]);
+        expect(result.data.excluded.map(({ id, reason }) => [id, reason])).toEqual([
+            ["B-1", "split"],
+            ["B-2", "taken"],
+            ["o/r#1", "taken"],
+            ["DOT-2", "split"],
+        ]);
+    });
 });
 
 describe("select: outcome", () => {
@@ -627,8 +677,7 @@ describe("select: JSON data", () => {
             "chezmoi data --format json",
             "work",
             "linear:list",
-            "linear:detail:DOT-8",
-            "linear:detail:DOT-9",
+            "linear:detail:DOT-8,DOT-9",
         ]);
     });
 
@@ -787,9 +836,7 @@ describe("select: what launch would refuse", () => {
             "chezmoi data --format json",
             "work",
             "beads:list",
-            "beads:detail:B-1",
-            "beads:detail:B-2",
-            "beads:detail:B-3",
+            "beads:detail:B-1,B-2,B-3",
         ]);
     });
 });
@@ -1348,6 +1395,7 @@ describe("select: a ready-to-merge task", () => {
         facts?: PullRequestFacts;
         args?: Parameters<typeof selectContext>[0]["args"];
         others?: ReturnType<typeof workTask>[];
+        detailErrors?: Record<string, string>;
     }
 
     async function runWith(calls: string[], options: Options = {}) {
@@ -1360,7 +1408,11 @@ describe("select: a ready-to-merge task", () => {
             selectContext({
                 workspace,
                 calls,
-                readers: [locatedReader("linear", [merging(), ...(options.others ?? [])], calls)],
+                readers: [
+                    locatedReader("linear", [merging(), ...(options.others ?? [])], calls, {
+                        detailErrors: options.detailErrors ?? {},
+                    }),
+                ],
                 pullRequests: fakePullRequests(calls, options.facts ?? { any: null }),
                 trackers: closingTrackers(calls, "DOT-7", ["personal", "AFK", "ready-to-merge"]),
                 state,
@@ -1434,6 +1486,22 @@ describe("select: a ready-to-merge task", () => {
         expect(result.data.selected).toBeNull();
         expect(calls).toContain("linear:closeTask:DOT-7");
         expect(calls).toContain("linear:removeLabel:DOT-7:ready-to-merge");
+    });
+
+    it("Failure before the merges by hand: a detail read that fails names the source, and nothing is written", async () => {
+        const calls: string[] = [];
+        const result = await runWith(calls, {
+            facts: { any: MERGED },
+            args: { apply: true },
+            others: [implementing()],
+            detailErrors: { "DOT-8": "linear issue view: DOT-8 not found" },
+        });
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons).toEqual(["linear: linear issue view: DOT-8 not found"]);
+        expect(calls.filter((call) => /^(?:pr |linear:(?:close|add|remove))/.test(call))).toEqual(
+            [],
+        );
     });
 
     it("Dry run: the task is reported as merged and nothing is written", async () => {
@@ -1578,7 +1646,7 @@ describe("select: a no-loop task", () => {
             ["DOT-1", "no-loop"],
         ]);
         expect(data.selected).toMatchObject({ id: "DOT-2" });
-        expect(calls).not.toContain("linear:detail:DOT-1");
+        expect(calls.filter((call) => call.includes(":detail:"))).toEqual(["linear:detail:DOT-2"]);
     });
 
     it("lists the tasks of every scope, a closed task not", async () => {
@@ -1714,6 +1782,19 @@ describe("select: a no-loop task", () => {
         expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "no-loop" }]);
         expect(result.data.selected).toBeNull();
         expect(calls.filter((call) => /^linear:(?:close|add|remove)/.test(call))).toEqual([]);
+    });
+
+    it("Merged by hand while it carries no-loop: its detail comes in the source's one call", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, {
+            facts: { any: MERGED },
+            others: [workTask("linear", "DOT-8", ["personal", "AFK", "implement"])],
+        });
+
+        expect(calls.filter((call) => call.includes(":detail:"))).toEqual([
+            "linear:detail:DOT-7,DOT-8",
+        ]);
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
     });
 
     it("A lookup that fails for a no-loop task in ready-to-merge makes the step not evaluable", async () => {

@@ -1,10 +1,30 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+    closeSync,
+    constants,
+    existsSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { receivedFile } from "../attempts/received.ts";
 import { OPEN_STATES } from "../attempts/record.ts";
-import { attemptDir, readRecord, receiptPath, recordPath, writeRecord } from "../attempts/state.ts";
+import {
+    attemptDir,
+    readRecord,
+    receiptPath,
+    receivedRecommendationPath,
+    recommendationPath,
+    recordPath,
+    writeJsonAtomic,
+    writeRecord,
+} from "../attempts/state.ts";
 import { tempState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { READ_BACK_TRIES } from "../read-back.ts";
@@ -1073,6 +1093,7 @@ describe("persist: Persist report", () => {
             task: { source: "linear", id: "DOT-121", title: "Fix the login" },
             written: { description: true, comment: "posted" },
             readBack: { description: true, comment: true },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: receiptPath(dir),
@@ -1095,6 +1116,7 @@ describe("persist: Persist report", () => {
             task: null,
             written: { description: false, comment: "none" },
             readBack: { description: false, comment: false },
+            recommendation: null,
             notes: [],
             reasons: [`attempt ${id} is completed, not open`],
             receipt: null,
@@ -1111,6 +1133,7 @@ describe("persist: Persist report", () => {
                 'task: linear DOT-121 → "Fix the login"',
                 "description: written, read back",
                 "comment: posted, found",
+                "recommendation: none",
                 `receipt: ${receiptPath(dir)}`,
             ].join("\n"),
         );
@@ -1127,6 +1150,7 @@ describe("persist: Persist report", () => {
                 'task: linear DOT-121 → "Fix the login"',
                 "description: written, read back",
                 "comment: not posted",
+                "recommendation: none",
                 "receipt: none",
                 "reasons:",
                 `  - ${error}`,
@@ -1147,6 +1171,7 @@ describe("persist: Persist report", () => {
                 'task: linear DOT-121 → "Fix the login"',
                 "description: written, read back",
                 "comment: posted, found",
+                "recommendation: none",
                 `receipt: ${receiptPath(dir)}`,
                 "notes:",
                 `  - ${reserialised(join(dir, READ_FILE))}`,
@@ -1188,6 +1213,7 @@ describe("persist: Persist report", () => {
             task: null,
             written: { description: false, comment: "none" },
             readBack: { description: false, comment: false },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: null,
@@ -1230,5 +1256,283 @@ describe("persist: Wrap-up attempts", () => {
         expect(report.reasons).toEqual([`${join(dir, "stage-summary.md")} is missing`]);
         expect(fake.calls).toEqual([]);
         expect(existsSync(receiptPath(dir))).toBe(false);
+    });
+});
+
+describe("persist: Session recommendation", () => {
+    const REASON = "The lock's recovery is rewritten, and only one of its paths is tested.";
+
+    const recommendation = (fields: Record<string, unknown> = {}) =>
+        JSON.stringify({
+            schema: "autonomous.recommendation.v1",
+            stage: "verify",
+            model: "sonnet",
+            effort: "high",
+            reason: REASON,
+            ...fields,
+        });
+
+    const VALID = { stage: "verify", model: "sonnet", effort: "high", reason: REASON };
+    const SECTION = `## Session recommendation\n\nFor \`verify\`: model \`sonnet\`, effort \`high\`. ${REASON}\n`;
+    const VERIFY = "linear:DOT-121:verify:1";
+
+    const arrangeVerify = (options: AttemptOptions = {}, script: DocumentScript = {}) =>
+        arrange({ stage: "verify", definition: null, ...options }, script);
+
+    const fault = (dir: string, text: string) => `${recommendationPath(dir)}: ${text}`;
+    const MODELS = "$.model must be one of haiku, sonnet, opus, fable";
+    const EFFORTS = "$.effort must be one of low, medium, high, xhigh, max";
+
+    function expectRefused(
+        report: Awaited<ReturnType<typeof runPersist>>,
+        fake: { calls: string[] },
+        dir: string,
+    ) {
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(fake.calls).toEqual([]);
+        expect(existsSync(receiptPath(dir))).toBe(false);
+        expect(existsSync(join(dir, "description.md"))).toBe(false);
+        expect(existsSync(join(dir, "comment.md"))).toBe(false);
+    }
+
+    it.each([
+        ["grill-me", ["definition.md", "stage-summary.md"], "grill-me, proposal"],
+        ["verify", ["stage-summary.md"], "verify, code-review"],
+    ] as const)(
+        "an invalid file stops a %s attempt, every fault named with the missing documents, until corrected",
+        async (stage, documents, stages) => {
+            const { run, fake, dir } = await arrange({
+                stage,
+                definition: null,
+                summary: null,
+                recommendation: recommendation({ stage: "qa", model: "gpt-5", reason: " " }),
+            });
+            const refused = await run();
+            expectRefused(refused, fake, dir);
+            expect(refused.reasons).toEqual([
+                ...documents.map((name) => `${join(dir, name)} is missing`),
+                fault(dir, `$.stage must be one of ${stages} (got "qa")`),
+                fault(dir, `${MODELS} (got "gpt-5")`),
+                fault(dir, `$.reason must be a non-empty string (got " ")`),
+            ]);
+
+            writeFileSync(join(dir, "definition.md"), DEFINITION);
+            writeFileSync(join(dir, "stage-summary.md"), SUMMARY);
+            writeFileSync(recommendationPath(dir), recommendation({ stage }));
+            const saved = await run();
+            expect(exitCodeFor(saved.outcome)).toBe(0);
+            expect(saved.written.comment).toBe("posted");
+            expect(existsSync(receiptPath(dir))).toBe(true);
+        },
+    );
+
+    it("Grill with an invalid recommendation: neither the description nor a comment is written", async () => {
+        const { run, fake, dir } = await arrange({
+            recommendation: recommendation({ stage: "proposal", effort: "extreme" }),
+        });
+        const report = await run();
+        expectRefused(report, fake, dir);
+        expect(report.reasons).toEqual([fault(dir, `${EFFORTS} (got "extreme")`)]);
+        expect(fake.description()).toBe("Fix the login");
+        expect(fake.comments()).toEqual([]);
+    });
+
+    // GitHub hides what reads as an HTML tag or comment.
+    it.each([
+        ["It returns Promise<string>.", "It returns Promise\\<string>."],
+        ["<!--hidden-->", "\\<!--hidden-->"],
+        ["`Map<K, V>` and Set<T>.", "`Map<K, V>` and Set\\<T>."],
+        ["Already \\<b>, and 1 < 2.", "Already \\<b>, and 1 < 2."],
+    ])("the comment shows all of the reason %j", async (reason, shown) => {
+        const { run, fake } = await arrangeVerify({ recommendation: recommendation({ reason }) });
+        const report = await run();
+        expect(fake.comments()[0]).toContain(`effort \`high\`. ${shown}\n`);
+        expect(report.recommendation?.reason).toBe(reason);
+    });
+
+    it("Known stage that cannot come next: a proposal is told the three it may name", async () => {
+        const { run, fake, dir } = await arrange({
+            stage: "proposal",
+            recommendation: recommendation({ stage: "qa" }),
+        });
+        const report = await run();
+        expectRefused(report, fake, dir);
+        expect(report.reasons).toEqual([
+            fault(dir, `$.stage must be one of proposal, implement, grill-me (got "qa")`),
+        ]);
+    });
+
+    it("Wrap-up recommends for the merge", async () => {
+        const { run, fake } = await arrange({
+            stage: "wrap-up",
+            recommendation: recommendation({ stage: "ready-to-merge" }),
+        });
+        expect((await run()).outcome).toBe("advance");
+        expect(fake.comments()[0]).toContain("For `ready-to-merge`: model `sonnet`");
+    });
+
+    it("a file that cannot be read is refused, naming it and the error's code", async () => {
+        const { run, fake, dir } = await arrangeVerify();
+        mkdirSync(recommendationPath(dir));
+        const report = await run();
+        expectRefused(report, fake, dir);
+        expect(report.reasons).toEqual([
+            expect.stringContaining(`cannot read ${recommendationPath(dir)}: EISDIR`),
+        ]);
+    });
+
+    // Too deep to be quoted by recursion. The numeric key is on purpose: Node 26 writes plain nested
+    // arrays without recursion, while Bun, which runs the plugin, and earlier Nodes do not.
+    it.each([
+        ["shallow", 10],
+        ["deep", 50_000],
+    ])("a %s nested value is refused, naming the file and the key", async (_, depth) => {
+        const nested = `${'{"0":'.repeat(depth)}1${"}".repeat(depth)}`;
+        const { run, fake, dir } = await arrangeVerify({
+            recommendation: recommendation({ model: "@" }).replace('"@"', nested),
+        });
+
+        const report = await run();
+
+        expectRefused(report, fake, dir);
+        expect(report.reasons).toEqual([expect.stringContaining(fault(dir, MODELS))]);
+    });
+
+    it("a pipe nobody writes to is refused at once, without a read left waiting", async () => {
+        vi.useRealTimers(); // a refusal waits for no read-back
+        const { id, deps, fake, dir } = await arrangeVerify();
+        const file = recommendationPath(dir);
+        execFileSync("mkfifo", [file]); // reading it waits for a writer that never comes
+        const waiting = new Promise<"still waiting">((done) => {
+            setTimeout(done, 1_000, "still waiting");
+        });
+
+        try {
+            const report = await Promise.race([runPersist(id, deps, STARTED), waiting]);
+
+            if (report === "still waiting") {
+                expect.fail("persist mode still waits for the pipe's writer");
+            }
+            expectRefused(report, fake, dir);
+            expect(report.reasons).toEqual([expect.stringContaining(file)]);
+        } finally {
+            // Frees a read that still waits. Unlike O_WRONLY, it does not fail when none does.
+            closeSync(openSync(file, constants.O_RDWR | constants.O_NONBLOCK));
+        }
+    });
+
+    it.each([
+        [
+            "a key and a value",
+            recommendation({ model: "\u009b31mgpt\u007f", "\u001b[2Jx\ny": true }),
+        ],
+        ["text that is not JSON", "\u001b[2J\u009b nonsense"],
+    ])("no control character of %s reaches the report", async (_, text) => {
+        const { run } = await arrangeVerify({ recommendation: text });
+        const report = await run();
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons.length).toBeGreaterThan(0);
+        for (const reason of report.reasons) {
+            expect(reason).not.toMatch(/\p{Cc}/u);
+        }
+    });
+
+    it("Shown on the task: the header and the summary keep their places and the section ends the comment", async () => {
+        const { run, fake, dir } = await arrangeVerify({
+            summary: `${SUMMARY}\n\n`,
+            recommendation: recommendation({
+                stage: "code-review",
+                model: "opus",
+                effort: "medium",
+            }),
+        });
+        expect((await run()).outcome).toBe("advance");
+        const comment = `${headerOf(VERIFY)}\n\n${SUMMARY}\n## Session recommendation\n\nFor \`code-review\`: model \`opus\`, effort \`medium\`. ${REASON}\n`;
+        expect(fake.comments()).toEqual([comment]);
+        expect(readFileSync(join(dir, "comment.md"), "utf8")).toBe(comment);
+        expect(readJson(receiptPath(dir))).toEqual({
+            schema: RECEIPT_SCHEMA,
+            attempt: VERIFY,
+            task: { source: "linear", id: "DOT-121" },
+            at: STARTED.toISOString(),
+            header: headerOf(VERIFY),
+        });
+    });
+
+    it("None left: the comment is the header and the summary as written, with no section", async () => {
+        const summary = `${SUMMARY}\n\n`;
+        const { run, fake } = await arrangeVerify({ summary });
+        expect((await run()).outcome).toBe("advance");
+        expect(fake.comments()).toEqual([`${headerOf(VERIFY)}\n\n${summary}`]);
+    });
+
+    it("Persisted again: the file is checked and no second comment is posted", async () => {
+        const { run, fake, dir } = await arrangeVerify({ recommendation: recommendation() });
+        await run();
+        const comments = [...fake.comments()];
+        expect(comments).toEqual([`${headerOf(VERIFY)}\n\n${SUMMARY}\n${SECTION}`]);
+
+        writeFileSync(recommendationPath(dir), recommendation({ model: "opus" }));
+        const again = await run();
+        expect(again.outcome).toBe("advance");
+        expect(again.written.comment).toBe("existing");
+        expect(again.recommendation).toEqual({ ...VALID, model: "opus" });
+        expect(fake.comments()).toEqual(comments);
+
+        const calls = [...fake.calls];
+        writeFileSync(recommendationPath(dir), "{");
+        const refused = await run();
+        expect(exitCodeFor(refused.outcome)).toBe(3);
+        expect(fake.calls).toEqual(calls);
+        expect(fake.comments()).toEqual(comments);
+    });
+
+    it("Own recommendation: the one the attempt was launched with is left unchanged", async () => {
+        const { run, fake, dir } = await arrangeVerify({ recommendation: recommendation() });
+        await writeJsonAtomic(
+            receivedRecommendationPath(dir),
+            receivedFile({
+                from: "linear:DOT-121:implement:1",
+                model: "opus",
+                effort: "max",
+                reason: "Launched.",
+            }),
+        );
+        const received = readFileSync(receivedRecommendationPath(dir), "utf8");
+        expect((await run()).outcome).toBe("advance");
+        expect(readFileSync(receivedRecommendationPath(dir), "utf8")).toBe(received);
+        expect(fake.comments()).toEqual([`${headerOf(VERIFY)}\n\n${SUMMARY}\n${SECTION}`]);
+    });
+
+    it.each([
+        [
+            "a valid one",
+            recommendation(),
+            VALID,
+            `verify, --model sonnet --effort high (${REASON})`,
+        ],
+        ["a missing one", undefined, null, "none"],
+        ["a refused one", recommendation({ model: "gpt-5" }), null, "none"],
+    ])("both reports show %s, with no note", async (_, text, value, line) => {
+        const { run } = await arrangeVerify(text === undefined ? {} : { recommendation: text });
+        const report = await run();
+        const document = JSON.parse(renderPersistJson(report)) as Record<string, unknown>;
+        expect(document.recommendation).toEqual(value);
+        expect(document.notes).toEqual([]);
+        expect(renderPersistText(report).split("\n")).toContain(`recommendation: ${line}`);
+        expect(renderPersistText(report)).not.toContain("notes:");
+    });
+
+    it.each([
+        ["a required document is missing", { summary: null }, {}],
+        ["the tracker fails", {}, { failures: [{ method: "addComment" as const, error: "boom" }] }],
+    ])("a valid one is reported although %s", async (_, options, script) => {
+        const { run } = await arrangeVerify(
+            { ...options, recommendation: recommendation() },
+            script,
+        );
+        const report = await run();
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.recommendation).toEqual(VALID);
     });
 });

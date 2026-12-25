@@ -50,6 +50,7 @@ import {
     summarySection,
     UNCLAIMED,
 } from "../openspec-stage.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StagePromptInput } from "../stage.ts";
 import { threadLines } from "./threads.ts";
 
@@ -367,6 +368,8 @@ const ORCHESTRATION = orchestrationSection({
 
 const COMMITS = fixCommitsSection(["- Commit a fix only once its fix check accepts it."]);
 
+const RECOMMENDS = { stage: STAGE } as const satisfies Recommends;
+
 function closing(paths: Paths, autonomy: Autonomy): Closing {
     return {
         done: "When the round's fixes are committed and pushed",
@@ -375,6 +378,7 @@ function closing(paths: Paths, autonomy: Autonomy): Closing {
             `Run \`/autonomous:run --apply --publish ${paths.attempt}\`. It validates the record, publishes it as finding threads on the pull request, brings the walkthrough up to the final diff, and writes its receipt, which the transition waits for. If it exits non-zero, ${autonomy.onFailure}.`,
             ...(autonomy.review === null ? [] : [autonomy.review]),
         ],
+        recommends: RECOMMENDS,
         transition: autonomy.transition(paths),
         onFailure: autonomy.onFailure,
         logbook: {
@@ -418,12 +422,12 @@ export function codeReviewPrompt(input: StagePromptInput): string {
         COMMITS,
         autonomy.section,
         closingSection(paths, closing(paths, autonomy)),
-        summarySection(
-            context,
-            STAGE,
-            paths.summary,
-            "Name in it the pull request's URL, the OpenSpec change, the commits, the review team's tier and its skipped reviewers, each finding by outcome (fixed, refuted, passed on, deferred, dismissed or blocked) and each doubt by outcome (settled, asked or published), with its reason, the finding threads by their links rather than their content, the proposed follow-up tasks, and any conflict with the base branch. It lists in full what the logbook entry only counts.",
-        ),
+        summarySection(context, {
+            paths,
+            names: "Name in it the pull request's URL, the OpenSpec change, the commits, the review team's tier and its skipped reviewers, each finding by outcome (fixed, refuted, passed on, deferred, dismissed or blocked) and each doubt by outcome (settled, asked or published), with its reason, the finding threads by their links rather than their content, the proposed follow-up tasks, and any conflict with the base branch. It lists in full what the logbook entry only counts.",
+            recommends: RECOMMENDS,
+            blocked: autonomy.blocked,
+        }),
         ...(autonomy.blocked ? [blockedSection(paths, blocked(paths.attempt))] : []),
         constraintsSection(autonomy.onFailure, "the commits, `findings.json`, any follow-up task"),
     ];

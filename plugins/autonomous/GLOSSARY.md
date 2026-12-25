@@ -482,6 +482,12 @@ and why. The stage's default model and effort, set in the configuration,
 are its fallback.
 _Avoid_: tier, level, profile
 
+**Session recommendation**:
+What a stage's session, as it closes, proposes for the session that comes next
+on its task: the stage it is for, a model, an effort and why. It is an opinion:
+the session advice weighs it at launch and decides.
+_Avoid_: advice, suggestion, next-stage advice
+
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
 it is finalised or discarded, when selection chose its task; an attempt of a
@@ -614,8 +620,8 @@ retries the removal and then removes the label.
 **Run lock**:
 The lock in the state directory that a run holds while it reads or writes
 attempts, so that only one run at a time uses a state directory. A run that
-finds it held by a live process is not evaluable. It has nothing to do with the
-taken label.
+finds it held by a live process waits for it a few minutes, and is not evaluable
+only when it is still held then. It has nothing to do with the taken label.
 _Avoid_: taken label
 
 ### Labels

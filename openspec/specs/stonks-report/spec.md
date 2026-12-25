@@ -84,7 +84,7 @@ With no previous snapshot, the report SHALL say there is no previous run to comp
 
 ### Requirement: Repeat counters
 
-Every finding SHALL carry the number of consecutive runs, the current one included, in which the same check has produced a finding for the same ticker. A run in which the finding is absent SHALL reset its count.
+Every finding SHALL carry the number of consecutive runs, the current one included, in which the same check has produced a finding for the same ticker. A run with mods enabled in which the finding is absent SHALL reset its count.
 
 #### Scenario: Persisting trailing mismatch
 
@@ -93,7 +93,7 @@ Every finding SHALL carry the number of consecutive runs, the current one includ
 
 #### Scenario: Finding resolved and back
 
-- **WHEN** a finding was absent from the previous run and appears again
+- **WHEN** a finding was absent from the previous run, which had mods enabled, and appears again
 - **THEN** its count is 1
 
 ### Requirement: In-run checklist
@@ -145,18 +145,27 @@ The report and its data SHALL NOT be published to any hosted page or service, Ar
 
 ### Requirement: Previous-run snapshot
 
-After phase 1, the report component SHALL keep on the local machine a snapshot of the current run, replacing any earlier one. The snapshot holds:
+After phase 1 of a run with mods enabled, the report component SHALL keep on the local machine a snapshot of that run, replacing any earlier one. The snapshot holds:
 
 - the date;
 - IBKR Positions and Active orders;
 - the identifier and repeat count of every finding.
 
-When the pane ships, this snapshot SHALL live in the pane's own persistent store. In the markdown-only variant, the engine SHALL keep it in the plugin's local state directory. No earlier snapshot or browsable history SHALL be kept.
+This snapshot SHALL live in the pane's own persistent store. No earlier snapshot or browsable history SHALL be kept.
 
 #### Scenario: Snapshot replaced
 
-- **WHEN** a run completes phase 1
+- **WHEN** a run with mods enabled completes phase 1
 - **THEN** its snapshot replaces the previous one, and only the new one remains
+
+### Requirement: Runs with mods disabled
+
+A run with mods disabled SHALL NOT compare with a previous run and SHALL NOT keep a snapshot. When a snapshot is kept, the next report of a run with mods enabled SHALL compare with it and state its date. A run with mods disabled SHALL neither add to nor reset the repeat counters of later runs.
+
+#### Scenario: Run with mods disabled
+
+- **WHEN** the last run kept a snapshot and the user runs a sync with mods disabled, then another with mods enabled
+- **THEN** the run with mods disabled states that there is no previous run to compare with, and the next run compares with the snapshot kept before it, stating its date
 
 ### Requirement: Snapshot is not an input
 

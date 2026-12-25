@@ -23,7 +23,7 @@ import { whyNotRead } from "./why-not-read.ts";
 
 export type Repositories = { ok: true; paths: string[] } | { ok: false; reason: string };
 
-type Checks = Omit<Parameters<typeof selectCandidates>[1], "detail">;
+type Checks = Omit<Parameters<typeof selectCandidates>[1], "details">;
 
 // Each task in review starts several `gh` processes at once.
 const JUDGED_AT_ONCE = 4;
@@ -229,8 +229,8 @@ async function checkOf(
     try {
         found = await selectCandidates([task], {
             ...checks,
-            detail: async (listed) => {
-                const read = await reader.detail(listed);
+            details: async (listed) => {
+                const read = await reader.details(listed);
                 return read.ok ? read : { ok: false, error: `${task.source}: ${read.error}` };
             },
         });

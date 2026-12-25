@@ -32,7 +32,7 @@ export interface PullRequestDeps {
 interface Ready {
     record: AttemptRecord;
     dir: string;
-    task: WorkTask; // after detail(): children, url and parent filled
+    task: WorkTask; // after details(): children, url and parent filled
 }
 
 type Checked = { ok: true; value: Ready } | { ok: false; reasons: string[] };
@@ -144,8 +144,10 @@ async function readTask(
     if (task === undefined) {
         return { ok: false, error: `${source}:${id} is not an open task` };
     }
-    const detailed = await reader.detail(task);
-    return detailed.ok ? detailed : { ok: false, error: `${source}: ${detailed.error}` };
+    const detailed = await reader.details([task]);
+    return detailed.ok
+        ? { ok: true, value: detailed.value[0]! }
+        : { ok: false, error: `${source}: ${detailed.error}` };
 }
 
 function titled(title: string, task: WorkTask): string {

@@ -613,7 +613,7 @@ describe("reconcile: an ended round completes its attempt", () => {
             ],
             {
                 config: config(),
-                detail: (each) => Promise.resolve({ ok: true, value: each }),
+                details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
             },
         );
         expect(selection).toMatchObject({

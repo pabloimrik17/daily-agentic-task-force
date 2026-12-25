@@ -78,6 +78,39 @@ const only = async () => {
     return pointer!;
 };
 
+describe("The time left of a run that waited for the run lock", () => {
+    const now = new Date("2026-10-18T12:00:00.000Z");
+    const launchWith = async (leftMs: number) => {
+        const asked: string[] = [];
+        const ask: Asking["ask"] = (label) => {
+            asked.push(label);
+            return Promise.resolve(LAUNCHED as never);
+        };
+        const deadline = new Date(now.getTime() + leftMs);
+        const ctx = loopContext(state, [selecting(undefined), sentTo(STUDIO)], ask);
+        const limit = { deadline, waitedMs: 300_000, now: () => now };
+        return { ...(await launchStep.run({ ...ctx, limit })), asked };
+    };
+
+    it("Too little time left: asks no host and writes no pointer", async () => {
+        const { outcome, reasons, data, asked } = await launchWith(119_999);
+
+        expect(outcome).toBe("wait");
+        expect(reasons).toEqual([
+            "too little time left to launch: the run waited 5 min for the run lock; run it again",
+        ]);
+        expect(data).toMatchObject({ waited: "no-time-left", host: "studio", attempt: null });
+        expect(asked).toEqual([]);
+        expect(await pointersOf(state)).toEqual([]);
+    });
+
+    it("Enough time left: launches there", async () => {
+        const { outcome, asked } = await launchWith(120_000);
+
+        expect([outcome, asked]).toEqual(["advance", ["studio"]]);
+    });
+});
+
 describe("Launch on another host", () => {
     it("Launched on a host: this machine holds an open pointer and nothing else", async () => {
         const { outcome, reasons, data, text } = await launch(LAUNCHED);
@@ -91,8 +124,12 @@ describe("Launch on another host", () => {
             host: "studio",
             attempt: { id: ATTEMPT, state: "started", session: "session-1" },
             workspace: null,
+            // The host's own, which its answer does not carry.
+            recommendation: null,
+            advice: null,
         });
         expect(text).toContain(`launched ${ATTEMPT} on studio`);
+        expect(text).not.toMatch(/recommend|advice/);
         expect(await only()).toMatchObject({
             host: "studio",
             attempt: ATTEMPT,

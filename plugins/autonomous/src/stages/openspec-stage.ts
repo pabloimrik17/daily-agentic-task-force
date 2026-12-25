@@ -8,7 +8,7 @@ import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { type AttemptId, type TaskKey, taskKey } from "../attempts/record.ts";
-import { logbookEntryPath, stageSummaryPath } from "../attempts/state.ts";
+import { logbookEntryPath, recommendationPath, stageSummaryPath } from "../attempts/state.ts";
 import { renderContext } from "../context/render.ts";
 import type { TaskContext } from "../context/types.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
@@ -20,6 +20,14 @@ import { findBranchChange, readBranchChange } from "./openspec-change.ts";
 import { findWorkflow, missingWorkflow } from "./openspec-workflows.ts";
 import { loadPluginSkill, type PluginSkillOptions } from "./plugin-skill.ts";
 import { renderPrompt } from "./prompt.ts";
+import {
+    closingTarget,
+    OTHERWISE_FAILED,
+    recommendationLines,
+    type Recommends,
+    SETTLE_REFUSAL,
+    writeRecommendation,
+} from "./recommendation-prompt.ts";
 import { HANDOFF_SKILL, loadSkills, SKILLS_PLUGIN } from "./skills.ts";
 import type { CatalogueRow, Teammates } from "./teammates.ts";
 import {
@@ -54,6 +62,7 @@ export interface Paths {
     attempt: AttemptId;
     task: TaskKey;
     summary: string;
+    recommendation: string;
     entry: string;
 }
 
@@ -81,6 +90,7 @@ export function promptPaths({ attempt, resultPath }: StagePromptInput): Paths {
         attempt: attempt.id,
         task: taskKey(attempt.task.source, attempt.task.id),
         summary: stageSummaryPath(dir),
+        recommendation: recommendationPath(dir),
         entry: logbookEntryPath(dir),
     };
 }
@@ -137,8 +147,9 @@ function logbookEntry(entry: string, own: LogbookSection): string {
 export interface Closing {
     done: string; // what starts the closing, e.g. "When the proposal is written"
     steps: readonly string[]; // the stage's own steps, ahead of the stage summary
+    recommends: Recommends;
     transition: string; // the step that runs the transition, written for the autonomy
-    onFailure: string; // what to do when persist mode exits non-zero
+    onFailure: string; // what to do when persist mode fails, a refused recommendation aside
     logbook: LogbookSection;
     marker?: string; // the last step, when the marker is not written as the frame shows it
 }
@@ -146,10 +157,10 @@ export interface Closing {
 // The order every OpenSpec stage closes in after its own steps: stage summary, transition,
 // logbook entry, result marker.
 export function closingSection(paths: Paths, closing: Closing): Section {
-    const { attempt, summary, entry } = paths;
+    const { attempt, summary, recommendation, entry } = paths;
     const steps = [
         ...closing.steps,
-        `Write the stage summary to \`${summary}\` (see the stage summary section) only now, once every step above is done: never before, not even while you wait for the human. Then run \`/autonomous:run --apply --persist ${attempt}\`. It posts the stage summary as a comment on the task. If it exits non-zero, do not run the transition: ${closing.onFailure}.`,
+        `Write the stage summary to \`${summary}\` (see the stage summary section) only now, once every step above is done: never before, not even while you wait for the human. ${writeRecommendation(recommendation, closingTarget(closing.recommends))} Then run \`/autonomous:run --apply --persist ${attempt}\`. It posts the stage summary as a comment on the task. ${SETTLE_REFUSAL} ${OTHERWISE_FAILED}, do not run the transition: ${closing.onFailure}.`,
         closing.transition,
         `Write the logbook entry's body to \`${entry}\` (described below), then run \`/autonomous:run --apply --log ${attempt}\`. It publishes the entry as a comment on the pull request. If log mode rejects the body, correct \`${entry}\` as it reports and run it again.`,
         closing.marker ?? "Only once the entry is published, write the result marker.",
@@ -166,21 +177,33 @@ export function closingSection(paths: Paths, closing: Closing): Section {
     };
 }
 
-// `names` says what the stage summary must name, for the human and the next stage.
+type OpenspecRecommends = Recommends & { stage: OpenspecStage };
+
+interface Summary {
+    paths: Paths;
+    names: string; // what the stage summary must name, for the human and the next stage
+    recommends: OpenspecRecommends;
+    blocked: boolean; // whether the prompt has the blocked section
+}
+
 export function summarySection(
     context: StageContext,
-    stage: OpenspecStage,
-    summary: string,
-    names: string,
+    { paths, names, recommends, blocked }: Summary,
 ): Section {
     return {
         title: "Stage summary",
         lines: [
-            contextValue(context, stage, HANDOFF_SKILL).trim(),
+            contextValue(context, recommends.stage, HANDOFF_SKILL).trim(),
             "",
-            `Override: write this handoff document at the closing step that names it, to \`${summary}\`, not to the temporary directory.`,
+            `Override: write this handoff document at the closing step that names it, to \`${paths.summary}\`, not to the temporary directory.`,
             "",
             `The stage summary is posted on the task, where the human and the next stage read it. ${names}`,
+            "",
+            ...recommendationLines(
+                paths.recommendation,
+                recommends,
+                blocked ? BLOCKED_TITLE : null,
+            ),
         ],
     };
 }
@@ -193,11 +216,12 @@ export interface Blocked {
     pullRequest: "always" | "maybe"; // whether the branch has a pull request by then
 }
 
-export function blockedSection({ attempt, summary, entry }: Paths, blocked: Blocked): Section {
+export function blockedSection(paths: Paths, blocked: Blocked): Section {
+    const { attempt, summary, recommendation, entry } = paths;
     const entryStep = `a logbook entry to \`${entry}\` that says the attempt is blocked and why, then run \`/autonomous:run --apply --log ${attempt}\`.`;
     const steps = [
         ...blocked.steps,
-        `Write the stage summary to \`${summary}\`: what blocks ${blocked.blocks}, what you found, and what a human must decide. Then run \`/autonomous:run --apply --persist ${attempt}\`, which posts it on the task.`,
+        `Write the stage summary to \`${summary}\`: what blocks ${blocked.blocks}, what you found, and what a human must decide. ${writeRecommendation(recommendation, `a new attempt of \`${blocked.stage}\``)} But when a report of persist mode already says \`comment: posted\` or \`comment: already posted\`, leave that file as it is, or absent. Then run \`/autonomous:run --apply --persist ${attempt}\`, also when it already failed before this section; it posts both on the task, unless the comment is already posted. ${SETTLE_REFUSAL} ${OTHERWISE_FAILED}, do not run it again and do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.`,
         blocked.pullRequest === "always"
             ? `Write ${entryStep}`
             : `Only when this workspace's branch has a pull request, write ${entryStep}`,

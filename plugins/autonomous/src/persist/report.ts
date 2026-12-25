@@ -1,5 +1,6 @@
 import type { AttemptId } from "../attempts/record.ts";
 import type { Source } from "../config.ts";
+import type { Recommendation } from "../sessions/recommendation.ts";
 
 const PERSIST_SCHEMA = "autonomous.persist.v1";
 
@@ -20,6 +21,7 @@ export interface PersistReport {
     task: PersistTask | null; // null when the task was not read
     written: { description: boolean; comment: CommentWrite };
     readBack: { description: boolean; comment: boolean };
+    recommendation: Recommendation | null;
     // What the operator should know although the persist went through, e.g. a re-serialised description.
     notes: string[];
     reasons: string[];
@@ -37,6 +39,7 @@ export function blank(attempt: AttemptId, startedAt: Date): PersistReport {
         task: null,
         written: { description: false, comment: "none" },
         readBack: { description: false, comment: false },
+        recommendation: null,
         notes: [],
         reasons: [],
         receipt: null,
@@ -72,6 +75,7 @@ export function renderPersistText(report: PersistReport): string {
         taskLine(report.task),
         `description: ${descriptionLine(report)}`,
         `comment: ${commentLine(report)}`,
+        `recommendation: ${recommendationLine(report.recommendation)}`,
         `receipt: ${report.receipt ?? "none"}`,
         ...listing("notes", report.notes),
         ...listing("reasons", report.reasons),
@@ -84,6 +88,14 @@ function listing(title: string, items: readonly string[]): string[] {
 
 function taskLine(task: PersistTask | null): string {
     return task === null ? "task: unread" : `task: ${task.source} ${task.id} → "${task.title}"`;
+}
+
+function recommendationLine(recommendation: Recommendation | null): string {
+    if (recommendation === null) {
+        return "none";
+    }
+    const { stage, model, effort, reason } = recommendation;
+    return `${stage}, --model ${model} --effort ${effort} (${reason})`;
 }
 
 function descriptionLine({ written, readBack }: PersistReport): string {

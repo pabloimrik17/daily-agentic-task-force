@@ -46,7 +46,7 @@ restates nor contradicts the report. That sentence is the only place for an
 explanation. The exit-code line holds the exit code and its meaning, and no
 sentence; a line that introduces the block is the one sentence. A sentence
 followed by a label such as `Full report:` is two sentences. The dry iteration
-writes nothing and takes no lock. It runs no `--update-check` step; the dry
+writes nothing and takes no loop lock. It runs no `--update-check` step; the dry
 iteration's report checks by itself, without installing, and carries the update
 line. Then end the command.
 
@@ -205,8 +205,9 @@ line. Then end the command.
       follows the batch (below). Then end the turn with a message that is the
       batch in one code block and nothing else: every line exactly as printed,
       with its indentation, and no text before or after the code block. Start
-      lines (`▷`), step lines (`⋯`), host inventory lines (`⌂`), summary
-      lines, their indented detail lines and the stop line are all shown
+      lines (`▷`), step lines (`⋯`), waiting lines (`⋯ busy: …`), host
+      inventory lines (`⌂`), summary lines, their indented detail lines and the
+      stop line are all shown
       this way, never described or summed up. Show each batch once, in the
       turn its command ended in, and never show a line again.
     - When any other command ends, the loop's own command of step 3 included

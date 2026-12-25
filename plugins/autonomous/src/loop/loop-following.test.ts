@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { acquireLock } from "../attempts/lock.ts";
 import { reconcileStep, type ReconcileData } from "../attempts/reconcile.ts";
+import { LOCK_POLL_MS, lockClock } from "../attempts/test-fixtures.ts";
 import { capacityStep } from "../capacity/step.ts";
 import {
     answeringHosts,
@@ -45,7 +46,12 @@ const UNREACHABLE: HostRunResult = { kind: "unreachable", reason: "studio: no Re
 type Tell = (iteration: number, launches: string[]) => StatusAnswer | HostRunResult;
 
 // A run of the plugin with `studio` listed, whose loop is stopped in the wait after `iterations`.
-async function run(argv: string[], tell: Tell, iterations = 1) {
+async function run(
+    argv: string[],
+    tell: Tell,
+    iterations = 1,
+    polled?: (elapsedMs: number, stop: () => void) => void,
+) {
     await writeCopy(dir, "3.9.0");
     const configPath = join(dir, "config.json");
     const base = config();
@@ -57,9 +63,13 @@ async function run(argv: string[], tell: Tell, iterations = 1) {
     );
     const controller = new AbortController();
     const out: string[] = [];
+    const stop = () => {
+        controller.abort("received SIGTERM");
+    };
+    const clock = lockClock(NOW, (elapsed) => polled?.(elapsed, stop));
     let waits = 0;
     const deps: MainDeps = {
-        now: () => NOW,
+        now: clock.now,
         env: {
             AUTONOMOUS_CONFIG: configPath,
             AUTONOMOUS_STATE: state,
@@ -85,10 +95,13 @@ async function run(argv: string[], tell: Tell, iterations = 1) {
         plannotatorIn: () => refused,
         stdout: (text) => out.push(text),
         stderr: () => undefined,
-        wait: () => {
+        wait: (ms) => {
+            if (ms === LOCK_POLL_MS) {
+                return clock.wait(ms);
+            }
             waits += 1;
             if (waits >= iterations) {
-                controller.abort("received SIGTERM");
+                stop();
             }
             return Promise.resolve();
         },
@@ -162,17 +175,78 @@ describe("Which runs call hosts", () => {
         const argv = ["--loop", "--apply", "--task", "linear:DOT-120"];
         expect((await run(argv, () => UNREACHABLE)).asked).toEqual([]);
     });
+});
 
-    it("asks nothing before the iteration holds the run lock", async () => {
-        await dispatched(state);
+describe("An iteration that finds the run lock held", () => {
+    const LOOP = ["--loop", "--apply"];
+
+    async function holdLock(): Promise<() => Promise<void>> {
         const lock = await acquireLock(state);
         if (!lock.ok) {
             throw new Error(lock.error);
         }
-        const { asked } = await run(["--loop", "--apply"], () => UNREACHABLE);
-        await lock.release();
+        return lock.release;
+    }
+    const notices = () => readFileSync(join(state, "loop.notices"), "utf8");
+
+    it("asks no host and tells nothing of one when its wait runs out", async () => {
+        await dispatched(state);
+        const release = await holdLock();
+        const { asked } = await run(LOOP, () => UNREACHABLE);
+        await release();
         expect(asked).toEqual([]);
-        expect(reports()[0]?.lock).toBeDefined();
+        expect(reports()).toMatchObject([{ lock: {}, steps: [] }]);
+        expect(notices()).not.toContain("studio unreachable");
+    });
+
+    it.each([
+        ["the loop", LOOP],
+        ["a task loop", [...LOOP, "--task", "linear:DOT-9"]],
+    ])("asks no host and tells nothing of one when a stop ends the wait of %s", async (_, argv) => {
+        const pointer = await dispatched(state);
+        const release = await holdLock();
+        const { asked, out } = await run(
+            argv,
+            () => UNREACHABLE,
+            1,
+            (elapsed, stop) => {
+                if (elapsed === 120_000) {
+                    stop();
+                }
+            },
+        );
+        await release();
+        expect(asked).toEqual([]);
+        expect(out.at(-1)).toContain("■ loop stopped");
+        expect(out.join("\n")).not.toMatch(/studio unreachable| · next /);
+        expect(await pointersOf(state)).toEqual([pointer]);
+    });
+
+    it("asks the hosts once it has the lock, which it holds as the loop", async () => {
+        await dispatched(state);
+        const release = await holdLock();
+        let freed: Promise<void> | undefined;
+        const holders: unknown[] = [];
+        const { asked } = await run(
+            LOOP,
+            () => {
+                holders.push(JSON.parse(readFileSync(join(state, "run.lock"), "utf8")));
+                return UNREACHABLE;
+            },
+            1,
+            (elapsed) => {
+                if (elapsed === 120_000) {
+                    freed = release();
+                }
+            },
+        );
+        await freed;
+        expect(asked).toHaveLength(1);
+        expect(holders).toMatchObject([{ holder: "the loop" }]);
+        const lines = notices().split("\n");
+        const at = (text: string) => lines.findIndex((line) => line.includes(text));
+        expect(at("⋯ busy: run lock held by another run")).toBeGreaterThan(0);
+        expect(at("⌂ studio unreachable")).toBeGreaterThan(at("⋯ busy"));
     });
 });
 

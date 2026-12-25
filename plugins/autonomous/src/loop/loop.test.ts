@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { lockWhenFree } from "../attempts/lock-wait.ts";
+import { lockClock, tempState } from "../attempts/test-fixtures.ts";
 import { labelTriageStep } from "../label-triage/step.ts";
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import { gateOverLogins } from "../quota-gate/iteration-fixtures.ts";
@@ -1150,6 +1151,160 @@ describe("runLoop lines of an iteration, as they happen", () => {
             summary(),
             stopLine(),
         ]);
+    });
+});
+
+describe("runLoop waiting for the run lock", () => {
+    const LIMIT_MS = 5 * 60_000;
+    const TASK_LOOP = "the task loop of linear:DOT-120";
+    const waitingLine =
+        "09:01 ⋯ busy: run lock held by the task loop of linear:DOT-120 since 08:59 · waiting until 09:05";
+
+    function holdRunLock(dir: string, holder: string): void {
+        const startedAt = "2026-11-14T08:59:00.000Z";
+        writeFileSync(
+            join(dir, "run.lock"),
+            JSON.stringify({ pid: process.pid, startedAt, holder }),
+        );
+    }
+    const freeRunLock = (dir: string) => rmSync(join(dir, "run.lock"));
+
+    // A loop whose iteration takes the run lock as a run does, on a clock that only its waits move:
+    // `onPoll` hears the time waited for the lock, and the loop stops in the interval that follows.
+    function contended(
+        dir: string,
+        onPoll: (elapsedMs: number, stop: AbortController) => void,
+        overrides: Partial<LoopIo> = {},
+    ) {
+        const controller = new AbortController();
+        const clock = lockClock(NOW, (elapsed) => {
+            onPoll(elapsed, controller);
+        });
+        const time = {
+            now: clock.now,
+            wait: (ms: number) => {
+                if (ms !== INTERVAL_MS) {
+                    return clock.wait(ms);
+                }
+                controller.abort("received SIGTERM");
+                return Promise.resolve();
+            },
+        };
+        const h = harness(dir, outcomes("wait"), 1, {
+            ...time,
+            stopSignal: () => controller.signal,
+            iterate: async (_, stop, onBusy) => {
+                const options = { limitMs: LIMIT_MS, heldAs: "the loop", stop, onBusy };
+                const lock = await lockWhenFree(dir, time, options);
+                if (!lock.ok) {
+                    return lock.stopped
+                        ? null
+                        : { ...report("not-evaluable"), lock: { error: lock.error } };
+                }
+                await lock.release();
+                return report("wait");
+            },
+            ...overrides,
+        });
+        return { ...h, elapsed: clock.elapsed };
+    }
+
+    it("records one waiting line at the minute, with its holder and end (wait of over one minute)", async () => {
+        const dir = state();
+        holdRunLock(dir, TASK_LOOP);
+        // The try at the minute writes the line, so it is there at the poll that follows.
+        const meanwhile: Record<number, string[]> = {};
+        const h = contended(dir, (elapsed) => {
+            if (elapsed === 60_000 || elapsed === 65_000) {
+                meanwhile[elapsed] = notices(dir);
+            }
+            if (elapsed === 240_000) {
+                freeRunLock(dir);
+            }
+        });
+        expect(await runLoop(h.io)).toBe(0);
+        expect(meanwhile).toEqual({ 60_000: [], 65_000: [waitingLine] });
+        const lines = [
+            waitingLine,
+            "09:04 ⏸ nothing to launch · next 09:14",
+            "09:04 ■ loop stopped: received SIGTERM",
+        ];
+        expect(notices(dir)).toEqual(lines);
+        expect(h.out).toEqual([START, ...lines]);
+        expect(read(dir, "loop.log").split("\n")[1]).toBe(
+            "2026-11-14T09:01:00Z ⋯ busy: run lock held by the task loop of linear:DOT-120 since 2026-11-14T08:59:00Z · waiting until 2026-11-14T09:05:00Z",
+        );
+    });
+
+    it("records none for a wait of 40 seconds (short wait)", async () => {
+        const dir = state();
+        holdRunLock(dir, TASK_LOOP);
+        await runLoop(
+            contended(dir, (elapsed) => {
+                if (elapsed === 40_000) {
+                    freeRunLock(dir);
+                }
+            }).io,
+        );
+        expect(notices(dir)).toEqual([summary(), stopLine()]);
+        expect(read(dir, "loop.log")).not.toContain("busy");
+    });
+
+    it("adds none when the holder changes (holder changes)", async () => {
+        const dir = state();
+        holdRunLock(dir, TASK_LOOP);
+        await runLoop(
+            contended(dir, (elapsed) => {
+                if (elapsed === 120_000) {
+                    holdRunLock(dir, "the task loop of linear:DOT-98");
+                }
+                if (elapsed === 240_000) {
+                    freeRunLock(dir);
+                }
+            }).io,
+        );
+        expect(notices(dir).filter((line) => line.includes("busy"))).toEqual([waitingLine]);
+        expect(read(dir, "loop.log").split("busy")).toHaveLength(2);
+    });
+
+    it("ends on a stop during the wait, without waiting it out (stopped while waiting)", async () => {
+        const dir = state();
+        holdRunLock(dir, TASK_LOOP);
+        const h = contended(dir, (elapsed, stop) => {
+            if (elapsed === 120_000) {
+                stop.abort("received SIGTERM");
+            }
+        });
+        expect(await runLoop(h.io)).toBe(0);
+        expect(h.elapsed()).toBe(120_000);
+        expect(notices(dir)).toEqual([waitingLine, "09:02 ■ loop stopped: received SIGTERM"]);
+        expect(read(dir, "loop.log")).not.toContain("outcome:");
+        expect(existsSync(join(dir, "loop.lock"))).toBe(false);
+    });
+
+    it("logs the waiting line as one JSON object with --json (waiting line in the log)", async () => {
+        const dir = state();
+        holdRunLock(dir, TASK_LOOP);
+        const h = contended(
+            dir,
+            (elapsed) => {
+                if (elapsed === 120_000) {
+                    freeRunLock(dir);
+                }
+            },
+            { json: true },
+        );
+
+        expect(await runLoop(h.io)).toBe(0);
+
+        const busy = read(dir, "loop.log").split("\n")[1] ?? "";
+        expect(JSON.parse(busy)).toEqual({
+            at: "2026-11-14T09:01:00Z",
+            event: "lock-wait",
+            holder: TASK_LOOP,
+            since: "2026-11-14T08:59:00Z",
+            until: "2026-11-14T09:05:00Z",
+        });
     });
 });
 

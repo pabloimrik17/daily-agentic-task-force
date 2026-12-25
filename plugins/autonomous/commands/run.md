@@ -75,7 +75,10 @@ missing, stale or holds a failed scenario, its merge guards (the ones of
 it is checked; unchecked tasks for after the merge let it stay unarchived. With `--from <stage>`, a task not in that stage is refused the same way,
 so a second run cannot leave the stage a first one reached. `--persist` saves a `grill-me`, `proposal`, `implement`, `verify`,
 `code-review`, `qa`, `external-review` or `wrap-up` attempt's stage summary, and a grill's definition, to its task and writes the
-receipt the transition waits for, running no step. `--pull-request`
+receipt the transition waits for, running no step. The comment ends with the
+session recommendation the attempt's session left in `recommendation.json`, when
+it left one: the stage, model, effort and reason it proposes for the next
+session. `--pull-request`
 finds or opens the draft pull request of an attempt's workspace branch and
 writes its cover, running no step; `--title` gives its title. `--log` publishes
 the attempt's logbook entry on that pull request and writes its receipt,
@@ -127,6 +130,12 @@ task that is complete.
    Rules). A run cut during the triage prints no report, but a `▶ launched …`
    line on its stderr means that it launched a session: relay what was printed
    and do not run it again on your own.
+   When another run holds the run lock, the script first waits for it, up to
+   5 minutes, and prints nothing meanwhile. A run that waited gives the model
+   calls of its selection and triage only the time left of 9 minutes from its
+   start. With `--apply`, one that reaches the launch with less than 2 minutes
+   left launches nothing: it exits with code 2 and its reason says to run it
+   again. A dry run still reports what it would launch.
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" $ARGUMENTS
@@ -169,7 +178,8 @@ task that is complete.
    says how the user can repeat it, if that is safe.
    With `--persist`, 0 means the receipt was written and 3 means it was not:
    the attempt is unknown, not open or not a `grill-me`, `proposal`,
-   `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` attempt, a file is missing or empty, a tracker call or read-back
+   `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` attempt, a required file is missing or empty, `recommendation.json` is invalid
+   or cannot be read, a tracker call or read-back
    failed, or the configuration could not be loaded. With `--pull-request`, 0
    means a pull request is reported or the task needs none, and 3 means the
    attempt is unknown or not open, a title is missing for a pull request to

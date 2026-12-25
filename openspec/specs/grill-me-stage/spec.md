@@ -74,7 +74,7 @@ The prompt SHALL tell the agent to close in this order:
 
 1. confirm the definition and any split with the human;
 2. commit and push documentation;
-3. write `definition.md` and `stage-summary.md`; create subtasks;
+3. write `definition.md`, `stage-summary.md` and `recommendation.json`, a recommendation for `proposal`; create subtasks;
 4. run persist mode;
 5. show the ticket's URL, or its id if it has none;
 6. run the transition;
@@ -101,6 +101,11 @@ The prompt SHALL tell the agent to close in this order:
 
 - **WHEN** a grill-me prompt is written
 - **THEN** it gives the path of `logbook-entry.md`, the four required sections, the limit of 300 words, and says that each decision is marked as the agent's or the human's and that Next stage links the task's stage summary without repeating it
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a grill-me prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `proposal`, before the persist command
 
 ### Requirement: No proposal in the grill-me session
 

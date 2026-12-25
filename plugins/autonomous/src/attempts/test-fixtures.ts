@@ -114,3 +114,29 @@ export function fakeWorkspace(
             invoke(calls, "release", [repository, branch], script.release),
     };
 }
+
+export const LOCK_POLL_MS = 250;
+
+// The clock of a test that waits for the run lock, moved only by its waits and by `passTo`. Each
+// poll of the lock counts as 5 s, so a wait of 5 minutes is 60 real tries of the lock and not
+// 1,200; `onPoll` hears the time passed so far, always a multiple of 5 s.
+const POLL_STEP_MS = 5_000;
+
+export function lockClock(start: Date, onPoll: (elapsedMs: number) => void = () => {}) {
+    let elapsed = 0;
+    return {
+        elapsed: () => elapsed,
+        now: () => new Date(start.getTime() + elapsed),
+        passTo: (elapsedMs: number) => {
+            elapsed = Math.max(elapsed, elapsedMs);
+        },
+        wait: (ms: number) => {
+            if (ms !== LOCK_POLL_MS) {
+                return Promise.reject(new Error(`not a poll of the run lock: ${ms} ms`));
+            }
+            elapsed += POLL_STEP_MS;
+            onPoll(elapsed);
+            return Promise.resolve();
+        },
+    };
+}

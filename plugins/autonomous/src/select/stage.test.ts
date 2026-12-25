@@ -258,7 +258,7 @@ describe("the most advanced stage among the candidates", () => {
         try {
             const found = await selectCandidates([wrapping, implement], {
                 config: config(),
-                detail: (task) => Promise.resolve({ ok: true, value: task }),
+                details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
                 wrapUp: wrapUpCheck({
                     bots: CONFIG.bots,
                     state: made.state,

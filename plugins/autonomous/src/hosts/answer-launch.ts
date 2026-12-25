@@ -37,7 +37,8 @@ function answerOf({ outcome, reasons, data }: StepResult<LaunchData>): Answer {
         const warnings = reasons.slice(1);
         return { ...DONE, outcome: "launched", attempt: data.attempt, warnings };
     }
-    return data.waited === undefined || data.waited === "repository"
+    const { waited } = data;
+    return waited === undefined || waited === "repository" || waited === "no-time-left"
         ? failedAnswer("launch", reason)
-        : { ...DONE, outcome: "waits", waited: data.waited, reason };
+        : { ...DONE, outcome: "waits", waited, reason };
 }

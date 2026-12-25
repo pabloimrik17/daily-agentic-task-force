@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { launchStep } from "../attempts/launch.ts";
 import { reconcileStep } from "../attempts/reconcile.ts";
+import { acquireLock } from "../attempts/lock.ts";
 import { listRecords } from "../attempts/state.ts";
+import { LOCK_POLL_MS, lockClock } from "../attempts/test-fixtures.ts";
 import { capacityStep } from "../capacity/step.ts";
 import { eligibleHosts } from "../dispatch/eligible.ts";
 import { type DispatchData, dispatchStep } from "../dispatch/step.ts";
@@ -146,6 +148,32 @@ describe("An iteration", () => {
     it("Several hosts with free capacity: launches one session, on one host", async () => {
         const { launches, created } = await loop({ hosts: ["studio", "laptop"] });
         expect([launches, created]).toEqual([["studio"], []]);
+    });
+});
+
+describe("The clock of a run that waited", () => {
+    it("Launch after a wait, on another host: its pointer dates from when the loop got the lock", async () => {
+        const lock = await acquireLock(machine.state);
+        if (!lock.ok) {
+            throw new Error(lock.error);
+        }
+        const { deps } = setUp({});
+        const started = deps.now();
+        let freed: Promise<void> | undefined;
+        const clock = lockClock(started, (elapsed) => {
+            if (elapsed === 240_000) {
+                freed = lock.release();
+            }
+        });
+        await main(["--loop", "--apply"], {
+            ...deps,
+            now: clock.now,
+            wait: (ms, stop) => (ms === LOCK_POLL_MS ? clock.wait(ms) : deps.wait(ms, stop)),
+        });
+        await freed;
+        const [pointer] = await pointersOf(machine.state);
+        expect(pointer?.attempt).toBe(ATTEMPT);
+        expect(Date.parse(pointer!.at) - started.getTime()).toBeGreaterThanOrEqual(240_000);
     });
 });
 

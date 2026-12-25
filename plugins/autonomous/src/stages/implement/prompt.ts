@@ -42,6 +42,7 @@ import {
     summarySection,
     UPDATE_WORKFLOW_KEY,
 } from "../openspec-stage.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 import {
     type CatalogueRow,
@@ -196,6 +197,8 @@ const COMMITS = commitsSection({
     next: "the next unit of work",
 });
 
+const RECOMMENDS = { stage: "implement" } as const satisfies Recommends;
+
 function closing(paths: Paths, autonomy: Autonomy): Closing {
     return {
         done: "When every task of the change is done",
@@ -203,6 +206,7 @@ function closing(paths: Paths, autonomy: Autonomy): Closing {
             `Confirm that every check the repository defines passes, that every task of the change is checked in its \`tasks.md\`${autonomy.afterMerge}, that nothing is left uncommitted, and that every commit is pushed. If something is not, finish it first; if a check cannot be made to pass, or a push fails, ${autonomy.onFailure}.`,
             ...(autonomy.review === null ? [] : [autonomy.review]),
         ],
+        recommends: RECOMMENDS,
         transition: autonomy.transition(paths),
         onFailure: autonomy.onFailure,
         logbook: {
@@ -243,12 +247,12 @@ export function implementPrompt(input: StagePromptInput): string {
         COMMITS,
         autonomy.section(work),
         closingSection(paths, closing(paths, autonomy)),
-        summarySection(
-            context,
-            "implement",
-            paths.summary,
-            "Name in it the pull request's URL, the OpenSpec change, the commits, and each deviation from the proposal, with its reason.",
-        ),
+        summarySection(context, {
+            paths,
+            names: "Name in it the pull request's URL, the OpenSpec change, the commits, and each deviation from the proposal, with its reason.",
+            recommends: RECOMMENDS,
+            blocked: autonomy.blocked,
+        }),
         ...(autonomy.blocked ? [blockedSection(paths, BLOCKED)] : []),
         constraintsSection(autonomy.onFailure, "the commits, the change's artifacts"),
     ];

@@ -10,28 +10,14 @@ inputs:
 runs:
     using: composite
     steps:
-        # The mise action adds --locked only when mise.lock exists, so a missing lock must fail here.
-        - name: Require mise.lock
-          shell: bash
-          run: |
-              test -f mise.lock || { echo "::error::mise.lock is missing, so osv-scanner cannot be installed locked."; exit 1; }
-
-        # install_args keeps the install to osv-scanner; the action adds --locked because mise.lock exists.
-        # No cache, so every run downloads the scanner and checks it against mise.lock.
-        - name: Install mise and osv-scanner
-          uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
-          with:
-              version: 2026.11.8
-              install_args: osv-scanner
-              cache: false
-
         # Exit 1 means findings; any other non-zero exit is a scanner error.
         # jq -e takes its status from the last document of a stream, so the output must be exactly one.
         - name: Scan for advisories
           shell: bash
           run: |
+              scanner="$(mise which osv-scanner)"
               status=0
-              osv-scanner scan source -L bun.lock --config osv-scanner.toml --format json > "$RUNNER_TEMP/osv.json" || status=$?
+              "$scanner" scan source -L bun.lock --config osv-scanner.toml --format json > "$RUNNER_TEMP/osv.json" || status=$?
               case "$status" in
                   0 | 1) ;;
                   *)
@@ -54,8 +40,9 @@ runs:
         - name: Scan for SARIF
           shell: bash
           run: |
+              scanner="$(mise which osv-scanner)"
               status=0
-              osv-scanner scan source -L bun.lock --config osv-scanner.toml --format sarif > "$RUNNER_TEMP/osv.sarif" || status=$?
+              "$scanner" scan source -L bun.lock --config osv-scanner.toml --format sarif > "$RUNNER_TEMP/osv.sarif" || status=$?
               case "$status" in
                   0 | 1) ;;
                   *)

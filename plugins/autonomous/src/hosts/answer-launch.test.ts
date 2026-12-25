@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -10,6 +10,9 @@ import {
     listRecords,
     promptPath,
     readRecord,
+    receiptPath,
+    receivedRecommendationPath,
+    recommendationPath,
     recordPath,
     writeRecord,
 } from "../attempts/state.ts";
@@ -67,6 +70,7 @@ interface Machine {
     config?: (own: AutonomousConfig) => AutonomousConfig | ConfigLoad;
     readers?: WorkReader[];
     addLabelErrors?: Record<string, string>;
+    advice?: Exec;
 }
 
 // A host that can launch DOT-9, a personal task in `implement`, in its own repository.
@@ -105,7 +109,7 @@ function host(options: Machine = {}) {
             sessions: () => resolverOf(sessions),
             workspace: () => workspace,
             naming: fail("no model"),
-            advice: fail("no model"),
+            advice: options.advice ?? fail("no model"),
         },
     };
     const ask = async (request: LaunchRequest = LAUNCH): Promise<AnswerTo<LaunchRequest>> => {
@@ -166,6 +170,33 @@ describe("Launch on another host, on that host", () => {
         const read = await tracked.linear.readTask("DOT-9");
         expect(read.ok && read.value.labels).toContain("taken");
         expect(read.ok && read.value.labels).toContain("by-autonomous");
+    });
+
+    it("gives the judgement the recommendation that the task's earlier session left here", async () => {
+        const id = "linear:DOT-9:proposal:1";
+        const earlier = { ...LAUNCH.task, title: "A task" };
+        await writeRecord(
+            machine.state,
+            record({ id, task: earlier, stage: "proposal", state: "completed" }),
+        );
+        const left = { model: "haiku", effort: "low", reason: "A small change." };
+        const dir = attemptDir(machine.state, id);
+        writeFileSync(receiptPath(dir), "{}");
+        writeFileSync(
+            recommendationPath(dir),
+            JSON.stringify({ schema: "autonomous.recommendation.v1", stage: "implement", ...left }),
+        );
+        const prompts: unknown[] = [];
+        const advice: Exec = (...call) => {
+            prompts.push(call);
+            return Promise.resolve({ ok: false, error: "no model" });
+        };
+
+        expect(await host({ advice }).ask()).toMatchObject(launched("started", SESSION));
+
+        expect(JSON.stringify(prompts)).toContain(left.reason);
+        const kept = receivedRecommendationPath(attemptDir(machine.state, ATTEMPT));
+        expect(JSON.parse(readFileSync(kept, "utf8"))).toMatchObject({ from: id, ...left });
     });
 
     it("Label not added: answers launched with the warning", async () => {

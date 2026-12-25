@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { DiscardReport } from "../attempts/discard.ts";
+import { acquireLock } from "../attempts/lock.ts";
 import type { AttemptId } from "../attempts/record.ts";
 import { attemptDir, readRecord, recordPath, writeRecord } from "../attempts/state.ts";
 import {
     fakeSessions,
     fakeWorkspace,
+    lockClock,
     record,
     resolverOf,
     tempState,
@@ -54,6 +56,7 @@ const NO_CONNECTION: HostRunResult = {
 function machine(
     reply: (request: HostRequest) => HostRunResult | Promise<HostRunResult> = () => NO_CONNECTION,
     labels: string[] = ["work", "HITL", "implement"],
+    clock?: ReturnType<typeof lockClock>,
 ) {
     const asked: { label: string; request: HostRequest }[] = [];
     const out: string[] = [];
@@ -103,6 +106,7 @@ function machine(
         copyDir: state,
         hostContract,
         steps: [],
+        ...(clock === undefined ? {} : { now: clock.now, wait: clock.wait }),
     } as unknown as MainDeps;
     return { run: (...argv: string[]) => main(argv, deps), asked, out, err, writes, signals };
 }
@@ -200,6 +204,38 @@ describe("Discarding a dispatched attempt", () => {
         expect(await pointer()).toMatchObject({ open: false, state: "discarded", session: true });
         expect(writes).toEqual([]);
         expect(readdirSync(state)).not.toContain("run.lock");
+    });
+
+    it("Discard during an iteration: waits for this machine's run lock, then asks the host", async () => {
+        await dispatched();
+        const lock = await acquireLock(state);
+        if (!lock.ok) {
+            throw new Error(lock.error);
+        }
+        let freed: Promise<void> | undefined;
+        const clock = lockClock(NOW, (elapsed) => {
+            expect(asked).toEqual([]);
+            if (elapsed === 240_000) {
+                freed = lock.release();
+            }
+        });
+        const { run, asked } = machine(() => NO_CONNECTION, undefined, clock);
+        expect(await run("--apply", "--discard", ATTEMPT)).toBe(3);
+        await freed;
+        expect(asked).toMatchObject([{ label: "studio", request: { op: "discard" } }]);
+    });
+
+    it("Discard refused: asks no host when this machine's run lock is still held after the wait", async () => {
+        await dispatched();
+        const lock = await acquireLock(state);
+        if (!lock.ok) {
+            throw new Error(lock.error);
+        }
+        const { run, asked, out } = machine(undefined, undefined, lockClock(NOW));
+        expect(await run("--apply", "--discard", ATTEMPT)).toBe(3);
+        await lock.release();
+        expect(asked).toEqual([]);
+        expect(out[0]).toContain("another run holds");
     });
 
     it("Host unreachable", async () => {

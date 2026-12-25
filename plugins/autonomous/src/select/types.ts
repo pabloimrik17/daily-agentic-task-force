@@ -30,7 +30,9 @@ export interface WorkTask extends TrackerTask {
 export interface WorkReader {
     source: Source;
     list(): Promise<TrackerResult<WorkTask[]>>; // open tasks, as label-triage defines them per source
-    detail(task: WorkTask): Promise<TrackerResult<WorkTask>>; // fills description and children when the listing lacks them
+    // The tasks in the order given, or one error; fills description and children when the listing
+    // lacks them. An empty list makes no call.
+    details(tasks: readonly WorkTask[]): Promise<TrackerResult<WorkTask[]>>;
 }
 
 export type WorkReaderFactory = (config: AutonomousConfig) => WorkReader[]; // one per enabled source
@@ -65,7 +67,7 @@ type Autonomy = AutonomyLabel;
 
 // A task every check permitted, with what the comparison needs about it.
 export interface Candidate {
-    task: WorkTask; // after detail(): description and children filled
+    task: WorkTask; // after details(): description and children filled
     scope: Scope;
     autonomy: Autonomy | null; // null for a task in grill-me without one
     stage: StageName;

@@ -214,7 +214,7 @@ The prompt SHALL tell the agent to end the stage in this order:
 
 1. confirm the checks pass and every commit is pushed;
 2. for `HITL`, review the implementation with the human;
-3. write `stage-summary.md` and run persist mode;
+3. write `stage-summary.md` and `recommendation.json`, a recommendation for `verify`, and run persist mode;
 4. run the transition, naming `implement` as the stage it leaves;
 5. write `logbook-entry.md`, with a section `### Implementation`, and run log mode;
 6. write the result marker.
@@ -258,6 +258,11 @@ The prompt SHALL tell the agent to end the stage in this order:
 
 - **WHEN** an implementation prompt is written
 - **THEN** it tells the agent that the `### Implementation` section lists the tasks done and the commits by subject
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** an implementation prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `verify`, before the persist command
 
 ### Requirement: The pull request stays a draft
 

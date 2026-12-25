@@ -16,8 +16,9 @@ import { attemptIdOf, attemptState } from "./request-task.ts";
 
 type LaunchedAttempt = NonNullable<LaunchData["attempt"]>;
 
-// The check that stopped it. A repository missing on the host is the host's own failure.
-type HostWait = Exclude<NonNullable<LaunchData["waited"]>, "repository">;
+// The check that stopped it. A repository missing on the host is the host's own failure, and a
+// request has no deadline of the host's to run out of.
+type HostWait = Exclude<NonNullable<LaunchData["waited"]>, "repository" | "no-time-left">;
 
 export type LaunchReport =
     // `warnings`: what the launch could not do without failing for it.

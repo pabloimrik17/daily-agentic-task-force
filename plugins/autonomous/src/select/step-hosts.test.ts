@@ -670,7 +670,7 @@ describe("Runs that do not dispatch", () => {
         const pointers = await pointersOf(workspace.state);
         const found = await selectCandidates([personalDot9], {
             config: config(),
-            detail: (task) => Promise.resolve({ ok: true, value: task }),
+            details: (tasks) => Promise.resolve({ ok: true, value: [...tasks] }),
             named: true,
             hosts: hostChecks([], pointers, null),
         });

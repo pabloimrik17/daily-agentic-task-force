@@ -4,12 +4,25 @@
 import { dirname } from "node:path";
 
 import { type TaskKey, taskKey } from "../../attempts/record.ts";
-import { definitionPath, logbookEntryPath, stageSummaryPath } from "../../attempts/state.ts";
+import {
+    definitionPath,
+    logbookEntryPath,
+    recommendationPath,
+    stageSummaryPath,
+} from "../../attempts/state.ts";
 import { MAX_WORDS } from "../../logbook/body.ts";
 import { DEFINITION_HEADING } from "../../persist/splice.ts";
 import type { ReturnReason } from "../../obsolescence/definition.ts";
 import { checkLines, lastDefinitionOf, returnReasonOf } from "../obsolescence-prompt.ts";
 import { renderPrompt } from "../prompt.ts";
+import {
+    closingTarget,
+    OTHERWISE_FAILED,
+    recommendationLines,
+    type Recommends,
+    SETTLE_REFUSAL,
+    writeRecommendation,
+} from "../recommendation-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 import { HANDOFF_SKILL, SKILLS_PLUGIN } from "../skills.ts";
 
@@ -19,11 +32,14 @@ const GRILL_SKILL = "grill-with-docs";
 
 export const GRILL_ME_SKILLS: readonly string[] = [GRILL_SKILL, HANDOFF_SKILL];
 
+const RECOMMENDS = { stage: "grill-me" } as const satisfies Recommends;
+
 interface Closing {
     attempt: string;
     task: TaskKey;
     definition: string;
     summary: string;
+    recommendation: string;
     entry: string;
 }
 
@@ -108,7 +124,8 @@ const TEMPLATE = [
     "```",
 ];
 
-function closing({ attempt, task, definition, summary, entry }: Closing): string[] {
+function closing(paths: Closing): string[] {
+    const { attempt, task, definition, summary, recommendation, entry } = paths;
     return [
         "### 3. Closing",
         "",
@@ -116,8 +133,8 @@ function closing({ attempt, task, definition, summary, entry }: Closing): string
         "",
         "1. Confirm the definition with the human, and whether to split the task into subtasks (section 5).",
         "2. Only if the grill changed glossary or ADR files, commit and push them (section 5).",
-        `3. Write the definition to \`${definition}\`, following the template below. Write the stage summary to \`${summary}\` (section 4). Create the subtasks of a confirmed split (section 5).`,
-        `4. Run \`/autonomous:run --apply --persist ${attempt}\`. It writes the definition into the task's description and posts the stage summary as a comment on the task. If it exits non-zero, tell the human what it reported, and do not run the transition.`,
+        `3. Write the definition to \`${definition}\`, following the template below. Write the stage summary to \`${summary}\` (section 4). ${writeRecommendation(recommendation, closingTarget(RECOMMENDS))} Create the subtasks of a confirmed split (section 5).`,
+        `4. Run \`/autonomous:run --apply --persist ${attempt}\`. It writes the definition into the task's description and posts the stage summary as a comment on the task. ${SETTLE_REFUSAL} ${OTHERWISE_FAILED}, tell the human what it reported, and do not run the transition.`,
         "5. Show the human the task's URL, or its id when the task has no URL.",
         `6. Run \`/autonomous:run --apply --transition ${task}\`. It asks the human for the task's autonomy and applies the answer.`,
         `7. Run \`/autonomous:run --apply --pull-request ${attempt} --title "<title>"\`. It pushes the branch and opens the pull request, or finds the one already open. Write the title in this repository's own conventions: read its contributor instructions (AGENTS.md, CONTRIBUTING or the like) and its recent commit subjects first. Do not add the task's id to the title: the command appends it. If it exits non-zero, tell the human what it reported (a failed push included), and continue only as the human decides. If it reports that the task needs no pull request (the parent of a split, when the grill committed no documentation), skip step 8.`,
@@ -136,13 +153,15 @@ function closing({ attempt, task, definition, summary, entry }: Closing): string
     ];
 }
 
-function stageSummary(context: StageContext, summary: string): string[] {
+function stageSummary(context: StageContext, summary: string, recommendation: string): string[] {
     return [
         "### 4. Stage summary",
         "",
         skillBody(context, HANDOFF_SKILL),
         "",
         `Override: write this handoff document at step 3 of the closing, to \`${summary}\`, not to the temporary directory.`,
+        "",
+        ...recommendationLines(recommendation, RECOMMENDS, null),
     ];
 }
 
@@ -163,6 +182,7 @@ export function grillMePrompt(input: StagePromptInput): string {
     const { attempt, resultPath, context } = input;
     const dir = dirname(resultPath);
     const summary = stageSummaryPath(dir);
+    const recommendation = recommendationPath(dir);
     const instructions = [
         "Refine the task above with the human: run the obsolescence check (section 1), grill it (section 2), then close the stage (sections 3 to 5).",
         "",
@@ -175,10 +195,11 @@ export function grillMePrompt(input: StagePromptInput): string {
             task: taskKey(attempt.task.source, attempt.task.id),
             definition: definitionPath(dir),
             summary,
+            recommendation,
             entry: logbookEntryPath(dir),
         }),
         "",
-        ...stageSummary(context, summary),
+        ...stageSummary(context, summary, recommendation),
         "",
         ...CONSTRAINTS,
         PUBLIC_ISSUE,

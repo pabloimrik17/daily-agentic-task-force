@@ -51,6 +51,10 @@ export interface StepResult<D = unknown> {
 export interface RunContext {
     args: RunArgs;
     now: Date;
+    // Set only for a run started by hand that waited for the run lock (design D9 of
+    // bulk-detail-reads-and-run-lock-wait); absent, nothing is bounded. Its `now` is the live
+    // clock: the `now` above is the time the lock was taken.
+    limit?: { deadline: Date; waitedMs: number; now: () => Date };
     config: ConfigLoad;
     results: readonly StepResult[]; // the steps that already ran, in order (design D1)
     // The other hosts, asked when the iteration began. Set only by an iteration of the loop with

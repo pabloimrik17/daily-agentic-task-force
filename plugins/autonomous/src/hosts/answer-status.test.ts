@@ -346,11 +346,11 @@ describe("The status answer", () => {
             const reader = locatedReader(source, own, []);
             return {
                 ...reader,
-                detail: async (each) => {
+                details: async (given) => {
                     most = Math.max(most, ++running);
                     await new Promise((done) => setTimeout(done, 2));
                     running--;
-                    return reader.detail(each);
+                    return reader.details(given);
                 },
             };
         });
@@ -572,6 +572,32 @@ describe("one part that fails", () => {
             },
             { stage: "verify", check: { kind: "clear" } },
         ]);
+    });
+
+    it("tells a task whose detail cannot be read as unreadable, and judges the others", async () => {
+        await keep(ended(), endedElsewhere());
+        const other = workTask("linear", "DOT-7", ["personal", "AFK", "verify"]);
+        const reader = locatedReader("linear", [task("verify"), other], []);
+        const details: WorkReader["details"] = (given) =>
+            given.some(({ id }) => id === "DOT-9")
+                ? Promise.resolve({ ok: false, error: "issue view: exit code 3" })
+                : reader.details(given);
+
+        const { tasks } = await host({ readers: [{ ...reader, details }] }).ask();
+
+        expect(tasks).toHaveLength(2);
+        expect(tasks).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    task: expect.objectContaining(TASK) as object,
+                    check: { kind: "unreadable", error: "linear: issue view: exit code 3" },
+                }),
+                expect.objectContaining({
+                    task: expect.objectContaining({ id: "DOT-7" }) as object,
+                    check: { kind: "clear" },
+                }),
+            ]),
+        );
     });
 
     it.each<[string, Machine, string]>([

@@ -207,9 +207,9 @@ describe("round trip of each operation", () => {
         const reader = linearWorkReader(exec, { enabled: true });
         const listed = await reader.list();
         if (!listed.ok) throw new Error(listed.error);
-        const detailed = await reader.detail(listed.value[2]!);
+        const detailed = await reader.details([listed.value[2]!]);
         if (!detailed.ok) throw new Error(detailed.error);
-        const tasks = [...listed.value, detailed.value];
+        const tasks = [...listed.value, ...detailed.value];
         expectRequest({ ...COMPARE, candidates: tasks.map((task) => candidate({ task })) });
     });
 

@@ -3,7 +3,7 @@
 
 import { readFile } from "node:fs/promises";
 
-import { withLock } from "../attempts/lock.ts";
+import { atOnce, withLock } from "../attempts/lock.ts";
 import { answerCompare } from "./answer-compare.ts";
 import { answerDiscard } from "./answer-discard.ts";
 import { answerLaunch } from "./answer-launch.ts";
@@ -80,15 +80,20 @@ function carryOut(request: HostRequest, host: AnsweringHost): Promise<HostAnswer
     }
 }
 
-// `busy` only when another run holds the run lock: a lock that cannot be taken at all is this host's
-// failure, and would never free itself.
+// Who a run refused by a request's lock is told of. A discard is a person's, on the loop's machine.
+const heldAs = (op: HostRequest["op"]) =>
+    op === "discard" ? "a discard" : "the loop of another machine";
+
+// Takes the lock at once: the loop has its own time limits for a host, and asks again. `busy` only
+// when another run holds the run lock: a lock that cannot be taken at all is this host's failure,
+// and would never free itself.
 function locked(
     { op }: HostRequest,
     { ctx }: AnsweringHost,
     held: () => Promise<HostAnswer>,
     busy: () => HostAnswer | Promise<HostAnswer>,
 ): Promise<HostAnswer> {
-    return withLock(ctx.io.state, held, (error, unusable) =>
-        unusable ? failedAnswer(op, error) : busy(),
+    return withLock(ctx.io.state, atOnce(heldAs(op)), held, (refusal) =>
+        refusal.held === null ? failedAnswer(op, refusal.error) : busy(),
     );
 }

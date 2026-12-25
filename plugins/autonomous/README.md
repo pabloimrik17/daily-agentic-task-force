@@ -62,7 +62,8 @@ detect a change: version 2 names the label groups `scope`, `autonomy` and
 The plugin's terms (step, stage, work unit, machine scope, taken task,
 candidate, attempt, managed session, stage contract, workspace, result marker,
 retained attempt, pending cleanup, run lock, handoff, question, round, answer
-mode, update check, loop restart, update hold, task loop) are defined in [`GLOSSARY.md`](GLOSSARY.md).
+mode, update check, loop restart, update hold, task loop, session
+recommendation) are defined in [`GLOSSARY.md`](GLOSSARY.md).
 [ADR 0001](docs/adr/0001-properties-persist-stages-replace.md) records the
 label model of DOT-110: properties persist, stages replace. The
 [label contract](#the-label-contract) implements it, and the
@@ -321,18 +322,18 @@ unattended way is [the loop](#the-loop), which needs no `--no-handoff`.
 
 For `/autonomous:run [--force] [--json] [--apply] [--no-handoff]`:
 
-| Code | Outcome                                                                                                                                                                                                                                                                                                                                                |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0    | `advance` — every step advanced                                                                                                                                                                                                                                                                                                                        |
-| 2    | `wait` — a step says to wait (for example, a window exhausted, or no task is selectable)                                                                                                                                                                                                                                                               |
-| 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run holds the [run lock](#the-run-lock) |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                    |
+| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                            |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — every step advanced                                                                                                                                                                                                                                                                                                                                                    |
+| 2    | `wait` — a step says to wait (for example, a window exhausted, or no task is selectable)                                                                                                                                                                                                                                                                                           |
+| 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run still holds the [run lock](#the-run-lock) after the wait for it |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                |
 
 The outcome is that of the first step that did not advance. A `label-triage`
 that runs after a `select`, `dispatch` or `launch` that did not advance does not
 change it.
 
-The same codes apply with `--task`. A run that finds the lock held runs no
+The same codes apply with `--task`. A run whose wait for the lock ran out runs no
 step: it prints a report with no steps, outcome `not-evaluable` and, after the
 header, the line `lock: <error>` (in JSON, the report's `lock` field,
 `{ "error": "<error>" }`), and exits 3.
@@ -387,11 +388,11 @@ For `/autonomous:run --apply --transition <source>:<task> [--from <stage>] [--js
 
 For `/autonomous:run --apply --persist <attempt-id> [--json]`:
 
-| Code | Outcome                                                                                                                                  |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — the comment (and, for a grill, the definition) was written and read back, and the receipt was written                        |
-| 3    | `not-evaluable` — a precondition failed, a write or a read-back failed, or the configuration could not be loaded; no receipt was written |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                      |
+| Code | Outcome                                                                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — the comment (and, for a grill, the definition) was written and read back, and the receipt was written                                                                                  |
+| 3    | `not-evaluable` — a precondition failed (an invalid or unreadable `recommendation.json` included), a write or a read-back failed, or the configuration could not be loaded; no receipt was written |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                |
 
 For `/autonomous:run --apply --pull-request <attempt-id> [--title <title>] [--json]`:
 
@@ -443,11 +444,11 @@ For `/autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <
 
 For `/autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]`:
 
-| Code | Outcome                                                                                                                                                                                                                      |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — the attempt was discarded                                                                                                                                                                                        |
-| 3    | `not-evaluable` — it could not be: the attempt was not found or is ambiguous, a removal failed, the host that holds the attempt did not answer, is busy or failed, the configuration could not be loaded or the lock is held |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                          |
+| Code | Outcome                                                                                                                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — the attempt was discarded                                                                                                                                                                                                              |
+| 3    | `not-evaluable` — it could not be: the attempt was not found or is ambiguous, a removal failed, the host that holds the attempt did not answer, is busy or failed, the configuration could not be loaded or the lock was still held after the wait |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                |
 
 ## The handoff
 
@@ -571,8 +572,8 @@ copy it runs from, a read of its files that runs no `claude` command. No flag
 sets it, and when the configuration does not load, the shipped default applies.
 
 A check that installs holds the [run lock](#the-run-lock), so a manual run and a
-check never install at once. A check that finds the lock held is skipped; the
-loop tries again after its next iteration.
+check never install at once. The loop's check that finds the lock held does not
+wait: it is skipped, and the loop tries again after its next iteration.
 
 ### The `--update-check` mode
 
@@ -678,8 +679,9 @@ of every iteration starts (see [Start and step lines](#start-and-step-lines)). I
 a runner error, and 3 when another loop is alive or the copy it runs from
 declares a pending update hold; the message on standard error names that loop
 or the hold. Only one loop runs per state directory; [task loops](#the-task-loop) run beside it. A manual
-`/autonomous:run` may run between two iterations, and an iteration that starts
-while a manual run holds the run lock is `not-evaluable`.
+`/autonomous:run` may run between two iterations. An iteration that starts
+while a manual run holds the run lock [waits for it](#the-run-lock), and is
+`not-evaluable` only when it is still held after 5 minutes.
 
 **The loop outlives the session.** A loop started from an agent session is a
 background task of that session, and it keeps running after the session is
@@ -730,6 +732,8 @@ rounds and without the update check, and the dry iteration does not run `--triag
 Without `--apply`, `--loop` runs exactly one iteration that writes nothing,
 prints its report as a run does, and exits with the code of its outcome (see
 [Exit codes](#exit-codes)). It takes no loop lock and writes no log or notice.
+It waits for the [run lock](#the-run-lock) like a run started by hand, with its
+deadline after a wait.
 
 ```bash
 bun plugins/autonomous/src/run.ts --loop
@@ -738,8 +742,8 @@ bun plugins/autonomous/src/run.ts --loop
 ### What keeps it going
 
 An iteration ending in `advance`, `wait` or `not-evaluable` does not stop the
-loop: an exhausted quota, an unreachable tracker, full slots or a run lock held
-by a manual run all end in the next iteration after the interval. The loop
+loop: an exhausted quota, an unreachable tracker, full slots or a run lock still
+held after the wait all end in the next iteration after the interval. The loop
 stops only on a runner error or when its process is asked to stop.
 
 An iteration never waits for an answer. When `label-triage` leaves a scope or
@@ -956,8 +960,8 @@ nothing the loop can use is out for that iteration as `cannot be read`, with the
 reason.
 
 `status`, `launch` and `discard` take the host's [run lock](#the-run-lock). When
-another run holds it, `status` still answers, changing nothing, and the other two
-do nothing and answer that the host is busy.
+another run holds it, they do not wait for it: `status` still answers, changing
+nothing, and the other two do nothing and answer that the host is busy.
 
 ### The host inventory
 
@@ -1189,9 +1193,11 @@ unreadable`.
 ### Notices
 
 Every iteration records one summary line, whatever its outcome, and the
-detail lines of what it did, indented by two spaces. Besides these, the loop
-records a start line when it starts, and a step line for each step of its first
-iteration (see [Start and step lines](#start-and-step-lines)). The summary line
+detail lines of what it did, indented by two spaces. Only an iteration whose
+wait for the run lock a stop ended records none. Besides these, the loop
+records a start line when it starts, a step line for each step of its first
+iteration (see [Start and step lines](#start-and-step-lines)) and a
+[waiting line](#the-waiting-line). The summary line
 is:
 
 ```text
@@ -1206,7 +1212,7 @@ is due. What happened is one of:
 - nothing launched: `nothing to launch: <step>: <first reason>`, naming the
   first step that waited;
 - not evaluable: `not evaluable: <step>: <first reason>`, or
-  `not evaluable: <reason>` when the run lock is held by another process.
+  `not evaluable: <reason>` when the run lock was still held after the wait.
 
 `label-triage` runs after `select`, `dispatch` and `launch`, so it does not
 replace what happened before it: after a launch the line still says `launched`,
@@ -1302,7 +1308,7 @@ that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 | `⏭`    | The tasks that carry `no-loop`                                                          |
 | `⌂`    | The host inventory, a host that is in it, and one that stops answering or answers again |
 | `▷`    | The loop started                                                                        |
-| `⋯`    | A step of the first iteration started                                                   |
+| `⋯`    | A step of the first iteration started, or a wait for the run lock                       |
 
 Every time is the hour and minute in the user's locale and time zone, in the
 locale's short format. The locale is the first of `LC_ALL`, `LC_TIME` and
@@ -1362,15 +1368,33 @@ in a task loop, and no count when the records cannot be read. `launch` adds
 dispatch chose another host. With hosts listed, `dispatch` has its line between
 those of `select` and `launch`. A task loop's `launch` names the task alone,
 because the stage is known only once the step reads the task. Later iterations
-record no step lines in the notices, and neither does an iteration that finds
-the run lock held. A restart starts a new process, so its first iteration
-records them again. The dry iteration (no `--apply`) and a manual run print
-none.
+record no step lines in the notices, and neither does an iteration that gets
+no run lock, since it runs no step. A restart starts a new process, so its first
+iteration records them again. The dry iteration (no `--apply`) and a manual run
+print none.
 
 The loop's standard output carries every notice, and a step line for each step
 of every iteration. The same lines are in `loop.log`, where each step also has an
 end line (see [Files](#files)). The relay reads the notices, never the standard
 output.
+
+### The waiting line
+
+When an iteration of the loop or of a task loop has waited one minute for the
+[run lock](#the-run-lock), it records one line, in its own write:
+
+```text
+16:07 ⋯ busy: run lock held by the loop since 16:05 · waiting until 16:11
+```
+
+It names the holder at that moment, when that holder took the lock and when the
+wait runs out. A lock that names no holder is `another run (pid 1234)`, and one
+with no readable owner is `another run`, with no `since`. An iteration records
+at most one waiting line, also when the holder changes, and a shorter wait
+records none. The line goes to the notices and the standard output, and to
+`loop.log` in UTC or, with `--json`, as one object with `"event": "lock-wait"`,
+`holder`, `since` and `until`. A run started by hand and a discard wait in
+silence.
 
 ### Files
 
@@ -1380,7 +1404,7 @@ else `~/.local/state/autonomous`):
 | File             | Content                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                                              |
-| `loop.log`       | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                             |
+| `loop.log`       | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; a waiting line; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                             |
 | `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                                                 |
 | `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
 | `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
@@ -1413,6 +1437,10 @@ left in place; the next loop reclaims it. A lock with no readable owner is a
 loop still writing its lock, or a damaged file. For a loop that is starting, run
 the command again; a damaged lock is reclaimed by the next loop.
 
+A stop during an iteration's [wait for the run lock](#the-run-lock) ends the
+wait at once: the iteration runs no step and records no summary line, and the
+loop records its stop line and exits with 0. This holds for a task loop too.
+
 Stopping changes no session and no attempt. Launched sessions stay open, and
 open attempts that occupy slots keep them until the next `/autonomous:run` or loop.
 No host is told: sessions on other hosts keep running, and the next loop on this
@@ -1424,10 +1452,9 @@ does, and `<time> ■ loop stopped: received SIGTERM` in its notices confirms it
 signal kills the process and can cut a launch.
 
 Underneath, the command sends SIGTERM to the pid in `loop.lock`; SIGINT does the
-same. A stop sent to that pid
-during an iteration is honoured when the iteration ends, so a launch is never
-cut. A second identical signal kills the process, and the next loop reclaims
-the stale lock.
+same. A stop sent to that pid during an iteration that holds the run lock is
+honoured when the iteration ends, so a launch is never cut. A second identical
+signal kills the process, and the next loop reclaims the stale lock.
 
 Ctrl+C on a loop in the foreground of a shell is different: the shell sends
 SIGINT to the commands of the launch too, so a launch in progress can be cut.
@@ -1570,10 +1597,11 @@ session, for the task's next stage. Two things differ from that run:
 
 The slot limits never refuse its launch, and each of its attempts is a named
 launch, so it occupies no slot (see
-[Slots and the `capacity` step](#slots-and-the-capacity-step)). The interval, the log, the summary, detail and stop
-lines, the symbols and times, the update check before the start and between
-iterations, the restart and held lines, and the stop before its files are
-removed are those of the loop (see [Notices](#notices) and
+[Slots and the `capacity` step](#slots-and-the-capacity-step)). The interval,
+the log, the summary, detail, stop and [waiting](#the-waiting-line) lines, the
+symbols and times, the update check before the start and between iterations, the
+restart and held lines, and the stop before its files are removed are those of
+the loop (see [Notices](#notices) and
 [Updating and restarting](#updating-and-restarting)). A restart line goes into
 the task loop's own notices.
 
@@ -1627,9 +1655,9 @@ by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
 When the task's host is another machine and no attempt of it is open there, the
 task loop ends instead of waiting for the review bots, replies, a review or `Later`.
 An open attempt may be on another host, a launch that host has not named yet included. A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
-When an iteration is `not-evaluable` because another process holds the run lock,
-the next one starts one minute after it ended instead of the interval, and the
-summary line's next time says so.
+When an iteration is `not-evaluable` because another process still holds the run
+lock after the wait, the next one starts one minute after it ended instead of the
+interval, and the summary line's next time says so.
 
 **Beside the loop.** A task loop holds a lock of its own, named after its task,
 from its start to its end. It starts whether or not the loop or the task loops of
@@ -1641,9 +1669,10 @@ is reclaimed. The loop leaves a followed task alone: `select` excludes it as
 the loop with nothing to clean up.
 
 The loop and the task loops take turns with the [run lock](#the-run-lock). A pass
-of the loop can hold it for minutes while it judges tasks, so a task loop tries
-again after a minute. An iteration of the loop that meets a task loop's pass is
-`not-evaluable` and waits its whole interval.
+of the loop can hold it for minutes while it judges tasks, so a task loop whose
+wait ran out tries again after a minute. An iteration of the loop waits for a
+task loop's pass too; when its wait runs out it is `not-evaluable` and waits its
+whole interval.
 
 **Which runner reconciles which attempts.** Each attempt is brought up to date by
 one runner:
@@ -2798,6 +2827,9 @@ What it saves depends on the attempt's stage:
 | `external-review` | `stage-summary.md` | The stage summary as a comment; the description is never touched |
 | `wrap-up` | `stage-summary.md` | The stage summary as a comment; the description is never touched |
 
+The comment of every stage also ends with the attempt's
+[session recommendation](#the-session-recommendation), when its session left one.
+
 It reads what it wrote back and writes a receipt. It runs no step, so it needs
 no quota and no judgement: it loads the configuration and builds the trackers,
 nothing more. The [grill-me session](#what-the-session-does) runs it as step 4
@@ -2842,7 +2874,11 @@ hold:
   above), and none is empty or only whitespace. The agent writes them; a reason
   names each file that is missing or empty. A proposal, implementation,
   verification, code review, QA or external review attempt's missing
-  `definition.md` is not a reason.
+  `definition.md` is not a reason;
+- the attempt's `recommendation.json`, when there is one, can be read and is a
+  valid [session recommendation](#the-session-recommendation). A missing one
+  refuses nothing. The reasons name the file and each of its faults, with the
+  values accepted, along with any missing document.
 
 ### What it writes
 
@@ -2878,7 +2914,8 @@ comment and writes its receipt.
       `<source> <id>: the description read back differs from the one written (read 6 times over 30 s); what the tracker returned is at <path>`.
 3. **The comment.** The task's comments are read. When one of them has the
    header as its first line, nothing is posted. Otherwise the comment is the
-   header, a blank line and the stage summary. It is written to `comment.md`
+   header, a blank line and the stage summary, ended by the recommendation's
+   section when there is one (see below). It is written to `comment.md`
    and handed to the tracker as a file, and the comments are read back and must
    hold the header. A listing without it is read again, as for the description.
    When none holds it after the last read, persist mode fails with the reason
@@ -2895,8 +2932,22 @@ comment and writes its receipt.
    attempt `autonomous · qa · <attempt-id> · stage summary saved`, and for an
    external review attempt
    `autonomous · external-review · <attempt-id> · stage summary saved`. For all of
-   them but the grill, the comment is the header, a blank line and the stage summary, and the comment is
-   the only thing written to the task.
+   them but the grill, the comment is the only thing written to the task.
+
+    With a recommendation, the comment ends with this section, after the stage
+    summary, whose trailing whitespace is then dropped. A code fence or an HTML
+    comment that the summary clearly leaves open is closed first, so that it
+    does not hide the section. When persist mode cannot be sure that one is
+    open, it adds nothing, and the section may not show. A `<` in the reason that
+    could start an HTML tag is escaped, so that no word of it is hidden. The
+    section is:
+
+    ```markdown
+    ## Session recommendation
+
+    For `code-review`: model `opus`, effort `medium`. <reason>
+    ```
+
 4. **The receipt.** `persisted.json` is written in the attempt's directory,
    through a temporary file and a rename:
 
@@ -2926,7 +2977,9 @@ Persist mode is safe to repeat. The splice replaces the definition above the
 separator and leaves the rest, and the comment is skipped once its header
 exists, so a rerun after a partial failure converges without a second comment.
 A rerun that succeeds writes the receipt again, with a new `at`; one that fails
-leaves an earlier receipt as it was.
+leaves an earlier receipt as it was. A rerun checks `recommendation.json` again,
+and, since it posts no second comment, one written or changed after the comment
+was posted is not shown on the task. `launch` still reads the file as it stands.
 
 ### The persist report
 
@@ -2939,6 +2992,7 @@ attempt: linear:DOT-121:grill-me:1
 task: linear DOT-121 → "Fix the login"
 description: written, read back
 comment: posted, found
+recommendation: proposal, --model opus --effort high (<reason>)
 receipt: /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json
 ```
 
@@ -2951,6 +3005,7 @@ attempt: linear:DOT-121:grill-me:1
 task: unread
 description: not written
 comment: not posted
+recommendation: none
 receipt: none
 reasons:
   - /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/stage-summary.md is missing
@@ -2958,7 +3013,11 @@ reasons:
 
 The `description:` line reads `not written`, `written, read back` or `written,
 not read back`. The `comment:` line reads `not posted`, `posted, found`,
-`posted, not found` or `already posted, found`.
+`posted, not found` or `already posted, found`. The `recommendation:` line is
+always printed. It shows the stage, the model, the effort and the reason of a
+valid recommendation, also when persist mode stopped for another cause. It reads
+`none` when the session left none, when the reasons name why it was refused, and
+when persist mode stopped before it read the file.
 
 When the tracker re-serialised the description and its text matches, the
 receipt is written and the report adds a `notes:` block after `receipt:`, in
@@ -2972,6 +3031,7 @@ attempt: linear:DOT-121:grill-me:1
 task: linear DOT-121 → "Fix the login"
 description: written, read back
 comment: posted, found
+recommendation: proposal, --model opus --effort high (<reason>)
 receipt: /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json
 notes:
   - linear DOT-121: the tracker re-serialised the description; its text matches what was written, and what it returned is at /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/description.read.md
@@ -2994,25 +3054,32 @@ With `--json` the report is one document identified by
     "task": { "source": "linear", "id": "DOT-121", "title": "Fix the login" },
     "written": { "description": true, "comment": "posted" },
     "readBack": { "description": true, "comment": true },
+    "recommendation": {
+        "stage": "proposal",
+        "model": "opus",
+        "effort": "high",
+        "reason": "<reason>"
+    },
     "notes": [],
     "reasons": [],
     "receipt": "/home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json"
 }
 ```
 
-| Field       | Content                                                                                                                              |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `schema`    | `autonomous.persist.v1`                                                                                                              |
-| `startedAt` | The start time of the run                                                                                                            |
-| `outcome`   | `advance` exactly when the receipt was written, `not-evaluable` otherwise                                                            |
-| `attempt`   | The attempt id that was given                                                                                                        |
-| `task`      | `{ source, id, title }`, or `null` when the task was not read                                                                        |
-| `written`   | `{ description, comment }`: whether the description was written, and the comment as `posted`, `existing` or `none`                   |
-| `readBack`  | `{ description, comment }`: whether each was read back as written; for the description, the text must match                          |
-| `notes`     | Always present, `[]` by default. What happened without stopping the persist; one note when the tracker re-serialised the description |
-| `reasons`   | Why it stopped, in order; empty when the receipt was written                                                                         |
-| `receipt`   | The path of `persisted.json` once written, otherwise `null`                                                                          |
-| `config`    | `{ path, error }`, only when the configuration could not be loaded                                                                   |
+| Field            | Content                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `schema`         | `autonomous.persist.v1`                                                                                                              |
+| `startedAt`      | The start time of the run                                                                                                            |
+| `outcome`        | `advance` exactly when the receipt was written, `not-evaluable` otherwise                                                            |
+| `attempt`        | The attempt id that was given                                                                                                        |
+| `task`           | `{ source, id, title }`, or `null` when the task was not read                                                                        |
+| `written`        | `{ description, comment }`: whether the description was written, and the comment as `posted`, `existing` or `none`                   |
+| `readBack`       | `{ description, comment }`: whether each was read back as written; for the description, the text must match                          |
+| `recommendation` | `{ stage, model, effort, reason }` of the session recommendation, or `null` where the text line reads `none`                         |
+| `notes`          | Always present, `[]` by default. What happened without stopping the persist; one note when the tracker re-serialised the description |
+| `reasons`        | Why it stopped, in order; empty when the receipt was written                                                                         |
+| `receipt`        | The path of `persisted.json` once written, otherwise `null`                                                                          |
+| `config`         | `{ path, error }`, only when the configuration could not be loaded                                                                   |
 
 For a proposal, an implementation, a verification, a code review, a QA or an
 external review attempt the description is never written: the `description:`
@@ -5074,8 +5141,8 @@ on git instead of the review.
 
 Last in the run, after `launch`, so the run's own launch does not wait for it.
 The run still holds the [run lock](#the-run-lock) during the triage, so another
-run, or an iteration of a loop or task loop, that starts meanwhile is
-`not-evaluable` and runs no step. The step also runs when `select`,
+run, or an iteration of a loop or task loop, that starts meanwhile waits for it.
+The step also runs when `select`,
 [`dispatch`](#dispatch) or `launch` does not advance; `launch` is skipped when
 `select` or `dispatch` does not. It does not run when `reconcile`, `capacity` or
 `quota-gate` does not advance, or with `--task`.
@@ -5461,10 +5528,20 @@ In order, the step:
    command. A Linear read is incomplete when the blocker relations of an open
    task (from `linear issue query --all-teams`) reach 100, the most
    `linear-cli` v4.0.0 returns; it counts as a failed read and the reason names
-   that command. The children (from `linear issue view <id>`) have no limit:
+   that command. The children (from `linear issue view`) have no limit:
    that command returns every child. The relations
    of a completed or canceled issue are not checked: such an issue reaches
    selection only for the merged-by-hand rule, which reads none.
+
+    Then it reads the details, in bulk, of the tasks that no check on the
+    listing alone excludes. For Beads, one `bd list --all --json --limit 0` of
+    every Beads task gives their children, open and closed. For Linear,
+    `linear issue view` takes up to 40 issues per call. GitHub takes one call per
+    task. A source with no task to detail gets no call. A failed call, or an
+    answer that lacks a task asked for, makes the step `not-evaluable`, naming
+    the source and the command: it is not retried, and no task merged by hand is
+    finished in that run.
+
 3. Excludes tasks, each reported once, under the first reason that applies:
 
     | Order | Exclusion                | When                                                                                                                                                                                                                                                    |
@@ -5756,10 +5833,10 @@ issues the task blocks, in any repository. A list is cut short when its
 blocker the token cannot see counts without a node. A cut-short list fails the
 read: the step is `not-evaluable` and the error names the task.
 
-For Beads, the children of a task in `proposal` are counted with one more
-read-only command, `bd -C <dir> list --json --limit 0 --all --parent <id>`,
-because the open-task listing excludes closed tasks. For Linear, every child the
-view returns counts. For GitHub, the step reads each task's sub-issues as its children, with
+For Beads, the children of a task in `proposal` are counted in the listing of
+every task, because the open-task listing excludes closed tasks. For Linear,
+every child the view returns counts. For GitHub, the step reads each task's
+sub-issues as its children, with
 `gh issue view <number> --repo <owner/name> --json subIssues`. A sub-issue is
 open unless its state is `CLOSED`, and each open one is a child with the id
 `<owner/name>#<number>`; a GitHub issue with an open sub-issue is excluded as
@@ -5888,14 +5965,16 @@ directory, nested by source, task, stage and attempt number:
 
 ```text
 <state>/attempts/<source>/<task id>/<stage>/<n>/
-    record.json    the attempt record, schema autonomous.attempt.v1
-    launch.json    whether the launch was named, schema autonomous.launch.v1
-    advice.json    the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
-    dispatch.json  the launch's identifier and the loop's machine, schema autonomous.dispatch.v1; only when a loop on another machine asked for it
-    outside-loop.json  says that a run without `--task` launched it, outside the loop, schema autonomous.outside-loop.v1; none otherwise
-    prompt.md      what the agent is asked to do
-    result.json    the result marker, written by the agent
-    capture.txt    the last lines of the session, when one was taken
+    record.json                   the attempt record, schema autonomous.attempt.v1
+    launch.json                   whether the launch was named, schema autonomous.launch.v1
+    advice.json                   the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
+    dispatch.json                 the launch's identifier and the loop's machine, schema autonomous.dispatch.v1; only when a loop on another machine asked for it
+    outside-loop.json             says that a run without `--task` launched it, outside the loop, schema autonomous.outside-loop.v1; none otherwise
+    received-recommendation.json  the session recommendation this attempt was launched with, when there was one
+    prompt.md                     what the agent is asked to do
+    recommendation.json           the session recommendation this attempt's session leaves, when it leaves one
+    result.json                   the result marker, written by the agent
+    capture.txt                   the last lines of the session, when one was taken
 ```
 
 Only the `record.json` at the top of an attempt's directory is its record. A
@@ -5921,12 +6000,14 @@ open attempt (see [The transition answer](#the-transition-answer)); the answer
 `logbook.json`.
 
 A grill-me attempt's directory also holds `definition.md` and
-`stage-summary.md`, which the agent writes, and `description.md`, `comment.md`,
+`stage-summary.md`, which the agent writes, with `recommendation.json` when it
+leaves one, and `description.md`, `comment.md`,
 `description.read.md` and `persisted.json`, which [persist mode](#persist-mode)
 writes. `description.read.md` exists only when the description read back was not
 identical to the one written.
 
 A proposal attempt's directory holds `stage-summary.md`, which the agent writes,
+with `recommendation.json` when it leaves one,
 and `comment.md` and `persisted.json`, which persist mode writes, then
 `transition.json` and `logbook-entry.md` and `logbook.json` as for a grill. It
 holds no `definition.md`. An implementation or verification
@@ -6289,6 +6370,10 @@ labels, and two figures:
 - From `verify` on, the changed lines and files of the branch against the
   default branch, measured as the review tier measures them.
 
+It also receives the task's newest saved
+[session recommendation](#the-session-recommendation) for the stage, when there
+is one.
+
 A figure that cannot be read, such as the task count of a change with no
 `tasks.md`, is given as unknown, its error is kept in `advice.json`, and the
 judgement still runs.
@@ -6312,7 +6397,8 @@ The report shows it in the `session` field:
 A stage with fixed arguments shows them alone, and a `codex` session whose
 stage has none shows `no flags`. In the dry run a line `session <arguments> from the advice (<origin>)`
 follows the name's. The JSON report carries `advice` (`model`, `effort`,
-`origin`, `reason`, `error`; `null` when there is none) and `agentArgs`. The
+`origin`, `reason`, `error`; `null` when there is none), `recommendation` and
+`agentArgs`. The
 step's tier is `llm` when the title or the advice came from the judgement.
 
 With `--apply` it then does, in this order:
@@ -6321,7 +6407,9 @@ With `--apply` it then does, in this order:
 2. Write the attempt record as `pending`, with the workspace path.
 3. Add `taken` to the task, read back to confirm (see
    [The `taken` label](#the-taken-label)).
-4. Write `prompt.md` in the attempt's directory.
+4. Write `prompt.md` in the attempt's directory, after
+   `received-recommendation.json` when the launch read a
+   [session recommendation](#the-session-recommendation).
 5. Create the session and record its id: the attempt becomes `created`.
 6. Start the session: the attempt becomes `started`.
 7. Add `by-autonomous` to the task, read back to confirm (see
@@ -6422,6 +6510,92 @@ With `--json`, the step's `data` carries:
 
 The step's tier is `llm` when the LLM named the session and `code` otherwise.
 
+### The session recommendation
+
+A stage's session, as it closes, proposes a model and an effort for the session
+that comes next on its task. The session advice weighs that opinion at launch
+and decides. The prompt of every stage from `grill-me` to `wrap-up` asks for it;
+`ready-to-merge` and `test` ask for none, and no prompt asks the person to
+confirm it.
+
+**The file.** Where the session writes its stage summary, it also writes
+`recommendation.json` in the attempt's directory, before
+[persist mode](#persist-mode) runs:
+
+```json
+{
+    "schema": "autonomous.recommendation.v1",
+    "stage": "code-review",
+    "model": "opus",
+    "effort": "medium",
+    "reason": "<one to three sentences>"
+}
+```
+
+- `stage` is the stage of the session that comes next: the attempt's own stage,
+  the stage its transition leads to or, for a `proposal` attempt, `grill-me`.
+  Any other stage is refused.
+- `model` and `effort` are those the session advice accepts, in any combination.
+  Neither the session's own pair nor the stage's usual one is a reference.
+- `reason` says what the session learnt that the task's text and the size of its
+  change do not show. It is shown on the task, so the stage summary's rules on
+  what a public text may hold apply to it. It is read as one line without
+  control characters, cut to 600 characters.
+
+A missing or unknown key, another schema, an empty reason or text that is not
+JSON makes the file invalid. Persist mode then writes nothing and names every
+fault. The prompt has the agent correct the file and run persist mode again and,
+if it is refused a second time, delete it and run persist mode once more. Such a
+refusal is not a blocker, and does not count as the failed run of a proposal's
+return. Once persist mode has posted the stage summary, even in a run that then
+failed, the agent leaves the file as it is, and adds none if it left none, also
+when it ends blocked.
+
+**The lookup.** `launch` reads a recommendation only when it asks the judgement,
+so none when the stage is pinned, the advice is off, the session is `codex` or
+the stage is `test`. It walks the task's attempts from the last launched to the
+first, whatever their state, and takes the first recommendation that names the
+stage being launched and belongs to an attempt with a persistence receipt. An
+attempt cut short before persist mode saved it does not count. A recommendation
+made for another stage is never used.
+
+A file that could be for the stage and is invalid or unreadable ends the lookup
+with none, rather than let an older one pass for the newest. So does a receipt
+that cannot be read, beside a recommendation for the stage. The fault is kept
+among the input errors in `advice.json`. No recommendation stops a launch. The
+read has its own 15 s limit, beside that of the other inputs.
+
+**The judgement.** The recommendation joins the untrusted data as `leftBy` (the
+stage of the session that left it), `model`, `effort` and `reason`. The
+instructions call it an opinion that the judgement may follow, take part of or
+overrule. Without one, the prompt says nothing of a recommendation.
+
+**What is kept and shown.** An attempt launched with a recommendation keeps it
+in `received-recommendation.json`:
+
+```json
+{
+    "schema": "autonomous.received-recommendation.v1",
+    "from": "linear:DOT-121:implement:1",
+    "model": "haiku",
+    "effort": "low",
+    "reason": "<reason>"
+}
+```
+
+`advice.json` holds what the judgement chose. The launch report shows the
+recommendation in a `recommended` field, right above `session`:
+
+```text
+--model haiku --effort low (linear:DOT-121:implement:1: <reason>)
+```
+
+It is shown for a `fallback` too. The JSON report carries `recommendation`
+(`from`, `model`, `effort`, `reason`), which is `null` when there was none or
+nothing was read. For a launch on another host it is `null` too, as `advice` is:
+that host reads the recommendation, makes the advice and keeps both beside its
+attempt.
+
 ### The supplied task
 
 ```text
@@ -6470,18 +6644,49 @@ bun plugins/autonomous/src/run.ts --apply --task <source>:<id> --stage test
 ### The run lock
 
 A run holds `<state>/run.lock` for its whole duration. The file holds the
-process id and the start time. It is held even without `--apply`, because
-`reconcile` reads records that `--apply` runs rewrite, and discard mode holds it
-too. `--bootstrap-labels`, answer mode, transition mode and persist mode do not
-take it.
+process id, the start time and, as `holder`, who holds it: `the loop`,
+`the task loop of <source>:<id>`, `a run started by hand`, `a discard` or
+`an update check`. On a host, a [request](#requests-to-a-host) of another
+machine's loop holds it as `the loop of another machine`, and one to discard as
+`a discard`. A lock with no `holder` is as valid as one with it. It is
+held even without `--apply`, because `reconcile` reads records that `--apply`
+runs rewrite, and discard mode holds it too. `--bootstrap-labels`, answer mode,
+transition mode and persist mode do not take it.
 
-A run that finds the lock held by a live process runs no step: it is
-`not-evaluable`, exits 3, and names the other run, as in
+A run that finds the lock held by a live process waits for it, looking every
+250 ms for up to 5 minutes, and goes on as soon as it gets it. This holds for an
+iteration of the loop or of a [task loop](#the-task-loop), for a run started by
+hand, with or without `--apply`, and for a discard. A lock left by a process
+that no longer exists is reclaimed, also during the wait. When the lock is still
+held after the wait, the run runs no step: it is `not-evaluable`, exits 3, and
+names the other run, as in
 `another run holds <state>/run.lock (pid 1234, started 2026-10-17T10:00:00.000Z)`.
-Nothing is written. A lock left by a process that no longer exists is reclaimed,
-and the run goes on. A run does not wait and does not retry. A [task
-loop](#the-task-loop) that finds the lock held starts its next iteration one
-minute later instead of after its interval.
+Nothing is written. A lock file that cannot be read or written is reported at
+once, without a wait. The [update check mode](#the---update-check-mode) waits up
+to 8 minutes. The loop's update check, the restart's checks and a
+[request to a host](#requests-to-a-host) do not wait.
+
+The steps of a run take the time at which it got the lock as the present, for
+the attempts they record and for every age or deadline they judge. The report's
+start time stays the time at which the run was started.
+
+A run started by hand that had to wait, a dry one or a dry iteration of the loop
+included, has a deadline 9 minutes after its start, inside the Bash tool's
+10-minute limit:
+
+- Each model call of its selection and triage gets at most the time left, and
+  none starts after the deadline. A judgement that gets no time leaves its tasks
+  not judged, and a comparison makes `select` `not-evaluable`.
+- Its update check gets the time left too, and with less than 30 s left it does
+  not install.
+- With less than 2 minutes left, `launch` starts nothing: no workspace, no
+  attempt and no `taken`. The step is `wait`, the run exits with 2 and the reason
+  is, for example,
+  `too little time left to launch: the run waited 4 min 50 s for the run lock; run it again`.
+  A dry run reports what it would launch.
+
+A launch sequence that has started is never cut by the deadline. A run that got
+the lock at once and an iteration of a running loop have no such deadline.
 
 ### The `taken` label
 
@@ -6603,9 +6808,13 @@ or reorder a step:
    [Documentation commits](#documentation-commits)).
 3. Write `definition.md` and `stage-summary.md` in the attempt's directory, and
    create the subtasks of a confirmed split.
+   Beside `stage-summary.md`, write the
+   [session recommendation](#the-session-recommendation) for the `proposal`
+   session, before persist mode runs.
 4. Run `/autonomous:run --apply --persist <attempt-id>`, which is
    [persist mode](#persist-mode). If it exits non-zero, tell the human what it
-   reported and do not run the transition.
+   reported and do not run the transition. A refused recommendation is settled
+   first.
 5. Show the human the task's URL, or its id when the task has no URL.
 6. Run `/autonomous:run --apply --transition <source>:<task>`, which is
    [transition mode](#transition-mode): it asks the human for the task's
@@ -6956,7 +7165,13 @@ one step fewer and the numbering that follows is shifted by one.
    naming the OpenSpec change and its files.
 7. Write the result marker, only once the entry is published.
 
-A failed push, pull-request mode or persist mode goes to the human for an `HITL`
+Beside `stage-summary.md`, before persist mode, the agent writes its
+[session recommendation](#the-session-recommendation) for the
+`implement` session that follows the closing, for `grill-me` when it returns the
+task, or, for `AFK`, for a new `proposal` attempt when it ends blocked.
+
+A failed push, pull-request mode or persist mode (a refused recommendation
+aside) goes to the human for an `HITL`
 task, who decides whether the stage continues; for an `AFK` task it is a
 blocker (see [A blocked AFK agent](#a-blocked-afk-agent)), and no transition
 runs. When the transition is not applied, the agent publishes no entry, writes
@@ -7005,7 +7220,8 @@ prompt tells the agent, in this order:
 
 The task then carries `grill-me` and its autonomy label and no `proposal`, and
 its grill opens with the stage summary. If persist mode or return mode exits
-non-zero, the agent runs it once more; if it fails again, it ends without a
+non-zero, a refused recommendation aside, the agent runs it once more; if it
+fails again, it ends without a
 result marker and runs no other mode, and tells the human for an `HITL` task.
 Reconcile then retains the attempt, so the task is a stuck task until a person
 finishes persist mode and then reruns return mode, or discards the attempt.
@@ -7309,7 +7525,12 @@ pull-request mode: the pull request already exists.
    subject.
 6. Write the result marker, only once the entry is published.
 
-A failed persist mode or push is a blocker for an `AFK` task and goes to the
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`verify` session that follows the closing or, for `AFK`, for a new `implement`
+attempt when it ends blocked.
+
+A failed persist mode (a refused recommendation aside) or push is a blocker for an `AFK` task and goes to the
 human for an `HITL` task; no transition runs. When an `HITL` transition is not
 applied, or the human answers `Later`, the orchestrator publishes no entry,
 writes no result marker and leaves the session open, so the human can come back
@@ -7611,7 +7832,7 @@ The persist comment's first line is
 `autonomous · verify · <attempt-id> · stage summary saved`, and a comment with
 that line is never posted twice. It changes no description.
 
-A failed persist mode or push is a blocker for an `AFK` task and goes to the
+A failed persist mode (a refused recommendation aside) or push is a blocker for an `AFK` task and goes to the
 human for an `HITL` task; no transition runs. When an `HITL` transition is not
 applied, or the human answers `Later`, the orchestrator publishes no entry,
 writes no result marker and leaves the session open. The task keeps `verify`.
@@ -7629,6 +7850,11 @@ leave the pull request a draft. It forbids absolute paths and other details of
 the machine in the commits, the change's artifacts, the stage summary, the
 logbook entry and any follow-up task, for every source, because the repository
 and its pull request may be public (see [Public content](#public-content)).
+
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`code-review` session that follows the closing or, for `AFK`, for a new `verify`
+attempt when it ends blocked.
 
 ### Leaving verify
 
@@ -7977,6 +8203,11 @@ leave the pull request a draft. It forbids absolute paths and other details of
 the machine in the commits, `findings.json`, the stage summary, the logbook entry
 and any follow-up task, for every source, because the repository and its pull
 request may be public (see [Public content](#public-content)).
+
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`qa` session that follows the closing or, for `AFK`, for a new `code-review`
+attempt when it ends blocked.
 
 ### Leaving code-review
 
@@ -8386,6 +8617,11 @@ or after the marker. When an `HITL` human answers `Later`, the orchestrator
 publishes no entry, writes no result marker and leaves the session open. The task
 keeps `qa`.
 
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`external-review` session that follows the closing or, for `AFK`, for a new `qa`
+attempt when it ends blocked.
+
 ### A blocked AFK QA
 
 When an `AFK` orchestrator cannot finish the QA, because a fix is rejected twice,
@@ -8730,6 +8966,11 @@ commits it pushed, each bot's state (a bot that was not reviewing is named with
 its reason) and the threads by outcome, each with its link. The stage summary
 holds the same with every finding's reason, the pull request's URL and the
 change.
+
+Whenever it writes `stage-summary.md`, the orchestrator writes its
+[session recommendation](#the-session-recommendation) beside it,
+before persist mode: for `external-review` after a round that acted
+or a blocked one, and for `wrap-up` after the quiet round.
 
 ### The round limit
 
@@ -9141,6 +9382,11 @@ or why it was skipped, and whether the change is archived (with its unchecked
 tasks when it is not). The stage summary holds the same with every finding's
 reason.
 
+Whenever it writes `stage-summary.md`, the agent writes its
+[session recommendation](#the-session-recommendation) beside it,
+before persist mode: for `wrap-up` after a round that acted
+or a blocked one, and for `ready-to-merge` after the quiet round.
+
 ### The wrap-up round limit
 
 When as many wrap-up rounds have pushed fixes as `review.external.rounds` and the
@@ -9481,6 +9727,16 @@ help, because the check is by key. A configuration without the block needs
 nothing. An advice file names the time of its record's first state, so one
 left beside a record the previous version wrote is not read as that record's
 after rolling forward.
+
+### Upgrading to the session recommendation
+
+The [session recommendation](#the-session-recommendation) adds two files to an
+attempt's directory, `recommendation.json` and `received-recommendation.json`,
+and no key or value to the files an earlier version reads. An earlier version
+ignores both and reads every attempt. There is nothing to migrate and no new configuration key. A session
+already open when the plugin is updated keeps its old prompt, and persist mode
+reports that it left none. To roll back, revert the release; the sections
+already posted in comments stay as plain text.
 
 ### Upgrading to the no-loop label
 
@@ -10020,8 +10276,9 @@ reasons:
   attempt linear:DOT-109:test:1 discarded
 ```
 
-When another run holds the [run lock](#the-run-lock), nothing changes: the
-report is `not-evaluable` with the lock's error as its only reason.
+When another run holds the [run lock](#the-run-lock), the discard waits for it,
+up to 5 minutes. When it is still held then, nothing changes: the report is
+`not-evaluable` with the lock's error as its only reason.
 
 The exit code is 0 for `advance` and 3 otherwise.
 
