@@ -2,25 +2,26 @@ command -v mise >/dev/null 2>&1 || { echo "pre-push: install mise (https://mise.
 # Install first: it trusts mise.toml on a fresh clone, which mise lock --check does not.
 mise install || exit 1
 mise lock --check || exit 1
-# By path, so the Secret scan never falls back to PATH; after the install above, mise x is safe for the other tools.
+# By path, so neither scanner falls back to a same-named binary on PATH.
 gitleaks_bin="$(mise which gitleaks)" || exit 1
-"$gitleaks_bin" git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD --not --remotes"
-# osv-scanner only reports, and only when the lockfile changed against the merge base; CI decides.
-# The hook runs under sh -e, so capture the exit status instead of letting 1 abort it.
-lockfile_changed=0
-git diff --quiet origin/main...HEAD -- bun.lock 2>/dev/null || lockfile_changed=$?
-case $lockfile_changed in
-0) ;;
-1)
-  mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml ||
-    echo "osv-scanner reported findings or an error; the push continues and CI decides."
-  ;;
-*)
-  echo "Could not compare bun.lock with origin/main, so osv-scanner was skipped."
-  echo "Scan by hand: mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml"
-  ;;
+"$gitleaks_bin" git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD --not --remotes" || exit 1
+
+# OSV findings are advisory. Gitleaks above must still pass.
+changed=0
+git diff --quiet origin/main...HEAD -- bun.lock 2>/dev/null || changed=$?
+case $changed in
+    0) ;;
+    1)
+        if scanner="$(mise which osv-scanner)"; then
+            "$scanner" scan source -L bun.lock --config osv-scanner.toml ||
+                echo "OSV-Scanner reported findings or an error. The push continues."
+        else
+            echo "OSV-Scanner is unavailable. The push continues."
+        fi
+        ;;
+    *) echo "Could not compare bun.lock with origin/main. Skipping OSV-Scanner." ;;
 esac
-# Repo-specific checks: sibling repos swap these for their own.
+
 bun run lint:knip
 bun run typecheck
 bun run test

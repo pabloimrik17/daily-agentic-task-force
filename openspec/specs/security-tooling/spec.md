@@ -60,7 +60,7 @@ The repository's contributor documentation SHALL give a single command that inst
 
 ### Requirement: Hooks run the pinned binaries through mise
 
-The pre-commit and pre-push hooks SHALL run `mise install` in locked mode, then check every lock platform with `mise lock --check`, and invoke the path returned by `mise which gitleaks`. A failed check, install or lookup SHALL stop the hook before the scan. Other declared security binaries SHALL run through `mise x --`. mise SHALL be required to commit and push: when `mise` is not on `PATH`, the pre-commit and pre-push hooks SHALL fail on their first line, before any other check runs, with a single line telling the contributor to install mise.
+The pre-commit and pre-push hooks SHALL run `mise install` in locked mode, then check every lock platform with `mise lock --check`, and invoke the path returned by `mise which gitleaks`. A failed check, install or lookup SHALL stop the hook before the scan. osv-scanner SHALL run from the path returned by `mise which osv-scanner`. Other declared security binaries SHALL run through `mise x --`. mise SHALL be required to commit and push: when `mise` is not on `PATH`, the pre-commit and pre-push hooks SHALL fail on their first line, before any other check runs, with a single line telling the contributor to install mise.
 
 #### Scenario: Fresh clone
 
