@@ -5,7 +5,8 @@ import { rmSync } from "node:fs";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { writeRecord } from "../attempts/state.ts";
+import { record, tempState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, readStuck } from "../loop/files.ts";
 import { stuckNotices } from "../loop/notices.ts";
@@ -64,9 +65,33 @@ async function iteration(tasks: WorkTask[]): Promise<StepResult<SelectData>> {
     return result;
 }
 
-it.each(["grill-me", "proposal", "implement", "ready-to-merge"])(
+// The task's last attempt, whose record names the clone where a merge by hand is looked up.
+const attempted = () =>
+    writeRecord(
+        state,
+        record({
+            id: "beads:X-1:ready-to-merge:1",
+            task: { source: "beads", id: "X-1", title: "Task X-1" },
+            stage: "ready-to-merge",
+            state: "completed",
+            workspace: {
+                manager: "worktrunk",
+                repository: workspace.path("unreadable"),
+                inferredFrom: "unreadable",
+                branch: "feature/x",
+                path: workspace.path("unreadable"),
+            },
+        }),
+    );
+
+it.each([
+    ["grill-me", "grill-me"],
+    ["proposal", "proposal"],
+    ["implement", "implement"],
+    ["ready-to-merge with no attempt recorded", "ready-to-merge"],
+])(
     "%s: a clone whose remotes Git cannot read does not hold the loop, and its task is told as stuck",
-    async (stage) => {
+    async (_, stage) => {
         const labels = ["personal", "AFK", stage];
         const tasks = [taskIn("unreadable", "X-1", labels), taskIn("widgets", "G-1", labels)];
 
@@ -76,5 +101,31 @@ it.each(["grill-me", "proposal", "implement", "ready-to-merge"])(
         expect(later.outcome).toBe("advance");
         expect(later.data.selected).toMatchObject({ id: "G-1" });
         expect(later.data.excluded).toMatchObject([{ id: "X-1", stuck: true }]);
+    },
+);
+
+// Design D13 of choose-forge-per-repository: the lookup of a merge by hand has no forge failure to
+// set the task aside for, so it ends the step.
+it.each([
+    ["an open", false],
+    ["a closed", true],
+])(
+    "ready-to-merge: the merge by hand of %s task that cannot be looked up in such a clone ends every selection",
+    async (_, closed) => {
+        await attempted();
+        const labels = ["personal", "AFK", "ready-to-merge"];
+        const tasks = [
+            taskIn("unreadable", "X-1", labels, { closed }),
+            taskIn("widgets", "G-1", labels),
+        ];
+
+        await iteration(tasks);
+        const later = await iteration(tasks);
+
+        expect(later.outcome).toBe("not-evaluable");
+        expect(later.reasons).toEqual([
+            "cannot find the pull request of the branch feature/x: git failed: fatal: not a git repository",
+        ]);
+        expect(later.data).toMatchObject({ selected: null, excluded: [], unreadable: null });
     },
 );
