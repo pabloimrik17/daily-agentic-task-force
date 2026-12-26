@@ -118,21 +118,24 @@ network (the OSV API). Do not use
 `git push --no-verify` except in an emergency; CI is the authority.
 
 pre-commit and pre-push both stop on their first line, before any other check,
-with a one-line hint to install mise when `mise` is not on `PATH`.
+with a one-line hint to install mise when `mise` is not on `PATH`. Both then run
+`mise install` and `mise lock --check` before any other check, on the working
+tree's `mise.toml` and `mise.lock` rather than the staged copies; a failure
+blocks the commit or push.
 
 Fix an osv-scanner advisory by upgrading first. Suppress it only in
 `osv-scanner.toml`, with an expiry no more than 90 days after adding it, a
 reason, `Owner: pfe` and a follow-up task. The CI gate blocks the merge on
 CVSS 7 and above, and on unscored advisories unless every one is LOW or
-MODERATE. The expiry field is `ignoreUntil` while osv-scanner is 2.7.0 and
-`effectiveUntil` from 2.7.1. An expired suppression counts again.
+MODERATE. Set the expiry with `effectiveUntil`. An expired suppression counts again.
 
 In CI, the `main` check runs the Secret scan over the full history of the
 checked-out commit, on every pull request and every push to `main`.
 The `main` check also runs the Workflow lint (with shellcheck) and the Workflow
 audit (online) over the whole repository. It also fails a workflow without a
-`concurrency` group, using zizmor's pedantic `concurrency-limits` audit. A daily
-Workflow audit report shows its findings in the Security tab.
+`concurrency` group, using zizmor's pedantic `concurrency-limits` audit. It runs
+`mise lock --check` too, which fails on a pin without a complete lock entry. A
+daily Workflow audit report shows its findings in the Security tab.
 
 A Secret scan finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`;
 an inline `gitleaks:allow` comment has no effect. A False positive goes in
