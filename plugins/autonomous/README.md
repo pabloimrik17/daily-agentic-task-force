@@ -291,16 +291,18 @@ answered that there is nothing ([ADR
 0020](docs/adr/0020-a-forge-failure-sets-its-tasks-aside.md)). A command that
 fails, an answer that is not the expected JSON, a partial one and one that may
 be cut at a limit are all failed reads, never an empty answer. A failed fetch
-from `origin` counts too. A failed write, an unsupported operation and a merge
+of the default branch from `origin` counts too. A task's own branch that is
+missing on `origin` does not: it is an unreadable prerequisite of that task
+alone. A failed write, an unsupported operation and a merge
 state that stays `UNKNOWN` do not. It has one of two reaches:
 
-| Reach           | Cause                                                            | What to do                                          |
-| --------------- | ---------------------------------------------------------------- | --------------------------------------------------- |
-| The whole forge | Its CLI is missing                                               | Install `gh` or `twg`                               |
-| The whole forge | Its CLI is older than supported, or `twg` tells no version       | Upgrade it                                          |
-| The whole forge | No valid login                                                   | Run `gh auth login` or `twg setup bitbucket`        |
-| The whole forge | No network, no answer in time, a rate limit or a server error    | Wait: the next run reads again                      |
-| One repository  | Any other failed forge read, or a failed fetch from its `origin` | Read the reason: it names the command and its error |
+| Reach           | Cause                                                                | What to do                                          |
+| --------------- | -------------------------------------------------------------------- | --------------------------------------------------- |
+| The whole forge | Its CLI is missing                                                   | Install `gh` or `twg`                               |
+| The whole forge | Its CLI is older than supported, or `twg` tells no version           | Upgrade it                                          |
+| The whole forge | No valid login                                                       | Run `gh auth login` or `twg setup bitbucket`        |
+| The whole forge | No network, no answer in time, a rate limit or a server error        | Wait: the next run reads again                      |
+| One repository  | Any other failed forge read, or a failed fetch of its default branch | Read the reason: it names the command and its error |
 
 `twg` is asked for its version once in a run, before its first command. `gh` is
 asked only after a failure that no other cause explains, and one older than

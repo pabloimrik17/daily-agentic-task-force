@@ -919,6 +919,13 @@ describe("forgeFailureNotices", () => {
         ]);
     });
 
+    it("counts one task in the singular", () => {
+        const failure = forgeFailure();
+        expect(
+            forgeFailureNotices(iterationWith(failure, setAsideBy(failure, 1)), []).notices,
+        ).toEqual([`  ⚠ forge failure bitbucket: ${NO_TWG} · 1 task set aside`]);
+    });
+
     it("tells a failure only once it reaches a task of an accepted scope (scenario Tasks of a scope not accepted)", () => {
         const failure = forgeFailure();
         const work = setAsideBy(failure, 4, "work");

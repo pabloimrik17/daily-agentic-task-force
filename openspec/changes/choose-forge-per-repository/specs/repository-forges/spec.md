@@ -242,7 +242,7 @@ A comment of the runner SHALL carry its hidden marker on every forge. The runner
 
 ### Requirement: Failure of a forge and of a repository
 
-A failed forge read SHALL be a **forge failure** of one of two reaches. The whole forge: its CLI is missing or older than supported, has no valid login, cannot reach the network, gives no answer in time, is over a rate limit, or gets a server error. One repository: any other failure of a forge read, or of a fetch from its `origin`. The reason SHALL name the command and what to do when the runner knows it.
+A failed forge read SHALL be a **forge failure** of one of two reaches. The whole forge: its CLI is missing or older than supported, has no valid login, cannot reach the network, gives no answer in time, is over a rate limit, or gets a server error. One repository: any other failure of a forge read, or of a fetch of its default branch from `origin`. The reason SHALL name the command and what to do when the runner knows it.
 
 #### Scenario: CLI missing
 
@@ -263,6 +263,11 @@ A failed forge read SHALL be a **forge failure** of one of two reaches. The whol
 
 - **WHEN** `twg` answers one repository with JSON of an unexpected shape
 - **THEN** the failure is of that repository alone
+
+#### Scenario: Branch missing on origin alone
+
+- **WHEN** the branch of a task in `wrap-up` is not on `origin` and the default branch is fetched
+- **THEN** the prerequisites of that task cannot be read, and the other tasks of the repository stay candidates
 
 #### Scenario: Merge state still unknown
 

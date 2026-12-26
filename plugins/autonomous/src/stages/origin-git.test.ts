@@ -55,6 +55,18 @@ describe("originGit", () => {
         ]);
     });
 
+    it("keeps a branch that origin lacks as a failure of its task alone", async () => {
+        const { read, fetches, forges } = await readChange((command) =>
+            command.startsWith("fetch") && command.endsWith("feature/x")
+                ? { ok: false, error: "git failed: couldn't find remote ref feature/x" }
+                : { ok: true, stdout: "" },
+        );
+
+        expect(read).toMatchObject({ ok: false, unreadable: true });
+        expect(fetches.slice(1)).toEqual(["fetch origin main", "fetch origin feature/x"]);
+        expect(forges.failures()).toEqual([]);
+    });
+
     it("goes on when the second try succeeds", async () => {
         const { read, fetches, forges } = await readChange((command) =>
             command === "fetch origin main feature/x" ? DENIED : { ok: true, stdout: "" },

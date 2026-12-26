@@ -234,22 +234,23 @@ async function changeOf(
 }
 
 // The `git` of a stage's prerequisites, for the fetch below. A fetch that fails is tried again, one
-// ref at a time, through the port of the pull requests: a failure there counts as one of the
-// repository's forge, which a plain `git` command cannot tell.
+// ref at a time. The first is the base, through the port of the pull requests, where a failure
+// counts as one of the repository. The branch of the task is then a plain `git` command: with the
+// base fetched, a failure says something of that task alone, such as a branch that is not on origin.
 export function originGit({
     git,
     pullRequests,
 }: Pick<StageEnv["readers"], "git" | "pullRequests">): Exec {
     return async (args, input) => {
         const result = await git(args, input);
-        const [, , command, , ...refs] = args;
-        if (result.ok || command !== "fetch") {
+        const [, directory = "", command, , base = "", ...branches] = args;
+        if (result.ok || command !== "fetch" || !(await pullRequests.fetchBase(base)).ok) {
             return result;
         }
-        for (const ref of refs) {
-            const again = await pullRequests.fetchBase(ref);
+        for (const branch of branches) {
+            const again = await git(["-C", directory, "fetch", "origin", branch]);
             if (!again.ok) {
-                return result;
+                return again;
             }
         }
         return { ok: true, stdout: "" };

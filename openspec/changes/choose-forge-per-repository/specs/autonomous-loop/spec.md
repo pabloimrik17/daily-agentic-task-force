@@ -4,7 +4,7 @@
 
 ### Requirement: Forge failure notices
 
-An iteration SHALL record one detail line per forge failure that this loop has not told yet, as `⚠ forge failure <forge>: <reason> · <n> tasks set aside`, with `<forge> <owner>/<repository>` when it reaches one repository. A failure SHALL count as told once a line named the same forge, the same repository or none, and the same kind of cause, whatever the text of the reason. A new loop SHALL tell it again.
+An iteration SHALL record one detail line per forge failure that this loop has not told yet, as `⚠ forge failure <forge>: <reason> · <n> tasks set aside` (`1 task set aside` for one), with `<forge> <owner>/<repository>` when it reaches one repository. A failure SHALL count as told once a line named the same forge, the same repository or none, and the same kind of cause, whatever the text of the reason. A new loop SHALL tell it again.
 
 #### Scenario: First time
 

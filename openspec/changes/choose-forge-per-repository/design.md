@@ -173,12 +173,16 @@ Decided while implementing, with no human asked:
 - **Comments are whole** when `size` equals their number, or with no `size` when `pagelen` is larger, and no `next` is named.
 - **An envelope with no `ok: true`** is a failed read. One public tool reads a bare list from `twg`; if that is the real shape, every Bitbucket read fails visibly and only the parser changes.
 - **Markers in a fenced block** are translated too. They read back as written.
-- **Other fetches from `origin`.** D4 moved only the one of the lagging label check. The prerequisites of `wrap-up` and `ready-to-merge` fetch as well, and the spec counts any failed fetch: a failed one is asked again ref by ref through `fetchBase`, which records it.
+- **Other fetches from `origin`.** D4 moved only the one of the lagging label check. The prerequisites of `wrap-up` and `ready-to-merge` fetch the default branch and the task's branch in one command. When it fails, the default branch is asked again through `fetchBase`, which records a failure of the repository. If that works and the task's branch then fails, only that task is unreadable: a branch missing on `origin` must not set aside the other tasks.
 - **Failed reads of a settled round** were reported as a missing prerequisite, which made the task stuck during an outage. They are unreadable now.
 - **A closed task in a task loop** whose merge cannot be looked up waits as a forge failure. "Not open" would end the loop.
 - **The contract suite** answers from pull requests held in memory, in the shape of the fixtures. The fixtures themselves are read by the adapter's own tests.
 - **A failed read met with a `gh` older than the minimum** counts against all of GitHub, a 404 included, as D4 says.
 - **The forge check** also reads the new pull request back as a draft, so a forge that ignores `--draft` does not pass. It cannot read a description, so it verifies the edited title alone.
+- **A task loop** gives a forge failure in its summary line only, with no detail line and no count, because its failure comes from `launch`.
+- **The minimum `gh`** of a `cli-version` failure is 2.99.0, the one in the code. The README asks for 2.100.0, which other steps need.
+- **Origins over `http://` or `git://`, and `www.github.com`,** have no known forge. The definition names HTTPS and SSH.
+- **From a worktree,** a reason about an unknown forge names the worktree's directory. Selection and launch read the repository itself, so theirs name the repository.
 
 ## Risks / Trade-offs
 
@@ -201,7 +205,7 @@ A minor release. No state file changes shape: `loop.stuck` gains entries that an
 No human was asked during this proposal. Each of these can be changed in review:
 
 1. A stage that Bitbucket does not support yet makes its task stuck, so the loop tells it once and counts it among the tasks that need you.
-2. A failed fetch from `origin` is a failure of that repository, although it is a `git` command. The definition keeps today's rule for local Git.
+2. A failed fetch of the default branch from `origin` is a failure of that repository, although it is a `git` command. The definition keeps today's rule for local Git.
 3. A forge failure is told once per loop and cause, not each time it returns.
 4. A task loop waits through a forge failure instead of ending.
 5. A forge failure uses none of the four choices.
