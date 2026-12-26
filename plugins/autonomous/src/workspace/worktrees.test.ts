@@ -186,6 +186,17 @@ describe("A branch held by an unusable worktree is refused", () => {
             reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch`,
         });
     });
+
+    it("the same when GitHub does not have the branch either: it is not created", async () => {
+        const { clones, worktree } = await held();
+        gitSync(["-C", clones.here, "update-ref", "-d", `refs/heads/${BRANCH}`]);
+        gitSync(["-C", clones.elsewhere, "push", "origin", `:refs/heads/${BRANCH}`]);
+
+        expect(await reading(clones, worktree)).toEqual({
+            ok: false,
+            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch`,
+        });
+    });
 });
 
 describe("parseWorktrees", () => {

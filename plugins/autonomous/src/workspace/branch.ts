@@ -203,16 +203,13 @@ async function planOf(
     branch: TaskBranch,
 ): Promise<BranchPlan | BranchRefusal> {
     const { name, local, remote } = branch;
-    if (local === null && remote === null) {
-        return { action: "create" };
-    }
     const holder = await holderOf(git, repository, name);
     const reason = unusable(branch, holder, repository);
     if (reason !== null) {
         return refused(reason);
     }
     if (local === null) {
-        return { action: "track", commit: remote! }; // one of the two exists
+        return remote === null ? { action: "create" } : { action: "track", commit: remote };
     }
     return remote === null || remote === local
         ? { action: "use", commit: local }
