@@ -119,6 +119,7 @@ import {
     writeCopy,
     writeMarketplace,
 } from "./update/fixtures/fake-cache.ts";
+import { gitWithBranches } from "./workspace/branch-fixtures.ts";
 
 function fakeStep(outcome: StepOutcome): Step<{ value: number }> {
     return {
@@ -228,7 +229,11 @@ function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> =
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
         openspec: () => Promise.resolve({ ok: false, error: "unused" }),
         openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
-        git: () => Promise.resolve({ ok: false, error: "unused" }),
+        // No task has a branch yet: the tasks these tests launch are in grill-me.
+        git: gitWithBranches(
+            () => [],
+            () => Promise.resolve({ ok: false, error: "unused" }),
+        ),
         plannotatorIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),

@@ -7,7 +7,8 @@ import type { ReadResult } from "./stage.ts";
 export interface ChangeLookup {
     directory: string; // where git runs, passed as `git -C <directory>`
     base: string; // the repository's default branch, compared as `origin/<base>`
-    ref: string; // the branch tip to inspect: a branch name or `HEAD`
+    ref: string; // the branch tip to inspect: a commit, a branch name or `HEAD`
+    name?: string; // what the errors call the tip; `ref` when absent
 }
 
 const CHANGES_DIR = "openspec/changes/";
@@ -37,12 +38,12 @@ export async function findBranchChange(
     git: Exec,
     lookup: ChangeLookup,
 ): Promise<ReadResult<string>> {
-    const { directory, base, ref } = lookup;
+    const { directory, base, ref, name = ref } = lookup;
     const mergeBase = await git(["-C", directory, "merge-base", `origin/${base}`, ref]);
     if (!mergeBase.ok) {
         return {
             ok: false,
-            error: `finding the merge base of ${ref} and origin/${base}: ${mergeBase.error}`,
+            error: `finding the merge base of ${name} and origin/${base}: ${mergeBase.error}`,
             unreadable: true,
         };
     }
@@ -61,7 +62,7 @@ export async function findBranchChange(
     if (!added.ok) {
         return {
             ok: false,
-            error: `listing the files ${ref} adds under ${CHANGES_DIR}: ${added.error}`,
+            error: `listing the files ${name} adds under ${CHANGES_DIR}: ${added.error}`,
             unreadable: true,
         };
     }
@@ -73,12 +74,12 @@ export async function findBranchChange(
     if (names.length === 0) {
         return {
             ok: false,
-            error: `${ref} adds no OpenSpec change under ${CHANGES_DIR} compared with origin/${base}`,
+            error: `${name} adds no OpenSpec change under ${CHANGES_DIR} compared with origin/${base}`,
         };
     }
     return {
         ok: false,
-        error: `${ref} adds more than one OpenSpec change compared with origin/${base}: ${names.join(", ")}`,
+        error: `${name} adds more than one OpenSpec change compared with origin/${base}: ${names.join(", ")}`,
     };
 }
 
@@ -154,7 +155,7 @@ export function countTasks(tasks: string): { total: number; unchecked: number } 
 // The text of `<dir>/tasks.md` as it is on `ref`, or null when the ref has no such file.
 async function readTasks(
     git: Exec,
-    { directory, ref }: Pick<ChangeLookup, "directory" | "ref">,
+    { directory, ref, name = ref }: Pick<ChangeLookup, "directory" | "ref" | "name">,
     dir: string,
 ): Promise<ReadResult<string | null>> {
     const listed = await git([
@@ -176,7 +177,7 @@ async function readTasks(
         ? { ok: true, value: shown.stdout }
         : {
               ok: false,
-              error: `reading ${dir}/tasks.md on ${ref}: ${shown.error}`,
+              error: `reading ${dir}/tasks.md on ${name}: ${shown.error}`,
               unreadable: true,
           };
 }
@@ -187,9 +188,10 @@ async function readTasks(
 // unknown, where the readers below treat the missing file as no unchecked task.
 export async function readTaskCounts(
     git: Exec,
-    lookup: Pick<ChangeLookup, "directory" | "ref">,
+    lookup: Pick<ChangeLookup, "directory" | "ref" | "name">,
     dir: string,
 ): Promise<ReadResult<{ total: number; unchecked: number }>> {
+    const { name = lookup.ref } = lookup;
     // An entry line is `<mode> <type> <sha>\t<path>`; a read that fails is left to `readTasks`.
     const entry = await git([
         "-C",
@@ -204,7 +206,7 @@ export async function readTaskCounts(
     if (kind !== undefined && (kind !== "blob" || !["100644", "100755"].includes(mode ?? ""))) {
         return {
             ok: false,
-            error: `reading ${dir}/tasks.md on ${lookup.ref}: it is a ${kind}, not a file`,
+            error: `reading ${dir}/tasks.md on ${name}: it is a ${kind}, not a file`,
             unreadable: true,
         };
     }
@@ -213,7 +215,7 @@ export async function readTaskCounts(
         return tasks;
     }
     return tasks.value === null
-        ? { ok: false, error: `no tasks.md in ${dir} on ${lookup.ref}` }
+        ? { ok: false, error: `no tasks.md in ${dir} on ${name}` }
         : { ok: true, value: countTasks(tasks.value) };
 }
 

@@ -8,7 +8,9 @@ import {
     repositoryAdding,
     stageEnv,
     temporaryDirectories,
+    tipOf,
 } from "../stages/test-fixtures.ts";
+import { plannedCommit, readBranch } from "../workspace/branch.ts";
 import { laggingLabel } from "./lagging.ts";
 
 const BRANCH = "feature/DOT-179-read-blockers";
@@ -35,6 +37,12 @@ describe("repro er-f4: the lagging check in a single-branch clone", () => {
         const clone = directories.make("clone");
         gitSync(["clone", "--single-branch", "--branch", BRANCH, bare.stdout.trim(), clone]);
 
+        const reading = await readBranch(isolatedGit, {
+            repository: clone,
+            task: { id: "DOT-179", title: "Read blockers" },
+            recorded: null,
+        });
+        const commit = reading.ok ? plannedCommit(reading.plan) : null;
         const base = stageEnv();
         const pullRequests = {
             defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
@@ -43,9 +51,11 @@ describe("repro er-f4: the lagging check in a single-branch clone", () => {
         const env = stageEnv({
             repository: clone,
             branch: BRANCH,
+            commit,
             readers: { ...base.readers, git: isolatedGit, pullRequests },
         });
 
+        expect(commit).toBe(tipOf(clone, BRANCH));
         expect(await laggingLabel(env, "proposal")).toEqual({ ok: true, value: {} });
     });
 });

@@ -43,6 +43,7 @@ import {
     type StageId,
     type StagePrerequisites,
 } from "../stages/stage.ts";
+import { type BranchPlan, plannedCommit } from "../workspace/branch.ts";
 import { inferRepository, listRepositories } from "../workspace/infer.ts";
 import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
@@ -65,7 +66,7 @@ import {
     type Dispatch,
     type TaskRef,
 } from "./record.ts";
-import { branchOf, stageEnv } from "./stage-env.ts";
+import { launchPrerequisites } from "./stage-env.ts";
 import {
     attemptDir,
     listRecords,
@@ -179,6 +180,7 @@ interface Plan {
     records: AttemptRecord[];
     repository: { path: string; inferredFrom: string };
     branch: string;
+    branchPlan: BranchPlan; // what it takes to have the branch at the expected commit
     naming: Naming;
     manager: SessionManagerName;
     group: string;
@@ -369,12 +371,11 @@ async function plan(
     if (!placed.ok) {
         return placed;
     }
-    const { task, stage, records } = checked.value;
-    const branch = branchOf(records, task);
+    const { task, stage, branch } = checked.value;
     // Design D1: the advice runs beside the naming, so a launch waits for the slower of the two.
     const [naming, advised] = await Promise.all([
         nameSession(ctx.io.naming, config.naming, task, stage, dispatch !== null),
-        adviceFor(ctx, config, { ...checked.value, branch }),
+        adviceFor(ctx, config, checked.value),
     ]);
     Object.assign(data, {
         branch,
@@ -383,7 +384,7 @@ async function plan(
         recommendation: keptRecommendation(advised.received),
         agentArgs: advised.agentArgs,
     });
-    return pass({ ...checked.value, ...placed.value, ...advised, branch, naming });
+    return pass({ ...checked.value, ...placed.value, ...advised, naming });
 }
 
 // The report carries the advice without the inputs the record keeps (design D8).
@@ -397,7 +398,10 @@ function reportedAdvice(advice: AttemptAdvice | null): LaunchData["advice"] {
 
 const NO_INPUTS: AdviceInputs = { tasks: null, diff: null, errors: [] };
 
-type Planned = Pick<Plan, "task" | "stage" | "context" | "records" | "repository" | "branch">;
+type Planned = Pick<
+    Plan,
+    "task" | "stage" | "context" | "records" | "repository" | "branch" | "branchPlan"
+>;
 
 interface Given {
     inputs: AdviceInputs;
@@ -407,7 +411,7 @@ interface Given {
 // Each read has its own limit, so a stalled one does not lose the other's result.
 async function readGiven(
     ctx: RunContext,
-    { task, context, records, repository, branch }: Planned,
+    { task, context, records, repository, branch, branchPlan }: Planned,
     stage: AdvisedStage,
 ): Promise<{ given: Given; failed: string | null }> {
     const limit = seconds(ADVICE_INPUTS_MS);
@@ -418,6 +422,7 @@ async function readGiven(
                     stage,
                     repository: repository.path,
                     branch,
+                    commit: plannedCommit(branchPlan),
                     change: context[CHANGE_KEY] ?? null,
                     defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
                     git: ctx.io.git,
@@ -796,7 +801,7 @@ async function preconditions(
     config: AutonomousConfig,
     read: Read,
     data: LaunchData,
-): Promise<Gate<Pick<Plan, "task" | "stage" | "context" | "records" | "repository">>> {
+): Promise<Gate<Planned>> {
     const { task } = read;
     const stage = isStageId(read.stage) ? STAGES.get(read.stage) : undefined;
     if (stage === undefined) {
@@ -811,8 +816,8 @@ async function preconditions(
         return refused;
     }
     const { records } = read;
-    const env = stageEnv(ctx, config, task, repository.value.path, records);
-    const ready = await stage.prerequisites(env);
+    const check = { run: ctx, config, task, repository: repository.value.path, records };
+    const ready = await launchPrerequisites(stage, check);
     if (!ready.ok) {
         return unmet(ready);
     }
@@ -830,6 +835,8 @@ async function preconditions(
         context: ready.context,
         records,
         repository: repository.value,
+        branch: ready.branch,
+        branchPlan: ready.plan,
     });
 }
 

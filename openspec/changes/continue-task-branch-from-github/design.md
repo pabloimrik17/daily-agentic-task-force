@@ -134,6 +134,7 @@ Made without a person (AFK), for the reviewer to confirm:
 - **A9.** Found while implementing: a bisect, a rebase with `--update-refs`, a locked worktree that is gone, and a worktree on a branch whose ref was deleted are refused too, and so are an unfinished merge or cherry-pick and a locked index when the branch is behind. Each would otherwise fail in the preparation, which can end the iteration.
 - **A10.** `track` does not use `--track` (D4), because Git refuses it in a single-branch clone. There `@{upstream}` still does not resolve, but push and pull work.
 - **A11.** The remedy for uncommitted work is not only "commit": a commit on a branch that is behind makes it diverge, which is refused too.
+- **A12.** A `ready-to-merge` task whose branch exists nowhere while its merge guards hold is unreadable, not refused: its change check fetches the missing branch. It takes an open pull request without a branch, which GitHub closes by itself.
 
 ## Risks / Trade-offs
 

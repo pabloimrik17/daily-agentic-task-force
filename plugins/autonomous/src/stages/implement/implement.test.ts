@@ -45,6 +45,7 @@ import {
     PERSIST_FAILED,
     recommendationCases,
     recommendationStep,
+    tipOf,
 } from "../test-fixtures.ts";
 import { TEAMMATES_REASON_KEY } from "./codex-teammates.ts";
 import {
@@ -255,6 +256,7 @@ function stageEnv(
         task: TASK,
         repository,
         branch: BRANCH,
+        commit: tipOf(repository, BRANCH),
         readers: read,
         ...overrides,
     };

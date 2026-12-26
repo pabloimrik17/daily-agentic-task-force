@@ -27,6 +27,7 @@ import type { MainDeps } from "../run.ts";
 import type { Step } from "../runner.ts";
 import { fakeChezmoi, locatedReader, type SelectWorkspace } from "../select/test-fixtures.ts";
 import type { WorkTask } from "../select/types.ts";
+import { branchesOf, gitWithBranches } from "../workspace/branch-fixtures.ts";
 
 export const RUNNER = "/opt/autonomous/src/run.ts";
 
@@ -151,7 +152,7 @@ export function loopEdges(machine: SelectWorkspace, copyDir: string, edges: Edge
         context: () => ({}) as ReturnType<MainDeps["context"]>,
         openspec: refused,
         openspecIn: () => refused,
-        git: refused,
+        git: gitWithBranches(() => branchesOf(tasks(), machine.state), refused),
         plannotatorIn: () => refused,
         stdout: (text) => out.push(text),
         stderr: (text) => out.push(text),

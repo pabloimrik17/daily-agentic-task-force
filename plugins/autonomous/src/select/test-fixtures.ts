@@ -28,6 +28,7 @@ import type { Result } from "../result.ts";
 import { HEAD, prState } from "../review-bots/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
+import { branchesOf, gitWithBranches } from "../workspace/branch-fixtures.ts";
 import type { Candidate, SelectionExec, SelectionRequest, WorkReader, WorkTask } from "./types.ts";
 
 export function workTask(
@@ -107,6 +108,11 @@ interface ReaderOptions {
     detailErrors?: Record<string, string>;
 }
 
+// Its tasks can be told without a logged call.
+interface FakeReader extends WorkReader {
+    tasks: readonly WorkTask[];
+}
+
 // A reader over an in-memory listing, logging each call to `calls`. `tasks` as a
 // string makes list fail with it.
 export function fakeReader(
@@ -114,9 +120,10 @@ export function fakeReader(
     tasks: WorkTask[] | string,
     calls: string[],
     options: ReaderOptions = {},
-): WorkReader {
+): FakeReader {
     return {
         source,
+        tasks: typeof tasks === "string" ? [] : tasks,
         list: () => {
             calls.push(`${source}:list`);
             return Promise.resolve(
@@ -147,7 +154,7 @@ export function locatedReader(
     tasks: WorkTask[] | string,
     calls: string[],
     options: ReaderOptions = {},
-): WorkReader {
+): FakeReader {
     return fakeReader(
         source,
         typeof tasks === "string" ? tasks : tasks.map(located),
@@ -277,8 +284,11 @@ export function fakePullRequests(
     return () => port as PullRequests;
 }
 
+const tasksOf = (reader: WorkReader) => (reader as Partial<FakeReader>).tasks ?? [];
+
 // A run context for the select step. Every reader, chezmoi and tracker call goes
-// to `calls`; the trackers are there only to show that the step never uses them.
+// to `calls`; the trackers are there only to show that the step never uses them. Every task has its
+// branch, on this machine and on GitHub.
 export function selectContext(options: {
     calls: string[];
     readers: WorkReader[];
@@ -298,6 +308,8 @@ export function selectContext(options: {
         ...configOf(options.config, options.workspace),
         ...(options.args === undefined ? {} : { args: options.args }),
     });
+    const state = options.state ?? options.workspace?.state;
+    const branches = () => branchesOf(options.readers.flatMap(tasksOf), state);
     return {
         ...base,
         results: options.results ?? [],
@@ -314,7 +326,7 @@ export function selectContext(options: {
                 fakeSelection(() => ({ ok: false, error: "selection was not expected" })),
             ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
             ...(options.state === undefined ? {} : { state: options.state }),
-            ...(options.git === undefined ? {} : { git: options.git }),
+            git: gitWithBranches(branches, options.git ?? base.io.git),
         },
     };
 }

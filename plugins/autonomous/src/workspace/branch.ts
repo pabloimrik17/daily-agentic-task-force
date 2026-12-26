@@ -15,6 +15,11 @@ export type BranchPlan =
     | { action: "track" | "use"; commit: string }
     | { action: "fast-forward"; commit: string; by: number; worktree: string | null };
 
+// The commit the workspace will be at, null when the branch will start at the default branch.
+export function plannedCommit(plan: BranchPlan): string | null {
+    return plan.action === "create" ? null : plan.commit;
+}
+
 // A failed prerequisite of the task, or an unreadable one.
 type BranchRefusal = Extract<StagePrerequisites, { ok: false }>;
 

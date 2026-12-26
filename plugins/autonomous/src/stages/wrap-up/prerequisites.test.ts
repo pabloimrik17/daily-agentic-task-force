@@ -33,6 +33,7 @@ import {
     loggingReaders,
     repositoryAdding,
     temporaryDirectories,
+    tipOf,
 } from "../test-fixtures.ts";
 import { wrapUpPrerequisites } from "./prerequisites.ts";
 import { WRAP_UP_KEY, wrapUpOf } from "./read.ts";
@@ -118,12 +119,14 @@ function readers(calls: string[], setup: Setup): StageEnv["readers"] {
 
 async function prerequisites(setup: Setup = {}) {
     const calls: string[] = [];
+    const repository = setup.repository ?? pushedRepository();
     const ready = await wrapUpPrerequisites({
         tool: "claude",
         home: installHandoff(dirs.make("home"), HANDOFF_BODY),
         task: TASK,
-        repository: setup.repository ?? pushedRepository(),
+        repository,
         branch: BRANCH,
+        commit: tipOf(repository, BRANCH),
         readers: readers(calls, setup),
         externalReview: { config: CONFIG, now: NOW },
     });

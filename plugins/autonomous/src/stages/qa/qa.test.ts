@@ -44,6 +44,7 @@ import {
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    tipOf,
     withOfferedCodex,
 } from "../test-fixtures.ts";
 import { QA_SKILL_KEY } from "./prompt.ts";
@@ -133,12 +134,14 @@ function readers(calls: string[], setup: Setup = {}): StageEnv["readers"] {
 
 async function prerequisites(setup: Setup = {}) {
     const calls: string[] = [];
+    const directory = setup.env?.repository ?? repository();
     const ready = await qaStage.prerequisites({
         tool: "claude",
         home: installHandoff(dirs.make("home"), HANDOFF_BODY),
         task: TASK,
-        repository: repository(),
+        repository: directory,
         branch: BRANCH,
+        commit: tipOf(directory, BRANCH),
         readers: readers(calls, setup),
         ...setup.env,
     });

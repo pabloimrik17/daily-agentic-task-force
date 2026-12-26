@@ -45,6 +45,9 @@ import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { testStage } from "../stages/test.ts";
 import { verifyStage } from "../stages/verify/stage.ts";
+import { branchesOf, gitWithBranches, TIP } from "../workspace/branch-fixtures.ts";
+import { missingBranch } from "../workspace/branch.ts";
+import { branchFor } from "../workspace/infer.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
@@ -223,6 +226,10 @@ interface Setup {
     config?: ConfigLoad;
 }
 
+// The branch of each task exists on this machine and on GitHub; `rest` answers the other commands.
+const withBranches = (tasks: WorkTask[] | string, rest: Exec): Exec =>
+    gitWithBranches(() => branchesOf(trackedTasks(tasks), state), rest);
+
 const trackedTasks = (tasks: WorkTask[] | string) => (typeof tasks === "string" ? [] : tasks);
 
 // `--apply --task linear:DOT-109 --stage test` by default, over a workspace
@@ -265,7 +272,7 @@ function setup(options: Setup = {}) {
             defaultBranch: fail("no default branch here"),
         } as Partial<PullRequests> as PullRequests,
         openspec: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
-        git: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
+        git: withBranches(tasks, () => Promise.resolve({ ok: true, stdout: "" })),
     } satisfies { context: ContextReader; pullRequests: PullRequests; openspec: Exec; git: Exec };
     const bound: string[] = [];
     const ctx: RunContext = {
@@ -753,6 +760,7 @@ describe("launch: stage prerequisites", () => {
             }) as WorkTask,
             repository: join(root, "dotfiles"),
             branch: result.data.branch,
+            commit: TIP,
             readers,
             externalReview: { config: config().review.external, now: NOW },
             obsolescence: { config: config().obsolescence, now: NOW },
@@ -774,6 +782,45 @@ describe("launch: stage prerequisites", () => {
         await launchStep.run(ctx);
 
         expect(spy.mock.calls[0]![0].branch).toBe("feature/DOT-109-an-earlier-title");
+    });
+
+    it("Title edited since the first attempt, with no record here: the branch found by the id is launched on, and the record names it", async () => {
+        const found = "feature/DOT-109-an-older-title";
+        const { ctx, workspace, readers } = setup();
+        ctx.io.git = gitWithBranches(() => [found], readers.git);
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({ outcome: "advance", data: { branch: found } });
+        expect(workspace.calls).toEqual([`prepare ${join(root, "dotfiles")} ${found}`]);
+        expect((await readAttempt()).workspace.branch).toBe(found);
+    });
+
+    it("Implementation with no branch: waits on the prerequisites, naming the branch, and prepares nothing", async () => {
+        const { ctx, workspace, readers } = setup({ args: { stage: "implement" } });
+        ctx.io.git = gitWithBranches(() => [], readers.git);
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: [missingBranch(branchFor(TASK)).reason],
+            data: { waited: "prerequisites", attempt: null },
+        });
+        expect(workspace.calls).toEqual([]);
+        expect(await readdir(state)).toEqual([]);
+    });
+
+    it("GitHub cannot be reached: waits on unreadable prerequisites, with the fetch's error", async () => {
+        const { ctx, workspace } = setup();
+        ctx.io.git = fail("git failed: could not resolve host");
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: [
+                `fetching the branches of ${join(root, "dotfiles")}: git failed: could not resolve host`,
+            ],
+            data: { waited: "unreadable-prerequisites", attempt: null },
+        });
+        expect(workspace.calls).toEqual([]);
     });
 
     describe("about the repository", () => {
@@ -1863,7 +1910,7 @@ describe("launch: session advice", () => {
                 },
             },
         });
-        ctx.io.git = () => Promise.reject(new Error("git: not found"));
+        ctx.io.git = withBranches([TASK], () => Promise.reject(new Error("git: not found")));
 
         expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
         expect(advice.calls).toEqual([]);
@@ -1875,7 +1922,7 @@ describe("launch: session advice", () => {
         });
     });
 
-    it("Implement inputs: the judgement is given the change's task counts, read on the branch", async () => {
+    it("Implement inputs: the judgement is given the change's task counts, read at the branch's commit", async () => {
         vi.spyOn(implementStage, "prerequisites").mockResolvedValue({
             ok: true,
             context: { change: "add-advice" },
@@ -1884,20 +1931,20 @@ describe("launch: session advice", () => {
         const advice = advising();
         const { ctx, readers } = setup({ args: { stage: "implement" }, advice });
         const git: string[][] = [];
-        readers.git = (args) => {
+        readers.git = withBranches([TASK], (args) => {
             git.push(args);
             const shown = args.includes("show");
             return Promise.resolve({
                 ok: true,
                 stdout: shown ? "- [x] 1.1 One\n- [ ] 1.2 Two\n- [ ] 1.3 Three\n" : "tasks.md\n",
             });
-        };
+        });
         ctx.io.git = readers.git;
 
         await launchStep.run(ctx);
 
         expect(git.map((args) => args.at(-1))).toContain(
-            "feature/DOT-109-stage-session-manager:openspec/changes/add-advice/tasks.md",
+            `${TIP}:openspec/changes/add-advice/tasks.md`,
         );
         expect(advice.calls[0]?.input).toContain('"total": 3');
         expect(advice.calls[0]?.input).toContain('"unchecked": 2');
@@ -1917,22 +1964,21 @@ describe("launch: session advice", () => {
             defaultBranch: ok("trunk"),
         } as Partial<PullRequests> as PullRequests;
         const git: string[][] = [];
-        readers.git = (args) => {
+        readers.git = withBranches([merging], (args) => {
             git.push(args);
             return Promise.resolve({
                 ok: true,
                 stdout: args.includes("merge-base") ? "abc123\n" : "5\t2\tsrc/a.ts\0",
             });
-        };
+        });
         ctx.io.git = readers.git;
 
         await launchStep.run(ctx);
 
         const repository = join(root, "dotfiles");
-        const branch = "feature/DOT-109-task-dot-109";
         expect(git).toEqual([
-            ["-C", repository, "merge-base", "origin/trunk", branch],
-            ["-C", repository, "diff", "--numstat", "-z", "-M", "abc123", branch, "--"],
+            ["-C", repository, "merge-base", "origin/trunk", TIP],
+            ["-C", repository, "diff", "--numstat", "-z", "-M", "abc123", TIP, "--"],
         ]);
         expect(advice.calls[0]?.input).toContain('"lines": 7');
         expect(advice.calls[0]?.input).toContain('"files": 1');
@@ -2978,6 +3024,7 @@ describe("launch: the waits of a task loop", () => {
             io: {
                 ...made.ctx.io,
                 state: options.state,
+                git: gitWithBranches(() => branchesOf([], options.state), made.readers.git),
                 pullRequests: fakePullRequests(made.calls, options.facts ?? {}),
                 ...(options.closing === true ? { trackers: () => closing } : {}),
             },

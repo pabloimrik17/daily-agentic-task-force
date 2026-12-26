@@ -16,6 +16,7 @@ import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { MAX_WORDS, REQUIRED_SECTIONS } from "../logbook/body.ts";
 import type { PullRequest } from "../pull-request/port.ts";
 import { stageAutonomy, type TransitionStage, transitionRow } from "../transition/table.ts";
+import { missingBranch } from "../workspace/branch.ts";
 import { findBranchChange, readBranchChange } from "./openspec-change.ts";
 import { findWorkflow, missingWorkflow } from "./openspec-workflows.ts";
 import { loadPluginSkill, type PluginSkillOptions } from "./plugin-skill.ts";
@@ -628,17 +629,21 @@ const openPullRequest =
     };
 
 // Design D3 of the implementation stage: the change the workspace branch adds, compared with the
-// repository's default branch. It runs in the repository, where the branch the proposal stage
-// pushed is a local ref.
-export const changeCheck: Check = ({ repository, branch, readers }) =>
-    withDefaultBranch(repository, readers, async (base) => {
+// repository's default branch. It runs in the repository, at the commit the workspace will be at.
+export const changeCheck: Check = async ({ repository, branch, commit, readers }) => {
+    if (commit === null) {
+        return failed(missingBranch(branch).reason);
+    }
+    return withDefaultBranch(repository, readers, async (base) => {
         const change = await findBranchChange(readers.git, {
             directory: repository,
             base,
-            ref: branch,
+            ref: commit,
+            name: branch,
         });
         return change.ok ? { ok: true, value: { [CHANGE_KEY]: change.value } } : change;
     });
+};
 
 // Only wrap-up archives, so it reads its change as ready to merge's prerequisites do: the one
 // change the branch adds, active or archived, whose unchecked tasks do not refuse the stage.

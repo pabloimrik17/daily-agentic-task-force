@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { Exec } from "../exec.ts";
 import type { PullRequest } from "../pull-request/port.ts";
 import type { RunContext } from "../runner.ts";
 import { selectStep } from "../select/step.ts";
@@ -13,8 +14,9 @@ import {
     provideWorkflow,
     selectedLaunch,
     temporaryDirectories,
+    tipOf,
 } from "../stages/test-fixtures.ts";
-import { clonesOf, commitAt, gitWorktrunk } from "../workspace/clone-fixtures.ts";
+import { clonesOf, commitAt, gitWorktrunk, pushFiles } from "../workspace/clone-fixtures.ts";
 import { worktrunkManager } from "../workspace/worktrunk.ts";
 import { launchStep } from "./launch.ts";
 import { attemptDir, promptPath } from "./state.ts";
@@ -84,5 +86,24 @@ describe("A branch only on GitHub is continued", () => {
         expect(await commitAt(path, BRANCH)).toBe(await commitAt(path, "HEAD"));
         const prompt = promptPath(attemptDir(ctx.io.state, "linear:DOT-121:verify:1"));
         expect(readFileSync(prompt, "utf8")).toContain(`the OpenSpec change \`${CHANGE}\``);
+    });
+
+    it("Diff of a branch only on GitHub: a dry run's advice is given the branch's lines and files", async () => {
+        const { ctx, clones } = secondMachine();
+        pushFiles(clones, ["src/a.ts", "src/b.ts"]);
+        const judged: (string | undefined)[] = [];
+        const advice: Exec = (_args, input) => {
+            judged.push(input);
+            return Promise.resolve({ ok: false, error: "no advice in this test" });
+        };
+        const args = { ...ctx.args, apply: false };
+        const dry: RunContext = { ...ctx, args, io: { ...ctx.io, advice } };
+        const selected = await selectStep.run(dry);
+
+        const launched = await launchStep.run({ ...dry, results: [selected] });
+
+        expect(launched.outcome, launched.reasons.join("\n")).toBe("advance");
+        expect(judged).toEqual([expect.stringMatching(/"lines": 2,\s*"files": 2/)]);
+        expect(tipOf(clones.here, BRANCH)).toBeNull();
     });
 });
