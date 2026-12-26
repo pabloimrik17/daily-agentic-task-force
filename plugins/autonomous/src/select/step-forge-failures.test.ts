@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttemptRecord } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
+import type { Exec } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, readStuck, UNREAD_ONCE } from "../loop/files.ts";
 import { stuckNotices } from "../loop/notices.ts";
@@ -266,14 +267,16 @@ describe("select: a forge failure met by the chosen task", () => {
     });
 
     it("A failed fetch from origin is a failure of that repository", async () => {
+        // The branch of the task exists, so its lagging label check fetches the default branch.
+        const git: Exec = (args) =>
+            Promise.resolve(
+                args[2] === "fetch"
+                    ? { ok: false, error: "git failed: no access" }
+                    : { ok: true, stdout: `${args.at(-1)}\n` },
+            );
         const { forges } = workspace.forges({
-            git: () => Promise.resolve({ ok: false, error: "git failed: no access" }),
-        });
-        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(async ({ readers }) => {
-            const fetched = await readers.pullRequests.fetchBase("main");
-            return fetched.ok
-                ? { ok: true, context: {} }
-                : { ok: false, reason: fetched.error, unreadable: true };
+            git,
+            gh: () => ({ ok: true, stdout: '{"defaultBranchRef":{"name":"main"}}' }),
         });
         const calls: string[] = [];
         const base = selectContext({
@@ -281,14 +284,16 @@ describe("select: a forge failure met by the chosen task", () => {
             readers: [fakeReader("beads", [taskIn("widgets", "G-1")], calls)],
             config: { ...config(), workspace: { root: workspace.root } },
             state,
+            git,
         });
         const result = await selectStep.run(onForges(base, forges));
 
         expect(result.outcome).toBe("wait");
+        expect(result.data.excluded).toMatchObject([{ id: "G-1", reason: "forge-failure" }]);
         expect(result.data.forgeFailures).toMatchObject([
             {
                 repository: "acme/widgets",
-                reason: expect.stringMatching(/^git fetch origin main/) as string,
+                reason: expect.stringMatching(/^git fetch origin \S*main/) as string,
             },
         ]);
     });
