@@ -3,6 +3,8 @@
 
 import { OPEN_STATES, isTaskRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
+import { openPointers, readPointers } from "../dispatch/pointers.ts";
+import { dispatchedTo } from "../dispatch/step.ts";
 import type { RunContext, Step, StepOutcome } from "../runner.ts";
 import type { SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
@@ -22,14 +24,14 @@ export interface StepObserver {
     ended(step: string, outcome: ObservedOutcome, ms: number): Promise<void>;
 }
 
-// Reading the records can fail (an unreadable file): the step line then carries no count, and the
-// reconcile step reports the failure itself.
+// Reading the records or the pointers can fail (an unreadable file): the step line then carries no
+// count, and the reconcile step reports the failure itself.
 async function reconcileFact(ctx: RunContext): Promise<StepFact | undefined> {
     const { task } = ctx.args;
-    let open: number;
+    let here: number;
     try {
         const records = await listRecords(ctx.io.state);
-        open = records.filter(
+        here = records.filter(
             (record) =>
                 OPEN_STATES.includes(record.state) &&
                 (task === undefined || isTaskRecord(record, task)),
@@ -37,6 +39,16 @@ async function reconcileFact(ctx: RunContext): Promise<StepFact | undefined> {
     } catch {
         return undefined;
     }
+    const pointers = await readPointers(ctx.io.state);
+    if (!pointers.ok) {
+        return undefined;
+    }
+    const dispatched = openPointers(pointers.value).filter(
+        (pointer) =>
+            task === undefined ||
+            (pointer.task.source === task.source && pointer.task.id === task.id),
+    );
+    const open = here + dispatched.length;
     return { text: `${open} open attempt${open === 1 ? "" : "s"}`, separator: " · " };
 }
 
@@ -52,7 +64,9 @@ function launchFact(ctx: RunContext): StepFact | undefined {
         return undefined;
     }
     const emoji = isStageId(selected.stage) ? stageFor(selected.stage)?.emoji : undefined;
-    const text = [emoji, selected.stage, `${selected.source}:${selected.id}`]
+    const host = dispatchedTo(ctx.results, selected);
+    const there = host?.kind === "host" ? `on ${host.label}` : undefined;
+    const text = [emoji, selected.stage, `${selected.source}:${selected.id}`, there]
         .filter(Boolean)
         .join(" ");
     return { text, separator: " " };

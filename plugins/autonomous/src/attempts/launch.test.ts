@@ -49,7 +49,7 @@ import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
-import { type LaunchData, launchStep } from "./launch.ts";
+import { type LaunchData, launchStep, launchStepFor } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
@@ -2846,6 +2846,7 @@ describe("launch: the launch kind in the record", () => {
         const final = await readAttempt();
         expect(final.state).toBe("started");
         expect(final.named).toBe(true);
+        expect(final).not.toHaveProperty("outsideLoop");
     });
 
     it("Iteration of a task loop: writes named true", async () => {
@@ -2853,7 +2854,9 @@ describe("launch: the launch kind in the record", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt(GRILL)).named).toBe(true);
+        const written = await readAttempt(GRILL);
+        expect(written.named).toBe(true);
+        expect(written).not.toHaveProperty("outsideLoop");
     });
 
     it("Run without --task: writes named false, and keeps it once started", async () => {
@@ -2868,6 +2871,7 @@ describe("launch: the launch kind in the record", () => {
         const final = await readAttempt(GRILL);
         expect(final.state).toBe("started");
         expect(final.named).toBe(false);
+        expect(final.outsideLoop).toBe(true);
     });
 
     it("Iteration of the loop: writes named false", async () => {
@@ -2879,7 +2883,51 @@ describe("launch: the launch kind in the record", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt(GRILL)).named).toBe(false);
+        const written = await readAttempt(GRILL);
+        expect(written.named).toBe(false);
+        expect(written).not.toHaveProperty("outsideLoop");
+    });
+
+    it("Asked by another machine's loop: is not a run outside the loop", async () => {
+        const { ctx } = setup({ tasks: [moved], args: { task: undefined, stage: undefined } });
+        const dispatch = { launch: "launch-1", loopMachine: "laptop" };
+        const unit = { task: { source: "linear", id: "DOT-109" }, stage: "grill-me" } as const;
+
+        await launchStepFor(dispatch, unit).run(ctx);
+
+        const written = await readAttempt(GRILL);
+        expect(written.dispatch).toEqual(dispatch);
+        expect(written).not.toHaveProperty("outsideLoop");
+    });
+});
+
+describe("launch: asked by the loop of another machine", () => {
+    const DISPATCH = { launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11", loopMachine: "laptop" };
+
+    it("keeps the launch and the loop's machine from before the session exists", async () => {
+        const written: AttemptRecord["dispatch"][] = [];
+        const { ctx } = setup({
+            sessions: {
+                create: async () => {
+                    written.push((await readAttempt()).dispatch);
+                    return { ok: true, value: { id: SESSION, group: "Dotfiles" } };
+                },
+            },
+        });
+
+        const result = await launchStepFor(DISPATCH).run(ctx);
+
+        expect(result.outcome).toBe("advance");
+        expect(written).toEqual([DISPATCH]);
+        expect(await readAttempt()).toMatchObject({ state: "started", dispatch: DISPATCH });
+    });
+
+    it("keeps nothing of the kind for a launch of this machine", async () => {
+        const { ctx } = setup();
+
+        await launchStep.run(ctx);
+
+        expect(await readAttempt()).not.toHaveProperty("dispatch");
     });
 });
 

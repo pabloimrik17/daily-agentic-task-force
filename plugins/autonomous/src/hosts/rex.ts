@@ -41,8 +41,12 @@ const UNREACHABLE = /connecting to Rex server|host ".*" could not be reached:/;
 // A block or session already gone answers 404 not_found.
 const GONE = /\b404\b|\bnot_found\b|\bnot found\b/;
 
-// The plain `sh` of a Rex block lacks the login shell's PATH: `bun` lives in `~/.bun/bin` and
-// `claude` in `~/.local/bin`. The second goes last, so nothing the host already resolves changes.
+// A block that closes while a call is attached to it answers this instead. Only the cleanup reads
+// it as gone.
+const CLOSED = /\bblock \S+ closed$/;
+
+// For a host whose startup files add neither: `bun` lives in `~/.bun/bin` and `claude` in
+// `~/.local/bin`. The second goes last, so nothing the host already resolves changes.
 export const PRELUDE = 'PATH="$HOME/.bun/bin:$PATH:$HOME/.local/bin"; export PATH;';
 
 interface Deps {
@@ -177,8 +181,10 @@ async function createSession(op: Operation): Promise<Got<string>> {
 const NEW_BLOCK = "rex api call session.new_block";
 
 // A shell block created through the API is in no window (`"placement":"detached"`).
-function newBlockArgs(sessionId: string, script: string): string[] {
-    const payload = { flavor: TERMINAL, options: { command: ["sh", "-c", script] } };
+// `interactive` reads the shell's startup files, so the command sees what the person's own
+// terminal has on that host.
+function newBlockArgs(sessionId: string, script: string, interactive?: true): string[] {
+    const payload = { flavor: TERMINAL, options: { command: ["sh", "-c", script], interactive } };
     return ["api", "call", "-s", sessionId, "session.new_block", JSON.stringify(payload)];
 }
 
@@ -198,6 +204,10 @@ function waitFor(op: Operation, sessionId: string, block: string): Promise<Step>
     return bounded(op, "rex wait", waitArgs(sessionId, block, left(op)), WAIT_MARGIN_MS);
 }
 
+function goneAtCleanup(error: string): boolean {
+    return GONE.test(error) || CLOSED.test(error.trim());
+}
+
 async function close(op: Operation, sessionId: string, block: string): Promise<Got<void>> {
     const payload = JSON.stringify({ block_id: block });
     const step = await call(
@@ -207,7 +217,7 @@ async function close(op: Operation, sessionId: string, block: string): Promise<G
         CLEANUP_MS,
         true,
     );
-    return step.ok || GONE.test(step.error) ? { ok: true, value: undefined } : step;
+    return step.ok || goneAtCleanup(step.error) ? { ok: true, value: undefined } : step;
 }
 
 // A second detached block removes the work directory; the session's end closes it.
@@ -240,7 +250,7 @@ async function removeDir(
         CLEANUP_MS + WAIT_MARGIN_MS,
         true,
     );
-    return waited.ok || GONE.test(waited.error) ? { ok: true, value: undefined } : waited;
+    return waited.ok || goneAtCleanup(waited.error) ? { ok: true, value: undefined } : waited;
 }
 
 async function readLocal(path: string): Promise<string | undefined> {
@@ -322,11 +332,14 @@ async function work(
     argv: readonly string[],
     blocks: string[],
 ): Promise<Worked> {
+    if (left(op) <= 0) {
+        return { result: { ...timedOut(op), started: false }, leftover: undefined };
+    }
     const dir = `${WORK_ROOT}/${op.deps.newId()}`;
     const made = parsed(
         op,
         NEW_BLOCK,
-        await bounded(op, NEW_BLOCK, newBlockArgs(sessionId, script(argv, dir))),
+        await bounded(op, NEW_BLOCK, newBlockArgs(sessionId, script(argv, dir), true)),
         parseBlockId,
     );
     if (!made.ok) {
@@ -367,7 +380,7 @@ async function run(
     const op = operation(deps, label, `run ${argv[0] ?? ""}`.trim(), limitMs);
     const created = await createSession(op);
     if (!created.ok) {
-        return created.failure;
+        return { ...created.failure, started: false };
     }
     const blocks: string[] = [];
     let worked: Worked;
@@ -406,7 +419,7 @@ async function copy(
     return step.ok ? (killed ?? { kind: "succeeded" }) : step.failure;
 }
 
-function shortHostname(): string {
+export function shortHostname(): string {
     return hostname().split(".")[0] ?? "";
 }
 

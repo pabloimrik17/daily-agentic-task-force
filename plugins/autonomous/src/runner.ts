@@ -1,6 +1,9 @@
 import type { Answer, RunArgs } from "./args.ts";
 import type { AutonomousConfig, ConfigLoad } from "./config.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
+import type { Asking } from "./dispatch/ask-for.ts";
+import type { IterationHost } from "./dispatch/iteration-hosts.ts";
+import type { HostChange } from "./select/host-changes.ts";
 import type { Exec } from "./exec.ts";
 import type { JudgementExec } from "./label-triage/judgement.ts";
 import type { BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
@@ -54,6 +57,13 @@ export interface RunContext {
     limit?: { deadline: Date; waitedMs: number; now: () => Date };
     config: ConfigLoad;
     results: readonly StepResult[]; // the steps that already ran, in order (design D1)
+    // The other hosts, asked when the iteration began. Set only by an iteration of the loop with
+    // --apply that has a host to know about: absent, the run asks no host.
+    hosts?: readonly IterationHost[];
+    askHost?: Asking["ask"]; // one request to one of them; set only beside `hosts`
+    ownHosts?: readonly string[]; // the labels listed that are this machine itself
+    // What they changed in earlier iterations of the loop that no `select` told.
+    keptChanges?: readonly HostChange[];
     io: {
         quota: QuotaSource;
         login: Exec; // claude, asked which account it is logged in as

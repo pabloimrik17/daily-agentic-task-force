@@ -1,0 +1,277 @@
+import { describe, expect, it } from "vitest";
+
+import type { Asking } from "../dispatch/ask-for.ts";
+import { asleep, hostIn, hostOut, iterationHost } from "../dispatch/test-fixtures.ts";
+import type { StatusReply } from "../dispatch/iteration-hosts.ts";
+import type { HostReply } from "../hosts/ask.ts";
+import type { HostState } from "../hosts/inventory.ts";
+import type { LaunchReport } from "../hosts/request-launch.ts";
+import { answers, COMPARE, LAUNCH } from "../hosts/request-fixtures.ts";
+import { failedAnswer, type HostRequest, type LaunchRequest } from "../hosts/request.ts";
+import {
+    type HostMemory,
+    hostMemory,
+    rememberedHosts,
+    rememberingAsk,
+    takeInventory,
+} from "./host-inventory.ts";
+
+const HOST_STATUS = JSON.stringify({
+    schema: "autonomous.host-status.v1",
+    version: "3.9.0",
+    login: { ok: true, email: "person@example.com" },
+    scope: { ok: true, scope: "work" },
+    quota: { outcome: "advance", reason: "" },
+});
+
+const RUNNER = "/opt/autonomous/src/run.ts";
+
+function memoryOf(...hosts: HostState[]): HostMemory {
+    return { ...hostMemory(), hostInventory: hosts };
+}
+
+// An inventory in which every host probed is in; the labels it probed.
+async function inventory(memory: HostMemory, stop = new AbortController().signal) {
+    const probed: string[] = [];
+    const unused = () => Promise.resolve({ kind: "error" as const, reason: "unused" });
+    const hosts = await takeInventory(
+        {
+            listed: () => [{ label: "studio" }, { label: "laptop" }],
+            marketplace: () => Promise.reject(new Error("unused")),
+            runner: RUNNER,
+            contract: {
+                run: (label) => {
+                    probed.push(label);
+                    return Promise.resolve({ kind: "succeeded", stdout: HOST_STATUS, stderr: "" });
+                },
+                copyTo: unused,
+                copyFrom: unused,
+            },
+        },
+        memory,
+        null,
+        "3.9.0",
+        stop,
+    );
+    return { hosts, probed: probed.toSorted() };
+}
+
+const replying = (reply: unknown): Asking["ask"] => (() => Promise.resolve(reply)) as Asking["ask"];
+
+const launch = (memory: HostMemory, reply: HostReply<LaunchRequest>, label = "studio") =>
+    rememberingAsk(memory, replying(reply))(label, LAUNCH);
+
+const said = (report: LaunchReport): HostReply<LaunchRequest> => ({
+    kind: "answered",
+    answer: { ...answers, op: "launch", ...report },
+});
+
+const waits = (waited: "prerequisites" | "taken" | "unreadable-prerequisites") =>
+    said({ outcome: "waits", waited, reason: "no proposal" });
+
+const NOT_READ = {
+    kind: "other-schema",
+    schema: "autonomous.host-request.v1",
+    reason: "studio does not read autonomous.host-request.v1, which this loop asks with",
+} as const;
+const NOT_READ_HERE = {
+    kind: "other-schema",
+    schema: "autonomous.host-answer.v2",
+    reason: "studio answers with autonomous.host-answer.v2, which this loop does not read",
+} as const;
+
+const seen = (memory: HostMemory) =>
+    rememberedHosts(
+        memory,
+        (memory.hostInventory ?? []).map((host) => iterationHost(host.label, [], null, host)),
+    );
+
+describe("A launch that fails puts the host out", () => {
+    it.each<[string, HostReply<LaunchRequest>, string]>([
+        [
+            "Worktree cannot be prepared",
+            { kind: "answered", answer: failedAnswer("launch", "wt: no\nspace left") },
+            "wt: no space left",
+        ],
+        ["no answer within the limit", asleep("studio"), "studio: no answer within 120 s"],
+        [
+            "a runner that failed",
+            { kind: "failed", reason: "studio: the runner failed" },
+            "studio: the runner failed",
+        ],
+    ])("%s: out with launch failed and the reason", async (_, reply, detail) => {
+        const memory = memoryOf(hostIn("Studio"), hostIn("laptop"));
+        expect(await launch(memory, reply)).toBe(reply);
+        expect(memory.hostInventory).toEqual([
+            { label: "Studio", state: "out", reason: "launch failed", detail, runner: RUNNER },
+            hostIn("laptop"),
+        ]);
+        expect(seen(memory)[0]?.inventory).toMatchObject({ state: "out", reason: "launch failed" });
+    });
+
+    it("puts no host out when another request fails", async () => {
+        const memory = memoryOf(hostIn("studio"));
+        const failed = { kind: "failed", reason: "studio: claude: no model" };
+        await rememberingAsk(memory, replying(failed))("studio", COMPARE);
+        expect(memory.hostInventory).toEqual([hostIn("studio")]);
+    });
+
+    it("Launch that failed, Next inventory: out until it, which probes the host and puts it in again", async () => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await launch(memory, asleep("studio"));
+        const { hosts, probed } = await inventory(memory);
+        expect(probed).toEqual(["laptop", "studio"]);
+        expect(hosts?.map(({ state }) => state)).toEqual(["in", "in"]);
+        expect(memory.hostInventory?.[0]?.state).toBe("in");
+    });
+});
+
+describe("A launch that waits on a host", () => {
+    const WAIT = { task: LAUNCH.task, stage: "implement", reason: "no proposal" };
+
+    it("Prerequisite missing on the task's host, and on one host: the next iterations hear of it, until the next inventory", async () => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await launch(memory, waits("prerequisites"), "STUDIO");
+        expect(seen(memory).map((host) => host.waits)).toEqual([[WAIT], undefined]);
+        expect(memory.hostInventory?.[0]?.state).toBe("in");
+
+        const second = { ...LAUNCH, task: { source: "linear", id: "DOT-8" } } as const;
+        await rememberingAsk(memory, replying(waits("prerequisites")))("studio", second);
+        expect(seen(memory)[0]?.waits).toEqual([WAIT, { ...WAIT, task: second.task }]);
+
+        await inventory(memory);
+        expect(seen(memory)[0]?.waits).toBeUndefined();
+    });
+
+    it.each([
+        ["taken", waits("taken")],
+        ["prerequisites that could not be read", waits("unreadable-prerequisites")],
+        ["busy", said({ outcome: "busy" })],
+    ])("keeps nothing of a launch that waits for another reason: %s", async (_, reply) => {
+        const memory = memoryOf(hostIn("studio"));
+        await launch(memory, reply);
+        expect(seen(memory)).toEqual([iterationHost("studio", [], null)]);
+    });
+
+    it("keeps everything when a stop ends the inventory", async () => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await launch(memory, waits("prerequisites"));
+        await launch(memory, asleep("laptop"), "laptop");
+        await inventory(memory, AbortSignal.abort());
+        expect(seen(memory)[0]?.waits).toEqual([WAIT]);
+        expect(memory.hostInventory?.[1]).toMatchObject({ reason: "launch failed" });
+    });
+});
+
+describe("Prerequisites that a host cannot read", () => {
+    const UNREAD = waits("unreadable-prerequisites");
+    const requestOf = (id: string, stage: LaunchRequest["stage"] = "implement"): LaunchRequest => ({
+        ...LAUNCH,
+        task: { source: "linear", id },
+        stage,
+    });
+    const ask = (memory: HostMemory, request: LaunchRequest, reply = UNREAD, label = "studio") =>
+        rememberingAsk(memory, replying(reply))(label, request);
+    const aside = (memory: HostMemory) =>
+        seen(memory).map((host) => (host.waits ?? []).map(({ task }) => task.id));
+
+    it("sets the task aside there at the second launch in a row, other tasks between them or not", async () => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await ask(memory, requestOf("DOT-1"), UNREAD, "STUDIO");
+        await ask(memory, requestOf("DOT-2"), said({ outcome: "busy" }));
+        await ask(memory, requestOf("DOT-1"), UNREAD, "laptop");
+        expect(aside(memory)).toEqual([[], []]);
+        await ask(memory, requestOf("DOT-1"));
+        expect(aside(memory)).toEqual([["DOT-1"], []]);
+        expect(seen(memory)[0]?.waits?.[0]).toMatchObject({
+            stage: "implement",
+            reason: "no proposal",
+        });
+        expect(memory.hostInventory?.[0]?.state).toBe("in");
+    });
+
+    it.each<[string, HostReply<LaunchRequest>, LaunchRequest["stage"]]>([
+        ["busy", said({ outcome: "busy" }), "implement"],
+        ["another wait", waits("taken"), "implement"],
+        ["another stage", UNREAD, "verify"],
+    ])("starts the count again after %s", async (_, reply, stage) => {
+        const memory = memoryOf(hostIn("studio"));
+        await ask(memory, requestOf("DOT-1"));
+        await ask(memory, requestOf("DOT-1", stage), reply);
+        await ask(memory, requestOf("DOT-1"));
+        expect(aside(memory)).toEqual([[]]);
+        await ask(memory, requestOf("DOT-1"));
+        expect(aside(memory)).toEqual([["DOT-1"]]);
+    });
+
+    it("sets at most 3 aside at once on a host, the unmet prerequisites not counted", async () => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await ask(memory, requestOf("DOT-0"), waits("prerequisites"));
+        for (const id of ["DOT-1", "DOT-2", "DOT-3", "DOT-4"]) {
+            await ask(memory, requestOf(id));
+            await ask(memory, requestOf(id));
+        }
+        await ask(memory, requestOf("DOT-4"), UNREAD, "laptop");
+        await ask(memory, requestOf("DOT-4"), UNREAD, "laptop");
+        expect(aside(memory)).toEqual([["DOT-0", "DOT-1", "DOT-2", "DOT-3"], ["DOT-4"]]);
+    });
+
+    it("is tried again after the next inventory, and set aside with the same reason if it fails again", async () => {
+        const failing = (reason: string) =>
+            said({ outcome: "waits", waited: "unreadable-prerequisites", reason });
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await ask(memory, requestOf("DOT-1"), failing("gh: request 1"));
+        await ask(memory, requestOf("DOT-1"), failing("gh: request 2"));
+        const first = seen(memory)[0]?.waits;
+        expect(first).toHaveLength(1);
+        await inventory(memory);
+        expect(aside(memory)).toEqual([[], []]);
+        await ask(memory, requestOf("DOT-1"), failing("gh: request 3"));
+        expect(seen(memory)[0]?.waits).toEqual(first);
+    });
+});
+
+describe("A schema the other side does not read", () => {
+    const asked = (request: HostRequest) => async (memory: HostMemory, reply: StatusReply) => {
+        await rememberingAsk(memory, replying(reply))("studio", request);
+    };
+    const status = async (memory: HostMemory, reply: StatusReply) => {
+        const [host] = rememberedHosts(memory, [iterationHost("studio", [], reply)]);
+        expect(await host?.status).toBe(reply);
+    };
+
+    it.each([
+        ["status", NOT_READ, status],
+        ["status", NOT_READ_HERE, status],
+        ["launch", NOT_READ, asked(LAUNCH)],
+        ["launch", NOT_READ_HERE, asked(LAUNCH)],
+        ["compare", NOT_READ_HERE, asked(COMPARE)],
+    ])(
+        "Host updated before the loop restarts: a %s keeps the host out until the process ends (%o)",
+        async (_, reply, ask) => {
+            const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+            await ask(memory, reply);
+            const out = { label: "studio", state: "out", reason: "version unreadable" };
+            expect(memory.hostInventory?.[0]).toMatchObject({ ...out, detail: reply.reason });
+
+            for (const _later of [1, 2]) {
+                const { hosts, probed } = await inventory(memory);
+                expect(probed).toEqual(["laptop"]);
+                expect(hosts?.[0]).toMatchObject({ ...out, detail: reply.reason });
+            }
+            expect((await inventory(memoryOf(hostIn("studio")))).probed).toContain("studio");
+        },
+    );
+
+    it("remembers it of a host that no inventory has", async () => {
+        const memory = hostMemory();
+        await status(memory, NOT_READ_HERE);
+        expect((await inventory(memory)).probed).toEqual(["laptop"]);
+    });
+
+    it("leaves a host that only failed to answer its status call as it was", async () => {
+        const memory = memoryOf(hostOut("studio", "no quota"));
+        await status(memory, asleep("studio"));
+        expect(memory.hostInventory).toEqual([hostOut("studio", "no quota")]);
+    });
+});

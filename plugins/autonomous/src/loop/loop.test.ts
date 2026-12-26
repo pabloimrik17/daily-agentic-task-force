@@ -1053,6 +1053,29 @@ describe("runLoop with the triage after the launch", () => {
         ]);
         expect(notices(dir).at(-2)).toBe(summary(`${SELECT}: no candidate`));
     });
+
+    it("Dispatch with no host for the task: label-triage runs, launch does not, and the summary names dispatch", async () => {
+        const dir = state();
+        const results = [
+            ...PASSED,
+            stopStep("select", "advance", []),
+            stopStep("dispatch", "wait", ["no host can take beads:X-12"]),
+            launched("proposal", "X-12"),
+            stopStep("label-triage", "advance", []),
+        ];
+        await runLoop(harness(dir, piped(results), 1).io);
+        expect(stepIds(dir)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "select",
+            "dispatch",
+            "label-triage",
+        ]);
+        expect(notices(dir).at(-2)).toBe(
+            summary("⏸ nothing to launch: dispatch: no host can take beads:X-12"),
+        );
+    });
 });
 
 describe("runLoop step lines in the notices", () => {

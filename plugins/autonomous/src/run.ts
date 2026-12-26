@@ -14,11 +14,12 @@ import {
     type DiscardReport,
     renderDiscardJson,
     renderDiscardText,
+    type ToldDiscard,
     unconfiguredDiscard,
     withDefaults,
 } from "./attempts/discard.ts";
 import { launchStep } from "./attempts/launch.ts";
-import { acquireLock } from "./attempts/lock.ts";
+import { type Acquire, atOnce, withLock } from "./attempts/lock.ts";
 import { lockWhenFree, type LockWaitOptions } from "./attempts/lock-wait.ts";
 import { reconcileStep } from "./attempts/reconcile.ts";
 import type { AttemptId, TaskRef } from "./attempts/record.ts";
@@ -35,6 +36,11 @@ import {
 import { type ConfigLoad, loadConfig } from "./config.ts";
 import { cliContext } from "./context/cli.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
+import { type Asking, type HostedReport, renderHosted } from "./dispatch/ask-for.ts";
+import { discardOnHost } from "./dispatch/discard.ts";
+import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
+import { askHosts, ownLabels } from "./dispatch/iteration-hosts.ts";
+import { dispatches, dispatchStep } from "./dispatch/step.ts";
 import { CLI_TIMEOUT_MS, type Exec, execCommand } from "./exec.ts";
 import {
     bootstrapLabels,
@@ -42,6 +48,9 @@ import {
     renderBootstrapText,
     unconfiguredBootstrap,
 } from "./label-contract/bootstrap.ts";
+import { answerHostRequest } from "./hosts/answer.ts";
+import { askHost } from "./hosts/ask.ts";
+import { ownComputer } from "./hosts/computer.ts";
 import type { HostContract } from "./hosts/contract.ts";
 import { readHostStatus } from "./hosts/host-status.ts";
 import { hostRunner } from "./hosts/inventory.ts";
@@ -67,7 +76,13 @@ import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.
 import { type BeadsSyncFactory, cliBeadsSync } from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
-import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
+import {
+    type HostMemory,
+    type LoopHosts,
+    ownMarketplace,
+    rememberedHosts,
+    rememberingAsk,
+} from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
@@ -111,11 +126,12 @@ import {
     runUpdate,
     USAGE_EXIT_CODE,
 } from "./report.ts";
-import { type RunContext, runSteps, type Step } from "./runner.ts";
+import { type RunContext, runSteps, type Step, type StepResult } from "./runner.ts";
 import { claudeSelection } from "./select/compare.ts";
 import { cliWork } from "./select/readers/cli.ts";
+import { hostChanges, untold } from "./select/host-changes.ts";
 import { selectStep } from "./select/step.ts";
-import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
+import type { SelectData, SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { ADVICE_TIMEOUT_MS } from "./sessions/advice.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
@@ -158,6 +174,7 @@ const STEPS: readonly Step[] = [
     capacityStep,
     quotaGateStep,
     selectStep,
+    dispatchStep,
     launchStep,
     labelTriageStep,
 ];
@@ -208,6 +225,7 @@ export interface MainDeps {
     judgementWithin?: (timeoutMs: number) => JudgementExec;
     selectionWithin?: (timeoutMs: number) => SelectionExec;
     copyDir: string; // the plugin directory of the copy that runs
+    sh?: Exec; // reads the loop's own computer for the host inventory; absent, it is not known
     hostContract?: HostContract; // the host inventory's calls on the listed hosts; absent, the loop makes no inventory
     steps?: readonly Step[];
 }
@@ -284,8 +302,16 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     if (args.updateCheck) {
         return runUpdateCheckMode(args, deps);
     }
+    return dispatchHost(args, steps, deps);
+}
+
+// The modes the loop of another machine runs here.
+function dispatchHost(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     if (args.hostStatus === true) {
         return runHostStatusMode(deps);
+    }
+    if (args.hostRequest !== undefined) {
+        return runHostRequestMode(args.hostRequest, args, deps);
     }
     return dispatchLoop(args, steps, deps);
 }
@@ -306,22 +332,7 @@ function dispatchLoop(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     return runPipeline(args, steps, deps);
 }
 
-interface Refusal {
-    error: string;
-    stopped?: boolean; // a stop ended the wait, so nothing refused the lock
-}
-
-interface Taken {
-    release: () => Promise<void>;
-    waited?: boolean; // the first try did not take it
-}
-
-type Acquired = ({ ok: true } & Taken) | ({ ok: false } & Refusal);
-
 type RunLimit = NonNullable<RunContext["limit"]>;
-
-// How a caller takes the run lock: whether it waits for it, and the name it holds it under.
-type Acquire = (state: string) => Promise<Acquired>;
 
 // Spec stage-sessions, "The wait for the run lock": iterations, runs by hand and discards.
 const RUN_LOCK_WAIT_MS = 5 * 60_000;
@@ -329,35 +340,12 @@ const RUN_LOCK_WAIT_MS = 5 * 60_000;
 const BY_HAND = "a run started by hand";
 const UPDATE_CHECK = "an update check";
 
-const atOnce =
-    (heldAs: string): Acquire =>
-    (state) =>
-        acquireLock(state, undefined, undefined, heldAs);
-
 type RunLockWait = Omit<LockWaitOptions, "limitMs"> & { limitMs?: number };
 
 const waiting =
     (deps: MainDeps, options: RunLockWait): Acquire =>
     (state) =>
         lockWhenFree(state, deps, { limitMs: RUN_LOCK_WAIT_MS, ...options });
-
-// Design D12: one run at a time reads or writes attempts.
-async function withLock<T>(
-    state: string,
-    acquire: Acquire,
-    held: (lock: Taken) => Promise<T>,
-    refused: (refusal: Refusal) => T | Promise<T>,
-): Promise<T> {
-    const lock = await acquire(state);
-    if (!lock.ok) {
-        return refused(lock);
-    }
-    try {
-        return await held(lock);
-    } finally {
-        await lock.release();
-    }
-}
 
 // How a check takes the run lock, at once unless told otherwise, and reaches `claude`: the
 // --update-check mode waits for the lock, and it and a run by hand that waited bound the calls by
@@ -484,6 +472,21 @@ async function runHostStatusMode(deps: MainDeps): Promise<number> {
     return 0;
 }
 
+// One JSON answer and exit 0, whatever the request or the host's state. An operation runs as a run
+// with --apply would, and takes the run lock itself when it needs it.
+async function runHostRequestMode(given: string, args: RunArgs, deps: MainDeps): Promise<number> {
+    const load = loadConfig(deps.env);
+    const applying = { ...args, apply: true };
+    const answer = await answerHostRequest(given, {
+        ctx: context(applying, deps.now(), load, resolveStateDir(deps.env), deps, undefined),
+        now: deps.now,
+        copyDir: deps.copyDir,
+        openspecIn: deps.openspecIn,
+    });
+    deps.stdout(JSON.stringify(answer));
+    return 0;
+}
+
 // Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     const { held, refused } = pipeline(args, tellLaunch(steps, deps), deps, true);
@@ -516,6 +519,13 @@ function tellLaunch(steps: readonly Step[], deps: MainDeps): readonly Step[] {
     );
 }
 
+type AskedHosts = Pick<RunContext, "hosts" | "askHost" | "ownHosts" | "keptChanges">;
+
+interface AsksHosts {
+    ask(load: ConfigLoad, state: string): Promise<AskedHosts>;
+    ended(asked: AskedHosts, results: readonly StepResult[]): Promise<void>;
+}
+
 // One run from now on: its report once it holds the run lock, with a deadline when `limited`, and
 // its report when it was refused.
 interface Pipeline {
@@ -531,6 +541,7 @@ function pipeline(
     steps: readonly Step[],
     deps: MainDeps,
     checked = false,
+    others?: AsksHosts,
 ): Pipeline {
     const startedAt = deps.now();
     const load = loadConfig(deps.env);
@@ -551,10 +562,10 @@ function pipeline(
                       bounds,
                   )
                 : null;
-            const run = await runSteps(
-                stepsFor(args, steps),
-                context(args, lockedAt, load, state, deps, limit),
-            );
+            const ctx = context(args, lockedAt, load, state, deps, limit);
+            const asked = (await others?.ask(load, state)) ?? {};
+            const run = await runSteps(stepsFor(steps, ctx), { ...ctx, ...asked });
+            await others?.ended(asked, run.results);
             const report = buildReport(startedAt, run, args, defaulted);
             return check === null ? report : { ...report, update: runUpdate(check) };
         },
@@ -621,15 +632,23 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
     const iterationArgs = { ...args, noHandoff: true };
     const heldAs = `the ${args.task === undefined ? "loop" : taskLoopName(args.task)}`;
     const version = await readRunningVersion(deps.copyDir);
+    const running = version.ok ? version.value : null;
+    const hosts = args.task === undefined ? loopHosts(deps) : undefined;
     const io: LoopIo = {
         state: resolveStateDir(deps.env),
         json: args.json,
         now: deps.now,
         wait: deps.wait,
         stopSignal: deps.stopSignal,
-        iterate: (observer, stop, onBusy) =>
+        iterate: (observer, stop, onBusy, memory) =>
             iterationReport(
-                pipeline(iterationArgs, observeSteps(steps, observer, deps.now), deps),
+                pipeline(
+                    iterationArgs,
+                    observeSteps(steps, observer, deps.now),
+                    deps,
+                    false,
+                    hosts && asksHosts(iterationArgs, hosts, memory, running),
+                ),
                 deps,
                 { heldAs, stop, onBusy },
             ),
@@ -640,23 +659,53 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         stderr: deps.stderr,
         args: loopFlags(args),
         root: deps.copyDir,
-        version: version.ok ? version.value : null,
+        version: running,
         updateMinutes: () => updateCheckMinutes(loadConfig(deps.env)),
         updateCheck: () => loopUpdateCheck(deps, heldAs),
         orphanedAt: () => readOrphanedAt(deps.copyDir),
     };
-    return runLoop(
-        args.task === undefined
-            ? { ...io, hosts: loopHosts(deps) }
-            : taskLoopIo(io, args.task, deps),
-    );
+    return runLoop(args.task === undefined ? { ...io, hosts } : taskLoopIo(io, args.task, deps));
+}
+
+// With no configuration no step runs, so no host is asked.
+function asksHosts(
+    args: RunArgs,
+    { contract, runner, marketplace }: LoopHosts,
+    memory: HostMemory,
+    version: string | null,
+): AsksHosts {
+    const asker = { contract, runner, marketplace, version, inventory: memory.hostInventory };
+    return {
+        async ask(load, state) {
+            const { keptChanges, hostInventory } = memory;
+            const ownHosts = ownLabels(load.ok ? load.config.hosts : [], hostInventory ?? []);
+            const hosts = load.ok ? await askHosts(asker, load, args, state) : undefined;
+            return hosts === undefined
+                ? { keptChanges, ownHosts }
+                : {
+                      keptChanges,
+                      ownHosts,
+                      hosts: rememberedHosts(memory, hosts),
+                      askHost: rememberingAsk(memory, (label, request) =>
+                          askHost(asker, label, request),
+                      ),
+                  };
+        },
+        async ended({ hosts, keptChanges }, results) {
+            const select = results.find(({ step }) => step === selectStep.id);
+            memory.keptChanges = untold(
+                await hostChanges(hosts, keptChanges),
+                select?.data as SelectData | undefined,
+            );
+        },
+    };
 }
 
 // Design D7 of add-host-inventory: the listed hosts are read at each inventory, and a
 // configuration that does not load lists none, as the shipped default does. The marketplace is
 // the one the update check follows.
 function loopHosts(deps: MainDeps): LoopHosts | undefined {
-    const contract = deps.hostContract;
+    const { hostContract: contract, sh } = deps;
     if (contract === undefined) {
         return undefined;
     }
@@ -668,6 +717,7 @@ function loopHosts(deps: MainDeps): LoopHosts | undefined {
         marketplace: () => ownMarketplace(deps.claude, deps.copyDir),
         runner: hostRunner(deps.env),
         contract,
+        ...(sh === undefined ? {} : { own: () => ownComputer(sh) }),
     };
 }
 
@@ -747,8 +797,11 @@ function restartChecks(deps: MainDeps): Pick<RestartIo, "updateCheck" | "recheck
     };
 }
 
-function stepsFor(args: RunArgs, steps: readonly Step[]): readonly Step[] {
-    return args.task === undefined ? steps : steps.filter((s) => SUPPLIED_TASK_STEPS.has(s.id));
+function stepsFor(steps: readonly Step[], ctx: RunContext): readonly Step[] {
+    if (ctx.args.task !== undefined) {
+        return steps.filter((s) => SUPPLIED_TASK_STEPS.has(s.id));
+    }
+    return dispatches(ctx) ? steps : steps.filter((s) => s.id !== dispatchStep.id);
 }
 
 function context(
@@ -896,7 +949,10 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
         bots: config.review.external.bots,
     };
     const state = resolveStateDir(deps.env);
-    const handlers = [...answeringSteps(steps), transitionHandler(state, tools)];
+    const handlers = [
+        ...answeringSteps(steps),
+        answeringOnHost(transitionHandler(state, tools), asking(deps)),
+    ];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
     await recordUnpushedAnswers(report.answers, state, deps.now(), deps.stderr);
     deps.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
@@ -949,6 +1005,10 @@ async function runTransitionMode(ref: TaskRef, args: RunArgs, deps: MainDeps): P
         pullRequests: deps.pullRequests,
         bots: config.review.external.bots,
     };
+    const hosted = await transitionOnHost(ref, args.from, asking(deps), startedAt);
+    if (hosted !== null) {
+        return printHosted(hosted, args, deps, renderTransitionText);
+    }
     const report = await runTransition(ref, transitionDeps, startedAt, args.from);
     deps.stdout(args.json ? renderTransitionJson(report) : renderTransitionText(report));
     return exitCodeFor(report.outcome);
@@ -1134,7 +1194,7 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
     }
     const { config, defaulted } = load;
     const state = resolveStateDir(deps.env);
-    const print = (done: DiscardReport) => {
+    const print = (done: ToldDiscard) => {
         const report = withDefaults(done, defaulted);
         deps.stdout(args.json ? renderDiscardJson(report) : renderDiscardText(report));
         return exitCodeFor(report.outcome);
@@ -1143,6 +1203,13 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
         state,
         waiting(deps, { heldAs: "a discard" }),
         async () => {
+            const { discard = "", releaseWorkspace } = args;
+            const hosted = await discardOnHost(discard, releaseWorkspace, asking(deps), startedAt);
+            if (hosted !== null) {
+                return hosted.host === null
+                    ? print(hosted.report)
+                    : printHosted(hosted, args, deps, renderDiscardText);
+            }
             const discardDeps = {
                 state,
                 sessions: deps.sessions(config),
@@ -1155,6 +1222,48 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
         },
         ({ error }) => print(lockedDiscard(error, startedAt)),
     );
+}
+
+// How a person's run reaches the host of a task. It has no inventory, and what finds the host's
+// runner is read only once a host is asked.
+function asking(deps: MainDeps): Asking {
+    return {
+        state: resolveStateDir(deps.env),
+        ask: async (label, request) => {
+            const contract = deps.hostContract;
+            if (contract === undefined) {
+                const reason = `${label}: this run cannot reach another host`;
+                return { kind: "failed", reason, started: false };
+            }
+            const version = await readRunningVersion(deps.copyDir);
+            const asker = {
+                contract,
+                runner: hostRunner(deps.env),
+                inventory: null,
+                marketplace: () => ownMarketplace(deps.claude, deps.copyDir),
+                version: version.ok ? version.value : null,
+            };
+            return askHost(asker, label, request);
+        },
+    };
+}
+
+// As in a local run, a configuration that does not load is told on the error output: the text of a
+// report does not hold it.
+function printHosted<
+    T extends { outcome: "advance" | "not-evaluable"; config?: { error?: string } },
+>(
+    hosted: HostedReport<T>,
+    args: RunArgs,
+    deps: MainDeps,
+    renderText: (report: T) => string,
+): number {
+    const { host, report } = hosted;
+    if (report.config?.error !== undefined) {
+        deps.stderr(`${host}: ${report.config.error}`);
+    }
+    deps.stdout(renderHosted(hosted, args.json, renderText));
+    return exitCodeFor(report.outcome);
 }
 
 function lockedDiscard(error: string, startedAt: Date): DiscardReport {
@@ -1226,6 +1335,7 @@ if (import.meta.main) {
         judgementWithin: (ms) => claudeJudgement(execCommand("claude", ms)),
         selectionWithin: (ms) => claudeSelection(execCommand("claude", ms)),
         copyDir: OWN_COPY_DIR,
+        sh: execCommand("sh", CLI_TIMEOUT_MS),
         hostContract: rexHostContract((ms) => execCommand("rex", ms)),
     });
 }

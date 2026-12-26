@@ -6,6 +6,8 @@
 
 import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
+import type { HostEligibility } from "../dispatch/eligible.ts";
+import { readPointers } from "../dispatch/pointers.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { AutonomousConfig, Scope, SelectionConfig } from "../config.ts";
 import { NO_LOOP_LABEL } from "../label-contract/contract.ts";
@@ -19,7 +21,10 @@ import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
 import { repositoryChecks, selectCandidates, type SlotsFull } from "./candidates.ts";
 import { choose } from "./compare.ts";
-import { acceptedScopes, readMachineScope } from "./machine-scope.ts";
+import { type Comparison, comparisonOf, dispatchingOf } from "./dispatching.ts";
+import { type HostChange, hostChanges, tellMarked, withoutLine } from "./host-changes.ts";
+import { type HostChecks, hostChecks } from "./host-checks.ts";
+import { readMachineScope } from "./machine-scope.ts";
 import {
     dropRemembered,
     judgePrerequisites,
@@ -33,7 +38,6 @@ import type {
     Excluded,
     SelectData,
     SelectedUnit,
-    SelectionExec,
     Unreadable,
     WorkReader,
     WorkTask,
@@ -68,28 +72,37 @@ function result(
 export const selectStep: Step<SelectData> = {
     id: SELECT,
     async run(ctx) {
-        if (!ctx.config.ok) {
-            return result("not-evaluable", [ctx.config.error], EMPTY);
-        }
-        const { config } = ctx.config;
-
-        // Design D5: the machine scope comes before any tracker, so a misconfigured
-        // machine fails fast and builds no reader.
-        const scope = await readMachineScope(ctx.io.chezmoi);
-        if (!scope.ok) {
-            return result("not-evaluable", [scope.error], EMPTY);
-        }
-        const read = await readTasks(ctx.io.work(config));
-        const known = { ...EMPTY, machineScope: scope.scope };
-        if (!read.ok) {
-            return result("not-evaluable", [read.error], known);
-        }
-        // Named as soon as the tasks are read, so a later failure still carries them.
-        const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
-        return selectAmong(ctx, config, scope.scope, read.value, withNoLoop);
+        const changes = await hostChanges(ctx.hosts, ctx.keptChanges);
+        const found = await evaluate(ctx, changes);
+        return { ...found, data: tellMarked(found.data, changes) };
     },
     render: renderSelect,
 };
+
+async function evaluate(
+    ctx: RunContext,
+    changes: readonly HostChange[],
+): Promise<StepResult<SelectData>> {
+    if (!ctx.config.ok) {
+        return result("not-evaluable", [ctx.config.error], EMPTY);
+    }
+    const { config } = ctx.config;
+
+    // Design D5: the machine scope comes before any tracker, so a misconfigured
+    // machine fails fast and builds no reader.
+    const scope = await readMachineScope(ctx.io.chezmoi);
+    if (!scope.ok) {
+        return result("not-evaluable", [scope.error], EMPTY);
+    }
+    const read = await readTasks(ctx.io.work(config));
+    const known = { ...EMPTY, machineScope: scope.scope };
+    if (!read.ok) {
+        return result("not-evaluable", [read.error], known);
+    }
+    // Named as soon as the tasks are read, so a later failure still carries them.
+    const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
+    return selectAmong(ctx, config, scope.scope, { ...read.value, changes }, withNoLoop);
+}
 
 // Only an iteration of the loop binds the slots, and only when `capacity` could tell; an iteration
 // of a task loop does not (design D6 of add-task-loop).
@@ -176,18 +189,33 @@ type Tasks = Extract<Awaited<ReturnType<typeof readTasks>>, { ok: true }>["value
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-// `loop.stuck` is read only in a loop iteration: it belongs to the running loop (design D6).
+interface Checks extends PrerequisiteEnv {
+    hosts: HostChecks;
+    comparison: (candidates: readonly Candidate[]) => Comparison;
+}
+
+// `loop.stuck` is read only in a loop iteration: it belongs to the running loop (design D6). The
+// pointers are read here, after `reconcile` closed those whose attempt ended.
 async function readChecks(
     ctx: RunContext,
     config: AutonomousConfig,
-): Promise<Result<PrerequisiteEnv>> {
+    machineScope: Scope,
+): Promise<Result<Checks>> {
     try {
         const records = await listRecords(ctx.io.state);
         const repositories = await listRepositories(config.workspace.root);
         const remembered = rememberedTasks(ctx.args.loop ? await readStuck(ctx.io.state) : []);
+        const pointers = await readPointers(ctx.io.state);
+        if (!pointers.ok) {
+            return pointers;
+        }
+        const dispatching = await dispatchingOf(ctx, machineScope, repositories);
+        const hosts = hostChecks(records, pointers.value, dispatching, ctx.ownHosts);
+        const comparison = comparisonOf(ctx, dispatching, hosts);
+        const { io, now } = ctx;
         return {
             ok: true,
-            value: { io: ctx.io, now: ctx.now, config, records, repositories, remembered },
+            value: { io, now, config, records, repositories, remembered, hosts, comparison },
         };
     } catch (error) {
         return { ok: false, error: messageOf(error) };
@@ -247,19 +275,24 @@ async function selectAmong(
     ctx: RunContext,
     config: AutonomousConfig,
     machineScope: Scope,
-    { tasks, details }: Tasks,
+    { tasks, details, changes }: Tasks & { changes: readonly HostChange[] },
     given: SelectData,
 ): Promise<StepResult<SelectData>> {
     const loops = await liveTaskLoops(ctx.io.state);
-    const known = withUnreadable(given, loops);
-    const read = await readChecks(ctx, config);
+    const own = withUnreadable(given, loops);
+    const read = await readChecks(ctx, config, machineScope);
     if (!read.ok) {
-        return result("not-evaluable", [read.error], known);
+        return result("not-evaluable", [read.error], own);
     }
+    const known =
+        ctx.hosts === undefined
+            ? own
+            : { ...own, acceptedScopes: read.value.hosts.scopes(machineScope) };
     const found = await selectCandidates(tasks, {
         config,
         details,
         followed: loops.live,
+        hosts: read.value.hosts,
         machineScope,
         ...slots(ctx),
         records: read.value.records,
@@ -274,23 +307,31 @@ async function selectAmong(
         const { unreadable } = kept;
         return result("not-evaluable", [unreadable.reason], { ...known, unreadable });
     }
-    const excluded = [...found.value.excluded, ...kept.value.excluded];
+    const judged = [...found.value.excluded, ...kept.value.excluded];
+    const lines = [...judged, ...kept.value.candidates.map(({ task }) => task)];
+    const excluded = [...judged, ...withoutLine(changes, lines)];
     const data = { ...known, excluded, readyToClose: found.value.readyToClose };
-    const election = { machineScope, settings: config.selection, selection: ctx.io.selection };
+    const election = {
+        machineScope,
+        settings: config.selection,
+        env: read.value,
+        placed: ctx.hosts !== undefined,
+    };
     return kept.value.candidates.length === 0
         ? result("wait", waitReasons(excluded), data)
-        : elect(kept.value.candidates, { ...election, env: read.value }, data);
+        : elect(kept.value.candidates, election, data);
 }
 
 interface Election {
     machineScope: Scope;
     settings: SelectionConfig;
-    selection: SelectionExec;
-    env: PrerequisiteEnv;
+    env: Checks;
+    placed: boolean; // the data says where the selected unit can go
 }
 
-type Round = { split: ChoiceSplit<Candidate>; tier: StepTier } & (
-    | { kind: "selected"; selected: SelectedUnit }
+// `host`: the other host that compares when there is something to compare.
+type Round = { split: ChoiceSplit<Candidate>; tier: StepTier; host?: string } & (
+    | { kind: "selected"; selected: SelectedUnit; hostEligibility: HostEligibility | null }
     | { kind: "failed"; chosen: Candidate; excluded: Excluded }
     | { kind: "broken"; error: string; unreadable?: Unreadable }
 );
@@ -300,12 +341,13 @@ async function round(
     election: Election,
     excluded: readonly Excluded[],
 ): Promise<Round> {
-    const { machineScope, settings, selection, env } = election;
+    const { machineScope, settings, env, placed } = election;
     // A failed prerequisite may have removed the last work candidate.
-    const split = splitForChoice(remaining, acceptedScopes(machineScope));
+    const split = splitForChoice(remaining, env.hosts.scopes(machineScope));
+    const { selection, host } = env.comparison(split.kept);
     const chosen = await choose(split.kept, machineScope, settings, selection);
     if (!chosen.ok) {
-        return { split, tier: chosen.tier, kind: "broken", error: chosen.error };
+        return { split, tier: chosen.tier, host, kind: "broken", error: chosen.error };
     }
     const { selected, tier } = chosen;
     const candidate = split.kept.find(
@@ -314,11 +356,13 @@ async function round(
     const judged = await judgePrerequisites(env, candidate, excluded);
     if (judged.kind === "unreadable") {
         const { unreadable } = judged;
-        return { split, tier, kind: "broken", error: unreadable.reason, unreadable };
+        return { split, tier, host, kind: "broken", error: unreadable.reason, unreadable };
     }
-    return judged.kind === "hold"
-        ? { split, tier, kind: "selected", selected }
-        : { split, tier, kind: "failed", chosen: candidate, excluded: judged.excluded };
+    if (judged.kind === "excluded") {
+        return { split, tier, host, kind: "failed", chosen: candidate, excluded: judged.excluded };
+    }
+    const hostEligibility = placed ? env.hosts.hostEligibility(candidate) : null;
+    return { split, tier, host, kind: "selected", selected, hostEligibility };
 }
 
 async function elect(
@@ -329,12 +373,13 @@ async function elect(
     let remaining = [...candidates];
     const failed: Excluded[] = [];
     let tier: StepTier = "code";
-    let tiers = acceptedScopes(election.machineScope);
+    let tiers = election.env.hosts.scopes(election.machineScope);
     while (remaining.length > 0 && failed.length < MAX_CHOICES) {
         const next = await round(remaining, election, [...data.excluded, ...failed]);
         tier = next.tier === "llm" ? "llm" : tier;
         if (next.kind !== "failed") {
-            return ended(next, { data, failed, tier, settings: election.settings });
+            const { host } = next;
+            return ended(next, { data, failed, tier, settings: election.settings, host });
         }
         failed.push(next.excluded);
         tiers = [next.chosen.scope];
@@ -356,18 +401,20 @@ interface Outcome {
     failed: readonly Excluded[];
     tier: StepTier;
     settings: SelectionConfig;
+    host?: string; // the other host that compared, when the tier is `llm`
 }
 
 function outcomeData(
-    { data, failed, tier, settings }: Outcome,
+    { data, failed, tier, settings: { model, effort }, host }: Outcome,
     { kept, setAside }: ChoiceSplit<Candidate>,
 ): SelectData {
+    const comparison = { model, effort, ...(host === undefined ? {} : { host }) };
     return {
         ...data,
         candidates: kept.map(summary),
         setAside: setAside.map(({ candidate, reason }) => ({ ...summary(candidate), reason })),
         excluded: [...data.excluded, ...failed],
-        comparison: tier === "llm" ? { model: settings.model, effort: settings.effort } : null,
+        comparison: tier === "llm" ? comparison : null,
     };
 }
 
@@ -377,9 +424,10 @@ function ended(next: Exclude<Round, { kind: "failed" }>, outcome: Outcome): Step
         const unreadable = next.unreadable ?? null;
         return result("not-evaluable", [next.error], { ...data, unreadable }, outcome.tier);
     }
-    const { selected } = next;
+    const { selected, hostEligibility } = next;
+    const placed = hostEligibility === null ? {} : { hostEligibility };
     const reason = `selected ${selected.source} → ${selected.id} for ${selected.stage}, from ${plural(next.split.kept.length, "candidate")}`;
-    return result("advance", [reason], { ...data, selected }, outcome.tier);
+    return result("advance", [reason], { ...data, selected, ...placed }, outcome.tier);
 }
 
 function choicesFailed(count: number): string {

@@ -140,6 +140,7 @@ export async function nameSession(
     settings: { model: string; effort: string },
     task: WorkTask,
     stage: { id: StageId; emoji: string },
+    dispatched = false, // asked for by the loop of another machine
 ): Promise<Naming> {
     const first = await infer(exec, settings, task);
     const rejection: Rejection | undefined =
@@ -149,7 +150,7 @@ export async function nameSession(
     const inferred = rejection ? await infer(exec, settings, task, rejection) : first;
     const name = inferred.ok ? inferred.name : fallbackName(task.title) || task.id;
     return {
-        title: `auto ${stage.emoji} ${name} (${task.id})`,
+        title: `auto ${dispatched ? "⌂ " : ""}${stage.emoji} ${name} (${task.id})`,
         name,
         source: inferred.ok ? (rejection ? "llm-retry" : "llm") : "fallback",
         error: inferred.ok ? null : inferred.error,

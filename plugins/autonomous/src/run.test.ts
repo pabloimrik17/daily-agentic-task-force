@@ -5173,3 +5173,87 @@ describe("main passes the Beads sync to the triage phase", () => {
         expect(calls).toEqual([]);
     });
 });
+
+describe("main --host-request", () => {
+    const STATUS = {
+        schema: "autonomous.host-request.v1",
+        op: "status",
+        launches: [],
+        askAgainMinutes: 100,
+    };
+
+    it("Status asked: prints one answer object for status and exits 0", async () => {
+        const { d, out, err } = deps(undefined, { env: { AUTONOMOUS_STATE: state() } });
+
+        expect(await main(["--host-request", JSON.stringify(STATUS)], d)).toBe(0);
+
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0]!)).toMatchObject({
+            schema: "autonomous.host-answer.v1",
+            op: "status",
+            ok: true,
+        });
+        expect(err).toEqual([]);
+    });
+
+    it("Combined with another flag: prints the usage and exits 1", async () => {
+        const { d, out, err } = deps(undefined);
+
+        expect(await main(["--host-request", JSON.stringify(STATUS), "--apply"], d)).toBe(1);
+
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("Usage: /autonomous:run");
+    });
+
+    it("reads the request from a file when given its path", async () => {
+        const dir = state();
+        const file = join(dir, "request.json");
+        writeFileSync(file, JSON.stringify({ ...STATUS, schema: "autonomous.host-request.v2" }));
+        const { d, out } = deps(undefined, { env: { AUTONOMOUS_STATE: dir } });
+
+        expect(await main(["--host-request", file], d)).toBe(0);
+
+        expect(JSON.parse(out[0]!)).toMatchObject({
+            op: "status",
+            ok: false,
+            unread: "autonomous.host-request.v2",
+        });
+    });
+
+    it("answers a request it cannot read, and exits 0", async () => {
+        const { d, out, err } = deps(undefined);
+
+        expect(await main(["--host-request", "{"], d)).toBe(0);
+
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0]!)).toMatchObject({ op: null, ok: false });
+        expect(err).toEqual([]);
+    });
+
+    it("answers a configuration that does not load, and exits 0", async () => {
+        const dir = state();
+        const config = join(dir, "config.json");
+        writeFileSync(config, "{");
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: config, AUTONOMOUS_STATE: dir },
+        });
+        const launch = {
+            schema: "autonomous.host-request.v1",
+            op: "launch",
+            launch: "launch-1",
+            loopMachine: "laptop",
+            task: { source: "linear", id: "DOT-9" },
+            stage: "implement",
+        };
+
+        expect(await main(["--host-request", JSON.stringify(launch)], d)).toBe(0);
+
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0]!)).toMatchObject({
+            op: "launch",
+            ok: false,
+            reason: expect.stringContaining(config) as string,
+        });
+        expect(err).toEqual([]);
+    });
+});

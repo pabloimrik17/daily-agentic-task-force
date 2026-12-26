@@ -139,7 +139,9 @@ theirs. It is a usage error in the other modes.
     After step 4, the first batches hold the start line (`▷`) and then one
     step line (`⋯`) per step as it starts. Later iterations bring no step
     lines. With hosts listed, the host inventory lines (`⌂`) come right after
-    the start line, and after an update check. What follows a batch:
+    the start line, and after an update check, and the step lines include
+    `dispatch`. An iteration's detail lines can hold a `⌂` line too, for a host
+    that stopped answering or answers again. What follows a batch:
     - A line is a restart line when its text after the time starts with
       `↻ update` and holds `: restarting the loop`. A batch that holds one is
       shown like any other: whole, the lines after the restart line

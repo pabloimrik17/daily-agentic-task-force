@@ -213,6 +213,45 @@ export function acquireLock(
     return acquireLockAt(lockFile(state, RUN_LOCK), pid, now, undefined, heldAs);
 }
 
+interface Refusal {
+    error: string;
+    held?: LockHolder | null; // null when the refusal is not a held lock
+    stopped?: boolean; // a stop ended the wait, so nothing refused the lock
+}
+
+interface Taken {
+    release: () => Promise<void>;
+    waited?: boolean; // the first try did not take it
+}
+
+// How a caller takes the run lock: whether it waits for it, and the name it holds it under.
+export type Acquire = (
+    state: string,
+) => Promise<({ ok: true } & Taken) | ({ ok: false } & Refusal)>;
+
+export const atOnce =
+    (heldAs: string): Acquire =>
+    (state) =>
+        acquireLock(state, undefined, undefined, heldAs);
+
+// Design D12: one run at a time reads or writes attempts.
+export async function withLock<T>(
+    state: string,
+    acquire: Acquire,
+    held: (lock: Taken) => Promise<T>,
+    refused: (refusal: Refusal) => T | Promise<T>,
+): Promise<T> {
+    const lock = await acquire(state);
+    if (!lock.ok) {
+        return refused(lock);
+    }
+    try {
+        return await held(lock);
+    } finally {
+        await lock.release();
+    }
+}
+
 // `holder` names who holds it in a refusal: a task loop is "task loop of <source>:<id>" (design D2
 // of add-task-loop).
 export function acquireLoopLock(

@@ -17,6 +17,7 @@ import {
     writeMarketplace,
 } from "../update/fixtures/fake-cache.ts";
 import type { ExecResult } from "../exec.ts";
+import { TELL_COMPUTER } from "./computer.ts";
 import type { CopyResult, HostContract, HostRunResult } from "./contract.ts";
 import {
     type HostState,
@@ -119,7 +120,7 @@ function fakeHosts(hosts: Record<string, Answers>) {
     };
     const contract: HostContract = {
         run: (label, argv, limitMs) => {
-            calls.push(`${label}: ${argv.join(" ")}`);
+            calls.push(`${label}: ${argv.join(" ").replace(`${TELL_COMPUTER}; `, "")}`);
             limits.push(limitMs);
             return answerAfter(label, nextAnswer(queues, `${label} ${keyOf(argv)}`), limitMs);
         },
@@ -151,8 +152,12 @@ function input(
     };
 }
 
+function absoluteCall(label: string, runner: string): string {
+    return `${label}: sh -c exec bun "$1" ${STATUS} sh ${runner}`;
+}
+
 function statusCall(label: string, version = "3.9.0"): string {
-    return `${label}: bun ${copyPath(home, version)}/src/run.ts ${STATUS}`;
+    return absoluteCall(label, `${copyPath(home, version)}/src/run.ts`);
 }
 
 async function atTarget(answer: Answer = status(), delay?: number): Promise<Answers> {
@@ -557,7 +562,11 @@ describe("A host in the inventory", () => {
 
         const inventory = await makeInventory(input(hosts.contract, ["host-a"]));
 
-        expect(inventory).toEqual({ kind: "done", hosts: [hostIn("host-a")], sticky: new Map() });
+        expect(inventory).toEqual({
+            kind: "done",
+            hosts: [{ ...hostIn("host-a"), runner: `${copyPath(home, "3.9.0")}/src/run.ts` }],
+            sticky: new Map(),
+        });
         expect(hosts.calls).toEqual([`host-a: claude ${LIST}`, statusCall("host-a")]);
         expect(hosts.limits).toEqual([30_000, 30_000]);
     });
@@ -596,6 +605,36 @@ describe("A host in the inventory", () => {
     });
 });
 
+describe("The path of a host's runner", () => {
+    it("is kept for every host whose status was read, in or out", async () => {
+        const quota = { outcome: "wait", reason: "weekly window at 100%" };
+        const hosts = fakeHosts({
+            studio: await atTarget(),
+            laptop: await atTarget(status({ quota })),
+        });
+
+        const inventory = await makeInventory(input(hosts.contract, ["studio", "laptop"]));
+
+        const runner = `${copyPath(home, "3.9.0")}/src/run.ts`;
+        expect(inventory).toMatchObject({
+            hosts: [
+                { label: "studio", state: "in", runner },
+                { label: "laptop", state: "out", reason: "no quota", runner },
+            ],
+        });
+    });
+
+    it("is AUTONOMOUS_HOST_RUNNER's as it was given", async () => {
+        const hosts = fakeHosts({ studio: { [STATUS]: status() } });
+
+        const inventory = await makeInventory(
+            input(hosts.contract, ["studio"], { runner: RUNNER }),
+        );
+
+        expect(inventory).toMatchObject({ hosts: [{ label: "studio", runner: RUNNER }] });
+    });
+});
+
 describe("How long a host stays out", () => {
     it("Host back after a reboot", async () => {
         const refused: Answer = { result: { kind: "unreachable", reason: "host-a: refused" } };
@@ -630,7 +669,7 @@ describe("How long a host stays out", () => {
                     reason: "version unreadable",
                     detail: "the host answers with autonomous.host-status.v2, which this loop does not read",
                 },
-                hostIn("host-b"),
+                { ...hostIn("host-b"), runner: `${copyPath(home, "3.9.0")}/src/run.ts` },
             ],
             sticky: new Map([["host-a", "autonomous.host-status.v2"]]),
         });
@@ -740,7 +779,29 @@ describe("Host runner from a checkout, for tests", () => {
 
         await makeInventory(input(hosts.contract, ["host-a"], { runner: join(home, "run.ts") }));
 
-        expect(hosts.calls).toEqual([`host-a: bun ${join(home, "run.ts")} ${STATUS}`]);
+        expect(hosts.calls).toEqual([absoluteCall("host-a", join(home, "run.ts"))]);
+    });
+
+    it("a status command that fails never tells the computer in its reason", async () => {
+        const mark = "autonomous-computer: ID-1 /state\n";
+        const failing = (stderr: string): Answer => ({
+            result: { kind: "failed", code: 1, stdout: "", stderr },
+        });
+        const hosts = fakeHosts({
+            "host-a": { [STATUS]: failing(`${mark}error: broke\n`) },
+            "host-b": { [STATUS]: failing(mark) },
+        });
+
+        const inventory = await makeInventory(
+            input(hosts.contract, ["host-a", "host-b"], { runner: RUNNER }),
+        );
+
+        expect(inventory).toMatchObject({
+            hosts: [
+                { detail: "--host-status failed: error: broke" },
+                { detail: "--host-status failed: exit code 1", computer: { sameAs: "host-a" } },
+            ],
+        });
     });
 
     it("Path missing on a host", async () => {

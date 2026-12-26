@@ -1,3 +1,4 @@
+import { dispatchedName } from "../dispatch/follow.ts";
 import type { StepResult } from "../runner.ts";
 import type { CapacityData, KindCapacity } from "./step.ts";
 
@@ -18,7 +19,12 @@ function renderKind(label: string, kind: KindCapacity): string[] {
     return [
         `${head}${state(kind)}`,
         ...kind.attempts.map((id) => `    ${id}`),
+        ...(kind.dispatched ?? []).map((each) => `    ${dispatchedName(each)} on ${each.host}`),
         ...kind.named.map((id) => `    ${id}  named, not counted`),
+        ...(kind.dispatchedHere ?? []).map(
+            ({ attempt, loopMachine }) =>
+                `    ${attempt}  dispatched by another machine (${loopMachine}), not counted`,
+        ),
     ];
 }
 

@@ -26,13 +26,23 @@ export function attempt(overrides: Partial<ReconciledAttempt> = {}): ReconciledA
     };
 }
 
-export function reconciled(attempts: ReconciledAttempt[]): StepResult<ReconcileData> {
+export function reconciled(
+    attempts: ReconcileData["attempts"],
+    hosts?: ReconcileData["hosts"],
+): StepResult<ReconcileData> {
     return {
         step: "reconcile",
         tier: "code",
         outcome: "advance",
         reasons: [],
-        data: { attempts, retained: [], cleanups: [], needsHuman: [], errors: [] },
+        data: {
+            attempts,
+            retained: [],
+            cleanups: [],
+            needsHuman: [],
+            errors: [],
+            ...(hosts === undefined ? {} : { hosts }),
+        },
     };
 }
 
