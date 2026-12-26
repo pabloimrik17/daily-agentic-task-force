@@ -49,6 +49,7 @@ import {
     recommendationStep,
     repositoryAdding,
     stageEnv,
+    tipOf,
 } from "../test-fixtures.ts";
 import { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY, WORKFLOW_KEY } from "./prompt.ts";
 import { proposalStage } from "./stage.ts";
@@ -240,6 +241,7 @@ function env(calls: string[], overrides: Partial<StageEnv> = {}, reads: Reads = 
         task: AFK_TASK,
         repository,
         branch: BRANCH,
+        commit: tipOf(repository, BRANCH),
         readers: readers(calls, reads),
         ...overrides,
     });
@@ -613,7 +615,6 @@ describe("Proposal prerequisites", () => {
             "openspec --version",
             "context:DOT-121",
             `find:${BRANCH}`,
-            "git for-each-ref",
             "git worktree",
             `findAny:${BRANCH}`,
         ]);

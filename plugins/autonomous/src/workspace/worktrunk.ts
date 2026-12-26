@@ -6,6 +6,8 @@ import { stat } from "node:fs/promises";
 
 import { type Exec, execCommand } from "../exec.ts";
 import type { Result } from "../result.ts";
+import { applyPlan, checkWorktree } from "./apply-plan.ts";
+import { plannedCommit } from "./branch.ts";
 import type { WorkspaceManager, WorkspaceManagerFactory } from "./manager.ts";
 
 const WORKSPACE_TIMEOUT_MS = 120_000;
@@ -19,10 +21,11 @@ interface Prepared {
 const REUSED_ACTIONS: readonly unknown[] = ["existing", "already_at"];
 
 // The one JSON object `wt switch --format=json` prints: `path`, and `action`:
-// "created" for a new branch, "existing" when the branch's worktree is elsewhere, and
-// "already_at" when the branch's worktree is the directory wt runs in. wt picks between the
-// last two from the process's working directory, not from -C, so a caller inside the branch's
-// worktree gets "already_at" with the same path. Any other action is an error.
+// "created" for a new worktree, of a new branch or not (`created_branch` says which), "existing"
+// when the branch's worktree is elsewhere, and "already_at" when the branch's worktree is the
+// directory wt runs in. wt picks between the last two from the process's working directory, not
+// from -C, so a caller inside the branch's worktree gets "already_at" with the same path. Any
+// other action is an error.
 function parseSwitch(stdout: string): Result<Prepared> {
     let parsed: unknown;
     try {
@@ -51,40 +54,45 @@ async function isDirectory(path: string): Promise<boolean> {
     }
 }
 
+async function switchTo(
+    wt: Exec,
+    repository: string,
+    branch: string,
+    create: boolean,
+): Promise<Result<Prepared>> {
+    const switched = await wt([
+        "-C",
+        repository,
+        "switch",
+        ...(create ? ["--create"] : []),
+        branch,
+        "--no-cd",
+        "--format=json",
+    ]);
+    if (!switched.ok) {
+        return { ok: false, error: `wt switch: ${switched.error}` };
+    }
+    const prepared = parseSwitch(switched.stdout);
+    return prepared.ok && !(await isDirectory(prepared.value.path))
+        ? { ok: false, error: `wt switch: path ${prepared.value.path} does not exist` }
+        : prepared;
+}
+
 export function worktrunkManager(wt: Exec, git: Exec): WorkspaceManager {
     return {
-        async prepare(repository, branch) {
-            // Exec cannot tell a missing ref (exit 1) from any other git failure, so every
-            // failure reads as "the branch does not exist"; if that is wrong, `wt switch
-            // --create` refuses an existing branch and its error names the cause.
-            const probe = await git([
-                "-C",
-                repository,
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                `refs/heads/${branch}`,
-            ]);
-            const switched = await wt([
-                "-C",
-                repository,
-                "switch",
-                ...(probe.ok ? [] : ["--create"]),
-                branch,
-                "--no-cd",
-                "--format=json",
-            ]);
-            if (!switched.ok) {
-                return { ok: false, error: `wt switch: ${switched.error}` };
+        // The branch is at its commit before wt makes the worktree, so wt's hooks run on it.
+        async prepare(repository, branch, plan) {
+            const applied = await applyPlan(git, repository, branch, plan);
+            if (!applied.ok) {
+                return applied;
             }
-            const prepared = parseSwitch(switched.stdout);
-            if (prepared.ok && !(await isDirectory(prepared.value.path))) {
-                return {
-                    ok: false,
-                    error: `wt switch: path ${prepared.value.path} does not exist`,
-                };
+            const prepared = await switchTo(wt, repository, branch, plan.action === "create");
+            if (!prepared.ok) {
+                return prepared;
             }
-            return prepared;
+            const { path } = prepared.value;
+            const checked = await checkWorktree(git, path, branch, plannedCommit(plan));
+            return checked.ok ? prepared : checked;
         },
         async release(repository, branch) {
             // --no-delete-branch: `wt remove` deletes a merged branch otherwise, and a branch is

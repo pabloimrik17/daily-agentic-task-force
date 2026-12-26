@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { gitSync, isolatedGit } from "../stages/test-fixtures.ts";
+import { gitSync, isolatedGit, tipOf } from "../stages/test-fixtures.ts";
 import { type AdviceInputsRequest, readAdviceInputs } from "./advice-inputs.ts";
 
 let root: string;
@@ -55,6 +55,7 @@ function request(overrides: Partial<AdviceInputsRequest> = {}): AdviceInputsRequ
         stage: "verify",
         repository: clone,
         branch: "feature/work",
+        commit: tipOf(clone, "feature/work"),
         change: "add-export",
         defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
         git: isolatedGit,
@@ -63,7 +64,7 @@ function request(overrides: Partial<AdviceInputsRequest> = {}): AdviceInputsRequ
 }
 
 describe("readAdviceInputs", () => {
-    it("Implement inputs: the task count of the change on the local branch, and no diff", async () => {
+    it("Implement inputs: the task count of the change at the branch's commit, and no diff", async () => {
         expect(await readAdviceInputs(request({ stage: "implement" }))).toEqual({
             tasks: { total: 3, unchecked: 2 },
             diff: null,
@@ -133,12 +134,26 @@ describe("readAdviceInputs", () => {
         expect(calls.every((args) => args[0] === "-C" && args[1] === clone)).toBe(true);
     });
 
-    it("Unreadable diff: unknown and the error", async () => {
-        const inputs = await readAdviceInputs(request({ branch: "no-such-branch" }));
+    it("Unreadable diff: unknown, and the error names the branch", async () => {
+        const inputs = await readAdviceInputs(request({ commit: "no-such-commit" }));
 
         expect(inputs.diff).toBeNull();
-        expect(inputs.errors).toHaveLength(1);
-        expect(inputs.errors[0]).toContain("no-such-branch");
+        expect(inputs.errors).toEqual([
+            expect.stringContaining("finding the merge base of feature/work and origin/main: "),
+        ]);
+    });
+
+    it.each([
+        ["implement", "reading the task count: feature/work has no commit yet"],
+        ["verify", "measuring the diff: feature/work has no commit yet"],
+    ] as const)("Branch still to create, %s: unknown and the error", async (stage, error) => {
+        const git = () => Promise.reject(new Error("unused"));
+
+        expect(await readAdviceInputs(request({ stage, commit: null, git }))).toEqual({
+            tasks: null,
+            diff: null,
+            errors: [error],
+        });
     });
 
     it("Unreadable default branch: unknown and the error", async () => {
@@ -155,7 +170,7 @@ describe("readAdviceInputs", () => {
 
     it("Unreadable task count: unknown and the error", async () => {
         const inputs = await readAdviceInputs(
-            request({ stage: "implement", branch: "no-such-ref" }),
+            request({ stage: "implement", commit: "no-such-commit" }),
         );
 
         expect(inputs.tasks).toBeNull();

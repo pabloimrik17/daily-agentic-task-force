@@ -1,0 +1,239 @@
+// The one reading of a task's branch (spec task-branch): its name, where it exists, and what a
+// launch has to do to continue it. It changes no local branch and no worktree; the fetch moves only
+// remote-tracking refs.
+
+import type { Exec } from "../exec.ts";
+import { plural } from "../label-triage/render.ts";
+import type { Result } from "../result.ts";
+import type { StagePrerequisites } from "../stages/stage.ts";
+import { forwardObstacle } from "./fast-forward.ts";
+import { branchFor, branchPrefix } from "./infer.ts";
+import { gitOutput, type Holder, holderOf } from "./worktrees.ts";
+
+export type BranchPlan =
+    | { action: "create" } // it exists nowhere: from the default branch, with no expected commit
+    | { action: "track" | "use"; commit: string }
+    | { action: "fast-forward"; commit: string; by: number; worktree: string | null };
+
+// The commit the workspace will be at, null when the branch will start at the default branch.
+export function plannedCommit(plan: BranchPlan): string | null {
+    return plan.action === "create" ? null : plan.commit;
+}
+
+// How the launch gets the branch from GitHub, or would get it; null when it does not.
+export function obtaining(branch: string, plan: BranchPlan, done: boolean): string | null {
+    switch (plan.action) {
+        case "track":
+            return `${done ? "created" : "would create"} the local branch ${branch} at GitHub's commit ${plan.commit.slice(0, 7)}`;
+        case "fast-forward":
+            return `${done ? "fast-forwarded" : "would fast-forward"} the local branch ${branch} by ${plural(plan.by, "commit")}, to GitHub's commit ${plan.commit.slice(0, 7)}`;
+        case "create":
+        case "use":
+            return null;
+    }
+}
+
+// A failed prerequisite of the task, or an unreadable one.
+type BranchRefusal = Extract<StagePrerequisites, { ok: false }>;
+
+export type BranchReading = { ok: true; branch: string; plan: BranchPlan } | BranchRefusal;
+
+// The commit of the branch on this machine and on GitHub, null where it does not exist.
+interface TaskBranch {
+    name: string;
+    local: string | null;
+    remote: string | null;
+}
+
+interface BranchTask {
+    task: { id: string; title: string };
+    recorded: string | null; // the branch the task's latest attempt record here names
+}
+
+const refused = (reason: string): BranchRefusal => ({ ok: false, reason });
+
+async function readable<T>(read: () => Promise<T>): Promise<T | BranchRefusal> {
+    try {
+        return await read();
+    } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        return { ok: false, reason, unreadable: true };
+    }
+}
+
+const FETCH = ["fetch", "--prune", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*"];
+
+const TIMED_OUT = "git timed out after "; // how `Exec` words its own time limit
+
+// Every branch of GitHub, also in a single-branch clone. Tried once more, because the sessions of
+// other worktrees fetch and push too, and one held ref fails the whole command.
+export async function fetchBranches(git: Exec, repository: string): Promise<Result<void>> {
+    const fetch = () => git(["-C", repository, ...FETCH]);
+    const first = await fetch();
+    const fetched = first.ok || first.error.startsWith(TIMED_OUT) ? first : await fetch();
+    return fetched.ok
+        ? { ok: true, value: undefined }
+        : { ok: false, error: `fetching the branches of ${repository}: ${fetched.error}` };
+}
+
+const LOCAL = "refs/heads/";
+const REMOTE = "refs/remotes/origin/";
+
+async function commitsByRef(git: Exec, repository: string): Promise<Map<string, string>> {
+    const args = ["for-each-ref", "--format=%(refname) %(objectname)", LOCAL, REMOTE];
+    const listed = await gitOutput(git, repository, args);
+    return new Map(
+        listed
+            .split("\n")
+            .filter((line) => line !== "")
+            .map((line) => line.split(" ", 2) as [string, string]),
+    );
+}
+
+// The branches of the task's id on this machine and on GitHub, each once.
+function matchesOf(refs: ReadonlyMap<string, string>, id: string): string[] {
+    const names = [...refs.keys()].map((ref) =>
+        ref.startsWith(LOCAL) ? ref.slice(LOCAL.length) : ref.slice(REMOTE.length),
+    );
+    return [...new Set(names.filter((name) => name.startsWith(branchPrefix(id))))].sort();
+}
+
+// The task's branch as the last fetch left it. A branch that exists nowhere is one with no commit.
+export function findTaskBranch(
+    git: Exec,
+    repository: string,
+    { task, recorded }: BranchTask,
+): Promise<{ ok: true; value: TaskBranch } | BranchRefusal> {
+    return readable(async () => {
+        const refs = await commitsByRef(git, repository);
+        const branchNamed = (name: string) => ({
+            name,
+            local: refs.get(LOCAL + name) ?? null,
+            remote: refs.get(REMOTE + name) ?? null,
+        });
+        const named = branchNamed(recorded ?? branchFor(task));
+        if (recorded !== null || named.local !== null || named.remote !== null) {
+            return { ok: true, value: named };
+        }
+        const matches = matchesOf(refs, task.id);
+        if (matches.length > 1) {
+            return refused(
+                `several branches match ${task.id}: ${matches.join(", ")}; delete or rename the ones that are not the task's`,
+            );
+        }
+        const [only] = matches;
+        return { ok: true, value: only === undefined ? named : branchNamed(only) };
+    });
+}
+
+// For a stage that cannot start a branch, when the plan is `create`: the caller knows the stage.
+export function missingBranch(branch: string): BranchRefusal {
+    return refused(
+        `the branch ${branch} exists neither on this machine nor on GitHub; push it from the machine that has it, or move the task back to an earlier stage`,
+    );
+}
+
+function goneReason(branch: string, { path, locked }: Holder, repository: string): string {
+    const prune = `\`git worktree prune\` in ${repository}`;
+    return locked
+        ? `the worktree ${path} of ${branch} is locked and its directory is gone; bring it back, or run \`git worktree unlock ${path}\` and ${prune}`
+        : `the directory of the worktree ${path} of ${branch} is gone; run ${prune}`;
+}
+
+function unusable(
+    { name, local }: TaskBranch,
+    holder: Holder | null,
+    repository: string,
+): string | null {
+    switch (holder?.state) {
+        case "gone":
+            return goneReason(name, holder, repository);
+        case "rebase":
+            return `the worktree ${holder.path} has a rebase of ${name} in progress; finish or abort it there`;
+        case "bisect":
+            return `the worktree ${holder.path} has a bisect of ${name} in progress; end it there with \`git bisect reset\``;
+        case "present":
+            // Creating the branch now would show everything GitHub has as undone in that worktree.
+            return local === null
+                ? `the worktree ${holder.path} is on ${name}, which has no commit on this machine; switch it to another branch`
+                : null;
+        case undefined:
+            return null;
+    }
+}
+
+// The commits that only the local branch has, and those that only GitHub has.
+async function counts(git: Exec, repository: string, local: string, remote: string) {
+    const args = ["rev-list", "--left-right", "--count", `${local}...${remote}`];
+    const counted = await gitOutput(git, repository, args);
+    const [ahead, behind] = counted.trim().split(/\s+/).map(Number);
+    if (!Number.isInteger(ahead) || !Number.isInteger(behind)) {
+        throw new Error(`cannot read the counts of \`git ${args.join(" ")}\`: ${counted.trim()}`);
+    }
+    return { ahead: ahead!, behind: behind! };
+}
+
+async function compared(
+    git: Exec,
+    repository: string,
+    { name, local, remote }: { name: string; local: string; remote: string },
+    worktree: string | null,
+): Promise<BranchPlan | BranchRefusal> {
+    const { ahead, behind } = await counts(git, repository, local, remote);
+    if (behind === 0) {
+        return { action: "use", commit: local };
+    }
+    if (ahead > 0) {
+        return refused(
+            `the branch ${name} has diverged: ${plural(ahead, "commit")} only on this machine and ${behind} only on GitHub; merge or rebase the two by hand, then push`,
+        );
+    }
+    const commits = { from: local, to: remote };
+    const obstacle = worktree === null ? null : await forwardObstacle(git, worktree, commits);
+    return obstacle === null
+        ? { action: "fast-forward", commit: remote, by: behind, worktree }
+        : refused(
+              `the branch ${name} is ${plural(behind, "commit")} behind GitHub, and its worktree ${worktree} ${obstacle}`,
+          );
+}
+
+async function planOf(
+    git: Exec,
+    repository: string,
+    branch: TaskBranch,
+): Promise<BranchPlan | BranchRefusal> {
+    const { name, local, remote } = branch;
+    const holder = await holderOf(git, repository, name);
+    const reason = unusable(branch, holder, repository);
+    if (reason !== null) {
+        return refused(reason);
+    }
+    if (local === null) {
+        return remote === null ? { action: "create" } : { action: "track", commit: remote };
+    }
+    return remote === null || remote === local
+        ? { action: "use", commit: local }
+        : compared(git, repository, { name, local, remote }, holder?.path ?? null);
+}
+
+export interface BranchRequest extends BranchTask {
+    repository: string;
+    // Replaces the fetch of this reading, for a caller that shares one between several.
+    fetch?: (repository: string) => Promise<Result<void>>;
+}
+
+export function readBranch(git: Exec, request: BranchRequest): Promise<BranchReading> {
+    const { repository, fetch = (path) => fetchBranches(git, path) } = request;
+    return readable(async () => {
+        const fetched = await fetch(repository);
+        if (!fetched.ok) {
+            throw new Error(fetched.error);
+        }
+        const found = await findTaskBranch(git, repository, request);
+        if (!found.ok) {
+            return found;
+        }
+        const plan = await planOf(git, repository, found.value);
+        return "action" in plan ? { ok: true, branch: found.value.name, plan } : plan;
+    });
+}

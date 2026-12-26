@@ -1,4 +1,5 @@
-// The wait for the review bots. The pull request is found as the transition guards find it.
+// The wait for the review bots, and the waits of a task in wrap-up on a person. The pull request is
+// looked up in the task's repository, so neither an attempt record nor a worktree is needed.
 
 import { plural } from "../label-triage/render.ts";
 import type {
@@ -13,14 +14,14 @@ import { threadsWithoutReply } from "../review-bots/decisions.ts";
 import { botOf } from "../review-bots/identify.ts";
 import { type ExternalReviewRead, readExternalReview } from "../review-bots/read.ts";
 import type { ExternalReviewConfig, ReviewBot } from "../review-bots/types.ts";
-import { workspaceOf } from "../transition/guards.ts";
 import type { ExclusionVerdict } from "./excluded.ts";
 import { openBesides, requestingPersons } from "./person-review.ts";
+import type { LocateTask } from "./task-branch.ts";
 import type { ReviewBotsWait, StageName, WorkTask } from "./types.ts";
 
 interface WaitDeps {
     config: ExternalReviewConfig;
-    state: string; // the state directory, whose attempt records name the workspace
+    locate: LocateTask;
     pullRequests: PullRequestsFactory;
     apply: boolean; // only then is a draft marked ready
     now: Date;
@@ -36,14 +37,14 @@ interface Found {
 
 async function pullRequestOf(
     task: WorkTask,
-    deps: Pick<WaitDeps, "state" | "pullRequests">,
+    deps: Pick<WaitDeps, "locate" | "pullRequests">,
 ): Promise<Result<Found>> {
-    const workspace = await workspaceOf(deps.state, { source: task.source, id: task.id });
-    if (!workspace.ok) {
-        return workspace;
+    const located = await deps.locate(task);
+    if (!located.ok) {
+        return located;
     }
-    const { path, branch } = workspace.value;
-    const port = deps.pullRequests(path);
+    const { repository, branch } = located.value;
+    const port = deps.pullRequests(repository);
     const found = await port.find(branch);
     if (!found.ok) {
         return {
@@ -130,7 +131,7 @@ export function reviewBotsCheck(deps: WaitDeps): ReviewBotsCheck {
 // The waits of a task in wrap-up on a person. Null when nothing is waited for.
 export type WrapUpCheck = (task: WorkTask) => Promise<ExclusionVerdict | null>;
 
-type WrapUpDeps = Pick<WaitDeps, "state" | "pullRequests"> & { bots: readonly ReviewBot[] };
+type WrapUpDeps = Pick<WaitDeps, "locate" | "pullRequests"> & { bots: readonly ReviewBot[] };
 
 const forReplies = (detail: string): ExclusionVerdict => ({
     reason: "waiting-for-replies",

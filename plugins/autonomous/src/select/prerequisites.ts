@@ -1,13 +1,14 @@
-import { stageEnv } from "../attempts/stage-env.ts";
 import { type AttemptRecord, taskKey } from "../attempts/record.ts";
+import { type LaunchPrerequisites, launchPrerequisites } from "../attempts/stage-env.ts";
 import type { AutonomousConfig } from "../config.ts";
 import { type StuckEntry, UNREAD_ONCE } from "../loop/files.ts";
 import type { RunContext } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
-import { isStageId, type StagePrerequisites } from "../stages/stage.ts";
+import { isStageId } from "../stages/stage.ts";
 import { inferRepository } from "../workspace/infer.ts";
 import { excludedTask } from "./excluded.ts";
 import type { HostChecks } from "./host-checks.ts";
+import type { FetchBranches } from "./task-branch.ts";
 import type { Candidate, Excluded, Exclusion, Unreadable } from "./types.ts";
 
 // The task keys `loop.stuck` holds: those excluded for their prerequisites, and those whose
@@ -31,6 +32,7 @@ export interface PrerequisiteEnv {
     config: AutonomousConfig;
     records: readonly AttemptRecord[];
     repositories: readonly string[];
+    fetch: FetchBranches; // shared with the waits of the same step
     remembered: Remembered; // empty outside an iteration of the loop
     hosts: Pick<HostChecks, "leaves">;
 }
@@ -39,7 +41,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 type Checked = { kind: "hold" } | { kind: "failed" | "unreadable"; reason: string };
 
-function verdict(ready: StagePrerequisites): Checked {
+function verdict(ready: LaunchPrerequisites): Checked {
     if (ready.ok) {
         return { kind: "hold" };
     }
@@ -59,10 +61,11 @@ async function check(env: PrerequisiteEnv, { task, stage }: Candidate): Promise<
         return { kind: "hold" };
     }
     try {
-        const { io, now, config, records } = env;
+        const { io, now, config, records, fetch } = env;
         const repository = inferred.repository;
+        const run = { io, now };
         return verdict(
-            await found.prerequisites(stageEnv({ io, now }, config, task, repository, records)),
+            await launchPrerequisites(found, { run, config, task, repository, records, fetch }),
         );
     } catch (error) {
         return {

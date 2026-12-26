@@ -21,7 +21,8 @@ type LaunchedAttempt = NonNullable<LaunchData["attempt"]>;
 type HostWait = Exclude<NonNullable<LaunchData["waited"]>, "repository" | "no-time-left">;
 
 export type LaunchReport =
-    // `warnings`: what the launch could not do without failing for it.
+    // `warnings`: what the launch could not do without failing for it, and how it got the branch
+    // from GitHub when it did.
     | { outcome: "launched"; attempt: LaunchedAttempt; warnings: string[] }
     | { outcome: "waits"; waited: HostWait; reason: string }
     | { outcome: "busy" }; // another run holds the host's run lock

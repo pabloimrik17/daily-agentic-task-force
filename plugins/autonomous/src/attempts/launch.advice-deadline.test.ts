@@ -13,6 +13,7 @@ import type { RunContext } from "../runner.ts";
 import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts";
 import { ADVICE_TIMEOUT_MS } from "../sessions/advice.ts";
 import { verifyStage } from "../stages/verify/stage.ts";
+import { branchesOf, gitWithBranches } from "../workspace/branch-fixtures.ts";
 import { launchStep } from "./launch.ts";
 import {
     attemptDir,
@@ -137,7 +138,10 @@ function verifying(
             context: () => ({ beads: context, github: context, linear: context }),
             pullRequests: () => pullRequests,
             openspec: () => Promise.resolve({ ok: true, stdout: "" }),
-            git: () => Promise.resolve({ ok: true, stdout: "" }),
+            git: gitWithBranches(
+                () => branchesOf([TASK]),
+                () => Promise.resolve({ ok: true, stdout: "" }),
+            ),
             state,
         },
     };

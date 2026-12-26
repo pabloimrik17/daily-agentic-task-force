@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -88,6 +88,7 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
         task: workTask(),
         repository: "/unused/repository",
         branch: "feature/DOT-109-stage-sessions",
+        commit: null,
         readers: {
             // For the obsolescence check: a task never grilled, created before `now` below.
             context: {
@@ -113,10 +114,13 @@ export function unlagged(
     readers: StageEnv["readers"] = stageEnv().readers,
     found: Awaited<ReturnType<PullRequests["findAny"]>> = { ok: true, value: null },
 ): StageEnv["readers"] {
-    const findAny = () => Promise.resolve(found);
+    const answers: Partial<PullRequests> = {
+        findAny: () => Promise.resolve(found),
+        defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
+    };
     const pullRequests = new Proxy(readers.pullRequests, {
         get: (target, name, receiver) =>
-            name === "findAny" ? findAny : (Reflect.get(target, name, receiver) as unknown),
+            Reflect.get(name in answers ? answers : target, name, receiver) as unknown,
     });
     return { ...readers, git: () => Promise.resolve({ ok: true, stdout: "" }), pullRequests };
 }
@@ -173,6 +177,14 @@ export function repositoryAdding(
     }
     git(directory, "commit", "-m", "propose");
     return directory;
+}
+
+// The commit of `branch` in the repository, as the reading of the branch gives it to a stage; null
+// without one.
+export function tipOf(directory: string, branch: string): string | null {
+    const args = ["-C", directory, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`];
+    const run = spawnSync("git", args, { env: isolatedGitEnv, encoding: "utf8" });
+    return run.status === 0 ? run.stdout.trim() : null;
 }
 
 export const changeFiles = (name: string): string[] => [

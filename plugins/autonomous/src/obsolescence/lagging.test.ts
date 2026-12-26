@@ -18,7 +18,9 @@ import {
     repositoryAdding,
     stageEnv,
     temporaryDirectories,
+    tipOf,
 } from "../stages/test-fixtures.ts";
+import { TIP } from "../workspace/branch-fixtures.ts";
 import { laggingLabel } from "./lagging.ts";
 
 const BRANCH = "feature/DOT-179-read-blockers";
@@ -57,7 +59,6 @@ function worktrees({ workspace = "none" }: Facts): string {
 
 function answers(facts: Facts): Record<string, string> {
     return {
-        "for-each-ref": facts.branch === true ? `refs/heads/${BRANCH}\n` : "",
         diff: (facts.committed ?? []).map((path) => `${path}\0`).join(""),
         worktree: worktrees(facts),
         status: (facts.uncommitted ?? []).map((entry) => `${entry}\0`).join(""),
@@ -108,6 +109,7 @@ function check(facts: Facts, stage: "grill-me" | "proposal" = "proposal") {
     const env = stageEnv({
         repository: REPOSITORY,
         branch: BRANCH,
+        commit: facts.branch === true ? TIP : null,
         readers: {
             ...base.readers,
             git: fakeGit(facts, calls),
@@ -137,7 +139,7 @@ describe("A lagging stage label", () => {
         await result;
 
         expect(calls).toContain(
-            `git ${REPOSITORY} diff --name-only -z --no-renames --ignore-submodules=none origin/main...refs/heads/${BRANCH}`,
+            `git ${REPOSITORY} diff --name-only -z --no-renames --ignore-submodules=none origin/main...${TIP}`,
         );
     });
 
@@ -233,7 +235,6 @@ describe("A lagging stage label", () => {
 
         expect(await result).toEqual({ ok: true, value: {} });
         expect(calls).toEqual([
-            `git ${REPOSITORY} for-each-ref --format=%(refname) refs/heads/${BRANCH}`,
             `git ${REPOSITORY} worktree list --porcelain -z`,
             `findAny ${BRANCH}`,
         ]);
@@ -286,21 +287,12 @@ describe("A lagging stage label makes the task stuck", () => {
 
         expect(await result).toEqual({
             ok: false,
-            error: `cannot run \`git diff --name-only -z --no-renames --ignore-submodules=none origin/main...refs/heads/${BRANCH}\` in ${REPOSITORY}: git failed: fatal: bad object`,
+            error: `cannot run \`git diff --name-only -z --no-renames --ignore-submodules=none origin/main...${TIP}\` in ${REPOSITORY}: git failed: fatal: bad object`,
             unreadable: true,
         });
     });
 
-    it("fails as unreadable when the branch lookup itself fails", async () => {
-        const { result } = check({ failing: "for-each-ref" });
-
-        const found = await result;
-
-        expect(found).toMatchObject({ ok: false, unreadable: true });
-        expect(errorOf(found)).toContain("`git for-each-ref --format=%(refname)");
-    });
-
-    it("fails as unreadable when the default branch cannot be read, before any fetch", async () => {
+    it("fails as unreadable when the default branch cannot be read, before any diff", async () => {
         const { calls, result } = check({
             branch: true,
             defaultBranch: { ok: false, error: "gh repo view failed: HTTP 502" },
@@ -309,17 +301,6 @@ describe("A lagging stage label makes the task stuck", () => {
         expect(await result).toEqual({
             ok: false,
             error: `cannot read the default branch of ${REPOSITORY}: gh repo view failed: HTTP 502`,
-            unreadable: true,
-        });
-        expect(calls.some((call) => call.includes(" fetch "))).toBe(false);
-    });
-
-    it("fails as unreadable when the fetch of the default branch fails, naming the command", async () => {
-        const { calls, result } = check({ branch: true, failing: "fetch" });
-
-        expect(await result).toEqual({
-            ok: false,
-            error: `cannot run \`git fetch origin +refs/heads/main:refs/remotes/origin/main\` in ${REPOSITORY}: git failed: fatal: bad object`,
             unreadable: true,
         });
         expect(calls.some((call) => call.includes(" diff "))).toBe(false);
@@ -387,6 +368,7 @@ describe("the lagging stage label on a real repository", () => {
         const env = stageEnv({
             repository,
             branch: BRANCH,
+            commit: tipOf(repository, BRANCH),
             readers: { ...base.readers, git: isolatedGit, pullRequests },
         });
 

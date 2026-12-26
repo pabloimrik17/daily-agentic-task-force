@@ -32,9 +32,11 @@ import { hostChecks } from "./host-checks.ts";
 import { selectStep } from "./step.ts";
 import {
     fakeChezmoi,
+    fakePullRequests,
     fakeReader,
     fakeSelection,
     holdPrerequisites,
+    type PullRequestFacts,
     REPOSITORY,
     selectContext,
     selectWorkspace,
@@ -98,6 +100,7 @@ interface Run {
     quota?: StepOutcome;
     slots?: StepResult;
     selection?: SelectionExec;
+    pullRequests?: PullRequestFacts; // absent, reading a pull request fails the test
     askHost?: RunContext["askHost"];
     args?: Partial<RunContext["args"]>;
     listed?: string[]; // the hosts of the configuration, which only their order needs
@@ -117,6 +120,9 @@ function select(tasks: WorkTask[], run: Run = {}) {
         args: run.args ?? ITERATION,
         config: { ...config(), hosts: (run.listed ?? []).map((label) => ({ label })) },
         ...(run.selection === undefined ? {} : { selection: run.selection }),
+        ...(run.pullRequests === undefined
+            ? {}
+            : { pullRequests: fakePullRequests(calls, run.pullRequests) }),
     });
     return selectStep.run({
         ...ctx,
@@ -504,12 +510,15 @@ describe("Checks of a task on its host", () => {
 
     it("a host marked the draft of a task launched by hand there: told on the line of this machine's own check", async () => {
         const here = linear("DOT-9", ["personal", "AFK", "external-review"]);
-        const result = await select([here], { hosts: [holding(draftWait("marked-ready"))] });
+        const result = await select([here], {
+            hosts: [holding(draftWait("marked-ready"))],
+            pullRequests: { found: null },
+        });
         expect(result.data.excluded).toMatchObject([
             { id: "DOT-9", reason: "waiting-for-review-bots" },
         ]);
         expect(selectStep.render(result)).toMatch(
-            /→ there is no workspace to check: the task has no attempt → studio: pull request #12: marked ready for review$/m,
+            /→ the branch feature\/DOT-9-task-dot-9 has no open pull request → studio: pull request #12: marked ready for review$/m,
         );
     });
 

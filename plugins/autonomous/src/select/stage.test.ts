@@ -11,7 +11,7 @@ import { selectCandidates } from "./candidates.ts";
 import { isSupported, nextStage, splitByStage, splitForChoice } from "./stage.ts";
 import type { Scope } from "../config.ts";
 import type { StageName } from "./types.ts";
-import { fakePullRequests, workTask } from "./test-fixtures.ts";
+import { fakePullRequests, recordedLocator, workTask } from "./test-fixtures.ts";
 import { wrapUpCheck } from "./wait.ts";
 
 describe("nextStage", () => {
@@ -261,7 +261,7 @@ describe("the most advanced stage among the candidates", () => {
                 details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
                 wrapUp: wrapUpCheck({
                     bots: CONFIG.bots,
-                    state: made.state,
+                    locate: await recordedLocator(made.state),
                     pullRequests: fakePullRequests([], { checkRuns: ALL_PASSED, threads: [asked] }),
                 }),
             });

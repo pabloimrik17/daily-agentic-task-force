@@ -33,6 +33,7 @@ import {
 } from "./prerequisites.ts";
 import { byReason, renderSelect } from "./render.ts";
 import { type ChoiceSplit, splitForChoice } from "./stage.ts";
+import { sharedFetch, taskLocator } from "./task-branch.ts";
 import type {
     Candidate,
     Excluded,
@@ -213,10 +214,8 @@ async function readChecks(
         const hosts = hostChecks(records, pointers.value, dispatching, ctx.ownHosts);
         const comparison = comparisonOf(ctx, dispatching, hosts);
         const { io, now } = ctx;
-        return {
-            ok: true,
-            value: { io, now, config, records, repositories, remembered, hosts, comparison },
-        };
+        const read = { records, repositories, remembered, fetch: sharedFetch(io.git) };
+        return { ok: true, value: { io, now, config, ...read, hosts, comparison } };
     } catch (error) {
         return { ok: false, error: messageOf(error) };
     }
@@ -242,25 +241,30 @@ function mergeCheckOf(
 }
 
 // Design D7 of add-task-loop: the review-bots and merge checks of select, which a task loop's
-// launch also passes, with wrap-up's waits on a person.
+// launch also passes, with wrap-up's waits on a person. `known` is what the caller already holds;
+// without it a task with no attempt record makes the waits list the repositories and fetch.
 export function stageWaitChecks(
     ctx: RunContext,
     config: AutonomousConfig,
     records: readonly AttemptRecord[],
+    known: Partial<Pick<PrerequisiteEnv, "repositories" | "fetch">> = {},
 ): { wait: ReviewBotsCheck; wrapUp: WrapUpCheck; merge: MergeCheck } {
+    const { git, pullRequests } = ctx.io;
+    const locate = taskLocator({
+        git,
+        records,
+        repositories: async () => known.repositories ?? listRepositories(config.workspace.root),
+        fetch: known.fetch ?? sharedFetch(git),
+    });
     return {
         wait: reviewBotsCheck({
             config: config.review.external,
-            state: ctx.io.state,
-            pullRequests: ctx.io.pullRequests,
+            locate,
+            pullRequests,
             apply: ctx.args.apply,
             now: ctx.now,
         }),
-        wrapUp: wrapUpCheck({
-            bots: config.review.external.bots,
-            state: ctx.io.state,
-            pullRequests: ctx.io.pullRequests,
-        }),
+        wrapUp: wrapUpCheck({ bots: config.review.external.bots, locate, pullRequests }),
         merge: mergeCheckOf(ctx, config, records),
     };
 }
@@ -297,7 +301,7 @@ async function selectAmong(
         ...slots(ctx),
         records: read.value.records,
         workspace: repositoryChecks(read.value.repositories),
-        ...stageWaitChecks(ctx, config, read.value.records),
+        ...stageWaitChecks(ctx, config, read.value.records, read.value),
     });
     if (!found.ok) {
         return result("not-evaluable", [found.error], known);

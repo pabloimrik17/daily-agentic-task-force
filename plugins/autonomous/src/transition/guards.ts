@@ -5,7 +5,7 @@ import { access } from "node:fs/promises";
 import {
     type AttemptRecord,
     type AttemptWorkspace,
-    isTaskRecord,
+    latestRecord,
     type TaskRef,
 } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
@@ -258,8 +258,7 @@ export async function readChecks(
     return { ok: true, value: { number, pullRequests, state: state.value, checks } };
 }
 
-// Every stage of a task shares one workspace, so the latest record of any stage holds it. The
-// latest is by creation time: `attempt` counts per stage.
+// The workspace of the task's latest attempt, which must still be there.
 export async function workspaceOf(state: string, ref: TaskRef): Promise<Result<AttemptWorkspace>> {
     let records: AttemptRecord[];
     try {
@@ -267,11 +266,8 @@ export async function workspaceOf(state: string, ref: TaskRef): Promise<Result<A
     } catch (error) {
         return { ok: false, error: `reading the attempts: ${message(error)}` };
     }
-    const created = (record: AttemptRecord) => record.history[0]?.at ?? "";
-    const [latest] = records
-        .filter((record) => isTaskRecord(record, ref))
-        .sort((a, b) => created(b).localeCompare(created(a)));
-    if (latest === undefined) {
+    const latest = latestRecord(records, ref);
+    if (latest === null) {
         return { ok: false, error: `there is no workspace to check: the task has no attempt` };
     }
     const { workspace } = latest;

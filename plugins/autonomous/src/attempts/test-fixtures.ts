@@ -108,8 +108,14 @@ export function fakeWorkspace(
     const calls: string[] = [];
     return {
         calls,
-        prepare: (repository, branch) =>
-            invoke(calls, "prepare", [repository, branch], script.prepare),
+        // The plan is not in the logged call.
+        prepare: (repository, branch, plan) =>
+            invoke(
+                calls,
+                "prepare",
+                [repository, branch],
+                script.prepare && ((...to: [string, string]) => script.prepare!(...to, plan)),
+            ),
         release: (repository, branch) =>
             invoke(calls, "release", [repository, branch], script.release),
     };

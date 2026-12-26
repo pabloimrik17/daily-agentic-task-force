@@ -104,6 +104,19 @@ export function isTaskRecord(record: AttemptRecord, ref: TaskRef): boolean {
     return record.task.source === ref.source && record.task.id === ref.id;
 }
 
+// Every stage of a task shares one workspace, so the latest record of any stage names its branch. The
+// latest is by creation time: `attempt` counts per stage.
+export function latestRecord(
+    records: readonly AttemptRecord[],
+    ref: TaskRef,
+): AttemptRecord | null {
+    const created = (record: AttemptRecord) => record.history[0]?.at ?? "";
+    const [latest] = records
+        .filter((record) => isTaskRecord(record, ref))
+        .sort((a, b) => created(b).localeCompare(created(a)));
+    return latest ?? null;
+}
+
 // Whatever its state: a launch asked for again is answered with its attempt even once it ended.
 export function attemptOfLaunch(
     records: readonly AttemptRecord[],

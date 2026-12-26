@@ -43,6 +43,7 @@ import {
     type StageId,
     type StagePrerequisites,
 } from "../stages/stage.ts";
+import { type BranchPlan, obtaining, plannedCommit } from "../workspace/branch.ts";
 import { inferRepository, listRepositories } from "../workspace/infer.ts";
 import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
@@ -65,7 +66,7 @@ import {
     type Dispatch,
     type TaskRef,
 } from "./record.ts";
-import { branchOf, stageEnv } from "./stage-env.ts";
+import { launchPrerequisites } from "./stage-env.ts";
 import {
     attemptDir,
     listRecords,
@@ -137,10 +138,10 @@ const EMPTY: LaunchData = {
 };
 
 // A failed precondition stops with `wait`, naming which one, a failed read or write with
-// `not-evaluable`.
+// `not-evaluable`, and `done` as the reasons that say what the launch had done by then.
 type Stop =
     | { ok: false; outcome: "wait"; reason: string; waited: LaunchWait }
-    | { ok: false; outcome: "not-evaluable"; reason: string };
+    | { ok: false; outcome: "not-evaluable"; reason: string; done: string[] };
 
 type Gate<T> = { ok: true; value: T } | Stop;
 
@@ -151,7 +152,12 @@ const wait = (reason: string, waited: LaunchWait): Stop => ({
     waited,
 });
 
-const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable", reason });
+const broken = (reason: string, done: string[] = []): Stop => ({
+    ok: false,
+    outcome: "not-evaluable",
+    reason,
+    done,
+});
 
 const pass = <T>(value: T): Gate<T> => ({ ok: true, value });
 
@@ -179,6 +185,7 @@ interface Plan {
     records: AttemptRecord[];
     repository: { path: string; inferredFrom: string };
     branch: string;
+    branchPlan: BranchPlan; // what it takes to have the branch at the expected commit
     naming: Naming;
     manager: SessionManagerName;
     group: string;
@@ -208,7 +215,8 @@ function result(
 
 function stopped(stop: Stop, data: LaunchData): StepResult<LaunchData> {
     const waited = stop.outcome === "wait" ? { waited: stop.waited } : {};
-    return result(stop.outcome, [stop.reason], { ...data, ...waited });
+    const done = stop.outcome === "wait" ? [] : stop.done;
+    return result(stop.outcome, [stop.reason, ...done], { ...data, ...waited });
 }
 
 export const launchStep: Step<LaunchData> = launchStepFor(null);
@@ -369,12 +377,11 @@ async function plan(
     if (!placed.ok) {
         return placed;
     }
-    const { task, stage, records } = checked.value;
-    const branch = branchOf(records, task);
+    const { task, stage, branch } = checked.value;
     // Design D1: the advice runs beside the naming, so a launch waits for the slower of the two.
     const [naming, advised] = await Promise.all([
         nameSession(ctx.io.naming, config.naming, task, stage, dispatch !== null),
-        adviceFor(ctx, config, { ...checked.value, branch }),
+        adviceFor(ctx, config, checked.value),
     ]);
     Object.assign(data, {
         branch,
@@ -383,7 +390,7 @@ async function plan(
         recommendation: keptRecommendation(advised.received),
         agentArgs: advised.agentArgs,
     });
-    return pass({ ...checked.value, ...placed.value, ...advised, branch, naming });
+    return pass({ ...checked.value, ...placed.value, ...advised, naming });
 }
 
 // The report carries the advice without the inputs the record keeps (design D8).
@@ -397,7 +404,10 @@ function reportedAdvice(advice: AttemptAdvice | null): LaunchData["advice"] {
 
 const NO_INPUTS: AdviceInputs = { tasks: null, diff: null, errors: [] };
 
-type Planned = Pick<Plan, "task" | "stage" | "context" | "records" | "repository" | "branch">;
+type Planned = Pick<
+    Plan,
+    "task" | "stage" | "context" | "records" | "repository" | "branch" | "branchPlan"
+>;
 
 interface Given {
     inputs: AdviceInputs;
@@ -407,7 +417,7 @@ interface Given {
 // Each read has its own limit, so a stalled one does not lose the other's result.
 async function readGiven(
     ctx: RunContext,
-    { task, context, records, repository, branch }: Planned,
+    { task, context, records, repository, branch, branchPlan }: Planned,
     stage: AdvisedStage,
 ): Promise<{ given: Given; failed: string | null }> {
     const limit = seconds(ADVICE_INPUTS_MS);
@@ -418,6 +428,7 @@ async function readGiven(
                     stage,
                     repository: repository.path,
                     branch,
+                    commit: plannedCommit(branchPlan),
                     change: context[CHANGE_KEY] ?? null,
                     defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
                     git: ctx.io.git,
@@ -796,7 +807,7 @@ async function preconditions(
     config: AutonomousConfig,
     read: Read,
     data: LaunchData,
-): Promise<Gate<Pick<Plan, "task" | "stage" | "context" | "records" | "repository">>> {
+): Promise<Gate<Planned>> {
     const { task } = read;
     const stage = isStageId(read.stage) ? STAGES.get(read.stage) : undefined;
     if (stage === undefined) {
@@ -811,8 +822,8 @@ async function preconditions(
         return refused;
     }
     const { records } = read;
-    const env = stageEnv(ctx, config, task, repository.value.path, records);
-    const ready = await stage.prerequisites(env);
+    const check = { run: ctx, config, task, repository: repository.value.path, records };
+    const ready = await launchPrerequisites(stage, check);
     if (!ready.ok) {
         return unmet(ready);
     }
@@ -830,6 +841,8 @@ async function preconditions(
         context: ready.context,
         records,
         repository: repository.value,
+        branch: ready.branch,
+        branchPlan: ready.plan,
     });
 }
 
@@ -886,9 +899,17 @@ async function inferFor(
         : wait(inferred.reason, "repository");
 }
 
-function dryRun({ task, stage, repository, branch, naming, advice, agentArgs }: Plan): string[] {
+// One line, or none.
+function branchReason({ branch, branchPlan }: Plan, done: boolean): string[] {
+    const reason = obtaining(branch, branchPlan, done);
+    return reason === null ? [] : [reason];
+}
+
+function dryRun(plan: Plan): string[] {
+    const { task, stage, repository, branch, naming, advice, agentArgs } = plan;
     return [
         `would launch ${stage.id} for ${task.source}:${task.id} in ${repository.path} on ${branch} as "${naming.title}"`,
+        ...branchReason(plan, false),
         naming.source === "fallback"
             ? `name from the fallback: ${naming.error}`
             : naming.source === "llm-retry"
@@ -930,22 +951,25 @@ async function launch(
     data: LaunchData,
     dispatch: Dispatch | null,
 ): Promise<Gate<string[]>> {
-    const prepared = await ctx.io.workspace(config).prepare(plan.repository.path, plan.branch);
+    const { repository, branch, branchPlan } = plan;
+    const prepared = await ctx.io.workspace(config).prepare(repository.path, branch, branchPlan);
     if (!prepared.ok) {
         return broken(prepared.error);
     }
     data.workspace = prepared.value;
+    const obtained = branchReason(plan, true);
     const launching = begin(ctx, config, plan, prepared.value.path, dispatch);
     for (const [name, action] of SEQUENCE) {
         const done = await perform(name, action, launching);
         progress(data, launching.written);
         if (!done.ok) {
-            return broken(done.error);
+            return broken(done.error, obtained);
         }
     }
     const warning = await markTask(launching);
     return pass([
         `launched ${launching.record.id} as "${plan.naming.title}" in ${prepared.value.path}`,
+        ...obtained,
         ...(warning === null ? [] : [warning]),
     ]);
 }
