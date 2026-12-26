@@ -15,7 +15,7 @@ export interface ForgeRepository {
 
 export type ForgeResolution =
     | { kind: "known"; repository: ForgeRepository }
-    | { kind: "unknown"; reason: string } // no `origin`, another host, or a URL that cannot be read
+    | { kind: "unknown"; reason: string } // no `origin`, another or an unresolved host, or a URL that cannot be read
     | { kind: "unreadable"; error: string }; // a `git` command failed
 
 interface ForgeExecs {
@@ -77,14 +77,22 @@ function parseRemoteUrl(url: string): RemoteUrl | null {
 
 const NO_SUCH_REMOTE = 2; // the exit status of `git remote` for a remote the repository lacks
 
-async function forgeOf(ssh: Exec, remote: RemoteUrl): Promise<ForgeName | undefined> {
+const UNSUPPORTED = { problem: "only github.com and bitbucket.org are supported" };
+
+async function forgeOf(ssh: Exec, remote: RemoteUrl): Promise<ForgeName | { problem: string }> {
     const known = FORGE_OF_HOST.get(remote.host.toLowerCase());
     if (known !== undefined || !remote.ssh) {
-        return known;
+        return known ?? UNSUPPORTED;
     }
     const settings = await ssh(["-G", remote.host]);
-    const hostName = settings.ok ? /^hostname (\S+)/im.exec(settings.stdout)?.[1] : undefined;
-    return hostName === undefined ? undefined : FORGE_OF_HOST.get(hostName.toLowerCase());
+    if (!settings.ok) {
+        // Without the text of the error, which can hold the path of the SSH configuration.
+        return {
+            problem: `the command \`ssh -G ${remote.host}\`, which resolves its host, failed`,
+        };
+    }
+    const hostName = /^hostname (\S+)/im.exec(settings.stdout)?.[1] ?? "";
+    return FORGE_OF_HOST.get(hostName.toLowerCase()) ?? UNSUPPORTED;
 }
 
 async function resolveUrl(ssh: Exec, url: string, repository: string): Promise<ForgeResolution> {
@@ -97,11 +105,11 @@ async function resolveUrl(ssh: Exec, url: string, repository: string): Promise<F
         return unreadableUrl;
     }
     const forge = await forgeOf(ssh, remote);
-    if (forge === undefined) {
+    if (typeof forge !== "string") {
         const address = [remote.host, ...remote.path].join("/");
         return {
             kind: "unknown",
-            reason: `the \`origin\` remote of the repository ${repository} is ${address}, and only github.com and bitbucket.org are supported`,
+            reason: `the \`origin\` remote of the repository ${repository} is ${address}, and ${forge.problem}`,
         };
     }
     const [owner, name, ...rest] = remote.path;

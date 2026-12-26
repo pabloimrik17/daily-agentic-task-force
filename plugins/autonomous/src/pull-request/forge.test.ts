@@ -113,11 +113,15 @@ it.each([
     expect(ssh).toHaveBeenCalledTimes(1);
 });
 
-it("does not know an SSH host when ssh fails", async () => {
-    const ssh = vi.fn<Exec>().mockResolvedValue({ ok: false, error: "ssh CLI not found on PATH" });
-    expect(await setup("git@github-work:acme/widgets.git", ssh).resolution).toEqual(
-        otherHost("github-work/acme/widgets"),
-    );
+it.each([
+    "ssh CLI not found on PATH",
+    "ssh timed out after 120 s",
+    "ssh failed: terminating, 1 bad configuration options",
+])("names ssh as what failed when an SSH host cannot be resolved: %s", async (error) => {
+    const ssh = vi.fn<Exec>().mockResolvedValue({ ok: false, error });
+    const resolution = await setup("git@github-work:acme/widgets.git", ssh).resolution;
+    expect(resolution.kind).not.toBe("known");
+    expect(JSON.stringify(resolution)).toMatch(/\bssh\b/);
 });
 
 it.each([
