@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { AttemptId } from "../attempts/record.ts";
 import { attemptDir, logbookEntryPath, writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
-import type { Exec, ExecFailure, ExecResult } from "../exec.ts";
+import { type Exec, type ExecFailure, type ExecResult, toExecResult } from "../exec.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { runLog } from "../logbook/logbook.ts";
 import type { HeldPullRequest } from "./contract.ts";
@@ -465,6 +465,22 @@ describe("a failed read of twg", () => {
         expect(forges.failures()[0]?.reason).toBe(
             "twg bitbucket repo get: twg failed: No Bitbucket credentials are configured. (AUTH_REQUIRED); run `twg setup bitbucket`",
         );
+    });
+
+    it("reads the error that twg gives as data on stderr", async () => {
+        const error = { code: "AUTH_INVALID", message: "The Bitbucket token was refused." };
+        const stderr = JSON.stringify({ ok: false, error }, null, 2);
+        const exited = Object.assign(new Error("Command failed"), { code: 1, cmd: "twg" });
+        const { port, forges } = setup(() => toExecResult("twg", 1_000, exited, "", stderr));
+        await port.defaultBranch();
+        expect(forges.failures()).toEqual([
+            {
+                forge: "bitbucket",
+                repository: null,
+                cause: "login",
+                reason: "twg bitbucket repo get: twg failed: The Bitbucket token was refused. (AUTH_INVALID); run `twg setup bitbucket`",
+            },
+        ]);
     });
 
     it("shows no user information of a URL", async () => {

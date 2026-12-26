@@ -97,10 +97,10 @@ export const GH: ForgeCli = {
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const statusIn = (value: unknown) => (typeof value === "number" ? { status: value } : {});
 
-/** The error in an answer of `twg` with `ok: false`, or null when `stdout` holds none. */
-export function twgError(stdout: string): ForgeError | null {
+/** The error in an answer of `twg` with `ok: false`, or null when `printed` holds none. */
+export function twgError(printed: string): ForgeError | null {
     try {
-        const { ok, error } = JSON.parse(stdout) as {
+        const { ok, error } = JSON.parse(printed) as {
             ok?: unknown;
             error?: { code?: unknown; message?: unknown; statusCode?: unknown };
         };
@@ -124,7 +124,7 @@ export const TWG: ForgeCli = {
         "cli-version": "upgrade `twg`",
         login: "run `twg setup bitbucket`",
     },
-    said: ({ stdout, stderr }) => twgError(stdout) ?? { message: stderr },
+    said: ({ stdout, stderr }) => twgError(stdout) ?? twgError(stderr) ?? { message: stderr },
 };
 
 interface Signs {
