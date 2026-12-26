@@ -274,10 +274,12 @@ from the grill to verification, moves to `code-review` and stops.
 An operation that Bitbucket lacks fails naming it and runs no command, so
 [publish mode](#publish-mode) and [QA comment mode](#qa-comment-mode) do not
 work there. A pull request is opened as a draft against the default branch, with
-no reviewer set and without asking to close the branch on merge. A declined or
-superseded one reads as closed. Deleted comments and comments on a line of the
-diff are not general comments. A bug task gets no `bug` label, and the report
-says so.
+no reviewer set and without asking to close the branch on merge. Bitbucket may
+still add the repository's own default reviewers to it, which the runner cannot
+prevent; this is not confirmed against Bitbucket yet. A declined or superseded
+pull request reads as closed. Deleted comments and comments on a line of the diff
+are not general comments. A bug task gets no `bug` label, and the report says
+so.
 
 The runner writes its [hidden markers](#the-hidden-markers) as HTML comments,
 which Bitbucket may show. So on Bitbucket each marker is stored as a link
