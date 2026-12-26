@@ -225,7 +225,8 @@ function hasNoFreeSlot({ stage }: Candidate, { full }: CandidateDeps): boolean {
 type Verdict = { found: Candidate } | (ExclusionVerdict & { readyToClose?: boolean });
 
 // Repository after split (design D2): a Linear task's project is known only after details().
-// A prerequisite that cannot be read is an error, not an exclusion (design D8).
+// A prerequisite that cannot be read is an error, not an exclusion (design D8), except from
+// `support`, which gives an unreadable read as an exclusion that `launch` turns into its own wait.
 async function repositoryExclusion(
     found: Candidate,
     { workspace, support }: CandidateDeps,
