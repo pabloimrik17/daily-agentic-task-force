@@ -19,6 +19,7 @@ import {
 import { testStage } from "../stages/test.ts";
 import { missingBranch } from "../workspace/branch.ts";
 import { type Clones, copiedClones, pushFiles } from "../workspace/clone-fixtures.ts";
+import type { AttemptRecord } from "./record.ts";
 import { type LaunchCheck, launchPrerequisites } from "./stage-env.ts";
 import { record } from "./test-fixtures.ts";
 
@@ -109,18 +110,25 @@ describe("The branch is read before the stage's own prerequisites", () => {
         expect(ready).toMatchObject({ ok: true, branch: BRANCH });
     });
 
-    it("Record on this machine: the latest one of the task names the branch", async () => {
+    it("Record on this machine: the latest one of the task names the branch, though an earlier stage had more attempts", async () => {
         const { stage, given } = stageOf("grill-me");
-        const recorded = (attempt: number, branch: string, id = "DOT-9") =>
+        const recorded = (
+            id: string,
+            made: Pick<AttemptRecord, "stage" | "attempt">,
+            day: number,
+            branch: string,
+        ) =>
             record({
+                ...made,
+                id: `linear:${id}:${made.stage}:${made.attempt}`,
                 task: { source: "linear", id, title: "Another title" },
-                attempt,
+                history: [{ state: "pending", at: `2026-01-0${day}T00:00:00.000Z` }],
                 workspace: { ...record().workspace, branch },
             });
         const records = [
-            recorded(2, "feature/DOT-9-latest"),
-            recorded(1, "feature/DOT-9-first"),
-            recorded(3, "feature/DOT-8-another-task", "DOT-8"),
+            recorded("DOT-9", { stage: "proposal", attempt: 2 }, 1, "feature/DOT-9-first"),
+            recorded("DOT-9", { stage: "implement", attempt: 1 }, 2, "feature/DOT-9-latest"),
+            recorded("DOT-8", { stage: "qa", attempt: 3 }, 3, "feature/DOT-8-another-task"),
         ];
 
         await launchPrerequisites(stage, check(setUp(), { records }));

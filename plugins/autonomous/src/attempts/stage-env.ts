@@ -15,18 +15,7 @@ import {
     plannedCommit,
     readBranch,
 } from "../workspace/branch.ts";
-import type { AttemptRecord } from "./record.ts";
-
-// One branch per task: every attempt after the first, at any stage, reuses the latest record's.
-function recordedBranch(records: readonly AttemptRecord[], task: WorkTask): string | null {
-    const latest = records
-        .filter((record) => record.task.source === task.source && record.task.id === task.id)
-        .reduce<AttemptRecord | null>(
-            (best, record) => (best === null || record.attempt > best.attempt ? record : best),
-            null,
-        );
-    return latest?.workspace.branch ?? null;
-}
+import { type AttemptRecord, latestRecord } from "./record.ts";
 
 export interface LaunchCheck extends Pick<BranchRequest, "fetch"> {
     run: Pick<RunContext, "io" | "now">;
@@ -76,7 +65,8 @@ export async function launchPrerequisites(
     check: LaunchCheck,
 ): Promise<LaunchPrerequisites> {
     const { run, task, repository, records, fetch } = check;
-    const recorded = recordedBranch(records, task);
+    // One branch per task: every attempt after the first, at any stage, reuses it.
+    const recorded = latestRecord(records, task)?.workspace.branch ?? null;
     const reading = await readBranch(run.io.git, { repository, task, recorded, fetch });
     if (!reading.ok) {
         return reading;

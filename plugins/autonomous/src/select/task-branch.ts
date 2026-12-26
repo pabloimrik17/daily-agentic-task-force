@@ -1,7 +1,7 @@
 // Where the waits look for the pull request of a task: its repository and its branch (design D6 of
 // continue-task-branch-from-github).
 
-import { type AttemptRecord, isTaskRecord, type TaskRef } from "../attempts/record.ts";
+import { type AttemptRecord, latestRecord } from "../attempts/record.ts";
 import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import {
@@ -41,15 +41,6 @@ interface LocateDeps {
     fetch: FetchBranches; // likewise
 }
 
-// The latest is by creation time: `attempt` counts per stage.
-function recorded(records: readonly AttemptRecord[], ref: TaskRef): TaskBranch | null {
-    const created = (record: AttemptRecord) => record.history[0]?.at ?? "";
-    const [latest] = records
-        .filter((record) => isTaskRecord(record, ref))
-        .sort((a, b) => created(b).localeCompare(created(a)));
-    return latest?.workspace ?? null;
-}
-
 const failed = (error: string) => ({ ok: false, error }) as const;
 
 async function repositoryOf(task: WorkTask, { repositories }: LocateDeps): Promise<Result<string>> {
@@ -82,9 +73,9 @@ async function branchIn(
 
 export function taskLocator(deps: LocateDeps): LocateTask {
     return async (task) => {
-        const known = recorded(deps.records, task);
+        const known = latestRecord(deps.records, task);
         if (known !== null) {
-            return { ok: true, value: known };
+            return { ok: true, value: known.workspace };
         }
         const repository = await repositoryOf(task, deps);
         if (!repository.ok) {
