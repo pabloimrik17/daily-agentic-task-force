@@ -4,8 +4,8 @@ Paths are under `plugins/autonomous/` unless they start elsewhere. Tests that us
 
 ## 1. Baseline
 
-- [ ] 1.1 Merge `origin/main` into this branch in one merge commit, never a rebase, so that the code of #224 is here (design A8). Verify that `git merge-base --is-ancestor 82a07b3 HEAD` exits 0 and that `bun install --frozen-lockfile`, `bun run typecheck` and `bun run test` pass before any other change.
-- [ ] 1.2 Check whether #234 has merged. If it has, follow the last sentence on #234 in the design's risks: the fetch becomes one of its shared Git operations, and the requirement on failed reads tells a forge failure apart. Verify by naming in the stage summary which case applied.
+- [x] 1.1 Merge `origin/main` into this branch in one merge commit, never a rebase, so that the code of #224 is here (design A8). Verify that `git merge-base --is-ancestor 82a07b3 HEAD` exits 0 and that `bun install --frozen-lockfile`, `bun run typecheck` and `bun run test` pass before any other change.
+- [x] 1.2 Check whether #234 has merged. If it has, follow the last sentence on #234 in the design's risks: the fetch becomes one of its shared Git operations, and the requirement on failed reads tells a forge failure apart. Verify by naming in the stage summary which case applied.
 
 ## 2. Reading the branch
 
