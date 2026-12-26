@@ -81,7 +81,8 @@ export interface OwnerPlan {
     plan: string | null;
 }
 
-// The oldest `gh` whose `pr comment` takes `--attach`.
+// The oldest `gh` whose `pr comment` takes `--attach`. When an older one fails a read for what looks
+// like the repository, the failure counts against all of GitHub.
 export const MINIMUM_GH_VERSION = "2.99.0";
 
 // What both forges tell of a pull request.

@@ -129,7 +129,7 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
                           reason: reasonOf(
                               GH,
                               "cli-version",
-                              `${error}; gh ${old} is older than ${GH.oldest}, the oldest supported`,
+                              `${error}; gh ${old} is older than ${GH.oldest}`,
                           ),
                       };
             failures.record(site.repository, failure);

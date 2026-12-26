@@ -208,7 +208,9 @@ describe("the version of gh", () => {
                 forge: "github",
                 repository: null,
                 cause: "cli-version",
-                reason: 'gh pr view 7: gh failed: Unknown JSON field: "isDraft"; gh 2.40.1 is older than 2.99.0, the oldest supported; upgrade `gh`',
+                reason: expect.stringMatching(
+                    /^gh pr view 7: gh failed: Unknown JSON field: "isDraft"; gh 2\.40\.1 is older than 2\.99\.0(?!.*oldest supported).*; upgrade `gh`$/,
+                ) as string,
             },
         ]);
     });
