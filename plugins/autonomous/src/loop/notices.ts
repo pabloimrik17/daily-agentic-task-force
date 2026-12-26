@@ -19,7 +19,7 @@ import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { HostState } from "../hosts/inventory.ts";
-import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
+import { type StuckEntry, UNREAD_FORGE, UNREAD_ONCE } from "./files.ts";
 import type { ObservedOutcome, StepFact } from "./step-observer.ts";
 import type { FormatTime } from "./time.ts";
 
@@ -257,6 +257,23 @@ function unreadOnce(data: SelectData | undefined, recorded: readonly StuckEntry[
     return recorded.some((other) => sameEntry(other, entry)) ? [] : [entry];
 }
 
+// For each forge failure, the first task whose own read met it: select checks it before the next
+// comparison. The entry leaves out the reason, whose text can change on every read.
+function unreadForge(data: SelectData | undefined, recorded: readonly StuckEntry[]): StuckEntry[] {
+    const entries: StuckEntry[] = [];
+    for (const { source, id, failure } of data?.excluded ?? []) {
+        if (failure?.read !== true) {
+            continue;
+        }
+        const { forge, repository, cause } = failure;
+        const detail = [forge, repository, cause].filter((part) => part !== null).join(" ");
+        if (!entries.some((entry) => entry.detail === detail)) {
+            entries.push({ task: `${source}:${id}`, exclusion: UNREAD_FORGE, detail });
+        }
+    }
+    return entries.filter((entry) => !recorded.some((other) => sameEntry(other, entry)));
+}
+
 function stuckLines(told: StuckEntry[]): string[] {
     const lines = told
         .slice(0, MARKS_NAMED)
@@ -278,7 +295,11 @@ export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[])
     const accepted = fresh.filter((task) => ofAcceptedScope(task, data));
     return {
         notices: stuckLines(byUrgency(accepted).map(entryOf)),
-        entries: [...fresh.map(entryOf), ...unreadOnce(data, recorded)],
+        entries: [
+            ...fresh.map(entryOf),
+            ...unreadOnce(data, recorded),
+            ...unreadForge(data, recorded),
+        ],
     };
 }
 

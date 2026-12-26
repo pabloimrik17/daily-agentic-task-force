@@ -457,6 +457,7 @@ describe("What the prerequisites read reaches the prompt", () => {
         expect(ready).toEqual({
             ok: false,
             reason: "cannot read the review threads of pull request #90: gh failed: HTTP 502",
+            unreadable: true,
         });
     });
 

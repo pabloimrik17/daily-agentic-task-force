@@ -2,7 +2,7 @@
 // file list from `gh` is capped, and git sees the same diff without the cap.
 
 import type { Exec } from "../exec.ts";
-import type { ReadResult } from "./stage.ts";
+import type { ReadResult, StageEnv } from "./stage.ts";
 
 export interface ChangeLookup {
     directory: string; // where git runs, passed as `git -C <directory>`
@@ -231,6 +231,29 @@ async function changeOf(
     }
     const unchecked = tasks.value === null ? [] : uncheckedTasks(tasks.value);
     return { ok: true, value: { name, archived, dir, unchecked } };
+}
+
+// The `git` of a stage's prerequisites, for the fetch below. A fetch that fails is tried again, one
+// ref at a time, through the port of the pull requests: a failure there counts as one of the
+// repository's forge, which a plain `git` command cannot tell.
+export function originGit({
+    git,
+    pullRequests,
+}: Pick<StageEnv["readers"], "git" | "pullRequests">): Exec {
+    return async (args, input) => {
+        const result = await git(args, input);
+        const [, , command, , ...refs] = args;
+        if (result.ok || command !== "fetch") {
+            return result;
+        }
+        for (const ref of refs) {
+            const again = await pullRequests.fetchBase(ref);
+            if (!again.ok) {
+                return result;
+            }
+        }
+        return { ok: true, stdout: "" };
+    };
 }
 
 // The files the branch `ref` adds under `openspec/changes/` since its merge base with

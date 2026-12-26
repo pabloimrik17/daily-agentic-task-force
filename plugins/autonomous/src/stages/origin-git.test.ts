@@ -1,0 +1,76 @@
+// Spec repository-forges, "Failure of a forge and of a repository": a fetch from `origin`.
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { ExecResult } from "../exec.ts";
+import { forgeWorkspace, type ForgeWorkspace } from "../select/forge-fixtures.ts";
+import { originGit, readBranchChange } from "./openspec-change.ts";
+
+let workspace: ForgeWorkspace;
+
+beforeEach(() => {
+    workspace = forgeWorkspace();
+});
+
+afterEach(() => workspace.remove());
+
+const DENIED: ExecResult = { ok: false, error: "git failed: Permission denied (publickey)" };
+
+async function readChange(answer: (command: string) => ExecResult) {
+    const directory = workspace.path("widgets");
+    const commands: string[] = [];
+    const git = (args: string[]) => {
+        const command = args.slice(2).join(" ");
+        commands.push(command);
+        return Promise.resolve(answer(command));
+    };
+    const { forges } = workspace.forges({ git });
+    const readers = { git, pullRequests: forges.pullRequests(directory) };
+    const read = await readBranchChange(originGit(readers), {
+        directory,
+        base: "main",
+        ref: "feature/x",
+    });
+    return { read, fetches: commands.filter((c) => c.startsWith("fetch")), forges };
+}
+
+describe("originGit", () => {
+    it("fetches once when the fetch succeeds", async () => {
+        const { read, fetches, forges } = await readChange(() => ({ ok: true, stdout: "" }));
+
+        expect(read).toEqual({ ok: true, value: null });
+        expect(fetches).toEqual(["fetch origin main feature/x"]);
+        expect(forges.failures()).toEqual([]);
+    });
+
+    it("records a fetch that fails as a failure of the repository", async () => {
+        const { read, fetches, forges } = await readChange((command) =>
+            command.startsWith("fetch") ? DENIED : { ok: true, stdout: "" },
+        );
+
+        expect(read).toMatchObject({ ok: false, unreadable: true });
+        expect(fetches).toEqual(["fetch origin main feature/x", "fetch origin main"]);
+        expect(forges.failures()).toMatchObject([
+            { forge: "github", repository: { owner: "acme", name: "widgets" } },
+        ]);
+    });
+
+    it("goes on when the second try succeeds", async () => {
+        const { read, fetches, forges } = await readChange((command) =>
+            command === "fetch origin main feature/x" ? DENIED : { ok: true, stdout: "" },
+        );
+
+        expect(read).toEqual({ ok: true, value: null });
+        expect(fetches.slice(1)).toEqual(["fetch origin main", "fetch origin feature/x"]);
+        expect(forges.failures()).toEqual([]);
+    });
+
+    it("runs any other command as it is, whether or not it fails", async () => {
+        const { read, forges } = await readChange((command) =>
+            command.startsWith("diff") ? DENIED : { ok: true, stdout: "" },
+        );
+
+        expect(read).toMatchObject({ ok: false, unreadable: true });
+        expect(forges.failures()).toEqual([]);
+    });
+});

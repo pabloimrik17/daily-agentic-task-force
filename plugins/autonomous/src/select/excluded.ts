@@ -1,6 +1,6 @@
 import type { HoldingAttempt } from "../attempts/open-attempt.ts";
 import type { Scope } from "../config.ts";
-import type { Excluded, Exclusion, ReviewBotsWait, WorkTask } from "./types.ts";
+import type { Excluded, Exclusion, ReviewBotsWait, SetAsideFailure, WorkTask } from "./types.ts";
 
 const STUCK: readonly Exclusion[] = [
     "repository",
@@ -26,11 +26,12 @@ export interface ExclusionVerdict {
     wait?: ReviewBotsWait;
     until?: string;
     retry?: true;
+    failure?: SetAsideFailure;
 }
 
 export function excludedTask(
     task: WorkTask,
-    { reason, detail, attempt, wait, until, retry }: ExclusionVerdict,
+    { reason, detail, attempt, wait, until, retry, failure }: ExclusionVerdict,
 ): Excluded {
     const excluded: Excluded = {
         source: task.source,
@@ -46,5 +47,6 @@ export function excludedTask(
         ...(wait === undefined ? {} : { wait }),
         ...(until === undefined ? {} : { until }),
         ...(retry === undefined ? {} : { retry }),
+        ...(failure === undefined ? {} : { failure }),
     };
 }

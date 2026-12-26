@@ -13,15 +13,25 @@ import { plural } from "../label-triage/render.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { readStuck } from "../loop/files.ts";
 import { liveTaskLoops, type TaskLoops } from "../loop/task-loops.ts";
-import { type MergeCheck, mergeCheck } from "../merge/wait.ts";
+import { mergeCheck } from "../merge/wait.ts";
+import type { PullRequestsFactory } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
 import { repositoryChecks, selectCandidates, type SlotsFull } from "./candidates.ts";
 import { choose } from "./compare.ts";
+import {
+    type Kept,
+    mergeLookup,
+    type MergeLookup,
+    setAsideReached,
+    withForgeFailures,
+} from "./forge-failures.ts";
 import { acceptedScopes, readMachineScope } from "./machine-scope.ts";
 import {
+    afterJudged,
     dropRemembered,
+    type Judged,
     judgePrerequisites,
     type PrerequisiteEnv,
     rememberedTasks,
@@ -42,7 +52,8 @@ import { type ReviewBotsCheck, reviewBotsCheck, type WrapUpCheck, wrapUpCheck } 
 
 const SELECT = "select";
 
-// The chosen tasks whose prerequisites one run checks (design D4).
+// The chosen tasks whose prerequisites one run checks (design D4). One whose read met a forge
+// failure is not counted: each of those leaves fewer repositories to choose from.
 const MAX_CHOICES = 4;
 
 const EMPTY: SelectData = {
@@ -86,7 +97,9 @@ export const selectStep: Step<SelectData> = {
         }
         // Named as soon as the tasks are read, so a later failure still carries them.
         const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
-        return selectAmong(ctx, config, scope.scope, read.value, withNoLoop);
+        const selection = await selectAmong(ctx, config, scope.scope, read.value, withNoLoop);
+        const met = ctx.io.forges.failures();
+        return { ...selection, data: withForgeFailures(selection.data, met) };
     },
     render: renderSelect,
 };
@@ -176,6 +189,12 @@ type Tasks = Extract<Awaited<ReturnType<typeof readTasks>>, { ok: true }>["value
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+// In this step a read of a forge or a repository that already failed is not made again.
+const selecting = (io: RunContext["io"]): RunContext["io"] => ({
+    ...io,
+    pullRequests: io.forges.selecting,
+});
+
 // `loop.stuck` is read only in a loop iteration: it belongs to the running loop (design D6).
 async function readChecks(
     ctx: RunContext,
@@ -187,7 +206,14 @@ async function readChecks(
         const remembered = rememberedTasks(ctx.args.loop ? await readStuck(ctx.io.state) : []);
         return {
             ok: true,
-            value: { io: ctx.io, now: ctx.now, config, records, repositories, remembered },
+            value: {
+                io: selecting(ctx.io),
+                now: ctx.now,
+                config,
+                records,
+                repositories,
+                remembered,
+            },
         };
     } catch (error) {
         return { ok: false, error: messageOf(error) };
@@ -199,41 +225,48 @@ function mergeCheckOf(
     ctx: RunContext,
     config: AutonomousConfig,
     records: readonly AttemptRecord[],
-) {
-    return mergeCheck({
-        state: ctx.io.state,
-        records,
-        now: ctx.now,
-        askAgainIterations: config.merge.askAgainIterations,
-        intervalMinutes: ctx.args.interval ?? config.runner.intervalMinutes,
-        apply: ctx.args.apply,
-        pullRequests: ctx.io.pullRequests,
-        git: ctx.io.git,
-        tracker: (source) => ctx.io.trackers(config)[source],
-    });
+    factory: PullRequestsFactory,
+): MergeLookup {
+    const checkWith = (pullRequests: PullRequestsFactory) =>
+        mergeCheck({
+            state: ctx.io.state,
+            records,
+            now: ctx.now,
+            askAgainIterations: config.merge.askAgainIterations,
+            intervalMinutes: ctx.args.interval ?? config.runner.intervalMinutes,
+            apply: ctx.args.apply,
+            pullRequests,
+            git: ctx.io.git,
+            tracker: (source) => ctx.io.trackers(config)[source],
+        });
+    return mergeLookup(checkWith, factory, ctx.io.forges);
 }
 
 // Design D7 of add-task-loop: the review-bots and merge checks of select, which a task loop's
-// launch also passes, with wrap-up's waits on a person.
+// launch also passes, with wrap-up's waits on a person. Each reads through `pullRequests`.
 export function stageWaitChecks(
     ctx: RunContext,
     config: AutonomousConfig,
     records: readonly AttemptRecord[],
-): { wait: ReviewBotsCheck; wrapUp: WrapUpCheck; merge: MergeCheck } {
+    pullRequests: PullRequestsFactory,
+): { wait: ReviewBotsCheck; wrapUp: WrapUpCheck; merge: MergeLookup } {
+    const { failureOf } = ctx.io.forges;
     return {
         wait: reviewBotsCheck({
             config: config.review.external,
             state: ctx.io.state,
-            pullRequests: ctx.io.pullRequests,
+            pullRequests,
+            failureOf,
             apply: ctx.args.apply,
             now: ctx.now,
         }),
         wrapUp: wrapUpCheck({
             bots: config.review.external.bots,
             state: ctx.io.state,
-            pullRequests: ctx.io.pullRequests,
+            pullRequests,
+            failureOf,
         }),
-        merge: mergeCheckOf(ctx, config, records),
+        merge: mergeCheckOf(ctx, config, records, pullRequests),
     };
 }
 
@@ -263,18 +296,21 @@ async function selectAmong(
         machineScope,
         ...slots(ctx),
         records: read.value.records,
-        workspace: repositoryChecks(read.value.repositories),
-        ...stageWaitChecks(ctx, config, read.value.records),
+        workspace: repositoryChecks(read.value.repositories, ctx.io.forges),
+        ...stageWaitChecks(ctx, config, read.value.records, ctx.io.forges.selecting),
     });
     if (!found.ok) {
         return result("not-evaluable", [found.error], known);
     }
-    const kept = await dropRemembered(read.value, found.value.candidates);
+    // A failure met while the candidates were found may reach those found before it.
+    const reach = { forges: ctx.io.forges, repositories: read.value.repositories };
+    const usable = await setAsideReached(found.value.candidates, reach);
+    const kept = await dropRemembered(read.value, usable.candidates);
     if (!kept.ok) {
         const { unreadable } = kept;
         return result("not-evaluable", [unreadable.reason], { ...known, unreadable });
     }
-    const excluded = [...found.value.excluded, ...kept.value.excluded];
+    const excluded = [...found.value.excluded, ...usable.excluded, ...kept.value.excluded];
     const data = { ...known, excluded, readyToClose: found.value.readyToClose };
     const election = { machineScope, settings: config.selection, selection: ctx.io.selection };
     return kept.value.candidates.length === 0
@@ -291,7 +327,7 @@ interface Election {
 
 type Round = { split: ChoiceSplit<Candidate>; tier: StepTier } & (
     | { kind: "selected"; selected: SelectedUnit }
-    | { kind: "failed"; chosen: Candidate; excluded: Excluded }
+    | { kind: "failed"; chosen: Candidate; judged: Exclude<Judged, { kind: "unreadable" }> }
     | { kind: "broken"; error: string; unreadable?: Unreadable }
 );
 
@@ -318,7 +354,7 @@ async function round(
     }
     return judged.kind === "hold"
         ? { split, tier, kind: "selected", selected }
-        : { split, tier, kind: "failed", chosen: candidate, excluded: judged.excluded };
+        : { split, tier, kind: "failed", chosen: candidate, judged };
 }
 
 async function elect(
@@ -326,47 +362,47 @@ async function elect(
     election: Election,
     data: SelectData,
 ): Promise<StepResult<SelectData>> {
-    let remaining = [...candidates];
-    const failed: Excluded[] = [];
+    let kept: Kept = { candidates: [...candidates], excluded: [] };
+    let failures = 0;
     let tier: StepTier = "code";
     let tiers = acceptedScopes(election.machineScope);
-    while (remaining.length > 0 && failed.length < MAX_CHOICES) {
-        const next = await round(remaining, election, [...data.excluded, ...failed]);
+    while (kept.candidates.length > 0 && failures < MAX_CHOICES) {
+        const next = await round(kept.candidates, election, [...data.excluded, ...kept.excluded]);
         tier = next.tier === "llm" ? "llm" : tier;
         if (next.kind !== "failed") {
-            return ended(next, { data, failed, tier, settings: election.settings });
+            return ended(next, { data, dropped: kept.excluded, tier, settings: election.settings });
         }
-        failed.push(next.excluded);
+        kept = await afterJudged(election.env, kept, next.chosen, next.judged);
+        failures += next.judged.kind === "excluded" ? 1 : 0;
         tiers = [next.chosen.scope];
-        remaining = remaining.filter((candidate) => candidate !== next.chosen);
     }
-    const split = splitForChoice(remaining, tiers);
-    const excluded = [...data.excluded, ...failed];
-    const reasons = [choicesFailed(failed.length), ...waitReasons(excluded)];
+    const split = splitForChoice(kept.candidates, tiers);
+    const dropped = kept.excluded;
+    const reasons = [...choicesFailed(failures), ...waitReasons([...data.excluded, ...dropped])];
     return result(
         "wait",
         reasons,
-        outcomeData({ data, failed, tier, settings: election.settings }, split),
+        outcomeData({ data, dropped, tier, settings: election.settings }, split),
         tier,
     );
 }
 
 interface Outcome {
     data: SelectData;
-    failed: readonly Excluded[];
+    dropped: readonly Excluded[];
     tier: StepTier;
     settings: SelectionConfig;
 }
 
 function outcomeData(
-    { data, failed, tier, settings }: Outcome,
+    { data, dropped, tier, settings }: Outcome,
     { kept, setAside }: ChoiceSplit<Candidate>,
 ): SelectData {
     return {
         ...data,
         candidates: kept.map(summary),
         setAside: setAside.map(({ candidate, reason }) => ({ ...summary(candidate), reason })),
-        excluded: [...data.excluded, ...failed],
+        excluded: [...data.excluded, ...dropped],
         comparison: tier === "llm" ? { model: settings.model, effort: settings.effort } : null,
     };
 }
@@ -382,8 +418,11 @@ function ended(next: Exclude<Round, { kind: "failed" }>, outcome: Outcome): Step
     return result("advance", [reason], { ...data, selected }, outcome.tier);
 }
 
-function choicesFailed(count: number): string {
+function choicesFailed(count: number): string[] {
+    if (count === 0) {
+        return [];
+    }
     return count === 1
-        ? "1 choice failed its prerequisites"
-        : `${count} choices failed their prerequisites`;
+        ? ["1 choice failed its prerequisites"]
+        : [`${count} choices failed their prerequisites`];
 }
