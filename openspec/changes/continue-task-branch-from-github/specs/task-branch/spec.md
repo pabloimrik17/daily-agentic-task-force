@@ -222,7 +222,7 @@ Whatever the state of the task's branch on GitHub, the launch SHALL be refused, 
 #### Scenario: Worktree left on a deleted branch
 
 - **WHEN** a worktree is still on the task's branch, whose local ref was deleted, and the branch is on GitHub or nowhere
-- **THEN** the task is refused with a reason that says to switch that worktree to another branch, and no branch is created
+- **THEN** the task is refused with a reason that says to switch that worktree to another branch and, unless it is the main worktree, to move it, and no branch is created
 
 ### Requirement: A refusal excludes only its task
 

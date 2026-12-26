@@ -155,7 +155,7 @@ function unusable(
         case "present":
             // Creating the branch now would show everything GitHub has as undone in that worktree.
             return local === null
-                ? `the worktree ${holder.path} is on ${name}, which has no commit on this machine; switch it to another branch`
+                ? `the worktree ${holder.path} is on ${name}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${holder.path} <new path>\`, which keeps its files`
                 : null;
         case undefined:
             return null;

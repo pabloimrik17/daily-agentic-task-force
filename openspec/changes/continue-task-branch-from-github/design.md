@@ -109,7 +109,7 @@ The commands take the commit and not the remote-tracking ref, which another sess
 | Worktree gone and locked | Bring it back, or unlock and prune it |
 | Rebase in progress, also one that `--update-refs` will move the branch with | Finish or abort it in that worktree |
 | Bisect that has taken the worktree off the branch | `git bisect reset` in that worktree |
-| Worktree on the branch, whose local ref was deleted | Switch it to another branch |
+| Worktree on the branch, whose local ref was deleted | Switch it to a new branch, then move it, unless it is the main worktree |
 
 ### D6. External review and wrap-up without a record
 

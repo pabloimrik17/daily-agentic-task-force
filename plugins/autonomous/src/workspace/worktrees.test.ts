@@ -190,7 +190,7 @@ describe("A branch held by an unusable worktree is refused", () => {
 
         expect(await reading(clones, worktree)).toEqual({
             ok: false,
-            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch`,
+            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${worktree} <new path>\`, which keeps its files`,
         });
     });
 
@@ -201,7 +201,7 @@ describe("A branch held by an unusable worktree is refused", () => {
 
         expect(await reading(clones, worktree)).toEqual({
             ok: false,
-            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch`,
+            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${worktree} <new path>\`, which keeps its files`,
         });
     });
 });

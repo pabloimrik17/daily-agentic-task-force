@@ -5813,7 +5813,7 @@ A person releases a stuck task by removing what excludes it:
       or
       `` the worktree <path> has a bisect of <branch> in progress; end it there with `git bisect reset` ``.
     - A worktree on a branch whose local ref was deleted:
-      `the worktree <path> is on <branch>, which has no commit on this machine; switch it to another branch`.
+      ``the worktree <path> is on <branch>, which has no commit on this machine; switch it to another branch with `git switch -c <new branch>`, then, unless it is the main worktree, move it with `git worktree move <path> <new path>`, which keeps its files``.
 - **Lagging stage label:** a task in `grill-me` or `proposal` whose branch, or
   the uncommitted changes of its workspace, change a file other than a
   `GLOSSARY.md`, `GLOSSARY-MAP.md`, `CONTEXT.md` or `CONTEXT-MAP.md` at any
