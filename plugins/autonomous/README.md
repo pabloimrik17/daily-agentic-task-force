@@ -170,12 +170,13 @@ records why a task for after the merge stays an ordinary checkbox.
   prerequisites](#external-review-prerequisites), [Wrap-up
   prerequisites](#wrap-up-prerequisites) and [The guards on leaving
   implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
-- `git` on `PATH`, to launch the implementation, the verification, the code
-  review, the QA or the external review stage and to move a task out of
-  `implement`, `verify`, `code-review`, `qa` or `external-review`: all find the
-  change with it, and
-  the guards read the workspace's status and commits with it. Both also read
-  the repository's default branch through `gh`. The task's repository must
+- `git` on `PATH`, to launch any stage, `test` included, with a network that
+  reaches the `origin` of the task's repository: a launch reads
+  [the task's branch](#the-tasks-branch) there. The implementation, the
+  verification, the code review, the QA and the external review stage, and moving
+  a task out of `implement`, `verify`, `code-review`, `qa` or `external-review`,
+  also find the change with it, and the guards read the workspace's status and
+  commits with it. They also read the repository's default branch through `gh`. The task's repository must
   provide the OpenSpec apply and update workflows for the implementation, and
   the verify and update workflows for the verification. The code review, the QA
   and the external review need neither workflow (see
@@ -217,7 +218,7 @@ Every CLI's output is validated by hand; there are still no runtime
 dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
 300 s, the session naming of `launch`, which allows 10 s per call, and its
-session advice, which allows 60 s. Preparing a workspace is bounded by 120 s, and
+session advice, which allows 60 s. Each command that prepares a workspace is bounded by 120 s, and
 each request to another host by [its own limit](#requests-to-a-host). A
 call that exceeds its limit counts as failed.
 A call given no input reads end of input on stdin, so it never waits for input
@@ -317,6 +318,8 @@ The one exception is the answer invocation of `/autonomous:run`, which passes
 `--apply` again; it only follows a run the user started with `--apply`. A
 script run that should write passes `--apply` explicitly, as above. The
 unattended way is [the loop](#the-loop), which needs no `--no-handoff`.
+Without `--apply` a run still fetches the repository of a task it checks, which
+changes only remote-tracking refs (see [The task's branch](#the-tasks-branch)).
 
 ### Exit codes
 
@@ -906,12 +909,12 @@ workspace root, state directory and Claude account. The loop's machine gets no
 record or worktree. It keeps only a pointer: which host, which task and stage,
 and the attempt once known.
 
-| The host answers                                                                                                                           | What follows                                                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| It launched                                                                                                                                | The loop follows the attempt from then on. A warning of that launch, such as a [`by-autonomous`](#the-by-autonomous-label) it could not add, is in the report with the host's name                                     |
-| It waits: a check about the task failed                                                                                                    | `launch` is `wait` with the host and the reason. After an unmet prerequisite, that host does not take the task at that stage until the next inventory; when no other can, the task is stuck, excluded as prerequisites |
-| It is busy: another run holds its [run lock](#the-run-lock)                                                                                | `launch` is `wait`. The host stays in                                                                                                                                                                                  |
-| It failed: its configuration, a missing repository, its workspace, its tracker access or its session manager. Or it gave no answer in time | `launch` is `not-evaluable` with the host and the reason. The host is out as `launch failed` until the next inventory                                                                                                  |
+| The host answers                                                                                                                           | What follows                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| It launched                                                                                                                                | The loop follows the attempt from then on. A warning of that launch, such as a [`by-autonomous`](#the-by-autonomous-label) it could not add, is in the report with the host's name, and so is how it got [the task's branch](#the-tasks-branch) from GitHub |
+| It waits: a check about the task failed                                                                                                    | `launch` is `wait` with the host and the reason. After an unmet prerequisite, that host does not take the task at that stage until the next inventory; when no other can, the task is stuck, excluded as prerequisites                                      |
+| It is busy: another run holds its [run lock](#the-run-lock)                                                                                | `launch` is `wait`. The host stays in                                                                                                                                                                                                                       |
+| It failed: its configuration, a missing repository, its workspace, its tracker access or its session manager. Or it gave no answer in time | `launch` is `not-evaluable` with the host and the reason. The host is out as `launch failed` until the next inventory                                                                                                                                       |
 
 A launch that failed or whose answer was lost may have started a session all the
 same. Its pointer stays open, and holds the task and a slot, until the host says
@@ -999,7 +1002,8 @@ That puts a host in. To be launched on, it also needs:
   logged in where it has a login;
 - its session manager ready, as [Requirements](#requirements) says, with the
   workspace root and each repository [trusted](#trust-of-the-workspace);
-- the task's repository cloned directly under its `workspace.root`;
+- the task's repository cloned directly under its `workspace.root`, with an
+  `origin` it can fetch from;
 - the right active `gh` account, when it has several.
 
 The inventory does not check this second list. A repository counts as there when it
@@ -2719,8 +2723,8 @@ When either fails, nothing is written, the transition is reported as not
 applied (exit 3 in transition mode) and running it again repeats both. A task
 whose workspace this machine does not hold, because it has no attempt record in
 the state directory, is transitioned without the marking, and the report says
-so; the wait marks the pull request ready on the machine that holds the
-workspace (see [The wait](#the-wait)).
+so; the wait then marks the pull request ready, also on a machine with no record
+of the task (see [The wait](#the-wait)).
 
 **Leaving.** The transition from `external-review` to `wrap-up` refuses the task
 on the guards of a task in `code-review` (see
@@ -5715,7 +5719,8 @@ In order, the step:
 5. Chooses among the candidates kept. With one, it is selected without an LLM
    and the report says it was the only one. No selection is marked as an
    exception because of its scope. With two or more, an LLM compares them.
-6. Checks the prerequisites of the chosen task's stage, as `launch` does, unless
+6. Reads [the branch](#the-tasks-branch) of the chosen task and checks the
+   prerequisites of its stage, as `launch` does, unless
    the task will go to another host, which checks them when it is asked to
    launch. When they fail, the task is excluded as **prerequisites** with the
    prerequisite's reason, the most-advanced-stage rule is applied again to the
@@ -5726,7 +5731,8 @@ In order, the step:
    `wait`, its reasons say that 4 choices failed their prerequisites and give
    the counts per exclusion, and the tier is `llm`. A prerequisite that cannot
    be read (the plugin registry, `openspec --version`, the task's context, a
-   pull request or git read) is not a failed one: it makes the step
+   pull request, the fetch from `origin` or another git read) is not a failed
+   one: it makes the step
    `not-evaluable` with its reason instead of excluding the task, since it is a
    problem of the machine, not of the task. The step's data names the task and
    the reason as `unreadable`. With `--task`, selection does not run and
@@ -5781,7 +5787,33 @@ A person releases a stuck task by removing what excludes it:
   repositories cannot be read, the repository may be there: see to that host first.
 - **Repository prerequisites:** add an OpenSpec root to the repository.
 - **Prerequisites:** fix what the reason names, the same reason `launch` would
-  wait with.
+  wait with. When it is about [the task's branch](#the-tasks-branch), it says
+  what to do:
+    - Diverged:
+      `the branch <branch> has diverged: <n> commits only on this machine and <m> only on GitHub; merge or rebase the two by hand, then push`.
+    - Behind GitHub with something in the way:
+      `the branch <branch> is <n> commits behind GitHub, and its worktree <path>`,
+      followed by one of these, which name at most five files and count the rest:
+        - `has uncommitted changes to <files>; remove them, or commit them and rebase onto GitHub's branch`.
+          A commit alone makes the branch diverge.
+        - `has ignored files where the missing commits add theirs: <files>; move or remove them`
+        - `has an unfinished merge; finish or abort it there`, or the same of a
+          cherry-pick
+        - `has a locked index; wait for the Git command that uses it, or remove its index.lock if none is running`
+    - Nowhere, at a stage after `proposal`:
+      `the branch <branch> exists neither on this machine nor on GitHub; push it from the machine that has it, or move the task back to an earlier stage`.
+    - Several matches:
+      `several branches match <task id>: <branches>; delete or rename the ones that are not the task's`.
+    - Its worktree's directory is gone:
+      ``the directory of the worktree <path> of <branch> is gone; run `git worktree prune` in <repository>``,
+      or, when the worktree is locked,
+      ``the worktree <path> of <branch> is locked and its directory is gone; bring it back, or run `git worktree unlock <path>` and `git worktree prune` in <repository>``.
+    - A rebase or a bisect in progress:
+      `the worktree <path> has a rebase of <branch> in progress; finish or abort it there`,
+      or
+      `` the worktree <path> has a bisect of <branch> in progress; end it there with `git bisect reset` ``.
+    - A worktree on a branch whose local ref was deleted:
+      `the worktree <path> is on <branch>, which has no commit on this machine; switch it to another branch`.
 - **Lagging stage label:** a task in `grill-me` or `proposal` whose branch, or
   the uncommitted changes of its workspace, change a file other than a
   `GLOSSARY.md`, `GLOSSARY-MAP.md`, `CONTEXT.md` or `CONTEXT-MAP.md` at any
@@ -5790,13 +5822,14 @@ A person releases a stuck task by removing what excludes it:
   past its label. The reason reads `the stage label <stage> lags:` and names the
   files, or the pull request and its state. Correct the label (see
   [The label contract](#the-label-contract)), or remove the stray file. Commits
-  count from where the branch leaves the default branch, and the check first
-  runs
-  `git fetch origin +refs/heads/<default branch>:refs/remotes/origin/<default branch>`,
-  which needs the network and updates `origin/<default branch>`. A task with no
+  count from where the branch leaves the default branch, which the reading of
+  [the task's branch](#the-tasks-branch) has just fetched, up to the commit the
+  workspace will be at. A task with no
   branch, no workspace and no ready or merged pull request does not lag.
 - **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
-  git, a file). The task comes back by itself in the next iteration.
+  git, a file). The task comes back by itself in the next iteration. A failed
+  fetch reads `fetching the branches of <repository>: <error>`; when it ran out of
+  time in a clone that is months old, one `git fetch` by hand clears it.
 - **Retained attempt:** discard it with `--apply --discard`, on this machine even
   when it is on another host (see [Discard mode](#discard-mode)).
 
@@ -6322,7 +6355,8 @@ failed check makes the step `wait` with that reason:
    [Sessions and workspaces](#sessions-and-workspaces)). A task with no
    inferable repository waits with the inference's reason, and the
    prerequisites are not checked.
-3. The stage's prerequisites hold (see **The stage contract**, below). An
+3. [The task's branch](#the-tasks-branch) can be continued or started, and then
+   the stage's prerequisites hold (see **The stage contract**, below). An
    unmet prerequisite waits with its own reason, before anything is written: no
    record, label, prompt or session exists afterwards.
 4. The task read again carries no `taken`.
@@ -6342,7 +6376,8 @@ Without `--apply` the step stops there. It also asks the manager for the group a
 the session, which calls `claude -p`, so the report shows the manager, the group
 and the title it would use, and it is `advance`. With no matching Rex session
 or AoE group, the group is the name it would create. It writes nothing and creates
-nothing.
+nothing: only the fetch of [the task's branch](#the-tasks-branch) changes
+remote-tracking refs.
 
 Once the preconditions hold, the step also advises the model and the effort
 of the session it launches. It does so in the dry run too, and concurrently
@@ -6374,6 +6409,8 @@ labels, and two figures:
 - At `implement`, the total and the unchecked tasks of the change's `tasks.md`.
 - From `verify` on, the changed lines and files of the branch against the
   default branch, measured as the review tier measures them.
+
+Both are read at the commit the workspace will be at.
 
 It also receives the task's newest saved
 [session recommendation](#the-session-recommendation) for the stage, when there
@@ -6408,7 +6445,8 @@ step's tier is `llm` when the title or the advice came from the judgement.
 
 With `--apply` it then does, in this order:
 
-1. Prepare the workspace.
+1. Prepare the workspace, as the reading of the branch decided (see
+   [Sessions and workspaces](#sessions-and-workspaces)).
 2. Write the attempt record as `pending`, with the workspace path.
 3. Add `taken` to the task, read back to confirm (see
    [The `taken` label](#the-taken-label)).
@@ -6453,12 +6491,15 @@ the [external review stage](#the-external-review-stage) 🤖, the
 
 The prerequisites are `prerequisites(env)`, asynchronous. `env` carries the
 configured session tool, the home directory, the task, the repository's absolute
-path, the branch and the readers. The branch is the one the workspace will use:
-an earlier attempt's branch is reused. The readers are the task's context
+path, the branch, its commit and the readers. [The task's
+branch](#the-tasks-branch) is read first, so `env.branch` is the one the
+workspace will use and `env.commit` the commit it will be at, `null` when the
+branch will be created from the default branch. The readers are the task's context
 reader, the repository's pull-request lookup, the `openspec` command and the
 `git` command, which a stage that needs none ignores. It returns either a context or a reason.
-`launch` calls it after the registry check and the repository inference, and
-before the `taken` and open-attempt checks, and it does so in a dry run too.
+`launch` calls it after the registry check, the repository inference and the
+reading of the branch, and before the `taken` and open-attempt checks, and it
+does so in a dry run too.
 Because the records are read to know the branch, a state directory that cannot
 be read makes the step `not-evaluable` even when the prerequisites would have
 failed. A reason
@@ -6467,8 +6508,9 @@ prompt file or session. A context is a record of strings, read once at launch
 and given to the stage's synchronous prompt, so a prompt never reads the
 filesystem itself. The grill-me stage uses it to carry the bodies of two skills.
 
-The test stage 🧪 has no prerequisites: it holds without any check, with an empty
-context. Its prompt asks the agent only to write the result marker and stop,
+The test stage 🧪 has no prerequisites of its own: it holds without any check,
+with an empty context. Its branch is read all the same, so launching it needs the
+network. Its prompt asks the agent only to write the result marker and stop,
 and its tracker check always holds. It is never a task's next stage and runs
 only with `--task <source>:<id> --stage test`. Its agent arguments are
 `--model haiku --effort low` for `claude` and `-c model_reasoning_effort=low`
@@ -6492,6 +6534,11 @@ apply:
   reasons:
     - launched linear:DOT-109:test:1 as "auto 🧪 Stage sessions (DOT-109)" in /home/me/WebstormProjects/dotfiles-worktrees/feature-DOT-109-stage-session-manager
 ```
+
+When the launch gets the branch from GitHub, a reason says so:
+`created the local branch <branch> at GitHub's commit <commit>` or
+`fast-forwarded the local branch <branch> by <n> commits, to GitHub's commit <commit>`.
+Without `--apply` it starts with `would create` or `would fast-forward`.
 
 Lines with nothing to show are left out. The title line says whether the name
 came from the LLM's first answer, its second answer or the fallback, and the
@@ -7337,15 +7384,17 @@ The first seven are those of proposal preparation (see
 - The branch adds exactly one OpenSpec change. The repository's default branch
   is read through `gh`; a failure gives
   `cannot read the default branch of <repository>: <error>`. Then, in the
-  repository, `git merge-base origin/<base> <branch>` and
-  `git diff --name-only --no-renames --diff-filter=A <merge-base> <branch> -- openspec/changes/`
-  list the files the branch adds, grouped by their first directory below
+  repository, `git merge-base origin/<base> <commit>` and
+  `git diff --name-only --no-renames --diff-filter=A <merge-base> <commit> -- openspec/changes/`,
+  with the commit the workspace will be at, list the files the branch adds,
+  grouped by their first directory below
   `openspec/changes/`, `archive` excluded. That directory is the change. None
   gives `<branch> adds no OpenSpec change under openspec/changes/ compared with origin/<base>`,
   and several give
   `<branch> adds more than one OpenSpec change compared with origin/<base>: <names>`.
-  The check fetches nothing: it reads the branch and `origin/<base>` as the
-  repository has them.
+  The check itself fetches nothing: the reading of
+  [the task's branch](#the-tasks-branch) has just fetched `origin/<base>` and
+  given the commit.
 
 Once every one of these holds, a last step detects whether Codex teammates are
 offered (see [Codex teammates](#codex-teammates)). It never makes the
@@ -8821,15 +8870,18 @@ Bots rarely answer a reply, so the answer wait may be dead time; it is a setting
 
 A task in `external-review` is excluded by `select` as waiting for review bots
 while its pull request is not settled or cannot be read. The pull request is the
-open pull request of the workspace branch of the task's latest attempt record. A
-task with no attempt record in the state directory, or whose branch has no open
-pull request, cannot be read, and its reason says which: external review of a
-task starts on the machine that ran its earlier stages, or by hand with
-`--task`. A task whose [host](#dispatch) is another one is checked there
+open pull request of [the task's branch](#the-tasks-branch), looked up in the
+task's repository, so neither an attempt record nor a worktree is needed: a task
+whose earlier stages ran on another machine can go on here. A task whose
+repository or branch cannot be told, or whose branch has no open pull request,
+cannot be read, and its reason says which. In `wrap-up` that task is excluded as
+[waiting for your replies](#the-wait-for-a-person), which is checked first. A
+task whose [host](#dispatch) is another one is checked there
 instead.
 
-With `--apply`, a draft pull request found there is marked ready for review
-before it is classified, and the report says so. This repairs a transition whose
+With `--apply`, the draft pull request of a task in `external-review` is marked
+ready for review before it is classified, and the report says so, also on a
+machine that has no record of the task. This repairs a transition whose
 marking did not happen and migrates the tasks already in `external-review`.
 Without `--apply` the report names the draft and nothing is written. Either
 way the task waits in that run.
@@ -9044,11 +9096,11 @@ configuration file needs no change (see
    [The label contract](#the-label-contract)), before the first transition out of
    `external-review`.
 2. A task already in `external-review` has a draft pull request. The first run
-   with `--apply` on the machine that holds its workspace marks it ready, and the
+   with `--apply` that reads it marks it ready, and the
    loop takes it once the bots report. To keep one out, mark it `no-loop` first.
-3. A task whose earlier stages ran on another machine waits on this one, with its
-   reason in every report; `--task` launches it by hand, unless the loop on this
-   machine [dispatched](#dispatch) its latest attempt to another host.
+3. A task whose earlier stages ran on another machine can continue on this one
+   (see [The wait](#the-wait)), unless the loop on this machine
+   [dispatched](#dispatch) its latest attempt to another host.
 4. Greptile with no quota adds `waitMinutes` (10 by default), counted from the
    push or the last ready-for-review mark, whichever is later, to every round; it was 30 before `runMinutes` existed. A file that sets
    `waitMinutes` keeps its value, and one without `runMinutes` takes 30. Remove
@@ -9657,9 +9709,9 @@ this is an iteration of the loop with `--apply`, through that host. When that
 iteration ends before `select`, as when nobody has quota, the next one whose
 `select` runs tells the merge, unless the loop was restarted in between: the
 loop keeps what its hosts changed only in memory.
-Any other task with no attempt record on this machine is not looked up, because
-nothing names its branch: it reaches launch, where its prerequisites report a
-merged or missing pull request as failed, and a person closes it.
+Any other task with no attempt record on this machine is not looked up here. Its
+prerequisites, which find [its branch](#the-tasks-branch) without a record,
+report a merged or missing pull request as failed, and a person closes it.
 
 ### The workspace after a merge
 
@@ -10311,8 +10363,14 @@ the permission bypass.
 
 **`WorkspaceManager`.** It prepares a worktree for a repository and a branch,
 and says whether it created it, and it releases one. worktrunk, through `wt`, is
-the one implementation. When the branch already has a worktree, it is reused;
-otherwise the branch is created from the repository's default branch. The
+the one implementation. It first does what the reading of
+[the task's branch](#the-tasks-branch) decided: it creates the local branch at
+GitHub's commit or fast-forwards it, and never forces anything. A worktree that
+holds the branch is reused; otherwise one is made. The launch goes on only when
+the worktree is on the branch and at the commit the reading expected. A branch
+that moved in between fails it, before any record or `taken` is written, with
+`the branch <branch> is at <commit> in <path>, not at the expected <commit>: it moved after it was read`.
+A branch created from the default branch has no expected commit. The
 worktree is reused whatever directory the run starts from, the task's own
 worktree included. Releasing removes the worktree and keeps the branch. The
 runner does not wait for the background hooks of `wt`, such as a dependency
@@ -10337,7 +10395,8 @@ session that a loop on another machine launched here has `⌂` after `auto`, as 
 **The branch.** `feature/<task id>-<slug>`, where the slug is the task title
 lower-cased, with runs of other characters collapsed to `-` and cut to 40
 characters. In a GitHub id the `/` and `#` become `-`. A task has one branch,
-and its worktree is reused across attempts and stages.
+and its worktree is reused across attempts and stages. How a launch finds it is
+under [The task's branch](#the-tasks-branch).
 
 **The repository.** It is inferred from the task against the git repositories
 directly under `workspace.root`. The signals are, by source:
@@ -10365,6 +10424,62 @@ matches. The report says which signal matched.
 - It never creates a session with a permission bypass: there is no `--yolo`,
   whatever the tool.
 - It never touches a session whose id is not recorded in an attempt.
+
+### The task's branch
+
+Before the prerequisites of any stage, `test` included, `select` and `launch`
+fetch from the `origin` remote of the task's repository and read the task's
+branch on this machine and on GitHub. A task that goes to
+[another host](#dispatch) is read there, in that host's repository, and not here.
+
+**The fetch.** It is
+`git fetch --prune --no-tags origin +refs/heads/*:refs/remotes/origin/*`, so it
+takes every branch of the repository, also without `--apply`. It changes only
+remote-tracking refs: it updates them and removes those of branches deleted on
+GitHub. No local branch and no worktree changes. `select` fetches a repository at
+most once per step, for the tasks it checks and for the [waits](#the-wait) of
+tasks with no attempt record here, and `launch` fetches again. A fetch that fails
+is tried once more, unless it ran out of time. A failed fetch or read never
+counts as a missing branch: it makes the prerequisites unreadable.
+
+**Its name.** It is the branch of the task's latest attempt record on this
+machine, or else the one derived from its title. With no record, when the derived
+branch exists in neither place, the task's id is looked up in both, as
+`feature/<task id>-` followed by anything, so a title edited since does not hide
+the branch. One match is the task's branch, and several refuse the task. With
+none, the derived name stands.
+
+**What the launch does with it.**
+
+| Local branch                       | Branch on GitHub | What the launch does                                                                                |
+| ---------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------- |
+| None                               | Exists           | Creates the local branch at GitHub's latest commit                                                  |
+| Same commit                        | Exists           | Uses the local branch as it is                                                                      |
+| Only behind, nothing uncommitted   | Exists           | Fast-forwards the local branch                                                                      |
+| Only behind, something uncommitted | Exists           | Refuses the task                                                                                    |
+| Only ahead                         | Exists           | Uses the local branch as it is                                                                      |
+| Diverged                           | Exists           | Refuses the task                                                                                    |
+| Exists                             | None             | Uses the local branch as it is                                                                      |
+| None                               | None             | `grill-me`, `proposal` and `test` create it from the default branch; a later stage refuses the task |
+
+An untracked file counts as uncommitted, and so does an ignored file at a path
+that the missing commits add. An unfinished merge or cherry-pick or a locked index
+refuses a branch that is behind too. A branch is also refused, whatever its row, when the directory of its worktree is gone, when a
+rebase or a bisect of it is in progress in a worktree, or when a worktree is on
+it and it has no local commit.
+
+A refusal is a failed prerequisite of that task alone: `select` excludes it and
+chooses again in the same run, and `launch` waits. [Stuck tasks](#stuck-tasks)
+lists the reasons and what to do about each. For a `ready-to-merge` task whose
+branch exists nowhere, the [merge guards](#the-merge-guards) run first and their
+reason is the one given, because a branch is often deleted with its merge.
+
+For a task in `external-review` or `wrap-up` with no attempt record here,
+`select` looks the branch up before that, to find its pull request. A failed
+fetch, several matches or a missing branch then makes the task wait, not stuck
+(see [The wait](#the-wait)).
+
+Commits that another machine never pushed are not seen.
 
 ### Session managers
 
