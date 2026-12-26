@@ -89,7 +89,7 @@ export interface PullRequestSummary {
     state: PullRequestLifecycle;
     draft: boolean;
     base: string; // the branch it merges into, which need not be the default branch
-    head: string; // the full sha of its head commit
+    head: string; // the id of its head commit: full on GitHub, possibly abbreviated on Bitbucket
 }
 
 // Shared by every forge (git-operations.ts).
