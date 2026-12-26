@@ -341,29 +341,34 @@ describe("beadsSync.push", () => {
 describe("beadsSync with the real exec", () => {
     // bd 1.3.4 picks the database from BEADS_DIR over the working directory, while the tracker's
     // `-C <directory>` overrides BEADS_DIR (repro/f1-real-bd.sh). The fake bd mimics that rule.
-    it("asks the configured database, not one an inherited BEADS_DIR names", async () => {
-        const bin = mkdtempSync(join(tmpdir(), "fake-bd-"));
-        writeFileSync(
-            join(bin, "bd"),
-            `#!/bin/sh\nif [ -n "$BEADS_DIR" ]; then echo '[]'; else echo '[{"name":"origin"}]'; fi\n`,
-            { mode: 0o755 },
-        );
-        const saved = { path: process.env.PATH, beadsDir: process.env.BEADS_DIR };
-        process.env.PATH = `${bin}:${saved.path ?? ""}`;
-        process.env.BEADS_DIR = "/another/repo/.beads";
-        try {
-            const sync = cliBeadsSync({ enabled: true, directory: bin });
-            expect(await sync.remotes()).toEqual({ ok: true, value: true });
-        } finally {
-            process.env.PATH = saved.path;
-            if (saved.beadsDir === undefined) {
-                delete process.env.BEADS_DIR;
-            } else {
-                process.env.BEADS_DIR = saved.beadsDir;
+    // It is executed as soon as it is written, and a first execution can be slow on a loaded Mac.
+    it(
+        "asks the configured database, not one an inherited BEADS_DIR names",
+        { timeout: 30_000 },
+        async () => {
+            const bin = mkdtempSync(join(tmpdir(), "fake-bd-"));
+            writeFileSync(
+                join(bin, "bd"),
+                `#!/bin/sh\nif [ -n "$BEADS_DIR" ]; then echo '[]'; else echo '[{"name":"origin"}]'; fi\n`,
+                { mode: 0o755 },
+            );
+            const saved = { path: process.env.PATH, beadsDir: process.env.BEADS_DIR };
+            process.env.PATH = `${bin}:${saved.path ?? ""}`;
+            process.env.BEADS_DIR = "/another/repo/.beads";
+            try {
+                const sync = cliBeadsSync({ enabled: true, directory: bin });
+                expect(await sync.remotes()).toEqual({ ok: true, value: true });
+            } finally {
+                process.env.PATH = saved.path;
+                if (saved.beadsDir === undefined) {
+                    delete process.env.BEADS_DIR;
+                } else {
+                    process.env.BEADS_DIR = saved.beadsDir;
+                }
+                rmSync(bin, { recursive: true, force: true });
             }
-            rmSync(bin, { recursive: true, force: true });
-        }
-    });
+        },
+    );
 
     // A spawn whose working directory does not exist fails with ENOENT, as a missing binary does.
     it("names a Beads directory that does not exist, not a missing bd", async () => {

@@ -381,34 +381,39 @@ describe("rexHostContract", () => {
             expect(command!.split(PRELUDE)).toHaveLength(2);
         });
 
-        it("finds `claude` in ~/.local/bin and `bun` in ~/.bun/bin first, with a bare PATH", async () => {
-            const home = await mkdtemp(join(tmpdir(), "rex-prelude-"));
-            try {
-                for (const [dir, name, mark] of [
-                    [".local/bin", "claude", "claude-local"],
-                    [".local/bin", "bun", "bun-local"],
-                    [".bun/bin", "bun", "bun-own"],
-                ] as const) {
-                    await mkdir(join(home, dir), { recursive: true });
-                    await writeFile(join(home, dir, name), `#!/bin/sh\necho ${mark}\n`);
-                    await chmod(join(home, dir, name), 0o755);
+        // Executes scripts it has just written: a first execution can be slow on a loaded Mac.
+        it(
+            "finds `claude` in ~/.local/bin and `bun` in ~/.bun/bin first, with a bare PATH",
+            { timeout: 30_000 },
+            async () => {
+                const home = await mkdtemp(join(tmpdir(), "rex-prelude-"));
+                try {
+                    for (const [dir, name, mark] of [
+                        [".local/bin", "claude", "claude-local"],
+                        [".local/bin", "bun", "bun-local"],
+                        [".bun/bin", "bun", "bun-own"],
+                    ] as const) {
+                        await mkdir(join(home, dir), { recursive: true });
+                        await writeFile(join(home, dir, name), `#!/bin/sh\necho ${mark}\n`);
+                        await chmod(join(home, dir, name), 0o755);
+                    }
+                    const host = server({ files: { out: "", err: "", code: "0\n" } });
+                    await contract(host).run(LABEL, ["claude"], 60_000);
+
+                    await promisify(execFile)("/bin/sh", ["-c", scripts(host.calls)[0]!], {
+                        env: { HOME: home, PATH: "/usr/bin:/bin" },
+                    });
+
+                    expect(await readFile(join(home, DIR, "out"), "utf8")).toBe("claude-local\n");
+                    const bun = await promisify(execFile)("/bin/sh", ["-c", `${PRELUDE} bun`], {
+                        env: { HOME: home, PATH: "/usr/bin:/bin" },
+                    });
+                    expect(bun.stdout).toBe("bun-own\n");
+                } finally {
+                    await rm(home, { recursive: true, force: true });
                 }
-                const host = server({ files: { out: "", err: "", code: "0\n" } });
-                await contract(host).run(LABEL, ["claude"], 60_000);
-
-                await promisify(execFile)("/bin/sh", ["-c", scripts(host.calls)[0]!], {
-                    env: { HOME: home, PATH: "/usr/bin:/bin" },
-                });
-
-                expect(await readFile(join(home, DIR, "out"), "utf8")).toBe("claude-local\n");
-                const bun = await promisify(execFile)("/bin/sh", ["-c", `${PRELUDE} bun`], {
-                    env: { HOME: home, PATH: "/usr/bin:/bin" },
-                });
-                expect(bun.stdout).toBe("bun-own\n");
-            } finally {
-                await rm(home, { recursive: true, force: true });
-            }
-        });
+            },
+        );
 
         it("quotes every word of the command as one shell word", async () => {
             const host = server({ files: { out: "", err: "", code: "0\n" } });

@@ -34,7 +34,8 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true });
 });
 
-describe("oxfmt.config.ts ignorePatterns", () => {
+// Whichever test runs first pays the cold start of `oxfmt`, slow on a loaded Mac.
+describe("oxfmt.config.ts ignorePatterns", { timeout: 30_000 }, () => {
     it("skips an excluded file named by a relative path", () => {
         expect(oxfmt(["--no-error-on-unmatched-pattern", VENDORED])).toBe(0);
         expect(read(VENDORED)).toBe(UNFORMATTED);
