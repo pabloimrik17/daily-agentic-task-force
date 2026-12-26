@@ -153,7 +153,10 @@ export async function afterJudged(
     return { candidates, excluded: [...kept.excluded, ...excluded] };
 }
 
-type Dropped = { ok: true; value: Kept } | { ok: false; unreadable: Unreadable };
+// A read that ends the step keeps what was excluded before it.
+type Dropped =
+    | { ok: true; value: Kept }
+    | { ok: false; unreadable: Unreadable; excluded: Excluded[] };
 
 // Design D6: a remembered task is checked before the comparison, so it costs no comparison while
 // its prerequisites still fail or still cannot be read. One that a forge failure already reached
@@ -174,7 +177,7 @@ export async function dropRemembered(
         }
         const judged = await judgePrerequisites(env, found, kept.excluded);
         if (judged.kind === "unreadable") {
-            return { ok: false, unreadable: judged.unreadable };
+            return { ok: false, unreadable: judged.unreadable, excluded: kept.excluded };
         }
         kept = await afterJudged(env, kept, found, judged);
     }

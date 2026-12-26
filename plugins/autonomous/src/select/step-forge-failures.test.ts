@@ -498,7 +498,7 @@ describe("select: the other failed reads beside a forge failure", () => {
         expect(done.result.outcome).toBe("not-evaluable");
         expect(done.result.reasons).toEqual([LOCAL]);
         expect(done.result.data.unreadable).toMatchObject({ id: "U-4" });
-        expect(done.result.data.forgeFailures).toMatchObject([{ cause: "network" }]);
+        expect(done.result.data.forgeFailures).toMatchObject([{ cause: "network", count: 10 }]);
     });
 
     it("A local read that fails for the first time ends the step, also for a task remembered for its forge", async () => {

@@ -306,12 +306,13 @@ async function selectAmong(
     const reach = { forges: ctx.io.forges, repositories: read.value.repositories };
     const usable = await setAsideReached(found.value.candidates, reach);
     const kept = await dropRemembered(read.value, usable.candidates);
+    const dropped = kept.ok ? kept.value.excluded : kept.excluded;
+    const excluded = [...found.value.excluded, ...usable.excluded, ...dropped];
+    const data = { ...known, excluded, readyToClose: found.value.readyToClose };
     if (!kept.ok) {
         const { unreadable } = kept;
-        return result("not-evaluable", [unreadable.reason], { ...known, unreadable });
+        return result("not-evaluable", [unreadable.reason], { ...data, unreadable });
     }
-    const excluded = [...found.value.excluded, ...usable.excluded, ...kept.value.excluded];
-    const data = { ...known, excluded, readyToClose: found.value.readyToClose };
     const election = { machineScope, settings: config.selection, selection: ctx.io.selection };
     return kept.value.candidates.length === 0
         ? result("wait", waitReasons(excluded), data)
