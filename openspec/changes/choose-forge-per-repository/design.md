@@ -34,7 +34,7 @@ Paths below are relative to `plugins/autonomous/`.
 
 `src/pull-request/forge.ts` exports `resolveForge(git, directory)`, and `src/pull-request/forges.ts` the factory that `run.ts` wires instead of `ghPullRequests`. The object it returns resolves `origin` at its first call, picks the adapter and delegates. The factory stays synchronous, so no caller changes its shape.
 
-The resolution is local. It lists the remotes with `git remote`, so a missing `origin` is told from a failed command without reading text: Git's messages are translated. Then `git remote get-url origin`, which applies `insteadOf`. A host of an SSH URL that is not known is resolved once with `ssh -G <host>`, as `gh` does today, so an alias keeps working. Known hosts: `github.com` and `ssh.github.com`; `bitbucket.org`, `altssh.bitbucket.org` and `ssh.bitbucket.org`.
+The resolution is local. It lists the remotes with `git remote`, so a missing `origin` is told from a failed command without reading text: Git's messages are translated. Then `git remote get-url origin`, which applies `insteadOf`. Its exit status 2 also means a missing `origin`, since the list holds a remote that only the global configuration mentions. A host of an SSH URL that is not known is resolved once with `ssh -G <host>`, as `gh` does today, so an alias keeps working. Known hosts: `github.com` and `ssh.github.com`; `bitbucket.org`, `altssh.bitbucket.org` and `ssh.bitbucket.org`.
 
 *Alternative:* resolve in each caller and pass the adapter down. Rejected: about 25 call sites would change for a question none of them has.
 

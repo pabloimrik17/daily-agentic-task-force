@@ -75,6 +75,8 @@ function parseRemoteUrl(url: string): RemoteUrl | null {
     return { ssh: parts.ssh, host: parts.host, path };
 }
 
+const NO_SUCH_REMOTE = 2; // the exit status of `git remote` for a remote the repository lacks
+
 async function forgeOf(ssh: Exec, remote: RemoteUrl): Promise<ForgeName | undefined> {
     const known = FORGE_OF_HOST.get(remote.host.toLowerCase());
     if (known !== undefined || !remote.ssh) {
@@ -118,15 +120,19 @@ export async function resolveForge(execs: ForgeExecs, directory: string): Promis
     }
     // The base name only: a reason can reach a public tracker, and a path tells of the machine.
     const repository = basename(resolve(directory));
+    const missing: ForgeResolution = {
+        kind: "unknown",
+        reason: `the repository ${repository} has no remote named \`origin\``,
+    };
     if (!remotes.stdout.split(/\r?\n/).includes("origin")) {
-        return {
-            kind: "unknown",
-            reason: `the repository ${repository} has no remote named \`origin\``,
-        };
+        return missing;
     }
     const url = await execs.git(["-C", directory, "remote", "get-url", "origin"]);
     if (!url.ok) {
-        return { kind: "unreadable", error: withoutUserInfo(url.error) };
+        // The listing also holds a remote that only the global configuration mentions.
+        return url.failure?.code === NO_SUCH_REMOTE
+            ? missing
+            : { kind: "unreadable", error: withoutUserInfo(url.error) };
     }
     return resolveUrl(execs.ssh, url.stdout.trim(), repository);
 }
