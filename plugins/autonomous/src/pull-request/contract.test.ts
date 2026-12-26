@@ -133,7 +133,7 @@ const BROKEN_TWG: Record<Breakage, ExecResult> = {
 const bitbucket: ContractHarness = {
     url: (number) => `https://bitbucket.org/acme/widgets/pull-requests/${number}`,
     adapter(repository, broken) {
-        const working = fakeTwg({ "acme/widgets": repository }).twg();
+        const working = fakeTwg({ "acme/widgets": repository }, { pageLimit: 50 }).twg();
         const twg: Exec = (args) =>
             broken === undefined || args[0] === "--version"
                 ? working(args)

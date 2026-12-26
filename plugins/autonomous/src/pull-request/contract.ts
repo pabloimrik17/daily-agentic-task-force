@@ -57,7 +57,8 @@ const pullRequest = (given: Partial<HeldPullRequest> = {}): HeldPullRequest => (
     ...given,
 });
 
-// 100 pull requests, as many as one page of either forge holds: the branch's own is the 60th.
+// 100 pull requests, the branch's own being the 60th: past the 30 that `gh` lists by default, and on
+// the second page of the Bitbucket harness, which holds 50 a page.
 const BURIED = Array.from({ length: 100 }, (_, index) =>
     pullRequest({ number: 200 - index, fork: index !== 59 }),
 );
