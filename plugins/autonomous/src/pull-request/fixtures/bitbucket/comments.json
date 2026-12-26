@@ -1,0 +1,79 @@
+{
+    "ok": true,
+    "data": {
+        "values": [
+            {
+                "id": 104,
+                "content": {
+                    "raw": "Looks good after the last change."
+                },
+                "deleted": false,
+                "created_on": "2026-01-05T14:00:00.000000+00:00",
+                "links": {
+                    "html": {
+                        "href": "https://bitbucket.org/acme/widgets/pull-requests/7#comment-104"
+                    }
+                },
+                "user": {
+                    "display_name": "Someone"
+                }
+            },
+            {
+                "id": 102,
+                "content": {
+                    "raw": "An earlier remark that was removed."
+                },
+                "deleted": true,
+                "created_on": "2026-01-05T12:00:00.000000+00:00",
+                "links": {
+                    "html": {
+                        "href": "https://bitbucket.org/acme/widgets/pull-requests/7#comment-102"
+                    }
+                },
+                "user": {
+                    "display_name": "Someone"
+                }
+            },
+            {
+                "id": 101,
+                "content": {
+                    "raw": "\n[//]: # (autonomous:logbook beads:x-12:proposal:1)\n\n## Proposal\n\nThe change adds the widget export.\n"
+                },
+                "deleted": false,
+                "created_on": "2026-01-05T11:30:00.000000+00:00",
+                "links": {
+                    "html": {
+                        "href": "https://bitbucket.org/acme/widgets/pull-requests/7#comment-101"
+                    }
+                },
+                "user": {
+                    "display_name": "Someone"
+                }
+            },
+            {
+                "id": 103,
+                "content": {
+                    "raw": "This line needs a test."
+                },
+                "deleted": false,
+                "inline": {
+                    "path": "src/export.ts",
+                    "from": null,
+                    "to": 12
+                },
+                "created_on": "2026-01-05T13:00:00.000000+00:00",
+                "links": {
+                    "html": {
+                        "href": "https://bitbucket.org/acme/widgets/pull-requests/7#comment-103"
+                    }
+                },
+                "user": {
+                    "display_name": "Someone"
+                }
+            }
+        ],
+        "page": 1,
+        "pagelen": 100,
+        "size": 4
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "ok": false,
+    "error": {
+        "code": "TWG_COMMAND_FAILED",
+        "kind": "server",
+        "message": "HTTP 503: Service Unavailable.",
+        "repair": "Try again later.",
+        "retry": {
+            "recommended": true,
+            "guidance": "Retry later."
+        }
+    }
+}
