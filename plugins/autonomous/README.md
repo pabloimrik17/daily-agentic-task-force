@@ -349,9 +349,10 @@ It writes only when that name is the one the `origin` of the clone gives. It
 pushes a new branch with one empty commit, which runs the push hooks of the
 repository, and opens a draft pull request from it. It finds the pull request by
 its branch, edits it, comments with a marker, finds the marker again and marks
-the pull request ready, reading each write back. It reports each step and the
-URL, and leaves the pull request and the branch for you to close. On Bitbucket,
-open the URL and look at the comment: it must start with the heading
+the pull request ready, reading each write back except the description, which
+it cannot read. It reports each step and the URL, and leaves the pull request
+and the branch for you to close. On Bitbucket, open the URL and look at the
+comment: it must start with the heading
 `Forge check` and show no text of the marker.
 
 **A known limit.** Neither the reads nor the writes on Bitbucket have been

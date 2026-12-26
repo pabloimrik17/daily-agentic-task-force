@@ -309,7 +309,7 @@ The forge check SHALL check the writes only in a repository that the person name
 #### Scenario: Throwaway repository
 
 - **WHEN** the check of the writes gets a clone of `acme/scratch` and the name `acme/scratch`
-- **THEN** each write runs and is read back, and the report gives the pull request's URL
+- **THEN** each write runs and is read back, except the description, which the check cannot read, and the report gives the pull request's URL
 
 #### Scenario: Draft not found by its branch
 
