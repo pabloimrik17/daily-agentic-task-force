@@ -133,6 +133,7 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
                           ),
                       };
             failures.record(site.repository, failure);
+            return failure.reason;
         },
     });
 
@@ -155,8 +156,9 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
                 failure: () => recordedFailure(site),
                 failed(read, error) {
                     const cause = causeOf(TWG, read);
-                    failures.record(repository, { cause, reason: reasonOf(TWG, cause, error) });
-                    return Promise.resolve();
+                    const reason = reasonOf(TWG, cause, error);
+                    failures.record(repository, { cause, reason });
+                    return Promise.resolve(reason);
                 },
             },
         });

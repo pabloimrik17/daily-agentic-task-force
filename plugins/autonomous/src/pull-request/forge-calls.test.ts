@@ -1,14 +1,14 @@
 import { expect, it, vi } from "vitest";
 
 import type { ExecResult } from "../exec.ts";
-import { TWG, twgError } from "./failures.ts";
+import { type FailedRead, TWG, twgError } from "./failures.ts";
 import { type Answer, answerIn, forgeCalls } from "./forge-calls.ts";
 import rateLimit from "./fixtures/bitbucket/error-rate-limit.json";
 
 const LABEL = "twg bitbucket repo get";
 
 function setup(result: ExecResult) {
-    const failed = vi.fn(() => Promise.resolve());
+    const failed = vi.fn((_read: FailedRead, error: string) => Promise.resolve(error));
     const exec = () => Promise.resolve(result);
     return {
         failed,

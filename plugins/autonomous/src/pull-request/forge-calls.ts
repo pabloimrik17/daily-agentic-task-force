@@ -25,7 +25,7 @@ export interface ForgeCalls {
 /** What a read asks before it runs, and tells when it fails. */
 export interface ReadLog {
     failure: () => string | null; // a reason to fail at once, with no command
-    failed: (read: FailedRead, error: string) => Promise<void>;
+    failed: (read: FailedRead, error: string) => Promise<string>; // `error` with what to do, when known
 }
 
 /** An answer in JSON; one that is not, or that `read` refuses with a ParseError, is unparseable. */
@@ -94,8 +94,7 @@ export function forgeCalls(access: ForgeAccess): ForgeCalls {
                 return asked;
             }
             const error = `${label}: ${withoutUserInfo(asked.error)}`;
-            await failed?.(asked, error);
-            return { ok: false, error };
+            return { ok: false, error: (await failed?.(asked, error)) ?? error };
         };
     const recorded = call(reads?.failed);
     return {

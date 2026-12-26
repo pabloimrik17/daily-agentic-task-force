@@ -32,6 +32,7 @@ import superseded from "./fixtures/bitbucket/pr-query-superseded.json";
 import repoGet from "./fixtures/bitbucket/repo-get.json";
 import { createForges } from "./forges.ts";
 import { perform, REVIEW_OPERATIONS } from "./operations.ts";
+import type { PullRequests } from "./port.ts";
 import { fakeForgeExecs, fakeTwg, refusedByTwg } from "./test-fixtures.ts";
 
 const REPOSITORY = "/work/widgets";
@@ -305,8 +306,8 @@ describe("log mode on Bitbucket", () => {
     const state = tempState();
     afterAll(() => rmSync(state, { recursive: true, force: true }));
 
-    // The runs of log mode for one attempt, on a pull request that holds `count` comments.
-    async function logging(count: number) {
+    // The runs of log mode for one attempt, on a pull request that holds `count` comments, or on `port`.
+    async function logging(count: number, port?: PullRequests) {
         await writeRecord(state, record({ id, stage: "grill-me" }));
         writeFileSync(
             logbookEntryPath(attemptDir(state, id)),
@@ -329,7 +330,7 @@ describe("log mode on Bitbucket", () => {
                     config: config(),
                     state,
                     trackers: trackers([], { linear: [task("linear", "DOT-109", ["proposal"])] }),
-                    pullRequests: () => forges.pullRequests(REPOSITORY),
+                    pullRequests: () => port ?? forges.pullRequests(REPOSITORY),
                     home: "/Users/someone",
                     wait: () => Promise.resolve(),
                 },
@@ -353,6 +354,19 @@ describe("log mode on Bitbucket", () => {
             reasons: [expect.stringContaining("the listing may be cut") as string],
         });
         expect(held.comments).toHaveLength(101);
+    });
+
+    it("says to run twg setup bitbucket when the login is missing", async () => {
+        const { port, forges } = setup(() => exit(77, authRequired));
+        const { run } = await logging(1, port);
+        const { outcome, reasons } = await run();
+        expect(outcome).toBe("not-evaluable");
+        expect(reasons).toEqual([
+            expect.stringMatching(
+                /^twg bitbucket pull-requests query .*\(AUTH_REQUIRED\); run `twg setup bitbucket`$/,
+            ),
+        ]);
+        expect(reasons).toEqual([forges.failures()[0]?.reason]);
     });
 });
 
@@ -465,6 +479,15 @@ describe("a failed read of twg", () => {
         expect(forges.failures()[0]?.reason).toBe(
             "twg bitbucket repo get: twg failed: No Bitbucket credentials are configured. (AUTH_REQUIRED); run `twg setup bitbucket`",
         );
+    });
+
+    it("alone says what to do: a write that meets the same error keeps its text", async () => {
+        const { port, forges } = setup(() => exit(77, authRequired));
+        expect(await port.ready(7)).toEqual({
+            ok: false,
+            error: expect.stringMatching(/\(AUTH_REQUIRED\)$/) as string,
+        });
+        expect(forges.failures()).toEqual([]);
     });
 
     it("reads the error that twg gives as data on stderr", async () => {

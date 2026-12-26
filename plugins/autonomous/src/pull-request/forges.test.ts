@@ -96,6 +96,21 @@ describe("a failed read", () => {
         expect(await forges.failureOf(BITBUCKET)).toBeNull();
     });
 
+    it("tells what to do in its error too, and once in a selection", async () => {
+        const { forges } = setup(() => ({
+            ok: false,
+            error: "gh CLI not found on PATH",
+            failure: { kind: "missing", stdout: "", stderr: "" },
+        }));
+        const error = "gh pr list --head feature/x: gh CLI not found on PATH; install `gh`";
+        const refused = { ok: false, error };
+        expect(await forges.pullRequests(REPOSITORY).find("feature/x")).toEqual(refused);
+        expect(await forges.selecting(OTHER).defaultBranch()).toEqual(refused);
+        expect(forges.failures()).toEqual([
+            expect.objectContaining({ cause: "cli-missing", reason: error }),
+        ]);
+    });
+
     it("is one of the review stages too", async () => {
         const reads = ["threads", "state", "checkRuns", "reviews", "commentRecords"] as const;
         for (const name of reads) {
@@ -213,6 +228,12 @@ describe("the version of gh", () => {
                 ) as string,
             },
         ]);
+    });
+
+    it("is told in the error of the read when it is too old", async () => {
+        const { forges } = setup(() => failed('Unknown JSON field: "isDraft"'), OLD);
+        const read = await forges.pullRequests(REPOSITORY).summary(7);
+        expect(read).toEqual({ ok: false, error: forges.failures()[0]?.reason });
     });
 
     it("explains nothing when it cannot be read", async () => {
