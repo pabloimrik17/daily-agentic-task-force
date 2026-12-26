@@ -185,7 +185,7 @@ async function plan(request: PlanRequest, deps: CliDeps): Promise<number> {
     const planned = await buildPlan(
         { ...request, dir },
         {
-            exec: (command, timeoutMs) => deps.exec(command, timeoutMs, { cwd: root.value }),
+            exec: (command, timeoutMs, cwd = root.value) => deps.exec(command, timeoutMs, { cwd }),
             repoRoot: root.value,
             home: deps.home,
             tmpdir: deps.tmpdir,

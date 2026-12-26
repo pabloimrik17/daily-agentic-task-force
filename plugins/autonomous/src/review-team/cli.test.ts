@@ -39,6 +39,8 @@ function gitAnswers(numstat: string, failing?: string, head = HEAD): [string, Ex
     const ok = (stdout: string): ExecResult => ({ ok: true, stdout });
     const answers: [string, ExecResult][] = [
         ["rev-parse --show-toplevel", ok(`${ROOT}\n`)],
+        [`-C ${ROOT} remote get-url origin`, ok("https://github.com/acme/widgets.git\n")],
+        [`-C ${ROOT} remote`, ok("origin\n")],
         ["symbolic-ref refs/remotes/origin/HEAD", ok("refs/remotes/origin/main\n")],
         ["rev-parse --verify", ok(`${MERGE_BASE}\n`)],
         ["merge-base", ok(`${MERGE_BASE}\n`)],

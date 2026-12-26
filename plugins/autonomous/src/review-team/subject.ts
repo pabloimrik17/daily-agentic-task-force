@@ -1,6 +1,7 @@
 // The subject of a review (spec review-team, "The subject of a review"; design
 // D5): committed work from the merge base with the base to HEAD. The base is
-// the one given, else the open pull request's, else the default branch's.
+// the one given, else the open pull request's on the repository's forge, else the
+// default branch's.
 // Every git call runs in the repository: the caller binds the Exec to it.
 
 import { createHash } from "node:crypto";
@@ -8,12 +9,15 @@ import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 
 import type { Exec } from "../exec.ts";
+import type { ForgeName } from "../pull-request/forge.ts";
+import type { Forges } from "../pull-request/forges.ts";
 import type { Result } from "../result.ts";
 import type { Subject } from "./types.ts";
 
 interface SubjectDeps {
     git: Exec;
-    gh: Exec;
+    // The base of the branch's open pull request; undefined for none and for any failure.
+    pullRequestBase: (branch: string) => Promise<string | undefined>;
     repoRoot: string;
     leaveOut?: string; // a path from the repository root that is not part of the tree's state
 }
@@ -36,10 +40,42 @@ function openBase(stdout: string): string | undefined {
     }
 }
 
-// Any failure, no pull request, or one that is not open falls through to the default branch.
-async function pullRequestBase(gh: Exec): Promise<string | undefined> {
+interface BaseSources {
+    forges: Pick<Forges, "resolve" | "pullRequests">;
+    gh: Exec;
+    directory: string;
+}
+
+type BaseReader = (sources: BaseSources, branch: string) => Promise<string | undefined>;
+
+// `gh` reads the branch from the checkout itself.
+const gitHubBase: BaseReader = async ({ gh }) => {
     const view = await gh(["pr", "view", "--json", "baseRefName,state"]);
     return view.ok ? openBase(view.stdout) : undefined;
+};
+
+const bitbucketBase: BaseReader = async ({ forges, directory }, branch) => {
+    const port = forges.pullRequests(directory);
+    const found = await port.find(branch);
+    if (!found.ok || found.value === null) {
+        return undefined;
+    }
+    const summary = await port.summary(found.value.number);
+    const open = summary.ok && summary.value.state === "OPEN" && summary.value.base !== "";
+    return open ? summary.value.base : undefined;
+};
+
+const BASE_ON: Record<ForgeName, BaseReader> = { github: gitHubBase, bitbucket: bitbucketBase };
+
+// Any failure, no known forge, no pull request, or one that is not open falls through to the
+// default branch.
+export function pullRequestBaseOn(sources: BaseSources): SubjectDeps["pullRequestBase"] {
+    return async (branch) => {
+        const origin = await sources.forges.resolve(sources.directory);
+        return origin.kind === "known"
+            ? BASE_ON[origin.repository.forge](sources, branch)
+            : undefined;
+    };
 }
 
 async function defaultBranch(git: Exec): Promise<Result<string>> {
@@ -50,11 +86,15 @@ async function defaultBranch(git: Exec): Promise<Result<string>> {
     return { ok: true, value: head.value.replace(/^refs\/remotes\/origin\//, "") };
 }
 
-async function resolveBase(deps: SubjectDeps, given?: string): Promise<Result<Base>> {
+async function resolveBase(
+    deps: SubjectDeps,
+    branch: string,
+    given?: string,
+): Promise<Result<Base>> {
     if (given !== undefined) {
         return { ok: true, value: { base: given, baseSource: "given" } };
     }
-    const fromPullRequest = await pullRequestBase(deps.gh);
+    const fromPullRequest = await deps.pullRequestBase(branch);
     if (fromPullRequest !== undefined) {
         return { ok: true, value: { base: fromPullRequest, baseSource: "pull-request" } };
     }
@@ -194,14 +234,14 @@ async function headState(
 }
 
 export async function resolveSubject(deps: SubjectDeps, base?: string): Promise<Result<Subject>> {
-    const resolved = await resolveBase(deps, base);
-    if (!resolved.ok) {
-        return resolved;
-    }
     // One observation of HEAD: the merge base is derived from that commit.
     const state = await headState(deps.git, deps.leaveOut);
     if (!state.ok) {
         return state;
+    }
+    const resolved = await resolveBase(deps, state.value.branch, base);
+    if (!resolved.ok) {
+        return resolved;
     }
     const mergeBase = await mergeBaseWith(deps.git, resolved.value.base, state.value.head);
     if (!mergeBase.ok) {

@@ -4,13 +4,13 @@
 import type { Exec, ExecResult } from "../exec.ts";
 import type { Result } from "../result.ts";
 import { ParseError } from "../validate.ts";
-import type { FailedRead, ForgeCli, ForgeError } from "./failures.ts";
+import { type FailedRead, type ForgeCli, type ForgeError, wordsOf } from "./failures.ts";
 import { withoutUserInfo } from "./redact.ts";
 
 /** What an adapter made of an answer; `said` is the error that the forge gave instead of data. */
 export type Answer<T> = { ok: true; value: T } | { ok: false; error: string; said?: ForgeError };
 
-/** Every error starts with `label`, which names the command. */
+/** Every error of the command starts with `label`, which names it. */
 export type ForgeCall = <T>(
     label: string,
     args: string[],
@@ -57,7 +57,7 @@ function failedCommand(cli: ForgeCli, result: ExecResult & { ok: false }): Faile
     // Only an error given as data has a code, and the text of the exec does not show it.
     return said?.code === undefined
         ? { error, failure, said }
-        : { error: `${cli.command} failed: ${said.message} (${said.code})`, failure, said };
+        : { error: `${cli.command} failed: ${wordsOf(said)}`, failure, said };
 }
 
 async function ask<T>(
@@ -77,6 +77,7 @@ interface ForgeAccess {
     cli: ForgeCli;
     exec: Exec;
     reads?: ReadLog; // absent, no failure is recorded
+    unusable?: () => Promise<string | null>; // asked before each command: a reason to run none at all
 }
 
 export function forgeCalls(access: ForgeAccess): ForgeCalls {
@@ -84,6 +85,10 @@ export function forgeCalls(access: ForgeAccess): ForgeCalls {
     const call =
         (failed?: ReadLog["failed"]): ForgeCall =>
         async (label, args, read) => {
+            const unusable = (await access.unusable?.()) ?? null;
+            if (unusable !== null) {
+                return { ok: false, error: unusable };
+            }
             const asked = await ask(access, args, read);
             if (asked.ok) {
                 return asked;

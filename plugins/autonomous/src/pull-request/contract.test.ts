@@ -8,7 +8,7 @@ import {
     type HeldPullRequest,
     type HeldRepository,
 } from "./contract.ts";
-import { fakeForgeExecs } from "./test-fixtures.ts";
+import { fakeForgeExecs, fakeTwg, refusedByTwg } from "./test-fixtures.ts";
 import { createForges } from "./forges.ts";
 
 const gitHubUrl = (number: number) => `https://github.com/acme/widgets/pull/${number}`;
@@ -123,3 +123,29 @@ const gitHub: ContractHarness = {
 };
 
 describeContract("GitHub", gitHub);
+
+const BROKEN_TWG: Record<Breakage, ExecResult> = {
+    "failed command": refusedByTwg("HTTP 404: Not Found"),
+    "unreadable JSON": { ok: true, stdout: "<html>" },
+    "missing data": { ok: true, stdout: '{"ok":true,"data":{}}' },
+};
+
+const bitbucket: ContractHarness = {
+    url: (number) => `https://bitbucket.org/acme/widgets/pull-requests/${number}`,
+    adapter(repository, broken) {
+        const working = fakeTwg({ "acme/widgets": repository }).twg();
+        const twg: Exec = (args) =>
+            broken === undefined || args[0] === "--version"
+                ? working(args)
+                : Promise.resolve(BROKEN_TWG[broken]);
+        const forges = createForges(
+            fakeForgeExecs({
+                origins: { "/work/widgets": "git@bitbucket.org:acme/widgets.git" },
+                twg: () => twg,
+            }),
+        );
+        return { port: forges.pullRequests("/work/widgets"), failures: forges.failures };
+    },
+};
+
+describeContract("Bitbucket", bitbucket);

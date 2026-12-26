@@ -8,7 +8,7 @@ import { CLI_TIMEOUT_MS, type Exec, execCommand } from "../exec.ts";
 import type { Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { bitbucketPullRequests } from "./bitbucket.ts";
-import { isOlder, versionIn } from "./cli-version.ts";
+import { isOlder, versionFailure, versionIn } from "./cli-version.ts";
 import {
     causeOf,
     createForgeFailures,
@@ -16,6 +16,7 @@ import {
     type ForgeFailure,
     GH,
     reasonOf,
+    TWG,
 } from "./failures.ts";
 import { forgeCalls, type ReadLog } from "./forge-calls.ts";
 import {
@@ -51,6 +52,7 @@ interface ForgeExecs {
     hooked: Exec;
     ssh: Exec;
     gh: (directory: string) => Exec; // `gh` reads its repository from its working directory
+    twg: (directory: string) => Exec;
     wait?: Wait; // between the reads of a merge state that is still UNKNOWN
 }
 
@@ -76,6 +78,7 @@ function cliExecs(): ForgeExecs {
         hooked: hookedGit(),
         ssh: execCommand("ssh"),
         gh: (directory) => execCommand("gh", CLI_TIMEOUT_MS, { cwd: directory }),
+        twg: (directory) => execCommand("twg", CLI_TIMEOUT_MS, { cwd: directory }),
     };
 }
 
@@ -102,6 +105,7 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
     const failures = createForgeFailures();
     const resolutions = new Map<string, Promise<ForgeResolution>>();
     const outdatedGh = outdated(GH, () => execs.gh(tmpdir()));
+    let twgVersion: ReturnType<typeof versionFailure> | undefined;
 
     const resolve = (directory: string) => {
         const resolution = resolutions.get(directory) ?? resolveForge(execs, directory);
@@ -132,6 +136,32 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
         },
     });
 
+    // Outside every checkout, so that there is no repository for `twg` to infer.
+    const twg = (site: Site) => {
+        const { repository } = site;
+        const exec = execs.twg(tmpdir());
+        return forgeCalls({
+            cli: TWG,
+            exec,
+            // Whatever command met it, a write included, no other one can run.
+            async unusable() {
+                const failure = await (twgVersion ??= versionFailure(TWG, exec));
+                if (failure !== null) {
+                    failures.record(repository, failure);
+                }
+                return failure?.reason ?? null;
+            },
+            reads: {
+                failure: () => known(site),
+                failed(read, error) {
+                    const cause = causeOf(TWG, read);
+                    failures.record(repository, { cause, reason: reasonOf(TWG, cause, error) });
+                    return Promise.resolve();
+                },
+            },
+        });
+    };
+
     const adapters: Record<ForgeName, (site: Site) => ForgePullRequests> = {
         github: (site) => {
             const exec = execs.gh(site.directory);
@@ -140,7 +170,7 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
                 execs.wait,
             );
         },
-        bitbucket: () => bitbucketPullRequests(),
+        bitbucket: (site) => bitbucketPullRequests(twg(site), site),
     };
 
     // A fetch talks to the repository's origin, so its failure is one of that repository. With no

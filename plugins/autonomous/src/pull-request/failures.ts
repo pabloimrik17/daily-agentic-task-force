@@ -64,6 +64,12 @@ export interface FailedRead {
     said: ForgeError | null; // null when the answer could not be read
 }
 
+/** `said` as a reason shows it. */
+export function wordsOf({ code, message }: ForgeError): string {
+    const words = message.trim() || "it gives no reason";
+    return code ? `${words} (${code})` : words;
+}
+
 /** Where the CLI of one forge differs from the other's. */
 export interface ForgeCli {
     command: string;
@@ -104,7 +110,7 @@ export function twgError(stdout: string): ForgeError | null {
 
 export const TWG: ForgeCli = {
     command: "twg",
-    version: /\b(\d+)\.(\d+)\.(\d+)\b/,
+    version: /(?<![\d.])(\d+)\.(\d+)\.(\d+)(?!\d)/,
     oldest: "1.6.2",
     login: { exit: 77, code: /^AUTH_/ },
     remedies: {

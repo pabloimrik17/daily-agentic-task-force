@@ -10,6 +10,7 @@ import {
     reasonOf,
     TWG,
     twgError,
+    wordsOf,
 } from "./failures.ts";
 import authRequired from "./fixtures/bitbucket/error-auth-required.json";
 import notFound from "./fixtures/bitbucket/error-not-found.json";
@@ -111,6 +112,13 @@ describe("the cause of a failed twg command", () => {
         expect(twgError("null")).toBeNull();
         expect(twgError("<html>")).toBeNull();
     });
+});
+
+it("shows an error given as data, whatever it leaves out", () => {
+    expect(wordsOf({ code: "AUTH_REQUIRED", message: "No login." })).toBe(
+        "No login. (AUTH_REQUIRED)",
+    );
+    expect(wordsOf(twgError('{"ok":false}') ?? { message: "" })).toBe("it gives no reason");
 });
 
 describe("the reason", () => {

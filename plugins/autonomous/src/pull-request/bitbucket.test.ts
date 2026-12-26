@@ -1,0 +1,576 @@
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
+
+import { afterAll, describe, expect, it } from "vitest";
+
+import type { AttemptId } from "../attempts/record.ts";
+import { attemptDir, logbookEntryPath, writeRecord } from "../attempts/state.ts";
+import { record, tempState } from "../attempts/test-fixtures.ts";
+import type { Exec, ExecFailure, ExecResult } from "../exec.ts";
+import { config, task, trackers } from "../label-triage/test-fixtures.ts";
+import { runLog } from "../logbook/logbook.ts";
+import type { HeldPullRequest } from "./contract.ts";
+import type { ForgeCause } from "./failures.ts";
+import comments from "./fixtures/bitbucket/comments.json";
+import commentsCut from "./fixtures/bitbucket/comments-cut.json";
+import authRequired from "./fixtures/bitbucket/error-auth-required.json";
+import notFound from "./fixtures/bitbucket/error-not-found.json";
+import rateLimit from "./fixtures/bitbucket/error-rate-limit.json";
+import server from "./fixtures/bitbucket/error-server.json";
+import created from "./fixtures/bitbucket/pr-create.json";
+import draftGet from "./fixtures/bitbucket/pr-get-draft.json";
+import declined from "./fixtures/bitbucket/pr-query-declined.json";
+import empty from "./fixtures/bitbucket/pr-query-empty.json";
+import forkAndSimilar from "./fixtures/bitbucket/pr-query-fork-and-similar.json";
+import merged from "./fixtures/bitbucket/pr-query-merged.json";
+import openDraft from "./fixtures/bitbucket/pr-query-open-draft.json";
+import pageOne from "./fixtures/bitbucket/pr-query-page-1.json";
+import pageTwo from "./fixtures/bitbucket/pr-query-page-2.json";
+import partialEmpty from "./fixtures/bitbucket/pr-query-partial-empty.json";
+import superseded from "./fixtures/bitbucket/pr-query-superseded.json";
+import repoGet from "./fixtures/bitbucket/repo-get.json";
+import { createForges } from "./forges.ts";
+import { perform, REVIEW_OPERATIONS } from "./operations.ts";
+import { fakeForgeExecs, fakeTwg, refusedByTwg } from "./test-fixtures.ts";
+
+const REPOSITORY = "/work/widgets";
+const GADGETS = "/work/gadgets";
+const ON_GITHUB = "/work/scratch";
+const BRANCH = "feature/x-1";
+
+const ORIGINS = {
+    [REPOSITORY]: "https://someone@bitbucket.org/acme/widgets.git",
+    [GADGETS]: "git@bitbucket.org:acme/gadgets.git",
+    [ON_GITHUB]: "git@github.com:acme/scratch.git",
+};
+
+const FILES = mkdtempSync(join(tmpdir(), "autonomous-bitbucket-"));
+afterAll(() => rmSync(FILES, { recursive: true, force: true }));
+const BODY = join(FILES, "body.md");
+writeFileSync(BODY, "<!-- autonomous:logbook a -->\nThe text.");
+
+const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
+
+const flag = (args: string[], name: string) => args[args.indexOf(name) + 1] ?? "";
+
+type Answer = (args: string[]) => unknown;
+
+// `answer` gives what `twg` answers, as JSON or as the result of the command.
+function setup(answer: Answer, version: ExecResult = { ok: true, stdout: "twg version 1.6.2\n" }) {
+    const commands: string[][] = [];
+    const versions: string[] = [];
+    const directories = new Set<string>();
+    const twg = (directory: string): Exec => {
+        return (args) => {
+            directories.add(directory);
+            if (args[0] === "--version") {
+                versions.push(args.join(" "));
+                return Promise.resolve(version);
+            }
+            commands.push(args);
+            const given = answer(args);
+            return Promise.resolve(isResult(given) ? given : json(given));
+        };
+    };
+    const gh = () => () => Promise.resolve(json([]));
+    const forges = createForges(fakeForgeExecs({ origins: ORIGINS, twg, gh }));
+    return { forges, port: forges.pullRequests(REPOSITORY), commands, versions, directories };
+}
+
+function isResult(given: unknown): given is ExecResult {
+    return typeof given === "object" && given !== null && ("stdout" in given || "failure" in given);
+}
+
+const exit = (code: number, value: unknown): ExecResult => ({
+    ok: false,
+    error: "twg failed: Command failed",
+    failure: { kind: "exit", code, stdout: JSON.stringify(value), stderr: "" },
+});
+
+const FAILED = { ok: false, error: expect.stringMatching(/^twg bitbucket /) as string };
+
+// A listing of the state asked for, and an empty one for the others.
+const only = (state: string, listing: unknown): Answer => {
+    return (args) => (flag(args, "--state") === state ? listing : empty);
+};
+
+const [ENTRY] = openDraft.data.values;
+const listing = (values: unknown[], rest: object = { size: values.length }) => ({
+    ok: true,
+    data: { values, ...rest },
+});
+const numbered = (...ids: number[]) => ids.map((id) => ({ ...ENTRY, id }));
+const DRAFT = {
+    number: 7,
+    title: "Add the widget export",
+    url: "https://bitbucket.org/acme/widgets/pull-requests/7",
+};
+
+describe("every command", () => {
+    it("names the repository, asks for whole JSON and runs outside the checkout", async () => {
+        const { port, commands, directories } = setup(([, topic, command]) => {
+            if (topic === "repo") return repoGet;
+            if (command === "comment") return comments;
+            return command === "query" ? empty : draftGet;
+        });
+        await port.defaultBranch();
+        await port.findAny(BRANCH);
+        await port.summary(7);
+        await port.open({ base: "main", branch: BRANCH, title: "T", bodyFile: BODY });
+        await port.edit(7, { bodyFile: BODY });
+        await port.ready(7);
+        await port.comment(7, BODY);
+        await port.comments(7);
+        expect(commands).toHaveLength(11);
+        for (const args of commands) {
+            expect(args[0]).toBe("bitbucket");
+            expect(args.join(" ")).toContain(
+                "--workspace acme --repo widgets -o json --output-summary none",
+            );
+        }
+        expect([...directories]).toEqual([tmpdir()]);
+    });
+});
+
+describe("the lookups", () => {
+    it("ask for each state of the branch, the open one first", async () => {
+        const { port, commands } = setup(() => empty);
+        expect(await port.find(BRANCH)).toEqual({ ok: true, value: null });
+        expect(await port.findAny(BRANCH)).toEqual({ ok: true, value: null });
+        expect(commands.map((args) => flag(args, "--state"))).toEqual([
+            "OPEN",
+            ...["OPEN", "MERGED", "DECLINED", "SUPERSEDED"],
+        ]);
+        expect(commands[0]?.slice(0, 11)).toEqual(
+            `bitbucket pull-requests query --source ${BRANCH} --state OPEN --limit 100 --page 1`.split(
+                " ",
+            ),
+        );
+    });
+
+    it.each([
+        ["OPEN", openDraft, 7, "OPEN"],
+        ["MERGED", merged, merged.data.values[0]?.id, "MERGED"],
+        ["DECLINED", declined, declined.data.values[0]?.id, "CLOSED"],
+        ["SUPERSEDED", superseded, superseded.data.values[0]?.id, "CLOSED"],
+    ])("find one that is %s", async (state, held, number, lifecycle) => {
+        const { port } = setup(only(state, held));
+        expect(await port.findAny(BRANCH)).toMatchObject({
+            ok: true,
+            value: { number, state: lifecycle },
+        });
+        const open = await port.find(BRANCH);
+        expect(open).toEqual({ ok: true, value: state === "OPEN" ? DRAFT : null });
+    });
+
+    it("skip a fork and a similar branch, and one whose fork was deleted", async () => {
+        const deleted = { ...ENTRY, id: 8, source: { ...ENTRY?.source, repository: null } };
+        const values = [...forkAndSimilar.data.values, deleted];
+        const { port, forges } = setup(only("OPEN", listing(values)));
+        expect(await port.find(BRANCH)).toEqual({ ok: true, value: null });
+        expect(forges.failures()).toEqual([]);
+    });
+
+    it("take the repository whatever the case of its name", async () => {
+        const source = { ...ENTRY?.source, repository: { full_name: "Acme/Widgets" } };
+        const { port } = setup(() => listing([{ ...ENTRY, source }]));
+        expect(await port.find(BRANCH)).toEqual({ ok: true, value: DRAFT });
+    });
+
+    it("give the highest number, wherever it is", async () => {
+        const { port } = setup(() => listing(numbered(5, 9, 7)));
+        expect(await port.find(BRANCH)).toMatchObject({ value: { number: 9 } });
+    });
+
+    it("give the later state of one that moves meanwhile", async () => {
+        const { port } = setup((args) => {
+            const state = flag(args, "--state");
+            return ["OPEN", "MERGED"].includes(state) ? listing([{ ...ENTRY, state }]) : empty;
+        });
+        expect(await port.findAny(BRANCH)).toMatchObject({ value: { number: 7, state: "MERGED" } });
+    });
+
+    it("read on after a page shorter than the limit", async () => {
+        const { port, commands } = setup((args) =>
+            flag(args, "--page") === "1" ? pageOne : pageTwo,
+        );
+        expect(await port.find(BRANCH)).toEqual({ ok: true, value: DRAFT });
+        expect(commands).toHaveLength(2);
+    });
+
+    it("read on until an empty page when nothing tells how many there are", async () => {
+        const pages = [numbered(9), numbered(7), []];
+        const { port, commands } = setup((args) =>
+            listing(pages[Number(flag(args, "--page")) - 1] ?? [], {}),
+        );
+        expect(await port.find(BRANCH)).toMatchObject({ value: { number: 9 } });
+        expect(commands).toHaveLength(3);
+    });
+
+    const unsourced: Record<string, unknown> = { ...ENTRY?.source };
+    delete unsourced.repository;
+
+    it.each<[string, Answer]>([
+        ["a partial answer", () => partialEmpty],
+        ["partial data", () => listing([], { size: 0, partial: true })],
+        ["ok: false with exit code 0", () => ({ ...empty, ok: false })],
+        ["no ok", () => ({ data: empty.data })],
+        ["a bare list", () => []],
+        ["no list", () => ({ ok: true, data: {} })],
+        ["exit code 3 with a readable answer", () => exit(3, empty)],
+        ["an empty page before the size", () => listing([], { size: 2 })],
+        ["an empty page that names a next one", () => listing([], { next: "https://example.com" })],
+        ["the same page for ever", () => listing(numbered(9), {})],
+        ["the same page before the size", () => listing(numbered(9), { size: 3 })],
+        ["pages without end", (args) => listing(numbered(Number(flag(args, "--page"))), {})],
+        ["another state than the one asked for", () => merged],
+        ["no source repository", () => listing([{ ...ENTRY, source: unsourced }])],
+    ])("fail with %s, and never answer none", async (_case, answer) => {
+        const { port, forges } = setup(answer);
+        expect(await port.find(BRANCH)).toEqual(FAILED);
+        expect(await port.findAny(BRANCH)).toEqual(FAILED);
+        expect(forges.failures()).toEqual([
+            expect.objectContaining({
+                forge: "bitbucket",
+                repository: { owner: "acme", name: "widgets" },
+                cause: "repository",
+            }),
+        ]);
+    });
+
+    it("stop at the first state that fails", async () => {
+        const { port, commands } = setup(only("OPEN", { ok: true, data: {} }));
+        expect(await port.findAny(BRANCH)).toEqual(FAILED);
+        expect(commands).toHaveLength(1);
+    });
+});
+
+it("reads the default branch and the summary of a draft", async () => {
+    const { port } = setup(([, topic]) => (topic === "repo" ? repoGet : draftGet));
+    expect(await port.defaultBranch()).toEqual({ ok: true, value: "main" });
+    expect(await port.summary(7)).toEqual({
+        ok: true,
+        value: { state: "OPEN", draft: true, base: "main", head: "0a1b2c3d4e5f" },
+    });
+});
+
+describe("the comments", () => {
+    const [GENERAL] = comments.data.values;
+    const many = (count: number) => Array.from({ length: count }, () => GENERAL);
+
+    it("are the general ones, oldest first, with their markers", async () => {
+        const { port, commands } = setup(() => comments);
+        const read = await port.comments(7);
+        const [first = "", ...rest] = read.ok ? read.value : [];
+        expect(first).toMatch(/^<!-- autonomous:logbook beads:x-12:proposal:1 -->\n## Proposal\n/);
+        expect(rest).toEqual(["Looks good after the last change."]);
+        expect(commands[0]).toContain("--limit");
+        expect(commands[0]).not.toContain("--page");
+    });
+
+    it("of the same moment go by their id", async () => {
+        const values = [2, 1].map((id) => ({ ...GENERAL, id, content: { raw: String(id) } }));
+        const { port } = setup(() => listing(values));
+        expect(await port.comments(7)).toEqual({ ok: true, value: ["1", "2"] });
+    });
+
+    it.each([
+        ["the size", { size: 100 }],
+        ["a page that is not full", { pagelen: 101 }],
+    ])("are all there by %s", async (_sign, rest) => {
+        const { port } = setup(() => listing(many(100), rest));
+        expect(await port.comments(7)).toMatchObject({ ok: true });
+    });
+
+    it.each<[string, unknown]>([
+        ["a size past the list", commentsCut],
+        ["a full page and no size", listing(many(100), { pagelen: 100 })],
+        ["a page cut below the limit asked for", listing(many(50), { pagelen: 50 })],
+        ["no sign at all", listing(many(3), {})],
+        ["no sign and no comment", listing([], {})],
+        ["a next page", listing(many(3), { pagelen: 100, next: "https://example.com" })],
+    ])("are a failed read with %s", async (_case, answer) => {
+        const { port, forges } = setup(() => answer);
+        expect(await port.comments(7)).toEqual({
+            ok: false,
+            error: expect.stringContaining("the listing may be cut") as string,
+        });
+        expect(forges.failures()).toEqual([expect.objectContaining({ cause: "repository" })]);
+    });
+});
+
+describe("log mode on Bitbucket", () => {
+    const id = "linear:DOT-109:grill-me:1" as AttemptId;
+    const state = tempState();
+    afterAll(() => rmSync(state, { recursive: true, force: true }));
+
+    // The runs of log mode for one attempt, on a pull request that holds `count` comments.
+    async function logging(count: number) {
+        await writeRecord(state, record({ id, stage: "grill-me" }));
+        writeFileSync(
+            logbookEntryPath(attemptDir(state, id)),
+            "### What I did\nIt.\n\n### Decisions\nnone\n\n### Assumptions\nnone\n\n### Next stage\nProposal.\n",
+        );
+        const { workspace } = record({ id });
+        const held: HeldPullRequest = {
+            ...{ number: 7, fork: false, title: "T", description: "", state: "OPEN", draft: true },
+            ...{ branch: workspace.branch, base: "main", head: "0a1b2c3d4e5f" },
+            comments: Array.from({ length: count }, () => "A remark."),
+        };
+        const repository = { defaultBranch: "main", pullRequests: [held] };
+        const { twg } = fakeTwg({ "acme/widgets": repository });
+        const git: Exec = () => Promise.resolve({ ok: true, stdout: "" });
+        const forges = createForges(fakeForgeExecs({ origins: ORIGINS, twg, git }));
+        const run = () =>
+            runLog(
+                id,
+                {
+                    config: config(),
+                    state,
+                    trackers: trackers([], { linear: [task("linear", "DOT-109", ["proposal"])] }),
+                    pullRequests: () => forges.pullRequests(REPOSITORY),
+                    home: "/Users/someone",
+                    wait: () => Promise.resolve(),
+                },
+                new Date("2026-11-13T10:40:30.000Z"),
+            );
+        return { held, run };
+    }
+
+    it("publishes an entry once, with its marker hidden", async () => {
+        const { held, run } = await logging(1);
+        expect(await run()).toMatchObject({ entry: "published", reasons: [] });
+        expect(await run()).toMatchObject({ entry: "existing", reasons: [] });
+        expect(held.comments).toHaveLength(2);
+        expect(held.comments[1]).toMatch(/^\n\[\/\/\]: # \(autonomous:logbook .*\)\n\n/);
+    });
+
+    it("publishes nothing when the comments may be cut", async () => {
+        const { held, run } = await logging(101);
+        expect(await run()).toMatchObject({
+            entry: "none",
+            reasons: [expect.stringContaining("the listing may be cut") as string],
+        });
+        expect(held.comments).toHaveLength(101);
+    });
+});
+
+describe("the writes", () => {
+    it("open a draft, with no reviewer and nothing said of closing the branch", async () => {
+        const { port, commands } = setup(() => created);
+        const opened = await port.open({
+            base: "main",
+            branch: BRANCH,
+            title: "T",
+            bodyFile: BODY,
+        });
+        expect(opened).toEqual({ ok: true, value: DRAFT });
+        const flags = commands[0]?.filter((arg) => arg.startsWith("-"));
+        expect(flags).toEqual([
+            "--draft",
+            "--source",
+            "--dest",
+            "--title",
+            "--description-file",
+            ...["--workspace", "--repo", "-o", "--output-summary"],
+        ]);
+    });
+
+    it("leave the title out of an edit that gives none", async () => {
+        const { port, commands } = setup(() => draftGet);
+        await port.edit(7, { bodyFile: BODY });
+        await port.edit(7, { title: "New", bodyFile: BODY });
+        expect(commands.map((args) => args.includes("--title"))).toEqual([false, true]);
+    });
+
+    it("give the path of a file from the directory of the pull request", async () => {
+        const { port, commands } = setup(() => draftGet);
+        await port.edit(7, { bodyFile: "body.md" });
+        expect(flag(commands[0] ?? [], "--description-file")).toBe(join(REPOSITORY, "body.md"));
+    });
+
+    it.each([
+        ["posted", () => draftGet, true],
+        ["refused", () => refusedByTwg("HTTP 503"), false],
+    ])("send a comment translated in a private file, gone once it is %s", async (_end, end, ok) => {
+        const sent = { file: "", text: "", mode: 0 };
+        const { port } = setup((args) => {
+            sent.file = flag(args, "--text-file");
+            sent.text = readFileSync(sent.file, "utf8");
+            sent.mode = statSync(sent.file).mode & 0o777;
+            return end();
+        });
+        expect(await port.comment(7, BODY)).toMatchObject({ ok });
+        expect(isAbsolute(sent.file)).toBe(true);
+        expect(sent).toMatchObject({
+            text: "\n[//]: # (autonomous:logbook a)\n\nThe text.",
+            mode: 0o600,
+        });
+        expect(() => statSync(dirname(sent.file))).toThrow(/ENOENT/);
+    });
+
+    it("run no command for a comment whose file cannot be read", async () => {
+        const { port, commands } = setup(() => draftGet);
+        expect(await port.comment(7, join(FILES, "gone.md"))).toEqual({
+            ok: false,
+            error: expect.stringContaining("gone.md") as string,
+        });
+        expect(commands).toEqual([]);
+    });
+
+    it("fail with an answer that refuses, whatever its exit code, and record nothing", async () => {
+        const { port, forges } = setup(() => rateLimit);
+        const writes = await Promise.all([
+            port.open({ base: "main", branch: BRANCH, title: "T", bodyFile: BODY }),
+            port.edit(7, { bodyFile: BODY }),
+            port.ready(7),
+            port.comment(7, BODY),
+        ]);
+        expect(writes).toEqual([FAILED, FAILED, FAILED, FAILED]);
+        expect(forges.failures()).toEqual([]);
+    });
+});
+
+describe("a failed read of twg", () => {
+    const failing = (failure: ExecFailure): ExecResult => ({
+        ok: false,
+        error: "twg failed",
+        failure,
+    });
+    const other = (kind: ExecFailure["kind"]) => failing({ kind, stdout: "", stderr: "" });
+
+    it.each<[ForgeCause, string, unknown]>([
+        ["cli-missing", "no twg", other("missing")],
+        ["login", "exit code 77", exit(77, authRequired)],
+        ["login", "a refused login with exit code 0", authRequired],
+        ["timeout", "a timeout", other("timeout")],
+        ["network", "a dropped connection", refusedByTwg("socket hang up", "ECONNRESET")],
+        ["rate-limit", "HTTP 429", rateLimit],
+        ["server", "HTTP 503", exit(1, server)],
+        ["repository", "HTTP 404", exit(1, notFound)],
+        ["repository", "an unexpected shape", { ok: true, data: [] }],
+    ])("is %s for %s", async (cause, _sign, answer) => {
+        const { port, forges } = setup(() => answer);
+        expect(await port.defaultBranch()).toEqual(FAILED);
+        const repository = cause === "repository" ? { owner: "acme", name: "widgets" } : null;
+        expect(forges.failures()).toEqual([
+            expect.objectContaining({ forge: "bitbucket", repository, cause }),
+        ]);
+    });
+
+    it("says to run twg setup bitbucket when the login is missing", async () => {
+        const { port, forges } = setup(() => exit(77, authRequired));
+        await port.defaultBranch();
+        expect(forges.failures()[0]?.reason).toBe(
+            "twg bitbucket repo get: twg failed: No Bitbucket credentials are configured. (AUTH_REQUIRED); run `twg setup bitbucket`",
+        );
+    });
+
+    it("shows no user information of a URL", async () => {
+        const { port, forges } = setup(() =>
+            refusedByTwg("HTTP 404: https://someone:s3cret@bitbucket.org/acme/widgets"),
+        );
+        const results = [await port.defaultBranch(), await port.ready(7), forges.failures()];
+        expect(JSON.stringify(results)).not.toMatch(/s3cret|someone/);
+        expect(JSON.stringify(results)).toContain("https://bitbucket.org/acme/widgets");
+    });
+});
+
+describe("the version of twg", () => {
+    const printing = (stdout: string): ExecResult => ({ ok: true, stdout });
+    const failing = (kind: ExecFailure["kind"], error: string): ExecResult => ({
+        ok: false,
+        error,
+        failure: { kind, stdout: "", stderr: "" },
+    });
+
+    it.each(["twg version 1.6.2\n", "1.10.0", "twg v2.0.0"])("may be %j", async (stdout) => {
+        const { port, forges } = setup(() => repoGet, printing(stdout));
+        expect(await port.defaultBranch()).toEqual({ ok: true, value: "main" });
+        expect(forges.failures()).toEqual([]);
+    });
+
+    it.each<[ForgeCause, ExecResult, string]>([
+        [
+            "cli-version",
+            printing("twg version 1.5.0\n"),
+            "twg --version: 1.5.0 is too old, 1.6.2 or newer is needed; upgrade `twg`",
+        ],
+        [
+            "cli-version",
+            printing("twg\n"),
+            "twg --version: its version cannot be read, 1.6.2 or newer is needed; upgrade `twg`",
+        ],
+        [
+            "cli-version",
+            failing("exit", "twg failed: broken"),
+            "twg --version: twg failed: broken; 1.6.2 or newer is needed; upgrade `twg`",
+        ],
+        [
+            "cli-missing",
+            failing("missing", "twg CLI not found on PATH"),
+            "twg --version: twg CLI not found on PATH; install `twg`",
+        ],
+        [
+            "timeout",
+            failing("timeout", "twg timed out after 120 s"),
+            "twg --version: twg timed out after 120 s",
+        ],
+    ])("stops every command, and is the forge's failure: %s", async (cause, version, reason) => {
+        const { forges, port, commands, versions } = setup(() => repoGet, version);
+        const refused = { ok: false, error: reason };
+        expect(await port.ready(7)).toEqual(refused); // a write is enough to record it
+        const failure = { forge: "bitbucket", repository: null, cause, reason };
+        expect(forges.failures()).toEqual([failure]);
+        expect(await port.defaultBranch()).toEqual(refused);
+        expect(await forges.selecting(GADGETS).find(BRANCH)).toEqual(refused);
+        expect(await forges.failureOf(GADGETS)).toEqual(failure);
+        expect(commands).toEqual([]);
+        expect(versions).toHaveLength(1);
+    });
+
+    it("is read once, whatever asks at the same time", async () => {
+        const { forges, port, versions } = setup(() => empty);
+        await Promise.all([port.find(BRANCH), forges.pullRequests(GADGETS).findAny(BRANCH)]);
+        expect(versions).toHaveLength(1);
+    });
+
+    it("is not read for a repository of GitHub, nor for an unsupported operation", async () => {
+        const { forges, port, versions, commands } = setup(() => empty);
+        expect(await forges.pullRequests(ON_GITHUB).find(BRANCH)).toEqual({
+            ok: true,
+            value: null,
+        });
+        await port.state(7);
+        expect([...versions, ...commands, ...forges.failures()]).toEqual([]);
+    });
+});
+
+it.each(REVIEW_OPERATIONS)("%s fails naming itself, with no command", async (name) => {
+    const { forges, port, versions, commands } = setup(() => empty);
+    expect(await perform(port, name, [])).toEqual({
+        ok: false,
+        error: `the operation \`${name}\` is not supported on Bitbucket yet`,
+    });
+    expect([...versions, ...commands, ...forges.failures()]).toEqual([]);
+});
+
+// Read through the port from the `twg` that the other tests share, page by page.
+describe("a listing in pages of two", () => {
+    const pullRequest = (number: number, fork: boolean): HeldPullRequest => ({
+        ...{ number, fork, title: "T", description: "", state: "OPEN", draft: true },
+        ...{ branch: BRANCH, base: "main", head: "0a1b2c3d4e5f", comments: ["a", "b", "c"] },
+    });
+    const pullRequests = [9, 8, 7, 6, 5].map((number) => pullRequest(number, number !== 5));
+
+    it.each([false, true])("is read whole, unmarked: %s", async (unmarked) => {
+        const repositories = { "acme/widgets": { defaultBranch: "main", pullRequests } };
+        const { twg, commands } = fakeTwg(repositories, { pageLimit: 2, unmarked });
+        const forges = createForges(fakeForgeExecs({ origins: ORIGINS, twg }));
+        const port = forges.pullRequests(REPOSITORY);
+        expect(await port.find(BRANCH)).toMatchObject({ ok: true, value: { number: 5 } });
+        expect(commands).toHaveLength(unmarked ? 5 : 4);
+        expect(await port.comments(7)).toEqual(FAILED);
+    });
+});

@@ -357,9 +357,9 @@ it("reads the origin of a directory once, however many reads ask for it", async 
     expect(remotes).toHaveBeenCalledTimes(2);
 });
 
-it("fails each operation on Bitbucket naming it, with no command", async () => {
+it("fails each review and merge operation on Bitbucket, with no command", async () => {
     const { forges, gh, git } = setup();
-    for (const name of FORGE_OPERATIONS) {
+    for (const name of REVIEW_OPERATIONS) {
         const result = await perform(forges.pullRequests(BITBUCKET), name, []);
         expect(result, name).toEqual({
             ok: false,

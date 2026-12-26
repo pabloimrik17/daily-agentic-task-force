@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 
 import { CLI_TIMEOUT_MS, type Exec } from "../exec.ts";
+import { createForges, type Forges } from "../pull-request/forges.ts";
 import type { Result } from "../result.ts";
 import {
     type Availability,
@@ -20,7 +21,13 @@ import { chooseTier, measureDiff, tierOf } from "./measure.ts";
 import { readPlan } from "./plan-file.ts";
 import { REGISTRY } from "./registry.ts";
 import { securityMatches } from "./security.ts";
-import { gitStatus, insideRepository, resolveSubject, treeFingerprint } from "./subject.ts";
+import {
+    gitStatus,
+    insideRepository,
+    pullRequestBaseOn,
+    resolveSubject,
+    treeFingerprint,
+} from "./subject.ts";
 import { resolveTeam } from "./team.ts";
 import {
     type Engine,
@@ -44,7 +51,8 @@ const CHECK_TIMEOUT_MS = 30_000;
 const DEFAULT_LEVEL = "medium";
 
 export interface PlanDeps {
-    exec: (command: string, timeoutMs: number) => Exec; // bound to the repository
+    // Bound to the repository, unless another directory is given.
+    exec: (command: string, timeoutMs: number, cwd?: string) => Exec;
     repoRoot: string;
     home: string;
     tmpdir: string;
@@ -92,13 +100,30 @@ async function treeState(
         : fingerprint;
 }
 
+// The forges of the reviewed repository, asked with the review's own execs.
+function forgesOf(deps: PlanDeps): Forges {
+    const bound = (command: string) => deps.exec(command, CLI_TIMEOUT_MS);
+    return createForges({
+        git: bound("git"),
+        hooked: bound("git"),
+        ssh: bound("ssh"),
+        gh: () => bound("gh"),
+        twg: (directory) => deps.exec("twg", CLI_TIMEOUT_MS, directory),
+    });
+}
+
 async function measured(request: PlanRequest, deps: PlanDeps): Promise<Refusable<Measured>> {
     const git = deps.exec("git", CLI_TIMEOUT_MS);
     // Only a directory the caller names can be in the repository.
     const leaveOut =
         request.dir === undefined ? undefined : insideRepository(deps.repoRoot, request.dir);
+    const pullRequestBase = pullRequestBaseOn({
+        forges: forgesOf(deps),
+        gh: deps.exec("gh", CLI_TIMEOUT_MS),
+        directory: deps.repoRoot,
+    });
     const subject = await resolveSubject(
-        { git, gh: deps.exec("gh", CLI_TIMEOUT_MS), repoRoot: deps.repoRoot, leaveOut },
+        { git, pullRequestBase, repoRoot: deps.repoRoot, leaveOut },
         request.base,
     );
     if (!subject.ok) {

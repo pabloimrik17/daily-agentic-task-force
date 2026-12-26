@@ -34,6 +34,10 @@ No `twg` was available, so nothing here was recorded. The field names inside the
 - The text of `twg --version`.
 - The envelope of a successful answer is `{ "ok": true, "data": ... }`.
 - A partial answer has `"partial": true` beside `ok`.
+- `pull-requests update` and `comment create` take the pull request as `--pull-request <id>`; `get` and `comment query` take it with no flag. Two public tools that call `twg` do it this way.
+- `pull-requests query` with a workspace and a repository lists that repository, with no `--scope`, and only the state asked for.
+- Every comment has `deleted`, and only one on a line of the diff has `inline`.
+- `source.commit.hash` may be an abbreviated hash, as it is in these files.
 - The codes and kinds of the errors, except `AUTH_REQUIRED`, and the HTTP status in their messages. The exit codes are not part of these files.
 
 ## Replacing a fixture with a recorded one

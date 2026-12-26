@@ -4,8 +4,18 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Exec } from "../exec.ts";
+import { createForges, type Forges } from "../pull-request/forges.ts";
+import type { PullRequests } from "../pull-request/port.ts";
+import { fakeForgeExecs } from "../pull-request/test-fixtures.ts";
+import type { Result } from "../result.ts";
 import { gitSync, isolatedGit, temporaryDirectories } from "../stages/test-fixtures.ts";
-import { gitStatus, insideRepository, resolveSubject, treeFingerprint } from "./subject.ts";
+import {
+    gitStatus,
+    insideRepository,
+    pullRequestBaseOn,
+    resolveSubject,
+    treeFingerprint,
+} from "./subject.ts";
 
 const directories = temporaryDirectories("review-subject");
 let clone: string;
@@ -43,7 +53,45 @@ function fakeGh(answer: { baseRefName: string; state: string } | null): Exec {
     };
 }
 
-const deps = (gh: Exec) => ({ git, gh, repoRoot: clone });
+const GITHUB = "https://github.com/acme/widgets.git";
+const BITBUCKET = "https://bitbucket.org/acme/widgets.git";
+
+// The real resolution, over an `origin` with that URL.
+const forgesAt = (url: string): Forges =>
+    createForges(fakeForgeExecs({ origins: { [clone]: url } }));
+
+const deps = (gh: Exec, forges: Forges = forgesAt(GITHUB)) => ({
+    git,
+    pullRequestBase: pullRequestBaseOn({ forges, gh, directory: clone }),
+    repoRoot: clone,
+});
+
+type Found = Result<{ base: string; state: "OPEN" | "MERGED" } | null>;
+
+// A Bitbucket repository whose lookup and summary answer as given, logging each call.
+function onBitbucket(found: Found, summaryError?: string): Forges {
+    const port: Pick<PullRequests, "find" | "summary"> = {
+        find: (branch) => {
+            calls.push(`find ${branch}`);
+            if (!found.ok) {
+                return Promise.resolve(found);
+            }
+            const value = found.value === null ? null : { number: 4, url: "", title: "" };
+            return Promise.resolve({ ok: true, value });
+        },
+        summary: (number) => {
+            calls.push(`summary ${number}`);
+            if (summaryError !== undefined || !found.ok || found.value === null) {
+                return Promise.resolve({ ok: false, error: summaryError ?? "none" });
+            }
+            const value = { ...found.value, draft: true, head: "0ddba11" };
+            return Promise.resolve({ ok: true, value });
+        },
+    };
+    return { ...forgesAt(BITBUCKET), pullRequests: () => port as PullRequests };
+}
+
+const AGAINST_DEVELOP: Found = { ok: true, value: { base: "develop", state: "OPEN" } };
 
 // An origin whose `main` and `develop` have diverged, cloned with `origin/HEAD` pointing at
 // `main`, and checked out on `feature/work`, one commit ahead of `origin/develop`.
@@ -172,10 +220,7 @@ describe("resolveSubject", () => {
             return Promise.resolve({ ok: true, stdout: `${answer}\n` });
         };
 
-        const subject = await resolveSubject(
-            { git: moving, gh: fakeGh(null), repoRoot: clone },
-            "main",
-        );
+        const subject = await resolveSubject({ ...deps(fakeGh(null)), git: moving }, "main");
 
         expect(subject.ok && subject.value).toMatchObject({
             head: "1".repeat(40),
@@ -196,6 +241,59 @@ describe("resolveSubject", () => {
         expect(!subject.ok && subject.error).toMatch(
             /^no base given, no open pull request, and git failed/,
         );
+    });
+});
+
+describe("resolveSubject: the forge of the repository", () => {
+    it("Review team on Bitbucket: the base is the open pull request's, and no gh runs", async () => {
+        const subject = await resolveSubject(deps(fakeGh(null), onBitbucket(AGAINST_DEVELOP)));
+
+        expect(subject.ok && subject.value).toMatchObject({
+            base: "develop",
+            baseSource: "pull-request",
+            mergeBase: await revParse("origin/develop"),
+        });
+        expect(calls).toEqual(["find feature/work", "summary 4"]);
+    });
+
+    it.each<[string, Found, string?]>([
+        ["no open pull request", { ok: true, value: null }],
+        ["a failed lookup", { ok: false, error: "twg failed" }],
+        ["a failed summary", AGAINST_DEVELOP, "twg failed"],
+        ["one merged since the lookup", { ok: true, value: { base: "develop", state: "MERGED" } }],
+        ["an empty base", { ok: true, value: { base: "", state: "OPEN" } }],
+    ])("on Bitbucket, %s falls through to the default branch", async (_, found, error) => {
+        const subject = await resolveSubject(deps(fakeGh(null), onBitbucket(found, error)));
+
+        expect(subject.ok && subject.value).toMatchObject({
+            base: "main",
+            baseSource: "default-branch",
+        });
+        expect(calls.some((call) => call.startsWith("gh "))).toBe(false);
+    });
+
+    it.each([
+        ["an origin on another host", "https://example.com/acme/widgets.git"],
+        ["an origin that cannot be read", "/srv/widgets"],
+    ])("%s falls through to the default branch, with no gh command", async (_, url) => {
+        const gh = fakeGh({ baseRefName: "develop", state: "OPEN" });
+
+        const subject = await resolveSubject(deps(gh, forgesAt(url)));
+
+        expect(subject.ok && subject.value).toMatchObject({
+            base: "main",
+            baseSource: "default-branch",
+        });
+        expect(calls).toEqual([]);
+    });
+
+    it("a failed read of the remotes falls through to the default branch", async () => {
+        const gh = fakeGh({ baseRefName: "develop", state: "OPEN" });
+
+        const subject = await resolveSubject(deps(gh, createForges(fakeForgeExecs({}))));
+
+        expect(subject.ok && subject.value.baseSource).toBe("default-branch");
+        expect(calls).toEqual([]);
     });
 });
 
