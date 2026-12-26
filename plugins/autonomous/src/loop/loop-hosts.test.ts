@@ -7,7 +7,8 @@ import { tempState } from "../attempts/test-fixtures.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { copyPath, fakeClaude, LIST, pluginList, stdout } from "../update/fixtures/fake-cache.ts";
-import { type LoopHosts, ownMarketplace } from "./host-inventory.ts";
+import { hostMemory, type LoopHosts, ownMarketplace, takeInventory } from "./host-inventory.ts";
+import { inventoryLogEntry } from "./notices.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
 import { report, RUNNING, updateResult } from "./test-fixtures.ts";
 
@@ -196,6 +197,38 @@ const inLine = (label: string) => `  ⌂ ${label} in · autonomous ${RUNNING} ·
 const outLine = (label: string) =>
     `  ⚠ ${label} out: unreachable: ${label}: connecting to Rex server failed`;
 
+describe("the path of a host's runner", () => {
+    it("stays in the loop's memory and out of the text and JSON logs", async () => {
+        const memory = hostMemory();
+        const hosts: LoopHosts = {
+            listed: listed("studio"),
+            marketplace: () => Promise.resolve({ ok: true, value: MARKETPLACE }),
+            runner: null,
+            contract: fakeContract({ studio: {} }).contract,
+        };
+
+        const told = await takeInventory(
+            hosts,
+            memory,
+            null,
+            RUNNING,
+            new AbortController().signal,
+        );
+
+        expect(memory.hostInventory).toMatchObject([
+            {
+                label: "studio",
+                runner: expect.stringMatching(/^\/fake\/cache\/.*run\.ts$/) as string,
+            },
+        ]);
+        for (const json of [true, false]) {
+            const entry = inventoryLogEntry(START, told ?? [], null, json);
+            expect(entry).toContain("studio");
+            expect(entry).not.toContain("/fake/cache");
+        }
+    });
+});
+
 describe("runLoop host inventory at the start", () => {
     it("records the start line, probes both hosts, records the inventory lines and only then runs reconcile (loop start)", async () => {
         const dir = state();
@@ -234,9 +267,9 @@ describe("runLoop host inventory at the start", () => {
         let atReconcile: string[] = [];
         const h = harness(dir, 1, { stdout: (text) => out.push(text) });
         const iterate = h.io.iterate;
-        h.io.iterate = (observer) => {
+        h.io.iterate = (...given) => {
             atReconcile = notices(dir);
-            return iterate(observer);
+            return iterate(...given);
         };
         const fake = probing(h, { studio: {} }, MINUTE_MS);
         withHosts(h, { listed: listed("studio"), contract: fake.contract });

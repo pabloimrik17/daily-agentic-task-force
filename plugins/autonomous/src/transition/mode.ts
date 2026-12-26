@@ -99,7 +99,7 @@ export function parseTransitionId(
     return { ok: true, ref: { source, id: taskId } };
 }
 
-function blank(startedAt: Date): TransitionReport {
+export function blankTransition(startedAt: Date): TransitionReport {
     return {
         schema: TRANSITION_SCHEMA,
         startedAt: startedAt.toISOString(),
@@ -118,7 +118,7 @@ export async function runTransition(
     startedAt: Date,
     from?: TransitionStage,
 ): Promise<TransitionReport> {
-    const report = blank(startedAt);
+    const report = blankTransition(startedAt);
     if (!deps.config.sources[ref.source].enabled) {
         return { ...report, reasons: [`${ref.source} is not enabled`] };
     }
@@ -273,7 +273,7 @@ export function unconfiguredTransition(
     error: string,
     startedAt: Date,
 ): TransitionReport {
-    return { ...blank(startedAt), config: { path, error } };
+    return { ...blankTransition(startedAt), config: { path, error } };
 }
 
 function header(task: TransitionTask, beyond: string): string {

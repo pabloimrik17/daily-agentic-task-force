@@ -1,0 +1,136 @@
+// The other hosts as one iteration of the loop sees them. Each host is asked once, for itself and for
+// every attempt the loop has open there, and the calls run while the steps do.
+
+import type { RunArgs } from "../args.ts";
+import type { AutonomousConfig } from "../config.ts";
+import { askHost, type HostAsker } from "../hosts/ask.ts";
+import type { HostState } from "../hosts/inventory.ts";
+import { HOST_REQUEST_SCHEMA, type StatusAnswer, type StatusRequest } from "../hosts/request.ts";
+import { resolveRunnerSettings } from "../runner-settings.ts";
+import type { HostEntry } from "./eligible.ts";
+import { openPointers, type Pointer, readPointers } from "./pointers.ts";
+
+// Each reason names the host.
+export type StatusReply =
+    | { kind: "answered"; answer: StatusAnswer }
+    | { kind: "unreachable"; reason: string } // for this iteration only
+    | { kind: "other-schema"; schema: string; reason: string } // out until the loop's process ends
+    | { kind: "failed"; reason: string }; // it answered nothing the loop can use
+
+export interface IterationHost {
+    label: string;
+    // As the last inventory left it; null when that inventory or the configuration does not have the
+    // host, which is then only asked for what it holds.
+    inventory: HostState | null;
+    pointers: readonly Pointer[]; // the ones open when the iteration began
+    status: Promise<StatusReply> | null; // null when the host is not asked; never rejects
+    waits?: HostEntry["waits"]; // absent when none
+}
+
+// Host labels are unique ignoring case.
+const keyOf = (label: string) => label.toLowerCase();
+
+export function byHost(pointers: readonly Pointer[]): { label: string; pointers: Pointer[] }[] {
+    const hosts = new Map<string, { label: string; pointers: Pointer[] }>();
+    for (const pointer of pointers) {
+        const host = hosts.get(keyOf(pointer.host)) ?? { label: pointer.host, pointers: [] };
+        host.pointers.push(pointer);
+        hosts.set(keyOf(pointer.host), host);
+    }
+    return [...hosts.values()];
+}
+
+// In, or out only until an answer says that its quota is back.
+export function canComeIn({ inventory }: Pick<IterationHost, "inventory">): boolean {
+    return inventory?.state === "in" || inventory?.reason === "no quota";
+}
+
+// The listed labels that the last inventory found to be the loop's own machine.
+export function ownLabels(
+    listed: AutonomousConfig["hosts"],
+    inventory: readonly HostState[],
+): string[] {
+    const own = inventory.filter(({ computer }) => computer === "own");
+    return listed
+        .map(({ label }) => label)
+        .filter((label) => own.some((host) => keyOf(host.label) === keyOf(label)));
+}
+
+// The configuration's hosts but the loop's own machine, which `own` names when it is listed.
+export function listedOthers(
+    listed: AutonomousConfig["hosts"],
+    own: readonly string[] = [],
+): AutonomousConfig["hosts"] {
+    return listed.filter(({ label }) => !own.some((each) => keyOf(each) === keyOf(label)));
+}
+
+type Known = Omit<IterationHost, "status">;
+
+// The hosts of the inventory that are still listed, in its order, then the others that hold an open
+// attempt. The loop's own machine is never listed, so it is one of the others at most.
+function knownHosts(
+    listed: AutonomousConfig["hosts"],
+    inventory: readonly HostState[],
+    open: readonly Pointer[],
+): Known[] {
+    const labels = new Set(listed.map(({ label }) => keyOf(label)));
+    const holding = new Map(byHost(open).map((host) => [keyOf(host.label), host]));
+    const usable = inventory.filter(
+        ({ label, computer }) => labels.has(keyOf(label)) && computer !== "own",
+    );
+    const inventoried = new Set(usable.map(({ label }) => keyOf(label)));
+    const others = [...holding.values()].filter(({ label }) => !inventoried.has(keyOf(label)));
+    return [
+        ...usable.map((host) => ({
+            label: host.label,
+            inventory: host,
+            pointers: holding.get(keyOf(host.label))?.pointers ?? [],
+        })),
+        ...others.map((host) => ({ ...host, inventory: null })),
+    ];
+}
+
+async function askStatus(
+    asker: HostAsker,
+    label: string,
+    request: StatusRequest,
+): Promise<StatusReply> {
+    const reply = await askHost(asker, label, request);
+    if (reply.kind !== "answered") {
+        return reply;
+    }
+    const { answer } = reply;
+    return answer.ok
+        ? { kind: "answered", answer }
+        : { kind: "failed", reason: `${label}: ${answer.reason}` };
+}
+
+// Undefined with no host to know about, and with a pointer that cannot be read, which `reconcile`
+// reports. The calls are started, not waited for.
+export async function askHosts(
+    asker: HostAsker,
+    load: { config: AutonomousConfig; defaulted: string[] },
+    args: Pick<RunArgs, "grills" | "parallel" | "interval">,
+    state: string,
+): Promise<IterationHost[] | undefined> {
+    const pointers = await readPointers(state);
+    if (!pointers.ok) {
+        return undefined;
+    }
+    const { config } = load;
+    const known = knownHosts(config.hosts, asker.inventory ?? [], openPointers(pointers.value));
+    const askAgainMinutes =
+        config.merge.askAgainIterations * resolveRunnerSettings(args, load).intervalMinutes.value;
+    const hosts = known.map((host): IterationHost => {
+        const launches = host.pointers.map(({ launch }) => launch);
+        const asked = canComeIn(host) || launches.length > 0;
+        const request = {
+            schema: HOST_REQUEST_SCHEMA,
+            op: "status",
+            launches,
+            askAgainMinutes,
+        } as const;
+        return { ...host, status: asked ? askStatus(asker, host.label, request) : null };
+    });
+    return hosts.length === 0 ? undefined : hosts;
+}

@@ -3,6 +3,7 @@
 // the comparison (D6) and the step's data (D9).
 
 import type { AutonomousConfig, Scope, Source } from "../config.ts";
+import type { HostEligibility } from "../dispatch/eligible.ts";
 import type { AutonomyLabel, StageLabel } from "../label-contract/contract.ts";
 import type { TrackerResult, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
@@ -29,7 +30,9 @@ export interface WorkTask extends TrackerTask {
 export interface WorkReader {
     source: Source;
     list(): Promise<TrackerResult<WorkTask[]>>; // open tasks, as label-triage defines them per source
-    detail(task: WorkTask): Promise<TrackerResult<WorkTask>>; // fills description and children when the listing lacks them
+    // The tasks in the order given, or one error; fills description and children when the listing
+    // lacks them. An empty list makes no call.
+    details(tasks: readonly WorkTask[]): Promise<TrackerResult<WorkTask[]>>;
 }
 
 export type WorkReaderFactory = (config: AutonomousConfig) => WorkReader[]; // one per enabled source
@@ -42,10 +45,10 @@ export type Exclusion =
     | "taken"
     | "triage-me"
     | "no-loop"
-    | "labelled-this-run"
     | "unsupported-stage"
     | "blocked"
     | "split"
+    | "host-out" // the host of the task's attempts cannot take it now
     | "repository"
     | "repository-prerequisites"
     | "waiting-for-replies" // a task in wrap-up whose decision threads hold no reply
@@ -53,7 +56,9 @@ export type Exclusion =
     | "waiting-for-review-bots"
     | "merged" // a ready-to-merge task whose pull request is merged
     | "asked-later" // a ready-to-merge task whose merge question was answered `later`
+    | "no-host" // only in a loop with other hosts: none can take the task
     | "no-free-slot"
+    | "scope-not-accepted" // Other candidate exclusions take precedence.
     | "prerequisites" // checked for the chosen task only, after the comparison
     | "unreadable-prerequisites" // only in a loop, for a task whose read failed before
     | "task-loop"; // only in select: a live task loop follows the task (design D5 of add-task-loop)
@@ -62,7 +67,7 @@ type Autonomy = AutonomyLabel;
 
 // A task every check permitted, with what the comparison needs about it.
 export interface Candidate {
-    task: WorkTask; // after detail(): description and children filled
+    task: WorkTask; // after details(): description and children filled
     scope: Scope;
     autonomy: Autonomy | null; // null for a task in grill-me without one
     stage: StageName;
@@ -79,8 +84,18 @@ export interface Excluded {
     stuck: boolean; // only a person can remove the exclusion (isStuck)
     scope: Scope | null; // null only when the task fails classification
     wait?: ReviewBotsWait; // only under waiting-for-review-bots
+    host?: string; // only under waiting-for-review-bots: the other host that marked the draft ready
+    markedReady?: MarkedReady; // absent when `host` tells it
+    elsewhere?: true; // only under open-attempt: it is on another host, which `detail` names
     until?: string; // only under asked-later: when the wait ends, ISO 8601
     retry?: true; // only under merged: finishing the task failed, so the next run tries again
+}
+
+// The other host that marked the task's draft ready in this iteration, told beside what this
+// machine says of the task.
+export interface MarkedReady {
+    host: string;
+    pullRequest: ReviewBotsWait["pullRequest"];
 }
 
 // Why a task in external-review waits (spec review-bots, "The wait is reported").
@@ -103,7 +118,6 @@ export interface SelectionAnswer {
     source: Source;
     id: string;
     explanation: string;
-    exception: string | null;
 }
 
 type SelectionResult = { ok: true; answer: SelectionAnswer } | { ok: false; error: string };
@@ -118,7 +132,6 @@ export interface SelectedUnit {
     autonomy: Autonomy | null;
     scope: Scope;
     explanation: string;
-    exception: string | null; // non-null only when scope differs from the machine scope
 }
 
 export interface Unreadable {
@@ -127,17 +140,29 @@ export interface Unreadable {
     reason: string;
 }
 
-type Summary = { source: Source; id: string; title: string; scope: Scope; stage: StageName };
+type Summary = {
+    source: Source;
+    id: string;
+    title: string;
+    scope: Scope;
+    stage: StageName;
+    markedReady?: MarkedReady;
+};
+
+export type SetAsideReason = "lower-scope-tier" | "less-advanced-stage";
 
 export interface SelectData {
     machineScope: Scope | null;
+    acceptedScopes?: readonly Scope[]; // only in an iteration with other hosts, whose scopes count too
     selected: SelectedUnit | null;
-    candidates: Summary[]; // the candidates compared: those at the most advanced stage
-    setAside: Summary[]; // candidates at a less advanced stage, left for a later run
+    candidates: Summary[]; // Only the most advanced stage in the first eligible scope.
+    setAside: (Summary & { reason: SetAsideReason })[];
     excluded: Excluded[];
     readyToClose: { source: Source; id: string; title: string }[]; // split parents whose children are all closed
     noLoop?: { source: Source; id: string; title: string }[]; // every open task read that carries no-loop, whatever its exclusion; absent until the tasks are read
-    comparison: { model: string; effort: string } | null; // set only when the LLM was called
+    // Set only when the LLM was called; `host` when another host called it.
+    comparison: { model: string; effort: string; host?: string } | null;
+    hostEligibility?: HostEligibility; // where the selected unit can go; only in an iteration with other hosts
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable
     taskLoopsUnreadable?: string[]; // task loops whose lock or arguments cannot be read; absent: none
 }

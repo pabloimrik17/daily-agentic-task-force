@@ -1,7 +1,12 @@
 // Made when the loop starts and after each update check it runs, only when hosts are listed. What
-// it found is kept in the loop's memory alone.
+// it found is kept in the loop's memory alone, with what the requests to the hosts teach until the
+// next one.
 
+import type { Asking } from "../dispatch/ask-for.ts";
+import type { HostEntry } from "../dispatch/eligible.ts";
+import type { IterationHost } from "../dispatch/iteration-hosts.ts";
 import type { Exec } from "../exec.ts";
+import type { HostReply } from "../hosts/ask.ts";
 import type { HostContract } from "../hosts/contract.ts";
 import {
     type HostState,
@@ -10,9 +15,12 @@ import {
     stickyState,
     untilStopped,
 } from "../hosts/inventory.ts";
+import type { LaunchRequest } from "../hosts/request.ts";
 import { targetVersion } from "../hosts/target-version.ts";
+import type { HostChange } from "../select/host-changes.ts";
+import { MAX_UNREADABLE } from "../select/prerequisites.ts";
 import { isInstalledCopy } from "../update/copy.ts";
-import { readUserInstalls } from "../update/install.ts";
+import { oneLine, readUserInstalls } from "../update/install.ts";
 import type { UpdateCheck } from "../update/types.ts";
 
 // Given only to a loop with --apply and no task: a dry loop and a task loop make no inventory.
@@ -21,6 +29,7 @@ export interface LoopHosts {
     marketplace: () => Promise<OwnMarketplace>; // of the loop's own install, read at each inventory
     runner: string | null; // AUTONOMOUS_HOST_RUNNER
     contract: HostContract;
+    own?: () => Promise<string | null>; // the loop's own computer, read at each inventory
 }
 
 // null: the loop does not run from an installed copy.
@@ -29,11 +38,164 @@ type OwnMarketplace = { ok: true; value: string | null } | { ok: false; error: s
 // One per loop process, so a restarted loop holds no inventory until it makes one.
 export interface HostMemory {
     hostInventory: HostState[] | null; // the last inventory that ended
-    sticky: StickyHosts; // the hosts out until the process ends, for a status schema it cannot read
+    sticky: StickyHosts; // the hosts out until the process ends, for a schema one side cannot read
+    // The three by host label in lower case. `unread`: why, for a host a request found to be sticky.
+    unread: ReadonlyMap<string, string>;
+    waits: ReadonlyMap<string, Waits>; // since the last inventory
+    // The tasks whose last launch there could not read the prerequisites; an inventory keeps them.
+    unreadable: ReadonlyMap<string, readonly Wait[]>;
+    keptChanges: readonly HostChange[]; // of the hosts, that no iteration told yet
 }
 
+type Wait = HostEntry["waits"][number];
+
+// `unreadable`: the prerequisites could not be read; absent when they are unmet.
+type Waits = readonly (Wait & { unreadable?: true })[];
+
 export function hostMemory(): HostMemory {
-    return { hostInventory: null, sticky: new Map() };
+    return {
+        hostInventory: null,
+        sticky: new Map(),
+        unread: new Map(),
+        waits: new Map(),
+        unreadable: new Map(),
+        keptChanges: [],
+    };
+}
+
+const keyOf = (label: string) => label.toLowerCase();
+
+const withEntry = <T>(map: ReadonlyMap<string, T>, label: string, value: T) =>
+    new Map(map).set(keyOf(label), value);
+
+type OutReason = Extract<HostState, { state: "out" }>["reason"];
+
+// At once, since with the update checks off no later inventory of this process would do it.
+function putOut(memory: HostMemory, label: string, reason: OutReason, detail: string): void {
+    memory.hostInventory =
+        memory.hostInventory?.map((host) =>
+            keyOf(host.label) === keyOf(label) ? outState(host, reason, detail) : host,
+        ) ?? null;
+}
+
+function outState(host: HostState, reason: OutReason, detail: string): HostState {
+    const { label, runner, computer } = host;
+    const known = {
+        ...(runner === undefined ? {} : { runner }),
+        ...(computer === undefined ? {} : { computer }),
+    };
+    return { label, state: "out", reason, detail: oneLine(detail), ...known };
+}
+
+function noteUnread(
+    memory: HostMemory,
+    label: string,
+    { schema, reason }: { schema: string; reason: string },
+): void {
+    memory.sticky = withEntry(memory.sticky, label, schema);
+    memory.unread = withEntry(memory.unread, label, reason);
+    putOut(memory, label, "version unreadable", reason);
+}
+
+type LaunchReply = Exclude<HostReply<LaunchRequest>, { kind: "other-schema" }>;
+
+function noteWait(memory: HostMemory, label: string, wait: Waits[number]): void {
+    const held = memory.waits.get(keyOf(label)) ?? [];
+    memory.waits = withEntry(memory.waits, label, [...held, wait]);
+}
+
+function unreadableReason(reply: LaunchReply): string | null {
+    const answer = reply.kind === "answered" && reply.answer.ok ? reply.answer : null;
+    return answer?.outcome === "waits" && answer.waited === "unreadable-prerequisites"
+        ? answer.reason
+        : null;
+}
+
+// The second in a row sets the task aside on the host, as on one machine. Its reason stays the
+// first one: a read error whose text changes would be told as stuck again.
+function noteUnreadable(
+    memory: HostMemory,
+    label: string,
+    { task, stage }: LaunchRequest,
+    reason: string | null,
+): void {
+    const last = memory.unreadable.get(keyOf(label)) ?? [];
+    const same = (wait: Wait) => wait.task.source === task.source && wait.task.id === task.id;
+    const others = last.filter((wait) => !same(wait));
+    if (reason === null) {
+        memory.unreadable = withEntry(memory.unreadable, label, others);
+        return;
+    }
+    const before = last.find((wait) => same(wait) && wait.stage === stage);
+    const now = before ?? { task, stage, reason };
+    memory.unreadable = withEntry(memory.unreadable, label, [...others, now]);
+    const aside = memory.waits.get(keyOf(label))?.filter(({ unreadable }) => unreadable) ?? [];
+    if (before !== undefined && aside.length < MAX_UNREADABLE) {
+        noteWait(memory, label, { ...before, unreadable: true });
+    }
+}
+
+function noteLaunch(
+    memory: HostMemory,
+    label: string,
+    request: LaunchRequest,
+    reply: LaunchReply,
+): void {
+    noteUnreadable(memory, label, request, unreadableReason(reply));
+    if (reply.kind !== "answered") {
+        putOut(memory, label, "launch failed", reply.reason);
+        return;
+    }
+    const { answer } = reply;
+    if (!answer.ok) {
+        putOut(memory, label, "launch failed", answer.reason);
+    } else if (answer.outcome === "waits" && answer.waited === "prerequisites") {
+        const { task, stage } = request;
+        noteWait(memory, label, { task, stage, reason: answer.reason });
+    }
+}
+
+// The hosts of an iteration with what the loop remembers of them; what their `status` calls bring
+// is kept too.
+export function rememberedHosts(
+    memory: HostMemory,
+    hosts: readonly IterationHost[],
+): IterationHost[] {
+    return hosts.map((host) => {
+        const waits = memory.waits.get(keyOf(host.label));
+        const status =
+            host.status?.then((reply) => {
+                if (reply.kind === "other-schema") {
+                    noteUnread(memory, host.label, reply);
+                }
+                return reply;
+            }) ?? null;
+        return { ...host, status, ...(waits === undefined ? {} : { waits }) };
+    });
+}
+
+export function rememberingAsk(memory: HostMemory, ask: Asking["ask"]): Asking["ask"] {
+    return async (label, request) => {
+        const reply = await ask(label, request);
+        if (reply.kind === "other-schema") {
+            noteUnread(memory, label, reply);
+        } else if (request.op === "launch") {
+            // The operation is the request's, which the compiler cannot carry over to the reply.
+            noteLaunch(memory, label, request, reply as LaunchReply);
+        }
+        return reply;
+    };
+}
+
+// What an inventory found, in place of what was remembered since the one before it.
+function keep(memory: HostMemory, hosts: readonly HostState[]): HostState[] {
+    const kept = hosts.map((host) => {
+        const reason = memory.unread.get(keyOf(host.label));
+        return reason === undefined ? host : outState(host, "version unreadable", reason);
+    });
+    memory.hostInventory = kept;
+    memory.waits = new Map();
+    return kept;
 }
 
 // The marketplace the update check follows: that of the user-scope install the copy that runs
@@ -86,6 +248,12 @@ function noneInstalled(
     );
 }
 
+// The runner's path is one of the person's machine, and the JSON log prints a state whole. The
+// inventory's lines have no words for the computer, which `dispatch` tells.
+function toReport(host: HostState): HostState {
+    return { ...host, runner: undefined, computer: undefined };
+}
+
 // The hosts' states, or null when no host is listed or a stop ended the inventory: the loop then
 // records no line, and the memory keeps the last inventory that ended.
 export async function takeInventory(
@@ -104,11 +272,11 @@ export async function takeInventory(
         return null;
     }
     if (!source.ok) {
-        memory.hostInventory = noneInstalled(listed, memory.sticky, source.why);
-        return memory.hostInventory;
+        return keep(memory, noneInstalled(listed, memory.sticky, source.why));
     }
     const { target, marketplace } = source;
     const { runner, contract } = hosts;
+    const own = await untilStopped(hosts.own?.() ?? Promise.resolve(null), stop);
     const inventory = await makeInventory({
         hosts: listed,
         target,
@@ -116,14 +284,14 @@ export async function takeInventory(
         sticky: memory.sticky,
         runner,
         contract,
+        own,
         signal: stop,
     });
     if (inventory.kind === "aborted") {
         return null;
     }
-    memory.hostInventory = inventory.hosts;
     memory.sticky = inventory.sticky;
-    return inventory.hosts;
+    return keep(memory, inventory.hosts).map(toReport);
 }
 
 export function hostsListed(hosts: LoopHosts | undefined): boolean {

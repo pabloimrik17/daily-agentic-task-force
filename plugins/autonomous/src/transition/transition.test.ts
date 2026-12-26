@@ -481,6 +481,30 @@ describe("transition mode: Transition mode", () => {
         ]);
     });
 
+    it("Transition of a task that carries by-autonomous: verify replaces implement and by-autonomous stays", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "implement", "by-autonomous"]);
+
+        const { state, tools } = await guarded("linear", "DOT-110");
+        const report = await runTransition(
+            { source: "linear", id: "DOT-110" },
+            modeDeps(given, config(), state, tools),
+            STARTED,
+        );
+
+        expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
+        expect(writes(calls)).toEqual([
+            "linear:addLabel:DOT-110:verify",
+            "linear:removeLabel:DOT-110:implement",
+        ]);
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "personal",
+            "AFK",
+            "by-autonomous",
+            "verify",
+        ]);
+    });
+
     // Spec label-contract, "Who sets the bug label", "Transition of a Linear bug task".
     it("Transition of a Linear bug task: moving work, HITL, implement and bug to verify keeps bug", async () => {
         const calls: string[] = [];
@@ -1187,6 +1211,21 @@ describe("transition answers: Transition answers", () => {
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
             "personal",
             "HITL",
+            "implement",
+        ]);
+    });
+
+    it("Proposal approved on a task that carries by-autonomous: by-autonomous stays", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "proposal", "by-autonomous"]);
+
+        const record = await transition(given, "transition:linear:DOT-110", "implement");
+
+        expect(record).toMatchObject({ status: "applied" });
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "personal",
+            "HITL",
+            "by-autonomous",
             "implement",
         ]);
     });

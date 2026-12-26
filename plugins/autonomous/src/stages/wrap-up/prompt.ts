@@ -58,6 +58,7 @@ import {
     roundPublishStep,
     roundPushStep,
 } from "../review-round.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StagePromptInput } from "../stage.ts";
 import { wrapUpReportLines } from "./report.ts";
 import type { QaTested } from "./qa-tested.ts";
@@ -78,12 +79,11 @@ type Shape = "round" | "limit" | "requests" | "archive" | "quiet";
 interface Work {
     attempt: string;
     pullRequest: PullRequest;
-    dir: string; // the attempt's directory
+    dir: string;
     read: WrapUpContext;
     shape: Shape;
 }
 
-// Nothing is left to archive when the change is archived or has an unchecked task.
 const nothingToArchive = ({ archived, unchecked }: BranchChange) =>
     archived || unchecked.length > 0;
 
@@ -134,8 +134,8 @@ const roundStatement = ({ read, shape }: Work) => ROUND_STATEMENTS[shape](read);
 interface Autonomy {
     section: Section;
     unclaimed: string;
-    decide: string; // how a decision only the person makes is put to them
-    untrusted: string; // what becomes of the threads of untrusted authors
+    decide: string;
+    untrusted: string;
     followUps: string;
     human: string; // the adversarial review's parameter "whether a human follows the review"
     transition: (paths: Paths) => string;
@@ -190,8 +190,6 @@ const FIXES: Record<Shape, string> = {
     quiet: "Fix a finding taken from the report's material, or a failed replayed scenario, that survives the refutation by the rules of the commits section: the round has then acted, and is no longer the quiet round.",
 };
 
-// What becomes of a contested finding the second refutation does not refute: past the limit
-// nothing is fixed.
 const CONTESTED_SURVIVES: Record<Shape, string> = {
     round: "fix it in this round.",
     limit: "fix nothing: record it as `blocked`, with the reason that the round limit is reached.",
@@ -274,12 +272,13 @@ function reportSection(work: Work): Section {
             "",
             BOT_FORMATS,
             "",
+            "Triage a finding taken from a quoted review body like any other, even when the report is quiet. A body with no finding changes nothing: a quiet report stays quiet.",
+            "",
             ...wrapUpReportLines(read.report),
         ],
     };
 }
 
-// An earlier replay holds only the scenarios it replayed, so it is never the plan itself.
 function planSource({ plan, attempt }: QaTested): string {
     if (plan !== undefined) {
         return `It is a replay and holds only the scenarios it replayed: the last QA plan is the scenarios of the QA's own comment, ${plan.comment}, of \`${plan.attempt}\`.`;
@@ -439,6 +438,8 @@ function publishStep(attempt: string, onFailure: string): string {
 const LOGBOOK_HOLDS =
     "the round's number, the range of commits it pushed or that it pushed none, each review bot's state with the reason of one not reviewing, the threads by outcome, each with its link, each decision thread with its link, the replay's result with its QA comment's link or why it was skipped, and whether the change is archived, listing its unchecked tasks when it is not. When they do not fit the word limit, give their counts instead, and let the stage summary list them";
 
+const RECOMMENDS = { stage: STAGE, rounds: true } as const satisfies Recommends;
+
 function closing(paths: Paths, work: Work, autonomy: Autonomy): Closing {
     return {
         done: "When the round's commits are made, or it has none",
@@ -447,6 +448,7 @@ function closing(paths: Paths, work: Work, autonomy: Autonomy): Closing {
             replayStep(work, autonomy.onFailure),
             publishStep(paths.attempt, autonomy.onFailure),
         ],
+        recommends: RECOMMENDS,
         transition: `A round that acted skips this step: it runs no transition and asks no approval. Only the quiet round runs it. ${autonomy.transition(paths)}`,
         onFailure: autonomy.onFailure,
         logbook: { name: "Wrap-up", holds: LOGBOOK_HOLDS },
@@ -476,7 +478,6 @@ const SUMMARY_NAMES =
 const INTRO =
     "Run one round of wrap-up of the task above's OpenSpec change as the orchestrator: settle everything still open on its pull request, replay the QA scenarios later commits touched, archive the change when nothing is left open, have publish mode answer every thread the round accounts for, then close the round. Read every section before you start.";
 
-// Never a rebase; a merge only of the base, as the wrap-up section says.
 const MERGE_RULE =
     "- Never rebase the branch and never rewrite its history: merge the pull request's base into it only as the wrap-up section says.";
 
@@ -496,7 +497,12 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         COMMITS,
         autonomy.section,
         closingSection(paths, closing(paths, work, autonomy)),
-        summarySection(input.context, STAGE, paths.summary, SUMMARY_NAMES),
+        summarySection(input.context, {
+            paths,
+            names: SUMMARY_NAMES,
+            recommends: RECOMMENDS,
+            blocked: true,
+        }),
         blockedSection(paths, blocked(paths.attempt)),
         constraintsSection(
             autonomy.onFailure,

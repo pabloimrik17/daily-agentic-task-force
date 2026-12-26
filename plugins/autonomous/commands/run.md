@@ -1,5 +1,5 @@
 ---
-description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off its state mapping questions, or save a state mapping, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or return a proposal attempt's task to grill-me, or close a grill-me attempt's task as done or cancelled, or list the questions of the tasks marked `triage-me`, or push the Beads answers a triage phase saved, report the outcome, and ask the user the questions the run hands off
+description: Run the autonomous loop's reconcile, gate, select, launch and label triage steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off its state mapping questions, or save a state mapping, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or return a proposal attempt's task to grill-me, or close a grill-me attempt's task as done or cancelled, or list the questions of the tasks marked `triage-me`, or push the Beads answers a triage phase saved, report the outcome, and ask the user the questions the run hands off
 argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json] | --triage-questions [--json] | --apply --triage-push [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json] | --apply --return <attempt> [--json] | --apply --close <attempt> --as done|cancelled --reason <text> [--link <ref>] [--json]"
 allowed-tools: Bash(bun:*)
 ---
@@ -17,11 +17,17 @@ usage error in every mode that launches nothing, such as `--discard`.
 Every decision is made by the script; this
 command only runs it, relays what it prints, and asks the user the questions
 the report hands off. The steps are `reconcile`, `capacity`, `quota-gate`,
-`label-triage`, `select` and `launch`: `reconcile` brings earlier attempts up
+`select`, `launch` and `label-triage`: `reconcile` brings earlier attempts up
 to date, `capacity` counts the ones that occupy slots (a named launch, `--task` or a task loop, occupies none, and the report lists its attempts apart as `named, not counted`), `select`
 chooses the next work unit and writes nothing, except what `--apply` lets it finish (below), and `launch` starts one session
-for it. `--task` supplies a task to `launch` in place of `label-triage` and
-`select`; `--discard` discards an attempt and runs no step. `--apply` lets the
+for it. `label-triage` runs last, and still runs when `select` or `launch` does
+not advance; the run's outcome is that of the first step that did not advance,
+and in a run with a handoff `select` and `launch` read Beads before the pull
+`label-triage` makes. `--task` supplies a task to `launch` in place of `label-triage` and
+`select`; `--discard` discards an attempt and runs no step. A run launches only on
+this machine. For an attempt or a task that the loop sent to another host,
+`--discard`, `--transition` and the answer to its question are carried out by that
+host, and the report names it. `--apply` lets the
 `label-triage` step write labels and hand off questions, which `--no-handoff`
 suppresses, and lets the `select` step mark ready for review a draft pull
 request it finds for a task in `external-review`, which it reports (without
@@ -69,7 +75,10 @@ missing, stale or holds a failed scenario, its merge guards (the ones of
 it is checked; unchecked tasks for after the merge let it stay unarchived. With `--from <stage>`, a task not in that stage is refused the same way,
 so a second run cannot leave the stage a first one reached. `--persist` saves a `grill-me`, `proposal`, `implement`, `verify`,
 `code-review`, `qa`, `external-review` or `wrap-up` attempt's stage summary, and a grill's definition, to its task and writes the
-receipt the transition waits for, running no step. `--pull-request`
+receipt the transition waits for, running no step. The comment ends with the
+session recommendation the attempt's session left in `recommendation.json`, when
+it left one: the stage, model, effort and reason it proposes for the next
+session. `--pull-request`
 finds or opens the draft pull request of an attempt's workspace branch and
 writes its cover, running no step; `--title` gives its title. `--log` publishes
 the attempt's logbook entry on that pull request and writes its receipt,
@@ -110,14 +119,23 @@ task that is complete.
 ## Steps
 
 1. Run exactly this, once, with the Bash tool's `timeout` set to `600000`
-   (10 minutes, the maximum) and never in the background: a judgement batch
-   alone may take 300 s, and the `select` step's comparison is a second call
-   that may take another 300 s, after reading every tracker again. A run that
-   needs more than one batch, as the shipped `cap` 25 and `batch` 20 allow when
-   many tasks are left to judge, that judges a batch and then compares
-   candidates, or whose chosen tasks fail their prerequisites (up to 4
-   comparisons of up to 300 s each), can exceed the command's timeout; the user
-   should start such a run from a shell, like the first `--apply` (see Rules).
+   (10 minutes, the maximum) and never in the background: the `select` step's
+   comparison alone may take 300 s, and the `label-triage` step, which comes
+   last and reads every tracker again, may take another 300 s for each judgement
+   batch. A run that compares candidates and then judges a batch, that needs
+   more than one batch, as the shipped `cap` 25 and `batch` 20 allow when many
+   tasks are left to judge, or whose chosen tasks fail their prerequisites (up
+   to 4 comparisons of up to 300 s each), can exceed the command's timeout; the
+   user should start such a run from a shell, like the first `--apply` (see
+   Rules). A run cut during the triage prints no report, but a `▶ launched …`
+   line on its stderr means that it launched a session: relay what was printed
+   and do not run it again on your own.
+   When another run holds the run lock, the script first waits for it, up to
+   5 minutes, and prints nothing meanwhile. A run that waited gives the model
+   calls of its selection and triage only the time left of 9 minutes from its
+   start. With `--apply`, one that reaches the launch with less than 2 minutes
+   left launches nothing: it exits with code 2 and its reason says to run it
+   again. A dry run still reports what it would launch.
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" $ARGUMENTS
@@ -152,10 +170,16 @@ task that is complete.
    check of the head commit of a pull request that enters or leaves
    `external-review` failed or, on leaving, has not ended, marking the pull
    request ready failed, the
-   `AFK` transition was not applied or the configuration could not be loaded.
+   `AFK` transition was not applied, the task's host did not answer or could not
+   carry it out, or the configuration could not be loaded. With `--discard`, 0
+   means the attempt was discarded and 3 means it was not, the host that holds it
+   not answering or being busy included. When the report says that a host may
+   have done it all the same, never run the command again on your own: the report
+   says how the user can repeat it, if that is safe.
    With `--persist`, 0 means the receipt was written and 3 means it was not:
    the attempt is unknown, not open or not a `grill-me`, `proposal`,
-   `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` attempt, a file is missing or empty, a tracker call or read-back
+   `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` attempt, a required file is missing or empty, `recommendation.json` is invalid
+   or cannot be read, a tracker call or read-back
    failed, or the configuration could not be loaded. With `--pull-request`, 0
    means a pull request is reported or the task needs none, and 3 means the
    attempt is unknown or not open, a title is missing for a pull request to
@@ -242,14 +266,15 @@ task that is complete.
 
     Pass one `--answer` per kept answer, each in single quotes because GitHub
     ids contain `#`. `<id>` is the question's `id`, verbatim, such as
-    `transition:<source>:<task>` for a transition question; `<value>` is its
-    kept value, or its kept values joined with `,`. Add `--json` when the user
+    `transition:<source>:<task>` for a transition question, which ends in `:<host>`
+    when another host asked it; `<value>` is its kept value, or its kept values
+    joined with `,`. Add `--json` when the user
     gave `--json`. Add nothing else, not even a `--force` the
     user typed: answer mode rejects it. For the merge question, the kept value is `merge@<head commit>` or `later`, passed as given. Relay the script's stdout and stderr
     verbatim, in a code block, followed by its exit code: 0 every answer
     applied or skipped, 3 an answer rejected or failed (such as a `verify`,
     `code-review`, `qa`, `external-review` or `wrap-up` approval the guards, the publish
-    receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed) or the
+    receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed, or a transition answer whose host did not answer, which that host may have applied all the same) or the
     configuration could not be loaded, 1 usage or runner error. Outside them,
     write at most one short sentence, as in step 2. Then, when step 7 does not
     run, end the command.

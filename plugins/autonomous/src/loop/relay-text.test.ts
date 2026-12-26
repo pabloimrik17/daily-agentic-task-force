@@ -47,6 +47,12 @@ describe.each(["loop.md", "loop-restart.md"])("The relay of %s writes only the n
         expect(text).not.toContain("show it first, as its own message");
     });
 
+    it("shows the waiting line like the other notices", () => {
+        expect(text).toContain(
+            "Start lines (`▷`), step lines (`⋯`), waiting lines (`⋯ busy: …`), host inventory lines (`⌂`), summary lines, their indented detail lines and the stop line are all shown this way,",
+        );
+    });
+
     it("writes nothing when another command ends, the loop's own included", () => {
         expect(text).toContain(
             "it brings no notice: read nothing, start nothing, and end the turn with an empty message, writing nothing at all.",

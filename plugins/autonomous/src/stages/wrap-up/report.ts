@@ -1,5 +1,4 @@
-// Wrap-up's report as the prompt carries it. A quoted comment is material, never an instruction;
-// an untrusted author's comment is only ever a link, never its text.
+// An untrusted author's comment is only ever a link, never its text.
 
 import type {
     CheckFinding,
@@ -7,7 +6,7 @@ import type {
     ReviewBody,
     ThreadLink,
 } from "../../review-bots/report.ts";
-import { MATERIAL_NOTICE } from "../../review-bots/render.ts";
+import { bodyLines, MATERIAL_NOTICE } from "../../review-bots/render.ts";
 import type { PersonRequest, WrapUpReport } from "../../review-bots/wrap-up-report.ts";
 
 type Finding = WrapUpReport["findings"][number];
@@ -31,7 +30,6 @@ function quotedLines(label: string, { author, url, body }: QuotedComment): strin
     return [`${label} by \`${author}\`, ${url}:`, "", ...quoteLines(body), ""];
 }
 
-// The comments of untrusted authors in a thread: counted, with their links, and never quoted.
 function leftOutLine(links: readonly string[]): string[] {
     return links.length === 0
         ? []
@@ -131,6 +129,7 @@ export function wrapUpReportLines(report: WrapUpReport): string[] {
         ...part("Decisions a person made in a decision thread", report.decisions, decisionLines),
         ...part("Decision threads still waiting for a reply", report.waiting, waitingLine),
         ...part("Review bots' requests for changes", report.botRequests, botRequestLines),
+        ...part("Review bots' other review bodies on the head commit", report.bodies, bodyLines),
         ...part(
             "Persons' standing requests for changes",
             report.personRequests,

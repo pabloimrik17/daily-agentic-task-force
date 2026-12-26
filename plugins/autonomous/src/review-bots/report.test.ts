@@ -321,8 +321,44 @@ describe("Severity comes from the reporter's own mark", () => {
         expect(severityOf("greptile-apps", FIRST_LINES.greptileP1)).toBe("CRITICAL");
     });
 
-    it("Pullfrog comment: every Pullfrog comment is WARNING", () => {
+    it("Pullfrog comment: a Pullfrog comment with no mark is WARNING", () => {
         expect(severityOf("pullfrog", "Design D5 is the bounded wait.")).toBe("WARNING");
+    });
+
+    it("Pullfrog P0 or P1 badge: a badge whose `alt` is `P0` or `P1` is CRITICAL", () => {
+        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1)).toBe("CRITICAL");
+        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1.replaceAll("P1", "P0"))).toBe(
+            "CRITICAL",
+        );
+    });
+
+    it.each([
+        ["first", '<img alt="P1" align="absmiddle" src="p1.svg"> It loops.'],
+        ["middle", '<img align="absmiddle" alt="P1" src="p1.svg"> It loops.'],
+        ["last", '<img align="absmiddle" src="p1.svg" alt="P1"> It loops.'],
+    ])("Pullfrog P0 or P1 badge: `alt` is read as the %s attribute", (_position, line) => {
+        expect(severityOf("pullfrog", line)).toBe("CRITICAL");
+    });
+
+    it("Pullfrog P2 badge: a badge whose `alt` is `P2` is WARNING", () => {
+        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1.replaceAll("P1", "P2"))).toBe(
+            "WARNING",
+        );
+    });
+
+    it("Pullfrog text prefix: `**P0**` or `**P1**` at the start is CRITICAL, `**P2**` WARNING", () => {
+        expect(severityOf("pullfrog", "**P0** — It drops data.")).toBe("CRITICAL");
+        expect(severityOf("pullfrog", "**P1** — It loops.")).toBe("CRITICAL");
+        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP2Text)).toBe("WARNING");
+    });
+
+    it("Pullfrog text prefix: a `**P1**` later in the line is not raised", () => {
+        expect(severityOf("pullfrog", "This is not a **P1** finding.")).toBe("WARNING");
+    });
+
+    it("Pullfrog unknown level: a `P3` badge or prefix is WARNING", () => {
+        expect(severityOf("pullfrog", '<img alt="P3" src="p3.svg"> A nit.')).toBe("WARNING");
+        expect(severityOf("pullfrog", "**P3** — A nit.")).toBe("WARNING");
     });
 
     it("CodeRabbit `Minor` and Greptile `P2` are SUGGESTION and WARNING; an unrecognised mark is WARNING", () => {
@@ -370,7 +406,6 @@ describe("Rounds are counted from the pull request", () => {
         expect(fixedRounds(threads)).toBe(1);
     });
 
-    // A reply of `stage`'s attempt `n` with the resolution state `state`, and `extra` markers.
     const roundReply = (stage: string, n: number, state: string, extra = "") =>
         `Status: ${state}\n${renderMarker({ kind: "resolution", attempt: `linear:DOT-7:${stage}:${n}`, finding: `f${n}`, state })}${extra}`;
 

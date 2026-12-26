@@ -63,6 +63,7 @@ import {
     roundPublishStep,
     roundPushStep,
 } from "../review-round.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StagePromptInput } from "../stage.ts";
 import { type ExternalReviewContext, externalReviewOf } from "./read.ts";
 
@@ -314,10 +315,13 @@ function publishStep(attempt: string, onFailure: string): string {
     });
 }
 
+const RECOMMENDS = { stage: STAGE, rounds: true } as const satisfies Recommends;
+
 function closing(paths: Paths, autonomy: Autonomy): Closing {
     return {
         done: "When the round's fixes are committed, or it has none",
         steps: [pushStep(autonomy.onFailure), publishStep(paths.attempt, autonomy.onFailure)],
+        recommends: RECOMMENDS,
         transition: `A round that acted skips this step: it runs no transition and asks no approval. Only the quiet round runs it. ${autonomy.transition(paths)}`,
         onFailure: autonomy.onFailure,
         logbook: {
@@ -365,7 +369,12 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         COMMITS,
         autonomy.section,
         closingSection(paths, closing(paths, autonomy)),
-        summarySection(input.context, STAGE, paths.summary, SUMMARY_NAMES),
+        summarySection(input.context, {
+            paths,
+            names: SUMMARY_NAMES,
+            recommends: RECOMMENDS,
+            blocked: true,
+        }),
         blockedSection(paths, blocked(paths.attempt)),
         constraintsSection(
             autonomy.onFailure,

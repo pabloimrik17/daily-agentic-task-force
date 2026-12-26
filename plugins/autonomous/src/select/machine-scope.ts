@@ -11,6 +11,11 @@ type MachineScopeResult = { ok: true; scope: Scope } | { ok: false; error: strin
 
 const PREFIX = "chezmoi data: ";
 
+// Array order determines selection priority.
+export function acceptedScopes(machine: Scope): readonly Scope[] {
+    return machine === "work" ? ["work", "personal"] : ["personal"];
+}
+
 export async function readMachineScope(exec: Exec): Promise<MachineScopeResult> {
     const result = await exec(["data", "--format", "json"]);
     if (!result.ok) {

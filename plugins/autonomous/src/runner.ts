@@ -1,6 +1,9 @@
 import type { Answer, RunArgs } from "./args.ts";
 import type { AutonomousConfig, ConfigLoad } from "./config.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
+import type { Asking } from "./dispatch/ask-for.ts";
+import type { IterationHost } from "./dispatch/iteration-hosts.ts";
+import type { HostChange } from "./select/host-changes.ts";
 import type { Exec } from "./exec.ts";
 import type { JudgementExec } from "./label-triage/judgement.ts";
 import type { BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
@@ -9,6 +12,7 @@ import type { PullRequestsFactory } from "./pull-request/port.ts";
 import type { QuotaSource } from "./quota-gate/source.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
+import type { TeammatesIo } from "./stages/stage.ts";
 import type { WorkspaceManagerFactory } from "./workspace/manager.ts";
 
 // Provisional contract (design D2): expected to change as further steps land.
@@ -47,8 +51,19 @@ export interface StepResult<D = unknown> {
 export interface RunContext {
     args: RunArgs;
     now: Date;
+    // Set only for a run started by hand that waited for the run lock (design D9 of
+    // bulk-detail-reads-and-run-lock-wait); absent, nothing is bounded. Its `now` is the live
+    // clock: the `now` above is the time the lock was taken.
+    limit?: { deadline: Date; waitedMs: number; now: () => Date };
     config: ConfigLoad;
     results: readonly StepResult[]; // the steps that already ran, in order (design D1)
+    // The other hosts, asked when the iteration began. Set only by an iteration of the loop with
+    // --apply that has a host to know about: absent, the run asks no host.
+    hosts?: readonly IterationHost[];
+    askHost?: Asking["ask"]; // one request to one of them; set only beside `hosts`
+    ownHosts?: readonly string[]; // the labels listed that are this machine itself
+    // What they changed in earlier iterations of the loop that no `select` told.
+    keptChanges?: readonly HostChange[];
     io: {
         quota: QuotaSource;
         login: Exec; // claude, asked which account it is logged in as
@@ -68,6 +83,7 @@ export interface RunContext {
         git: Exec; // run with `-C <directory>`
         state: string; // the resolved state directory
         home: string; // the home directory, where stage prerequisites look for installed tools
+        teammates?: TeammatesIo;
     };
 }
 
@@ -87,6 +103,8 @@ export interface AnswerContext {
 
 export interface Step<D = unknown> {
     id: string;
+    // The earlier steps whose non-advance does not stop this one.
+    runsDespite?: readonly string[];
     run(ctx: RunContext): Promise<StepResult<D>>;
     render(result: StepResult<D>): string;
     // Answer mode (design D3): validates and applies the answers to this step's
@@ -103,7 +121,11 @@ export interface RunResult {
 export async function runSteps(steps: readonly Step[], ctx: RunContext): Promise<RunResult> {
     const results: StepResult[] = [];
     const questions: HandoffQuestion[] = [];
+    const stopped: StepResult[] = []; // the results that did not advance
     for (const step of steps) {
+        if (stopped.some((result) => !step.runsDespite?.includes(result.step))) {
+            continue;
+        }
         const { questions: contributed = [], ...result } = await step.run({
             ...ctx,
             results: [...results],
@@ -111,8 +133,8 @@ export async function runSteps(steps: readonly Step[], ctx: RunContext): Promise
         results.push(result);
         questions.push(...contributed);
         if (result.outcome !== "advance") {
-            return { results, questions, outcome: result.outcome };
+            stopped.push(result);
         }
     }
-    return { results, questions, outcome: "advance" };
+    return { results, questions, outcome: stopped[0]?.outcome ?? "advance" };
 }

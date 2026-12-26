@@ -26,14 +26,19 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     inOrder,
     installHandoff,
     loggingReaders,
+    PERSIST_FAILED,
     promptSection as section,
+    recommendationCases,
+    recommendationStep,
     provideWorkflow,
     repositoryAdding,
     selectedLaunch,
     temporaryDirectories,
+    withOfferedCodex,
     type WorkflowForm,
 } from "../test-fixtures.ts";
 import { ADVERSARIAL_REVIEW_KEY, UPDATE_WORKFLOW_KEY, VERIFY_WORKFLOW_KEY } from "./prompt.ts";
@@ -388,6 +393,13 @@ describe("The adversarial review is the running plugin's", () => {
 });
 
 describe("The verification prompt", () => {
+    it("Orchestration: with Codex teammates offered, the section is still as it always was", () => {
+        expectClaudeOnlyOrchestration(verifyStage.prompt(withOfferedCodex(promptInput())), {
+            each: "a part of a phase of the adversarial review",
+            ends: "the verification ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, the adversarial review's body and the instructions' sections in order", () => {
         const text = prompt();
 
@@ -873,5 +885,37 @@ describe("Verification completion", () => {
 
     it("Task closed: holds whatever its labels", () => {
         expect(verifyStage.completed(tracked(["personal", "AFK", "verify"], true))).toBe(true);
+    });
+});
+
+describe("The session recommendation of the verify prompt", () => {
+    const NEXT = "`code-review`, for the next stage, when you close this one.";
+    const RETRY =
+        '`verify`, for a new attempt of this stage, when you follow the section "If you are blocked".';
+
+    it.each([
+        ["AFK", [NEXT, RETRY]],
+        ["HITL", [NEXT]],
+    ] as const)(
+        "Recommendation before persist mode: the %s closing writes it for code-review, and settles a refusal before the rule for a failure",
+        (autonomy, cases) => {
+            const text = prompt({ autonomy });
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep("`code-review`", ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(recommendationCases(section(text, "Stage summary"))).toEqual(cases);
+        },
+    );
+
+    it("Blocked session: the AFK blocked path writes it for a new attempt of verify", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(inOrder(blocked, recommendationStep("a new attempt of `verify`", ATTEMPT))).toBe(
+            true,
+        );
     });
 });

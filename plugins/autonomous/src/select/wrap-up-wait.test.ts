@@ -62,8 +62,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
         const calls: string[] = [];
         const result = await selectCandidates(tasks, {
             config: config(),
-            labelledThisRun: new Set(),
-            detail: (task) => Promise.resolve({ ok: true, value: task }),
+            details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
             stage: "wrap-up",
             wrapUp: wrapUpCheck({
                 bots: CONFIG.bots,
@@ -463,8 +462,7 @@ describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
         const pullRequests = fakePullRequests(calls, facts);
         const result = await selectCandidates([TASK], {
             config: config(),
-            labelledThisRun: new Set(),
-            detail: (task) => Promise.resolve({ ok: true, value: task }),
+            details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
             stage: "wrap-up",
             wait: reviewBotsCheck({
                 config: CONFIG,

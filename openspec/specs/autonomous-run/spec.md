@@ -22,7 +22,7 @@ The `autonomous` plugin SHALL expose four commands: `/autonomous:run`, which adv
 
 ### Requirement: Ordered steps stop at the first non-advance
 
-The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quota-gate`, `label-triage`, `select`, `launch`. Each step SHALL produce an outcome of `advance`, `wait` or `not-evaluable`, a list of human-checkable reasons, and step-specific data. The run SHALL stop at the first step whose outcome is not `advance`, and the run outcome SHALL be that step's outcome, or `advance` when every step advanced.
+The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quota-gate`, `select`, `launch`, `label-triage`. An iteration of a loop with hosts listed SHALL also run `dispatch`, between `select` and `launch`. Each step SHALL produce an outcome of `advance`, `wait` or `not-evaluable`, a list of human-checkable reasons, and step-specific data. The run SHALL stop at the first step whose outcome is not `advance`, except that `label-triage` SHALL still run when that step is `select` or `launch`. In an iteration with hosts listed, it SHALL also still run when that step is `dispatch`. The run outcome SHALL be the outcome of the first step that did not advance, or `advance` when every step advanced.
 
 #### Scenario: Gate does not advance
 
@@ -48,6 +48,46 @@ The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quot
 
 - **WHEN** the run is invoked with `--task beads:agentic-task-2x0`
 - **THEN** `reconcile`, `capacity`, `quota-gate` and `launch` run, in that order
+
+#### Scenario: Launch before the triage
+
+- **WHEN** a run without `--task` reaches `launch` and `launch` advances
+- **THEN** `label-triage` starts only after `launch` has ended
+
+#### Scenario: Nothing to launch
+
+- **WHEN** `select` returns `wait`
+- **THEN** `launch` does not run, `label-triage` runs, and the run outcome is `wait` whatever `label-triage` returned
+
+#### Scenario: Selection not evaluable
+
+- **WHEN** `select` returns `not-evaluable`
+- **THEN** `launch` does not run, `label-triage` runs, and the run outcome is `not-evaluable`
+
+#### Scenario: Launch does not advance
+
+- **WHEN** `launch` returns `wait` and `label-triage` returns `advance`
+- **THEN** the run outcome is `wait` and the report holds the results of both steps
+
+#### Scenario: Triage not evaluable after a launch
+
+- **WHEN** `launch` advances with a session launched and `label-triage` returns `not-evaluable`
+- **THEN** the run outcome is `not-evaluable`, the report holds the launch, and the launched session and its attempt stay as `launch` left them
+
+#### Scenario: Questions after the launch
+
+- **WHEN** a run with `--apply` and without `--no-handoff` launches a session and `label-triage` leaves a question for the human
+- **THEN** the report carries the launch and a `handoff` with that question
+
+#### Scenario: Iteration with hosts listed
+
+- **WHEN** an iteration of a loop with one host listed runs and every step advances
+- **THEN** `dispatch` runs after `select` and before `launch`
+
+#### Scenario: Dispatch does not advance
+
+- **WHEN** an iteration of a loop with hosts listed selects a task and `dispatch` returns `wait`
+- **THEN** `launch` does not run, `label-triage` runs, and the run outcome is `wait`
 
 ### Requirement: Run report
 
@@ -627,7 +667,7 @@ With `--json`, transition mode SHALL print one JSON document identified by `sche
 
 ### Requirement: Persist mode
 
-With `--persist <attempt-id>`, the run SHALL run no step and SHALL persist what that attempt's stage defines: for `grill-me`, the definition and the stage summary; for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, the stage summary only. It SHALL require `--apply` and MAY be combined with `--json` only; any other flag with it, or a malformed attempt id, is a usage error. It SHALL exit 0 when the receipt is written and 3 otherwise. It takes no run lock.
+With `--persist <attempt-id>`, the run SHALL run no step and SHALL persist what that attempt's stage defines: for `grill-me`, the definition and the stage summary; for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, the stage summary only. It SHALL require `--apply` and MAY be combined with `--json` only; any other flag with it, or a malformed attempt id, is a usage error. It SHALL exit 0 when the receipt is written and 3 otherwise. It takes no run lock. The stage summary's comment SHALL also show a valid recommendation the attempt left, for `grill-me` too, as the session-recommendation spec says.
 
 #### Scenario: Persisted
 
@@ -674,9 +714,14 @@ With `--persist <attempt-id>`, the run SHALL run no step and SHALL persist what 
 - **WHEN** the run is invoked with `--apply --persist linear:DOT-121:wrap-up:2` for a started attempt whose directory holds `stage-summary.md`
 - **THEN** the comment is written and read back, the task's description is unchanged, the receipt is written and the process exits with code 0
 
+#### Scenario: Attempt with a recommendation persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:implement:1` for a started attempt whose directory holds `stage-summary.md` and a valid `recommendation.json`
+- **THEN** the comment shows the recommendation after the stage summary and is read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
 ### Requirement: Persist preconditions
 
-Persist mode SHALL write nothing when the attempt is unknown, is not open, or belongs to a stage other than `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, or when its directory lacks a file its stage persists, or that file is empty: `definition.md` and `stage-summary.md` for `grill-me`, `stage-summary.md` for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`. It SHALL report the reason and exit 3.
+Persist mode SHALL write nothing when the attempt is unknown, is not open, or belongs to a stage other than `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, or when its directory lacks a file its stage persists, or that file is empty: `definition.md` and `stage-summary.md` for `grill-me`, `stage-summary.md` for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`. It SHALL also write nothing when the directory holds a `recommendation.json` that the session-recommendation spec refuses; a missing one refuses nothing. It SHALL report the reason and exit 3.
 
 #### Scenario: Missing stage summary
 
@@ -723,9 +768,19 @@ Persist mode SHALL write nothing when the attempt is unknown, is not open, or be
 - **WHEN** a `wrap-up` attempt's directory holds no `stage-summary.md`
 - **THEN** nothing is written, the report names the missing file and the process exits with code 3
 
+#### Scenario: Invalid recommendation
+
+- **WHEN** an `implement` attempt's directory holds `stage-summary.md` and a `recommendation.json` that names the model `gpt-5`
+- **THEN** nothing is written, the report names the model and the accepted ones, and the process exits with code 3
+
+#### Scenario: No recommendation
+
+- **WHEN** an `implement` attempt's directory holds `stage-summary.md` and no `recommendation.json`
+- **THEN** persist mode goes on, and does not report the file as a reason
+
 ### Requirement: Persist report
 
-With `--json`, persist mode SHALL print one JSON document identified by `schema: "autonomous.persist.v1"`. It holds the start time, the outcome, the attempt id, the task, what was written and read back, the reasons, the notes, and the receipt's path when one was written. `notes` SHALL always be present, empty by default, and list what did not stop the persistence. Without `--json`, it is a text report of the same information. A configuration that cannot be loaded is reported as in answer mode.
+With `--json`, persist mode SHALL print one JSON document identified by `schema: "autonomous.persist.v1"`. It holds the start time, the outcome, the attempt id, the task, what was written and read back, the attempt's recommendation or `null`, the reasons, the notes, and the receipt's path when one was written. `notes` SHALL always be present, empty by default, and list what did not stop the persistence. Without `--json`, it is a text report of the same information. A configuration that cannot be loaded is reported as in answer mode.
 
 #### Scenario: Persist JSON report
 
@@ -741,6 +796,16 @@ With `--json`, persist mode SHALL print one JSON document identified by `schema:
 
 - **WHEN** persist mode writes the receipt and has no note
 - **THEN** the text report has no `notes:` line
+
+#### Scenario: Recommendation in the report
+
+- **WHEN** persist mode saves an attempt whose recommendation is for `verify`, `sonnet` and `high`
+- **THEN** the JSON report's `recommendation` holds the stage, the model, the effort and the reason, and the text report shows them in a `recommendation:` line
+
+#### Scenario: No recommendation in the report
+
+- **WHEN** persist mode saves an attempt that left no recommendation
+- **THEN** the JSON report's `recommendation` is `null`, the text report's `recommendation:` line reads `none`, and `notes` gains nothing for it
 
 ### Requirement: The transition waits for the persistence receipt
 

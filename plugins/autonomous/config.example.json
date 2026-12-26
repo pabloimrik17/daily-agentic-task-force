@@ -136,5 +136,8 @@
             "wrap-up": { "model": "opus", "effort": "high", "pin": false },
             "ready-to-merge": { "model": "sonnet", "effort": "low", "pin": false }
         }
+    },
+    "teammates": {
+        "codex": { "mode": "auto", "minWeeklyRemainingPercent": 20 }
     }
 }

@@ -8,11 +8,11 @@ Selects the next work unit of the autonomous loop: from the labelled open tasks 
 
 ### Requirement: The select step
 
-`/autonomous:run` SHALL run a `select` step after `quota-gate` and `label-triage`, so it runs only when both advanced. The step SHALL write nothing to any tracker, except that with `--apply` it finishes a task in `ready-to-merge` whose pull request was merged by hand, as the ready to merge stage defines, and SHALL contribute no questions to the handoff.
+`/autonomous:run` SHALL run a `select` step after `quota-gate`, so it runs only when `reconcile`, `capacity` and `quota-gate` advanced, and before `label-triage`. The step SHALL write nothing to any tracker, except that with `--apply` it finishes a task in `ready-to-merge` whose pull request was merged by hand, as the ready to merge stage defines, and SHALL contribute no questions to the handoff.
 
-#### Scenario: Triage not evaluable
+#### Scenario: Gate does not advance
 
-- **WHEN** `label-triage` is `not-evaluable` because `bd` cannot be executed
+- **WHEN** `quota-gate` returns `wait`
 - **THEN** the `select` step does not run
 
 #### Scenario: Selection with --apply
@@ -24,6 +24,11 @@ Selects the next work unit of the autonomous loop: from the labelled open tasks 
 
 - **WHEN** the run is invoked with `--apply` and a task in `ready-to-merge` has a pull request that a person merged
 - **THEN** the `select` step removes `ready-to-merge` from that task and closes it, and changes no other task
+
+#### Scenario: Triage not evaluable
+
+- **WHEN** `label-triage` is `not-evaluable` because a tracker cannot be read
+- **THEN** the `select` step has already run and its result stays in the report
 
 ### Requirement: Read the machine scope
 
@@ -38,25 +43,6 @@ The step SHALL read the machine scope from the `machineType` value of `chezmoi d
 
 - **WHEN** `chezmoi data` has no `machineType`
 - **THEN** the step is `not-evaluable` and the reason names `chezmoi data` and `machineType`
-
-### Requirement: Read the tasks again
-
-The step SHALL read the open tasks of every enabled source itself, after `label-triage`, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them, and the closed tasks that still carry `ready-to-merge`, which only the merged-by-hand rule looks at, and only once no attempt holds them. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
-
-#### Scenario: Read fails after triage
-
-- **WHEN** `linear issue view` for a task fails during the `select` step
-- **THEN** the step is `not-evaluable` and the reason names Linear and the command
-
-#### Scenario: Finish left to do
-
-- **WHEN** a run with `--apply` closed a task merged by hand but failed to remove `ready-to-merge` from it
-- **THEN** the next run reads that closed task, finds its pull request merged and removes the label
-
-#### Scenario: Finish left to an open attempt
-
-- **WHEN** a merge answer closed its task but failed to remove `ready-to-merge`, and its ready-to-merge attempt still holds the task
-- **THEN** the `select` step leaves that closed task out, looks up no pull request for it and removes no workspace
 
 ### Requirement: Linear reads that reach the limit
 
@@ -186,12 +172,17 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 
 ### Requirement: Candidates and exclusions
 
-A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, labelled this run, unsupported stage, blocked, split, waiting for review bots. "Classification exclusion", "Exclusions from taken to split" and "Waiting for review bots" define when each applies.
+A task SHALL be a candidate unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, unsupported stage, blocked, split, waiting for review bots, and, after every other exclusion of the candidate list, scope not accepted on this machine. "Classification exclusion", "Taken, unsupported, blocked and split tasks", "Waiting for review bots" and "Scope not accepted on this machine" define when each applies.
 
 #### Scenario: Small task that unblocks others
 
 - **WHEN** a `grill-me` task has no open blocker and blocks two other tasks
 - **THEN** it is a candidate and the tasks it blocks are part of what the comparison sees
+
+#### Scenario: Labelled by an earlier run
+
+- **WHEN** `label-triage` completed the labels of a task at the end of one run, and nothing else excludes the task
+- **THEN** the next run's `select` step finds it a candidate
 
 ### Requirement: Classification exclusion
 
@@ -211,65 +202,6 @@ A task SHALL be excluded under classification when a scope, autonomy or stage gr
 
 - **WHEN** a task carries `work` and `grill-me` and nothing else excludes it
 - **THEN** it is a candidate
-
-### Requirement: Exclusions from taken to split
-
-A task SHALL be excluded as taken when it carries `taken`; as labelled this run when `label-triage` labelled it, or tried to, this run; as unsupported stage when its next stage is not supported; as blocked when it has an open blocker; and as split when it has an open child, or, for a task whose next stage is `proposal`, any child, open or closed.
-
-#### Scenario: Taken grill-me task
-
-- **WHEN** a task carries `personal`, `grill-me` and `taken`
-- **THEN** it is excluded as taken
-
-#### Scenario: AFK task already taken
-
-- **WHEN** a task carries `personal`, `AFK`, `proposal` and `taken`
-- **THEN** it is excluded as taken
-
-#### Scenario: Task ready to implement
-
-- **WHEN** a task carries `personal`, `AFK` and `implement`, and nothing else excludes it
-- **THEN** it is not excluded as unsupported stage
-
-#### Scenario: Task ready to verify
-
-- **WHEN** a task carries `personal`, `AFK` and `verify`, and nothing else excludes it
-- **THEN** it is not excluded as unsupported stage
-
-#### Scenario: Task ready for code review
-
-- **WHEN** a task carries `personal`, `AFK` and `code-review`, and nothing else excludes it
-- **THEN** it is not excluded as unsupported stage
-
-#### Scenario: Labelled by triage in this run
-
-- **WHEN** `label-triage` applied `grill-me` to a task in this run
-- **THEN** the task is excluded as labelled this run, and a later run may select it
-
-#### Scenario: Write failed during triage
-
-- **WHEN** a `label-triage` write to a task fails in this run after adding `grill-me`
-- **THEN** the task is excluded as labelled this run, because a write was attempted and some labels may have landed
-
-#### Scenario: Only proposed by triage
-
-- **WHEN** `label-triage` only proposed or asked about a label for a task in this run
-- **THEN** the task is not excluded as labelled this run
-
-#### Scenario: Parent split into subtasks
-
-- **WHEN** a `grill-me` task in Linear has an open child
-- **THEN** it is excluded as split
-
-#### Scenario: Split parent whose subtasks are closed
-
-- **WHEN** a task carrying `personal`, `AFK` and `proposal` has two children, both closed
-- **THEN** it is excluded as split
-
-#### Scenario: Grill of a task whose subtasks are closed
-
-- **WHEN** a task carrying `personal` and `grill-me` has one child, closed
-- **THEN** it is not excluded as split
 
 ### Requirement: Waiting for review bots
 
@@ -316,26 +248,31 @@ A tracker status such as Beads `in_progress` or a Linear started state SHALL NOT
 
 ### Requirement: A single candidate needs no comparison
 
-With exactly one candidate kept, the step SHALL select it without an LLM and explain that it was the only one. When that candidate is outside the machine scope, the step SHALL mark the selection as a machine-scope exception whose reason is that it was the only candidate.
+With exactly one candidate kept, the step SHALL select it without an LLM and explain that it was the only one.
 
 #### Scenario: Single candidate
 
 - **WHEN** exactly one candidate remains
 - **THEN** it is selected, no LLM is called and the step's tier is `code`
 
-#### Scenario: Single candidate outside the machine scope
-
-- **WHEN** the machine scope is `personal` and the only candidate is a `work` task
-- **THEN** it is selected without an LLM, and the report marks it as a machine-scope exception because it was the only candidate
-
 #### Scenario: Single candidate at the most advanced stage
 
 - **WHEN** three candidates remain, one in `proposal` and two in `grill-me`, and both stages are supported
 - **THEN** the `proposal` candidate is selected, no LLM is called and the step's tier is `code`
 
+#### Scenario: Single candidate outside the machine scope
+
+- **WHEN** the machine scope is `personal` and the only task is a `work` task
+- **THEN** no candidate remains, no LLM is called and the step is `wait`
+
+#### Scenario: Single candidate of the second scope tier
+
+- **WHEN** the machine scope is `work` and the only candidate is a `personal` task
+- **THEN** it is selected without an LLM, and the report carries no exception marker
+
 ### Requirement: Compare the candidates
 
-With two or more candidates kept, an LLM SHALL choose among them, run in print mode with a JSON schema, the configured selection model and effort, no tools and a 300 s limit. The LLM MAY weigh urgency, impact, effort and the ability to unblock other work; no fixed formula SHALL be applied. It SHALL return the chosen source and id, a brief explanation based on the evidence it was given, and an exception reason when the choice is outside the machine scope.
+With two or more candidates kept, an LLM SHALL choose among them, run in print mode with a JSON schema, the configured selection model and effort, no tools and a 300 s limit. The LLM MAY weigh urgency, impact, effort and the ability to unblock other work; no fixed formula SHALL be applied. It SHALL return the chosen source and id, and a brief explanation based on the evidence it was given. It SHALL NOT be asked for an exception reason.
 
 #### Scenario: Two candidates
 
@@ -358,17 +295,17 @@ The LLM SHALL be given the machine scope and, per candidate, its source, id, tit
 
 ### Requirement: Validate the comparison
 
-The step SHALL reject the answer when it does not match the schema, when the chosen source and id are not one of the candidates, when the explanation is empty, or when a candidate outside the machine scope is chosen without an exception reason. An exception reason for a candidate within the machine scope SHALL be dropped. When the LLM fails or its answer is rejected, the step SHALL be `not-evaluable` with the reason, and SHALL NOT fall back to any fixed order.
+The step SHALL reject the answer when it does not match the schema, when the chosen source and id are not one of the candidates, or when the explanation is empty. An answer that carries an exception reason SHALL be rejected as not matching the schema. When the LLM fails or its answer is rejected, the step SHALL be `not-evaluable` with the reason, and SHALL NOT fall back to any fixed order.
 
 #### Scenario: Urgent task from the other scope
 
-- **WHEN** the machine scope is `personal` and the LLM chooses a `work` candidate with an exception reason
-- **THEN** the candidate is selected and the report marks it as a machine-scope exception with that reason
+- **WHEN** the LLM's answer carries an exception reason to justify a task of the other scope
+- **THEN** the answer is rejected and the step is `not-evaluable`
 
 #### Scenario: Other scope without a reason
 
-- **WHEN** the machine scope is `personal` and the LLM chooses a `work` candidate without an exception reason
-- **THEN** the answer is rejected and the step is `not-evaluable`
+- **WHEN** the machine scope is `work` and the LLM chooses a `personal` candidate while a `work` candidate is kept
+- **THEN** the answer is rejected, because the chosen task is not one of the candidates compared, and the step is `not-evaluable`
 
 #### Scenario: Identifier outside the candidates
 
@@ -395,9 +332,11 @@ The text report SHALL show:
 
 - the machine scope;
 - the selected work unit: source, id, title, next stage, autonomy (`none` for a task in `grill-me` without one), scope, explanation;
-- the machine-scope exception reason, when there is one;
 - the candidates compared;
-- the excluded tasks, grouped by reason, each with its source, id and title.
+- the candidates set aside, with the reason for each;
+- the excluded tasks, grouped by reason, each with its source, id and title, among them one line per task excluded as scope not accepted on this machine.
+
+The report SHALL show the chosen task's scope and nothing more about it: no exception marker.
 
 The report SHALL NOT carry a note that dependencies were not evaluated for any source.
 
@@ -405,6 +344,11 @@ The report SHALL NOT carry a note that dependencies were not evaluated for any s
 
 - **WHEN** Linear `DOT-120` is selected for its `grill-me` stage
 - **THEN** the report names Linear, `DOT-120`, its title, stage `grill-me`, its autonomy, its scope and the explanation
+
+#### Scenario: Personal task selected on a work machine
+
+- **WHEN** the machine scope is `work`, no `work` task can launch and a `personal` task is selected
+- **THEN** the report gives its scope as `personal` and carries no exception line
 
 #### Scenario: Grill selected without autonomy
 
@@ -432,16 +376,26 @@ The text report SHALL list as ready to close each task excluded as split whose c
 
 ### Requirement: Candidates set aside in the report
 
-The text report SHALL list the candidates set aside because a candidate at a more advanced stage exists, each with its source, id, title and stage.
+The text report SHALL list the candidates set aside, each with its source, id, title, scope, stage and the reason: **lower scope tier** when a candidate of the first scope tier exists, or less advanced stage when a candidate at a more advanced stage exists. A candidate set aside SHALL NOT be listed among the excluded tasks.
 
 #### Scenario: Candidate set aside in the report
 
 - **WHEN** a `grill-me` candidate is set aside because a `proposal` candidate exists
-- **THEN** the report lists it as set aside with its stage, and not among the excluded tasks
+- **THEN** the report lists it as set aside with its stage and the reason less advanced stage, and not among the excluded tasks
+
+#### Scenario: Personal task behind a work task
+
+- **WHEN** the machine scope is `work`, a `work` task is selected and a `personal` candidate is in `implement`
+- **THEN** the report lists the `personal` candidate as set aside with the reason lower scope tier
 
 ### Requirement: Selection data in JSON
 
 The JSON data of the step SHALL carry the same information as the text report, plus the selection model and effort when the LLM was called.
+
+#### Scenario: Reasons in JSON
+
+- **WHEN** the run is invoked with `--json`, a `work` task is excluded for its scope and a `personal` candidate is set aside behind a `work` task
+- **THEN** the exclusion reason of the first and the set-aside reason `lower scope tier` of the second are in the data, and the data carries no exception
 
 #### Scenario: Exclusions in JSON
 
@@ -464,12 +418,17 @@ For every source, the step SHALL read how many children a task has in all, close
 
 ### Requirement: No free slot
 
-In an iteration of the loop, a candidate whose slot kind is full SHALL be excluded as **no free slot**, after every other exclusion. Outside an iteration this exclusion SHALL NOT apply.
+In an iteration of the loop, a candidate whose slot kind is full SHALL be excluded as **no free slot**, after every other exclusion except scope not accepted on this machine, which comes after it. Outside an iteration this exclusion SHALL NOT apply.
 
 #### Scenario: Grill slots full
 
 - **WHEN** an iteration finds the grill kind full, a free work slot, one `grill-me` task and one `proposal` task, both otherwise candidates, and `proposal` is supported
 - **THEN** the `grill-me` task is excluded as no free slot and the `proposal` task is a candidate
+
+#### Scenario: Task of another scope with no free slot
+
+- **WHEN** the machine scope is `personal`, the grill kind is full and a `work` task in `grill-me` is otherwise a candidate
+- **THEN** it is excluded as no free slot, not as scope not accepted on this machine
 
 #### Scenario: Blocked task with no free slot
 
@@ -483,7 +442,7 @@ In an iteration of the loop, a candidate whose slot kind is full SHALL be exclud
 
 ### Requirement: Most advanced stage first
 
-Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`, then `wrap-up`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
+Before the choice, and within the scope tier being considered, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`, then `wrap-up`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply in a run and in an iteration, among the candidates of one scope tier.
 
 #### Scenario: Proposal over grill
 
@@ -493,7 +452,7 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 #### Scenario: Other scope at a later stage
 
 - **WHEN** the machine scope is `work`, a `personal` candidate is in `proposal` and a `work` candidate is in `grill-me`, and both stages are supported
-- **THEN** the `personal` candidate is kept and selected as a machine-scope exception
+- **THEN** the `work` candidate is kept and selected, and the `personal` candidate is set aside as lower scope tier
 
 #### Scenario: Same stage
 
@@ -562,7 +521,7 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 
 ### Requirement: A marked task is excluded
 
-A task that carries `triage-me` SHALL be excluded as **triage-me**, after the classification and taken exclusions and before every other. A task from which this run removed `triage-me` SHALL NOT be excluded for it.
+A task that carries `triage-me` SHALL be excluded as **triage-me**, after the classification and taken exclusions and before every other. The exclusion SHALL follow the labels the `select` step read, so a mark that `label-triage` removes later in the run still excludes the task in that run.
 
 #### Scenario: Stale mark
 
@@ -576,8 +535,8 @@ A task that carries `triage-me` SHALL be excluded as **triage-me**, after the cl
 
 #### Scenario: Mark removed in this run
 
-- **WHEN** `label-triage` removed `triage-me` from a task that carries `work`, `HITL` and `proposal`, and wrote nothing else to it
-- **THEN** the task is not excluded as triage-me
+- **WHEN** a run with `--apply` reads a task that carries `work`, `HITL`, `proposal` and `triage-me`, and its `label-triage` step then removes `triage-me`
+- **THEN** that run excludes the task as triage-me, and the next run does not
 
 ### Requirement: A task with an open attempt is excluded
 
@@ -605,7 +564,7 @@ A task that has an open attempt in the state directory, at any stage, SHALL be e
 
 ### Requirement: A task without a single repository is excluded
 
-A task for which repository inference does not find exactly one repository SHALL be excluded as **repository**, after split and before no free slot. The exclusion SHALL carry the reason that `launch` would give: the signals that matched nothing, or the repositories that matched.
+A task for which repository inference does not find exactly one repository SHALL be excluded as **repository**, after split and before no free slot. In an iteration with hosts listed, the exclusion SHALL apply only when no host that is in, the local host included, has exactly one repository for the task; for a task with a host, only that host counts. The exclusion SHALL carry the reason that `launch` would give on the loop's machine: the signals that matched nothing, or the repositories that matched.
 
 #### Scenario: No signal
 
@@ -627,6 +586,11 @@ A task for which repository inference does not find exactly one repository SHALL
 - **WHEN** a task has an open blocker and no inferable repository
 - **THEN** it is excluded as blocked, not as repository
 
+#### Scenario: Repository only on a listed host
+
+- **WHEN** an iteration finds no repository for a task on the loop's machine and `studio`, which is in, has exactly one
+- **THEN** the task is not excluded as repository, and only `studio` can take it
+
 #### Scenario: Workspace root cannot be read
 
 - **WHEN** the workspace root cannot be listed
@@ -634,7 +598,7 @@ A task for which repository inference does not find exactly one repository SHALL
 
 ### Requirement: A task whose repository fails a stage's repository prerequisites is excluded
 
-A task whose inferred repository fails a repository prerequisite of the task's next stage SHALL be excluded as **repository prerequisites**, after repository and before no free slot, with the prerequisite's reason. The check SHALL be made once per stage and repository in a run. A repository prerequisite that cannot be read SHALL make the step `not-evaluable` with the read error, and SHALL exclude no task.
+A task whose inferred repository fails a repository prerequisite of the task's next stage SHALL be excluded as **repository prerequisites**, after repository and before no free slot, with the prerequisite's reason. The check SHALL be made once per stage and repository in a run. A repository prerequisite that cannot be read SHALL make the step `not-evaluable` with the read error, and SHALL exclude no task. In an iteration with hosts listed, a task that dispatch will send to another host SHALL NOT be checked on the loop's machine: that host checks its repository when it is asked to launch.
 
 #### Scenario: Repository without an OpenSpec root
 
@@ -651,9 +615,14 @@ A task whose inferred repository fails a repository prerequisite of the task's n
 - **WHEN** the OpenSpec root of a task's repository cannot be read for a reason other than its absence
 - **THEN** the step is `not-evaluable` with the read error and the task is not excluded
 
+#### Scenario: Task that goes to another host
+
+- **WHEN** a task in `proposal` with no host belongs to a repository that has no OpenSpec root on the loop's machine, and dispatch will send the task to `studio`
+- **THEN** it is not excluded as repository prerequisites, no repository is checked for it on the loop's machine, and `studio` checks its own copy of the repository before it launches anything
+
 ### Requirement: The chosen task's prerequisites are checked
 
-After a choice, the step SHALL check the prerequisites of the chosen task's stage, as `launch` does. When they fail, the task SHALL be excluded as **prerequisites** with the prerequisite's reason, and the step SHALL choose again among the remaining candidates, applying the most-advanced-stage rule again. The step SHALL check at most 4 chosen tasks in a run. A prerequisite that cannot be read SHALL make the step `not-evaluable`.
+After a choice, the step SHALL check the prerequisites of the chosen task's stage, as `launch` does, unless dispatch will send the task to another host: that host then checks them when it is asked to launch. When they fail, the task SHALL be excluded as **prerequisites** with the prerequisite's reason, and the step SHALL choose again among the remaining candidates, applying the most-advanced-stage rule again. The step SHALL check at most 4 chosen tasks in a run. A prerequisite that cannot be read SHALL make the step `not-evaluable`. The checks that "Prerequisites that failed earlier in the loop" and "Prerequisites that could not be read earlier in the loop" make before the comparison SHALL likewise not be made for a task that dispatch will send to another host.
 
 #### Scenario: Second choice launches
 
@@ -674,6 +643,16 @@ After a choice, the step SHALL check the prerequisites of the chosen task's stag
 
 - **WHEN** the chosen task's prerequisites fail as unreadable
 - **THEN** the step is `not-evaluable` with that reason, the task is not excluded, and no other task is chosen
+
+#### Scenario: Task that goes to another host
+
+- **WHEN** an iteration chooses a task that dispatch will send to `studio`
+- **THEN** its prerequisites are not checked on the loop's machine, and `studio` checks them before it launches anything
+
+#### Scenario: Remembered task that goes to another host
+
+- **WHEN** an earlier iteration excluded a task as prerequisites on the loop's machine, and dispatch will now send it to `studio`
+- **THEN** its prerequisites are not checked on the loop's machine and the task is a candidate
 
 #### Scenario: Supplied stage
 
@@ -1001,3 +980,187 @@ A GitHub listing whose `blockedBy` or `blocking` list for a task has a `totalCou
 
 - **WHEN** `gh issue list` returns `demo/one#7` with a `blockedBy.totalCount` of 1 and no node
 - **THEN** the step is `not-evaluable` and the reason names `demo/one#7`
+
+### Requirement: Scope not accepted on this machine
+
+A `personal` machine SHALL accept only `personal` tasks; a `work` machine SHALL accept `work` and `personal` tasks. In an iteration of a loop with hosts listed, the accepted scopes SHALL be those that "Scopes with hosts listed" of the `host-dispatch` spec gives. A task of a scope the machine does not accept SHALL be excluded as **scope not accepted on this machine** in a run, in an iteration and when supplied with `--task`, after every other exclusion of the candidate list, so another exclusion that applies is reported instead. The exclusion SHALL NOT make a task stuck, and no machine setting or task state SHALL waive it.
+
+#### Scenario: Work task on a personal machine
+
+- **WHEN** the machine scope is `personal` and the only task is a `work` task in `proposal` that nothing else excludes
+- **THEN** it is excluded as scope not accepted on this machine, nothing is selected and the step is `wait`
+
+#### Scenario: Work task that is the most advanced
+
+- **WHEN** the machine scope is `personal`, a `work` task is in `implement` and a `personal` task is in `grill-me`
+- **THEN** the `work` task is excluded as scope not accepted on this machine and the `personal` task is selected
+
+#### Scenario: Another exclusion comes first
+
+- **WHEN** the machine scope is `personal` and a `work` task is excluded as repository
+- **THEN** it is reported as repository, not as scope not accepted on this machine
+
+#### Scenario: Personal task on a work machine
+
+- **WHEN** the machine scope is `work` and a `personal` task is a candidate
+- **THEN** it is not excluded for its scope
+
+#### Scenario: Supplied task of a scope the machine does not accept
+
+- **WHEN** the machine scope is `personal` and a `work` task is supplied with `--task`
+- **THEN** it is excluded as scope not accepted on this machine
+
+#### Scenario: No tracker write
+
+- **WHEN** a run with `--apply` excludes four tasks as scope not accepted on this machine
+- **THEN** no label is added to or removed from any of them
+
+#### Scenario: Work task with a work host in
+
+- **WHEN** an iteration's machine scope is `personal`, `studio` is in with scope `work`, and a `work` task is a candidate
+- **THEN** it is not excluded for its scope
+
+### Requirement: Scope tier before stage
+
+The step SHALL consider the candidates of the machine's first scope tier before deciding the most advanced stage. A `work` machine has two tiers, `work` then `personal`; a `personal` machine has one. The second tier SHALL be considered only when no first-tier candidate can launch: there is none, or every one chosen failed its prerequisites. Candidates of a tier not considered SHALL be set aside as **lower scope tier**. No selection SHALL be marked as an exception for its scope.
+
+#### Scenario: Work grill before personal implementation
+
+- **WHEN** the machine scope is `work`, a `work` candidate is in `grill-me` and a `personal` candidate is in `implement`, and both stages are supported
+- **THEN** the `work` candidate is selected and the `personal` candidate is set aside as lower scope tier
+
+#### Scenario: No work candidate can launch
+
+- **WHEN** the machine scope is `work`, every `work` task is excluded and a `personal` candidate remains
+- **THEN** the `personal` candidate is selected and the report carries no exception marker
+
+#### Scenario: Work choices failed their prerequisites
+
+- **WHEN** the machine scope is `work`, the only `work` candidate fails its prerequisites and a `personal` candidate remains
+- **THEN** the `personal` candidate is chosen next, and it is no longer set aside
+
+#### Scenario: Both scopes at the same stage
+
+- **WHEN** the machine scope is `work` and a `work` and a `personal` candidate are both in `proposal`
+- **THEN** only the `work` candidate is kept, and the `personal` candidate is set aside as lower scope tier
+
+#### Scenario: Personal machine
+
+- **WHEN** the machine scope is `personal` and two `personal` candidates remain
+- **THEN** no candidate is set aside as lower scope tier
+
+### Requirement: Bulk reads of task details
+
+The `select` step SHALL read the children of its Beads tasks, open and closed, with one listing of every Beads task, and the details of its Linear tasks with `linear issue view` for up to 40 issues per call. It SHALL make no call per Beads or Linear task, and no call for a source with no task to detail. Only the tasks that no check on the listing alone excludes SHALL be read. GitHub MAY be read with one call per task.
+
+#### Scenario: Beads tasks
+
+- **WHEN** 150 Beads tasks pass the checks that need only the listing
+- **THEN** the step reads their children with one `bd list` call that includes closed tasks, and with no `bd list --parent` call
+
+#### Scenario: Linear batches
+
+- **WHEN** 86 Linear issues pass the checks that need only the listing
+- **THEN** the step calls `linear issue view` three times, with 40, 40 and 6 issues
+
+#### Scenario: Batch of one issue
+
+- **WHEN** 41 Linear issues pass those checks, so the second call names one issue
+- **THEN** that issue's details are read as those of the other 40
+
+#### Scenario: Nothing to detail
+
+- **WHEN** every Linear issue is excluded by its listing alone
+- **THEN** the step makes no `linear issue view` call
+
+#### Scenario: No-loop task merged by hand
+
+- **WHEN** a Linear issue in `ready-to-merge` carries `no-loop` and the step must look whether its pull request was merged
+- **THEN** its details come from the same batches, with no call of its own
+
+### Requirement: A failed bulk read
+
+A bulk read SHALL be complete or failed. When the call fails, or its answer lacks a task it was asked for, the step SHALL be `not-evaluable` with a reason naming the source and the command, SHALL NOT retry it, and SHALL have finished no task merged by hand in that run, except those that another host finished in its `status` call.
+
+#### Scenario: One issue gone
+
+- **WHEN** one of the 40 issues of a batch was deleted after the listing, so `linear issue view` fails
+- **THEN** the step is `not-evaluable`, and the reason names Linear, `linear issue view` and the issue that the CLI reports
+
+#### Scenario: Issue missing from the answer
+
+- **WHEN** `linear issue view` succeeds with 39 of the 40 issues asked for
+- **THEN** the step is `not-evaluable`, and the reason names the missing issue
+
+#### Scenario: Failure before the merges by hand
+
+- **WHEN** a run with `--apply` lists a task in `ready-to-merge` whose pull request was merged by hand, and a bulk read fails
+- **THEN** the step is `not-evaluable` and that task is unchanged
+
+#### Scenario: Merge finished on another host
+
+- **WHEN** `studio`, the host of a task merged by hand, finishes it in its `status` call, and a bulk read of the same iteration's `select` then fails
+- **THEN** the step is `not-evaluable`, the task stays closed, and the next iteration of that loop whose `select` runs to its end tells the merge
+
+### Requirement: Selection reads the tasks itself
+
+The step SHALL read the open tasks of every enabled source itself, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them, and the closed tasks that still carry `ready-to-merge`, which only the merged-by-hand rule looks at, and only once no attempt holds them. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
+
+#### Scenario: Read fails
+
+- **WHEN** `linear issue view` for a task fails during the `select` step
+- **THEN** the step is `not-evaluable` and the reason names Linear and the command
+
+#### Scenario: Finish left to do
+
+- **WHEN** a run with `--apply` closed a task merged by hand but failed to remove `ready-to-merge` from it
+- **THEN** the next run reads that closed task, finds its pull request merged and removes the label
+
+#### Scenario: Finish left to an open attempt
+
+- **WHEN** a merge answer closed its task but failed to remove `ready-to-merge`, and its ready-to-merge attempt still holds the task
+- **THEN** the `select` step leaves that closed task out, looks up no pull request for it and removes no workspace
+
+### Requirement: Taken, unsupported, blocked and split tasks
+
+A task SHALL be excluded as taken when it carries `taken`; as unsupported stage when its next stage is not supported; as blocked when it has an open blocker; and as split when it has an open child, or, for a task whose next stage is `proposal`, any child, open or closed.
+
+#### Scenario: Taken grill-me task
+
+- **WHEN** a task carries `personal`, `grill-me` and `taken`
+- **THEN** it is excluded as taken
+
+#### Scenario: AFK task already taken
+
+- **WHEN** a task carries `personal`, `AFK`, `proposal` and `taken`
+- **THEN** it is excluded as taken
+
+#### Scenario: Task ready to implement
+
+- **WHEN** a task carries `personal`, `AFK` and `implement`, and nothing else excludes it
+- **THEN** it is not excluded as unsupported stage
+
+#### Scenario: Task ready to verify
+
+- **WHEN** a task carries `personal`, `AFK` and `verify`, and nothing else excludes it
+- **THEN** it is not excluded as unsupported stage
+
+#### Scenario: Task ready for code review
+
+- **WHEN** a task carries `personal`, `AFK` and `code-review`, and nothing else excludes it
+- **THEN** it is not excluded as unsupported stage
+
+#### Scenario: Parent split into subtasks
+
+- **WHEN** a `grill-me` task in Linear has an open child
+- **THEN** it is excluded as split
+
+#### Scenario: Split parent whose subtasks are closed
+
+- **WHEN** a task carrying `personal`, `AFK` and `proposal` has two children, both closed
+- **THEN** it is excluded as split
+
+#### Scenario: Grill of a task whose subtasks are closed
+
+- **WHEN** a task carrying `personal` and `grill-me` has one child, closed
+- **THEN** it is not excluded as split

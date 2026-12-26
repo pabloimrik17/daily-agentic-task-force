@@ -11,6 +11,8 @@ import { attemptDir, resultPath, writeRecord } from "./attempts/state.ts";
 import {
     fakeSessions,
     fakeWorkspace,
+    LOCK_POLL_MS,
+    lockClock,
     record,
     resolverOf,
     tempState,
@@ -18,6 +20,7 @@ import {
 import { capacityStep } from "./capacity/step.ts";
 import type { AutonomousConfig } from "./config.ts";
 import type { ContextReader } from "./context/types.ts";
+import { labelTriageStep } from "./label-triage/step.ts";
 import { config, task, trackers } from "./label-triage/test-fixtures.ts";
 import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
 import type { Trackers } from "./label-triage/trackers/tracker.ts";
@@ -40,6 +43,7 @@ import type { RunContext, Step, StepOutcome, StepResult } from "./runner.ts";
 import { renderMarker } from "./publish/markers.ts";
 import { ALL_PASSED, comment, thread } from "./review-bots/test-fixtures.ts";
 import {
+    fakeChezmoi,
     fakePullRequests,
     fakeReader,
     type PullRequestFacts,
@@ -118,7 +122,7 @@ function deps(stateDir: string, overrides: Partial<MainDeps> = {}) {
         login: failing,
         trackers: unexpected("trackers"),
         judgement: failing,
-        chezmoi: failing,
+        chezmoi: fakeChezmoi({ machineType: "personal" }, []),
         work: unexpected("work"),
         selection: failing,
         sessions: unexpected("sessions"),
@@ -163,6 +167,29 @@ function looped(iterations: number, onWait: (n: number) => Promise<void> = async
     };
 }
 
+const LOCKED_AT = "2026-11-14T08:59:00.000Z";
+
+// The run lock, held by the loop in this live process.
+function holdRunLock(stateDir: string): void {
+    writeFileSync(
+        join(stateDir, "run.lock"),
+        JSON.stringify({ pid: process.pid, startedAt: LOCKED_AT, holder: "the loop" }),
+    );
+}
+
+// The polls of the run lock move the clock, and `onPoll` hears the time they waited; every other
+// wait is the loop's own.
+function polling(interval: MainDeps["wait"], onPoll?: (elapsedMs: number) => void) {
+    const clock = lockClock(NOW, onPoll);
+    return {
+        elapsed: clock.elapsed,
+        overrides: {
+            now: clock.now,
+            wait: (ms: number) => (ms === LOCK_POLL_MS ? clock.wait(ms) : interval(ms)),
+        },
+    };
+}
+
 // A step that records its id and the context of each run it is given.
 function probe(
     id: string,
@@ -201,6 +228,9 @@ const notices = (dir: string) =>
 const clock = (minutes: number) =>
     timeFormatter(localeFromEnv({}))(new Date(NOW.getTime() + minutes * 60_000));
 
+// The waiting line of an iteration that found the lock of `holdRunLock`.
+const WAITING = `${clock(1)} ⋯ busy: run lock held by the loop since ${clock(-1)} · waiting until ${clock(5)}`;
+
 // A loop lock owned by `pid`, with the arguments its loop recorded.
 function lockOf(
     dir: string,
@@ -227,9 +257,9 @@ describe("main --loop --task: starting a task loop", () => {
             "reconcile",
             "capacity",
             "quota-gate",
-            "label-triage",
             "select",
             "launch",
+            "label-triage",
         ].map((id) => probe(id, log, seen));
         const loop = looped(2);
         const { d, out, err } = deps(stateDir, { steps, ...loop.overrides });
@@ -261,6 +291,20 @@ describe("main --loop --task: starting a task loop", () => {
         expect(allNotices(dir)).toEqual([start, ...stepLines, summary, summary, stop]);
         expect(existsSync(join(dir, "loop.lock"))).toBe(false);
         expect(readdirSync(stateDir)).toEqual(["task-loops"]);
+    });
+
+    it("runs no triage after a launch that waits", async () => {
+        const stateDir = state();
+        const log: string[] = [];
+        const triage = { ...probe("label-triage", log), runsDespite: labelTriageStep.runsDespite };
+        const { d } = deps(stateDir, {
+            steps: [probe("reconcile", log), probe("launch", log, [], "wait"), triage],
+            ...looped(1).overrides,
+        });
+
+        expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
+
+        expect(log).toEqual(["reconcile", "launch"]);
     });
 
     it("Dry iteration of a task loop: runs the supplied-task pass once, prints it, writes nothing and takes no loop lock", async () => {
@@ -309,24 +353,95 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         );
     });
 
-    it("A held run lock: not evaluable, the next iteration a minute later, and the summary line says so", async () => {
+    it("A run lock held for 5 minutes: not evaluable, the next iteration a minute later, and the summary line says so", async () => {
         const stateDir = state();
-        const startedAt = "2026-10-17T08:59:00.000Z";
-        writeFileSync(join(stateDir, "run.lock"), JSON.stringify({ pid: process.pid, startedAt }));
+        holdRunLock(stateDir);
         const log: string[] = [];
-        const loop = looped(1);
+        // The lock is freed during the wait that follows the refusal, so the second iteration runs.
+        const loop = looped(2, (n) => {
+            if (n === 1) {
+                rmSync(join(stateDir, "run.lock"));
+            }
+            return Promise.resolve();
+        });
+        const time = polling(loop.overrides.wait);
         const { d } = deps(stateDir, {
             steps: [probe("reconcile", log)],
             ...loop.overrides,
+            ...time.overrides,
         });
 
         expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
 
+        expect(time.elapsed()).toBe(300_000);
+        expect(loop.waits).toEqual([60_000, 600_000]);
+        expect(log).toEqual(["reconcile"]);
+        const [waiting, summary] = notices(loopDirOf(stateDir));
+        expect(waiting).toBe(WAITING);
+        expect(summary?.startsWith(`${clock(5)} ✖ not evaluable: another run holds`)).toBe(true);
+        expect(summary?.endsWith(` · next ${clock(6)}`)).toBe(true);
+    });
+
+    it("Stopped while waiting: it ends without waiting the 5 minutes out, with its stop line and no summary line", async () => {
+        const stateDir = state();
+        holdRunLock(stateDir);
+        const log: string[] = [];
+        const controller = new AbortController();
+        const time = polling(unexpected("the interval"), (elapsed) => {
+            if (elapsed === 120_000) {
+                controller.abort("received SIGTERM");
+            }
+        });
+        const { d } = deps(stateDir, {
+            steps: [probe("reconcile", log)],
+            stopSignal: () => controller.signal,
+            ...time.overrides,
+        });
+
+        expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
+
+        expect(time.elapsed()).toBe(120_000);
         expect(log).toEqual([]);
-        expect(loop.waits).toEqual([60_000]);
-        const [summary] = notices(loopDirOf(stateDir));
-        expect(summary?.startsWith(`${clock(0)} ✖ not evaluable: another run holds`)).toBe(true);
-        expect(summary?.endsWith(` · next ${clock(1)}`)).toBe(true);
+        const dir = loopDirOf(stateDir);
+        expect(notices(dir)).toEqual([WAITING, `${clock(2)} ■ loop stopped: received SIGTERM`]);
+        expect(read(dir, "loop.log")).not.toContain("autonomous run — started");
+        expect(existsSync(join(dir, "loop.lock"))).toBe(false);
+        expect(existsSync(join(stateDir, "run.lock"))).toBe(true);
+    });
+
+    it("Stopped after the lock is taken: the iteration that waited ends as usual before the loop stops", async () => {
+        const stateDir = state();
+        holdRunLock(stateDir);
+        const log: string[] = [];
+        const controller = new AbortController();
+        const time = polling(unexpected("the interval"), (elapsed) => {
+            if (elapsed === 120_000) {
+                rmSync(join(stateDir, "run.lock"));
+            }
+        });
+        const reconcile = probe("reconcile", log);
+        const { d } = deps(stateDir, {
+            steps: [
+                {
+                    ...reconcile,
+                    run: (ctx) => {
+                        controller.abort("received SIGTERM");
+                        return reconcile.run(ctx);
+                    },
+                },
+                probe("launch", log),
+            ],
+            stopSignal: () => controller.signal,
+            ...time.overrides,
+        });
+
+        expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
+
+        expect(log).toEqual(["reconcile", "launch"]);
+        expect(notices(loopDirOf(stateDir)).filter((line) => !line.includes(" ⋯ "))).toEqual([
+            `${clock(2)} ⏸ nothing to launch: launch: launch · next ${clock(12)}`,
+            `${clock(2)} ■ loop stopped: received SIGTERM`,
+        ]);
     });
 
     it("Release published while the task loop runs: its notices carry the restart line, and it keeps iterating", async () => {

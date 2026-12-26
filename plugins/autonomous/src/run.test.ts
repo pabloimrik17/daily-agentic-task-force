@@ -17,6 +17,8 @@ import type { Answer } from "./args.ts";
 import {
     fakeSessions,
     fakeWorkspace,
+    LOCK_POLL_MS,
+    lockClock,
     record,
     resolverOf,
     tempState,
@@ -48,6 +50,7 @@ import {
     task,
     trackers,
 } from "./label-triage/test-fixtures.ts";
+import { fakeBeadsSync } from "./label-triage/sync-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
@@ -65,6 +68,7 @@ import {
     trackersWith,
 } from "./persist/test-fixtures.ts";
 import type { Exec, ExecResult } from "./exec.ts";
+import type { TeammatesIo } from "./stages/stage.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
 import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
@@ -95,6 +99,7 @@ import type {
     AnswerRecord,
     AnswerStatus,
     HandoffQuestion,
+    RunContext,
     Step,
     StepOutcome,
     StepResult,
@@ -163,6 +168,13 @@ function heldLock(): { dir: string; error: string } {
     const error = `another run holds ${join(dir, "run.lock")} (pid ${process.pid}, started ${startedAt})`;
     return { dir, error };
 }
+
+const MINUTE_MS = 60_000;
+
+const ticking = (onPoll?: (elapsedMs: number) => void) => lockClock(NOW, onPoll);
+
+const holderOf = (dir: string) =>
+    (JSON.parse(readFileSync(join(dir, "run.lock"), "utf8")) as { holder?: string }).holder;
 
 // The copy every run checks unless the override names its own: an installed 2.7.0 that the
 // marketplace still offers, so a start check finds it current and the text report shows no line.
@@ -487,7 +499,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug",
+                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
             ].join("\n"),
         ]);
     });
@@ -535,7 +547,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug; failed proposal (${error})`,
+                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed proposal (${error})`,
             ].join("\n"),
         ]);
     });
@@ -548,7 +560,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug",
+                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
             ].join("\n"),
         ]);
     });
@@ -577,7 +589,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug; failed AFK (${error})`,
+                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed AFK (${error})`,
             ].join("\n"),
         ]);
     });
@@ -856,7 +868,6 @@ describe("main with the real steps", () => {
                 source: "linear",
                 id: "DOT-120",
                 explanation: "It unblocks two tasks.",
-                exception: null,
             },
         }));
         return {
@@ -912,10 +923,10 @@ describe("main with the real steps", () => {
             ["reconcile", "advance"],
             ["capacity", "advance"],
             ["quota-gate", "advance"],
-            ["label-triage", "advance"],
             ["select", "not-evaluable"],
+            ["label-triage", "advance"],
         ]);
-        const select = report.steps[4]!;
+        const select = report.steps.find((s) => s.step === "select")!;
         expect(select.tier).toBe("llm");
         expect(select.reasons).toEqual([expect.stringContaining(REGISTRY_REASON())]);
         expect(select.data.selected).toBeNull();
@@ -940,7 +951,7 @@ describe("main with the real steps", () => {
         expect(calls.filter((call) => call.includes("detail:B-7"))).toEqual(["beads:detail:B-7"]);
     });
 
-    it("runs reconcile, capacity, quota-gate, label-triage, select and launch, in that order", async () => {
+    it("runs reconcile, capacity, quota-gate, select, launch and label-triage, in that order", async () => {
         holdInSelectOnly();
         const { d, out } = deps(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
@@ -954,9 +965,9 @@ describe("main with the real steps", () => {
             "reconcile",
             "capacity",
             "quota-gate",
-            "label-triage",
             "select",
             "launch",
+            "label-triage",
         ]);
     });
 
@@ -977,25 +988,308 @@ describe("main with the real steps", () => {
         ]);
     });
 
-    it("does not run the select step when label-triage is not evaluable because bd cannot be executed", async () => {
-        const calls: string[] = [];
-        const { d, out } = deps(undefined, {
-            env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
+    interface TriagedReport {
+        outcome: string;
+        steps: { step: string; outcome: string; reasons: string[]; data: unknown }[];
+        handoff?: { questions: HandoffQuestion[] };
+    }
+
+    const outcomes = (report: TriagedReport) => report.steps.map((s) => [s.step, s.outcome]);
+
+    // What a single run that launches says on stderr before its triage.
+    const TOLD = "▶ launched 🔥 grill-me linear:DOT-120 · label-triage follows";
+
+    // The real steps over one Beads task that lacks its autonomy, for the triage to judge; the
+    // reads and writes of the triage, the judgement and the sessions share `calls`.
+    async function triaged(
+        argv: string[],
+        calls: string[],
+        overrides: Partial<MainDeps> = {},
+        listing: TrackerTask[] | string = [task("beads", "T-1", ["personal"])],
+    ) {
+        const stateDir = state();
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
             ...capacity(),
-            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+            trackers: () =>
+                trackers(calls, {
+                    beads: listing,
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: (request) => {
+                calls.push("judgement");
+                return Promise.resolve({
+                    ok: true,
+                    answers: request.tasks.map(({ id }) => ({
+                        id,
+                        autonomy: { labels: ["HITL"], confidence: 0.8, reason: "needs a decision" },
+                    })),
+                });
+            },
             ...selecting(calls),
+            ...overrides,
         });
-        expect(await main(["--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as {
-            steps: { step: string; outcome: string }[];
+        const exit = await main([...argv, "--json"], d);
+        expect(err).toEqual(calls.some((call) => call.startsWith("start ")) ? [TOLD] : []);
+        return { exit, report: JSON.parse(out[0] as string) as TriagedReport, stateDir };
+    }
+
+    // What `launch` needs to start a session of the task `selecting` chooses.
+    function launching(calls: string[]): Partial<MainDeps> {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("the prompt");
+        const sessions = fakeSessions({
+            calls,
+            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: () =>
+                Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" } }),
+            start: () => Promise.resolve({ ok: true, value: undefined }),
+        });
+        const prepared = { path: join(dir, "WebstormProjects", "dotfiles"), created: true };
+        return {
+            sessions: () => resolverOf(sessions),
+            workspace: () =>
+                fakeWorkspace({ prepare: () => Promise.resolve({ ok: true, value: prepared }) }),
         };
-        expect(report.steps.map((s) => [s.step, s.outcome])).toEqual([
+    }
+
+    const LAUNCHED = ["reconcile", "capacity", "quota-gate", "select", "launch"].map((id) => [
+        id,
+        "advance",
+    ]);
+    const STARTED = { attempt: { state: "started" }, task: { id: "DOT-120" } };
+
+    it("Launch before the triage: starts the session before label-triage lists or judges a task", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, launching(calls));
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(exit).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect(calls.indexOf("judgement")).toBeGreaterThan(started);
+    });
+
+    it("Questions after the launch: --apply hands off the triage's question with the launch in the report", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, launching(calls));
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff?.questions.map((q) => q.id)).toEqual([
+            "label-triage:beads:T-1:autonomy",
+        ]);
+    });
+
+    it("Beads pull after the launch: pulls once, after the session starts", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () => fakeBeadsSync(calls),
+        });
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads-sync:pull")).toBeGreaterThan(started);
+    });
+
+    it("Beads pull that fails after the launch: keeps the launch and says why no question is asked", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () =>
+                fakeBeadsSync(calls, { pull: { ok: false, kind: "pull", error: "exit 1" } }),
+        });
+        expect(exit).toBe(0);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff).toBeUndefined();
+        expect(report.steps.at(-1)?.reasons).toContain(
+            "beads questions skipped: the pull failed: exit 1",
+        );
+    });
+
+    it("Triage not evaluable after a launch: exits 3 with the launch in the report and its attempt kept", async () => {
+        const calls: string[] = [];
+        const failure = "bd list --json: bd CLI not found on PATH";
+        const { exit, report, stateDir } = await triaged(
+            ["--apply"],
+            calls,
+            launching(calls),
+            failure,
+        );
+        expect(exit).toBe(3);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "not-evaluable"]]);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+        expect(calls.filter((call) => call.startsWith("remove "))).toEqual([]);
+    });
+
+    it("Triage that throws after a launch: exits 1 with the error and keeps the started attempt", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const { d, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
+            ...capacity(),
+            trackers: () =>
+                trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: () => Promise.reject(new Error("boom")),
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply", "--json"], d)).toBe(1);
+        expect(err).toEqual([TOLD, "autonomous run failed: boom"]);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+    });
+
+    it("Launch before the triage: has told which task it launched by the time label-triage starts", async () => {
+        const calls: string[] = [];
+        let toldBeforeTriage: string | undefined;
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state(), HOME: dir },
+            ...capacity(),
+            trackers: () => {
+                const listed = trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                });
+                const listTasks = () => {
+                    toldBeforeTriage ??= [...out, ...err].join("\n");
+                    return listed.beads.listTasks();
+                };
+                return { ...listed, beads: { ...listed.beads, listTasks } };
+            },
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply"], d)).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect([...out, ...err].join("\n")).toContain("DOT-120");
+        // A run cut during the triage prints nothing more.
+        expect(toldBeforeTriage).toContain("DOT-120");
+    });
+
+    it.each([
+        ["advances", undefined, "advance"],
+        ["is not evaluable", "bd list --json: bd CLI not found on PATH", "not-evaluable"],
+    ])(
+        "Nothing to launch: a select that waits keeps its outcome when the triage after it %s",
+        async (_, listing, triageOutcome) => {
+            const calls: string[] = [];
+            const { exit, report } = await triaged(
+                [],
+                calls,
+                { work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])] },
+                listing,
+            );
+            expect(exit).toBe(2);
+            expect(report.outcome).toBe("wait");
+            expect(outcomes(report).slice(3)).toEqual([
+                ["select", "wait"],
+                ["label-triage", triageOutcome],
+            ]);
+            expect(calls).toContain("beads:listTasks");
+        },
+    );
+
+    it("Selection not evaluable: the triage judges and the run stays not evaluable", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged([], calls);
+        expect(exit).toBe(3);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(outcomes(report).slice(3)).toEqual([
+            ["select", "not-evaluable"],
+            ["label-triage", "advance"],
+        ]);
+        expect(calls).toContain("judgement");
+    });
+
+    it("Mark removed in this run: select excludes it, label-triage removes it, the next run does not", async () => {
+        let labels = ["work", "HITL", "proposal", "triage-me"];
+        const run = () => {
+            const marked = workTask("beads", "B-9", [...labels, "monolab"]);
+            return triaged(["--apply"], [], { work: () => [fakeReader("beads", [marked], [])] }, [
+                task("beads", "B-9", [...labels, "monolab"]),
+            ]);
+        };
+        const excludedOf = (report: TriagedReport) =>
+            (report.steps.find((s) => s.step === "select")!.data as SelectData).excluded.map(
+                ({ id, reason }) => [id, reason],
+            );
+
+        const first = (await run()).report;
+        expect(excludedOf(first)).toContainEqual(["B-9", "triage-me"]);
+        expect(first.steps.find((s) => s.step === "label-triage")?.data).toMatchObject({
+            unmarked: [{ taskId: "B-9", status: "applied" }],
+        });
+
+        labels = labels.filter((label) => label !== "triage-me");
+        // Past the triage-me check, it stops at a later one: its repository has no openspec directory.
+        expect(excludedOf((await run()).report)).toEqual([["B-9", "repository-prerequisites"]]);
+    });
+
+    it("Launch does not advance: the triage judges and the run still waits", async () => {
+        holdInSelectOnly();
+        const calls: string[] = [];
+        const { exit, report } = await triaged([], calls);
+        expect(exit).toBe(2);
+        expect(report.outcome).toBe("wait");
+        expect(outcomes(report).slice(3)).toEqual([
+            ["select", "advance"],
+            ["launch", "wait"],
+            ["label-triage", "advance"],
+        ]);
+        expect(calls).toContain("judgement");
+    });
+
+    it("Gate does not advance: no triage runs", async () => {
+        const calls: string[] = [];
+        const spent = limits({ claude: provider({ session: session(100), weekly: weekly(30) }) });
+        const { exit, report } = await triaged([], calls, capacity(fakeExec(spent)));
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
             ["reconcile", "advance"],
             ["capacity", "advance"],
-            ["quota-gate", "advance"],
-            ["label-triage", "not-evaluable"],
+            ["quota-gate", "wait"],
         ]);
-        expect(calls).toEqual(["beads:listTasks"]);
+        expect(calls).toEqual([]);
+    });
+
+    it("Full slots: no triage runs after a capacity that waits", async () => {
+        const calls: string[] = [];
+        const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+        const full = join(dir, "full-slots.json");
+        const runner = { ...example.runner, grills: 0, parallel: 0, merges: 0 };
+        writeFileSync(full, JSON.stringify({ ...example, runner }));
+        // Only a loop's iteration is held back by full slots.
+        const { exit, report } = await triaged(["--loop"], calls, {
+            env: { AUTONOMOUS_CONFIG: full, AUTONOMOUS_STATE: state(), HOME: dir },
+        });
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
+            ["reconcile", "advance"],
+            ["capacity", "wait"],
+        ]);
+        expect(calls).toEqual([]);
+    });
+
+    it("Supplied task: runs no triage", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--task", "beads:B-7"], calls);
+        expect(report.steps.map((s) => s.step)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "launch",
+        ]);
+        expect(calls).not.toContain("beads:listTasks");
+        expect(calls).not.toContain("judgement");
     });
 
     it("writes nothing and carries no question from the select step with --apply", async () => {
@@ -1029,8 +1323,7 @@ describe("main with the real steps", () => {
         const report = JSON.parse(out[0] as string) as {
             steps: { step: string; tier: string; outcome: string; data: unknown }[];
         };
-        const select = report.steps[4];
-        expect(select?.step).toBe("select");
+        const select = report.steps.find((s) => s.step === "select");
         expect(select?.tier).toBe("llm");
         expect(select?.data).toEqual({
             machineScope: "personal",
@@ -1042,7 +1335,6 @@ describe("main with the real steps", () => {
                 autonomy: "HITL",
                 scope: "personal",
                 explanation: "It unblocks two tasks.",
-                exception: null,
             },
             candidates: [
                 {
@@ -1082,6 +1374,252 @@ describe("main with the real steps", () => {
         expect(out).toHaveLength(1);
         expect(JSON.parse(out[0] as string)).toMatchObject({ schema: "autonomous.run.v2" });
         expect(out[0]).not.toMatch(/"entry"/);
+    });
+
+    // Spec stage-sessions, "Time limit of a run started by hand that waited".
+    describe("a run by hand that waited for the run lock", () => {
+        // The lock that another run frees after `freedMs`, and the clock that the wait moves.
+        function freedAt(freedMs: number) {
+            const { dir: held } = heldLock();
+            const time = ticking((elapsed) => {
+                if (elapsed === freedMs) {
+                    rmSync(join(held, "run.lock"));
+                }
+            });
+            const env = {
+                AUTONOMOUS_CONFIG: configPath,
+                AUTONOMOUS_STATE: held,
+                HOME: dir,
+            };
+            return { env, time };
+        }
+
+        const stepOf = (out: string[], id: string) =>
+            (JSON.parse(out[0] as string) as { steps: StepResult[] }).steps.find(
+                ({ step }) => step === id,
+            );
+
+        it("gives a comparison that starts at minute 6 the 3 minutes left, and select is not evaluable when they run out", async () => {
+            holdInSelectOnly();
+            const { env, time } = freedAt(4 * MINUTE_MS);
+            const limits: number[] = [];
+            const { work, selection, ...reads } = selecting([]);
+            const { d, out } = deps(undefined, {
+                env,
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...reads,
+                trackers: emptyTrackers,
+                work: () => {
+                    time.passTo(6 * MINUTE_MS);
+                    return work();
+                },
+                selection,
+                selectionWithin: (ms) => {
+                    limits.push(ms);
+                    return () =>
+                        Promise.resolve({ ok: false, error: `claude timed out after ${ms} ms` });
+                },
+            });
+
+            expect(await main(["--json"], d)).toBe(3);
+
+            expect(limits).toEqual([3 * MINUTE_MS]);
+            expect(selection.requests).toEqual([]);
+            expect(stepOf(out, "select")).toMatchObject({
+                outcome: "not-evaluable",
+                reasons: ["claude timed out after 180000 ms"],
+            });
+        });
+
+        it("gives a judgement batch the time left, and starts none after the deadline", async () => {
+            const oneByOne = join(dir, "one-by-one.json");
+            const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+            writeFileSync(
+                oneByOne,
+                JSON.stringify({ ...example, judgement: { ...example.judgement, batch: 1 } }),
+            );
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const limits: number[] = [];
+            const { d, out } = deps(undefined, {
+                env: { ...env, AUTONOMOUS_CONFIG: oneByOne },
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...selecting([]),
+                trackers: () =>
+                    trackers([], {
+                        beads: ["B-1", "B-2", "B-3"].map((id) => task("beads", id, ["work"])),
+                    }),
+                judgementWithin: (ms) => {
+                    limits.push(ms);
+                    return () => {
+                        time.passTo(9 * MINUTE_MS);
+                        return Promise.resolve({ ok: false, error: "claude timed out" });
+                    };
+                },
+            });
+
+            await main(["--json"], d);
+
+            expect(limits).toEqual([4 * MINUTE_MS]);
+            const late = "claude not run: the run's 9 minutes ran out";
+            expect(stepOf(out, "label-triage")?.data).toMatchObject({
+                notJudged: [
+                    { taskId: "B-1", reason: "claude timed out" },
+                    { taskId: "B-2", reason: late },
+                    { taskId: "B-3", reason: late },
+                ],
+            });
+        });
+
+        it("launches nothing with less than 2 minutes left, and exits 2 with the reason once the triage has used the time left", async () => {
+            vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+            vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const { selection, ...reads } = selecting([]);
+            const sessions = fakeSessions({
+                placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            });
+            const workspace = fakeWorkspace({});
+            const limits: number[] = [];
+            const { d, out } = deps(undefined, {
+                env,
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...reads,
+                trackers: () => trackers([], { beads: [task("beads", "B-1", ["work"])] }),
+                judgementWithin: (ms) => {
+                    limits.push(ms);
+                    return () => Promise.resolve({ ok: false, error: "claude timed out" });
+                },
+                sessions: () => resolverOf(sessions),
+                workspace: () => workspace,
+                selectionWithin: () => (request) => {
+                    time.passTo(7.5 * MINUTE_MS);
+                    return selection(request);
+                },
+            });
+
+            expect(await main(["--apply", "--json"], d)).toBe(2);
+
+            expect(stepOf(out, "launch")).toMatchObject({
+                outcome: "wait",
+                reasons: [
+                    "too little time left to launch: the run waited 5 min for the run lock; run it again",
+                ],
+                data: { waited: "no-time-left", workspace: null, attempt: null },
+            });
+            expect(workspace.calls).toEqual([]);
+            expect(limits).toEqual([1.5 * MINUTE_MS]);
+            expect(stepOf(out, "label-triage")?.data).toMatchObject({
+                notJudged: [{ taskId: "B-1", reason: "claude timed out" }],
+            });
+        });
+
+        it("leaves the naming and the advice of the launch unbounded", async () => {
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const seen: RunContext[] = [];
+            const step = named("reconcile", "advance", []);
+            const { d } = deps(
+                [
+                    {
+                        ...step,
+                        run: (ctx) => {
+                            seen.push(ctx);
+                            return step.run(ctx);
+                        },
+                    },
+                ],
+                { env, now: time.now, wait: time.wait },
+            );
+
+            expect(await main([], d)).toBe(0);
+
+            expect(seen[0]?.limit).toBeDefined();
+            expect(seen[0]?.io.naming).toBe(d.naming);
+            expect(seen[0]?.io.advice).toBe(d.advice);
+        });
+
+        it.each([
+            ["with 30 s left", 30_000, true],
+            ["with less than 30 s left", 29_999, false],
+        ])("installs an update only with enough time: %s", async (_, leftMs, installs) => {
+            const { env, time } = freedAt(4 * MINUTE_MS);
+            const home = state();
+            const copy = await writeCopy(home, "2.7.0");
+            await writeCopy(home, "2.8.0");
+            const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.8.0"));
+            const timeouts: number[] = [];
+            const log: string[] = [];
+            const { d } = deps([named("reconcile", "advance", log)], {
+                env,
+                now: time.now,
+                wait: time.wait,
+                copyDir: copy,
+                claude: () => Promise.reject(new Error("an unbounded call")),
+                claudeWithin: (ms) => (args) => {
+                    timeouts.push(ms);
+                    time.passTo(9 * MINUTE_MS - leftMs);
+                    return claude.exec(args);
+                },
+            });
+
+            expect(await main(["--apply"], d)).toBe(0);
+
+            expect(timeouts[0]).toBe(2 * MINUTE_MS);
+            expect(timeouts.slice(1).every((ms) => ms === leftMs)).toBe(true);
+            expect(claude.calls.includes(PLUGIN_UPDATE)).toBe(installs);
+            expect(log).toEqual(["reconcile"]);
+        });
+    });
+
+    it.each([
+        ["a run by hand that got the lock at once", ["--apply"], false],
+        ["an iteration of the loop that waited", ["--loop", "--apply"], true],
+    ])("bounds nothing in %s", async (_, argv, waits) => {
+        const stateDir = waits ? heldLock().dir : state();
+        const time = ticking((elapsed) => {
+            if (elapsed === 4 * MINUTE_MS) {
+                rmSync(join(stateDir, "run.lock"));
+            }
+        });
+        const controller = new AbortController();
+        const seen: RunContext[] = [];
+        const step = named("reconcile", "advance", []);
+        const unexpected = () => {
+            throw new Error("a bounded call");
+        };
+        const { d } = deps(
+            [
+                {
+                    ...step,
+                    run: (ctx) => {
+                        seen.push(ctx);
+                        controller.abort("received SIGTERM");
+                        return step.run(ctx);
+                    },
+                },
+            ],
+            {
+                env: { AUTONOMOUS_STATE: stateDir },
+                now: time.now,
+                wait: time.wait,
+                stopSignal: () => controller.signal,
+                claudeWithin: unexpected,
+                judgementWithin: unexpected,
+                selectionWithin: unexpected,
+            },
+        );
+
+        expect(await main(argv, d)).toBe(0);
+
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.limit).toBeUndefined();
+        expect(seen[0]?.io.judgement).toBe(d.judgement);
+        expect(seen[0]?.io.selection).toBe(d.selection);
     });
 });
 
@@ -1789,6 +2327,7 @@ describe("main --persist", () => {
             task: { source: "linear", id: "DOT-121", title: "Fix the login" },
             written: { description: true, comment: "posted" },
             readBack: { description: true, comment: true },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: receiptOf(stateDir),
@@ -1866,6 +2405,7 @@ describe("main --persist", () => {
             task: null,
             written: { description: false, comment: "none" },
             readBack: { description: false, comment: false },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: null,
@@ -1902,7 +2442,7 @@ function named(id: string, outcome: StepOutcome, log: string[], data: unknown = 
     };
 }
 
-const FIVE = ["reconcile", "quota-gate", "label-triage", "select", "launch"];
+const FIVE = ["reconcile", "quota-gate", "select", "launch", "label-triage"];
 
 function fakePullRequests(log: string[]): PullRequests {
     const ok = <T>(name: string, value: T) => {
@@ -2648,16 +3188,19 @@ describe("main stage-session wiring", () => {
         ]);
     });
 
-    it("is not-evaluable without running a step when another run holds the lock", async () => {
+    it("is not-evaluable without running a step when another run holds the lock for 5 minutes", async () => {
         const log: string[] = [];
         const { dir, error } = heldLock();
+        const time = ticking();
         const { d, out } = deps(
             FIVE.map((id) => named(id, "advance", log)),
             {
                 env: { AUTONOMOUS_STATE: dir },
+                ...time,
             },
         );
         expect(await main([], d)).toBe(3);
+        expect(time.elapsed()).toBe(5 * MINUTE_MS);
         expect(log).toEqual([]);
         expect(out).toEqual([
             `autonomous run — started ${NOW.toISOString()}\noutcome: not-evaluable\n\nlock: ${error}`,
@@ -2670,6 +3213,7 @@ describe("main stage-session wiring", () => {
         const { dir, error } = heldLock();
         const { d, out } = deps([named("reconcile", "advance", log)], {
             env: { AUTONOMOUS_STATE: dir },
+            ...ticking(),
         });
         expect(await main(["--json"], d)).toBe(3);
         expect(log).toEqual([]);
@@ -2698,6 +3242,164 @@ describe("main stage-session wiring", () => {
     });
 });
 
+describe("main: the wait for the run lock", () => {
+    // Runs `argv` against a lock that another run frees after `freedMs`, and collects who held the
+    // lock at each step and each `claude` call, and the present each step saw. The step stops a loop.
+    async function waited(argv: string[], freedMs: number) {
+        const { dir } = heldLock();
+        const controller = new AbortController();
+        const holders = new Set<string | undefined>();
+        const present: Date[] = [];
+        const step: Step = {
+            id: "reconcile",
+            run: (ctx) => {
+                holders.add(holderOf(dir));
+                present.push(ctx.now);
+                controller.abort("received SIGTERM");
+                return Promise.resolve({
+                    step: "reconcile",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: null,
+                });
+            },
+            render: () => "[reconcile]",
+        };
+        const time = ticking((elapsed) => {
+            if (elapsed === freedMs) {
+                rmSync(join(dir, "run.lock"));
+            }
+        });
+        const { d, out } = deps([step], {
+            env: { AUTONOMOUS_STATE: dir },
+            ...time,
+            stopSignal: () => controller.signal,
+            claude: (args) => {
+                holders.add(holderOf(dir));
+                return currentClaude(args);
+            },
+        });
+        const code = await main(argv, d);
+        return { code, out, holders, present, elapsed: time.elapsed() };
+    }
+
+    it.each([
+        ["a dry run", [], "a run started by hand"],
+        ["a run by hand", ["--apply"], "a run started by hand"],
+        [
+            "a run by hand of one task",
+            ["--apply", "--task", "linear:DOT-120"],
+            "a run started by hand",
+        ],
+        ["the dry iteration of the loop", ["--loop"], "a run started by hand"],
+        ["an iteration of the loop", ["--loop", "--apply"], "the loop"],
+        [
+            "an iteration of a task loop",
+            ["--loop", "--apply", "--task", "linear:DOT-120"],
+            "the task loop of linear:DOT-120",
+        ],
+    ])("%s goes on once the lock is released, and names itself in it", async (_, argv, holder) => {
+        const run = await waited(argv, 3 * MINUTE_MS);
+        expect(run.code).toBe(0);
+        expect(run.present).toHaveLength(1);
+        expect(run.elapsed).toBe(3 * MINUTE_MS);
+        expect([...run.holders]).toEqual([holder]);
+    });
+
+    it("the update check mode goes on once the lock is released, and names itself in it", async () => {
+        const run = await waited(["--update-check", "--apply"], 7 * MINUTE_MS);
+        expect(run.code).toBe(0);
+        expect(run.elapsed).toBe(7 * MINUTE_MS);
+        expect([...run.holders]).toEqual(["an update check"]);
+    });
+
+    it("reports the run's start, and gives the steps the time the lock was taken", async () => {
+        const run = await waited(["--json"], 4 * MINUTE_MS);
+        expect(JSON.parse(run.out[0] as string)).toMatchObject({ startedAt: NOW.toISOString() });
+        expect(run.present).toEqual([new Date(NOW.getTime() + 4 * MINUTE_MS)]);
+    });
+
+    it("reclaims the lock of a holder that dies during the wait", async () => {
+        const { dir } = heldLock();
+        const log: string[] = [];
+        const time = ticking((elapsed) => {
+            if (elapsed === 2 * MINUTE_MS) {
+                vi.spyOn(process, "kill").mockImplementation(() => {
+                    throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+                });
+            }
+        });
+        const { d } = deps([named("reconcile", "advance", log)], {
+            env: { AUTONOMOUS_STATE: dir },
+            ...time,
+        });
+        try {
+            expect(await main([], d)).toBe(0);
+        } finally {
+            vi.restoreAllMocks();
+        }
+        expect(log).toEqual(["reconcile"]);
+        expect(time.elapsed()).toBe(2 * MINUTE_MS);
+    });
+
+    // The default `wait` rejects, so a wait would fail these runs.
+    it.each([
+        ["a run", ["--apply"], 3, "lock: "],
+        ["the update check mode", ["--update-check", "--apply"], 0, "update check skipped: "],
+    ])(
+        "reports a state directory that cannot be written at once: %s",
+        async (_, argv, code, told) => {
+            const file = join(state(), "file");
+            writeFileSync(file, "");
+            const dir = join(file, "state");
+            const log: string[] = [];
+            const { d, out } = deps([named("reconcile", "advance", log)], {
+                env: { AUTONOMOUS_STATE: dir },
+            });
+            expect(await main(argv, d)).toBe(code);
+            expect(log).toEqual([]);
+            expect(out[0]).toContain(`${told}cannot take ${join(dir, "run.lock")}: ENOTDIR`);
+        },
+    );
+});
+
+describe("main gives the steps the Codex teammates I/O", () => {
+    function probe(seen: (TeammatesIo | undefined)[]): Step {
+        return {
+            id: "probe",
+            run: (ctx) => {
+                seen.push(ctx.io.teammates);
+                return Promise.resolve({
+                    step: "probe",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: {},
+                });
+            },
+            render: () => "",
+        };
+    }
+
+    it("builds it over the openusage dependency and the run's environment", async () => {
+        const seen: (TeammatesIo | undefined)[] = [];
+        const openusage = fakeExec(CAPACITY);
+        const { d } = deps([probe(seen)], { openusage, env: { PATH: "/probe/bin" } });
+        expect(await main([], d)).toBe(0);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.openusage).toBe(openusage);
+        expect(seen[0]?.env["PATH"]).toBe("/probe/bin");
+    });
+
+    it("leaves it out without the openusage dependency", async () => {
+        const seen: (TeammatesIo | undefined)[] = [];
+        const { d } = deps([probe(seen)]);
+        expect(await main([], d)).toBe(0);
+        expect(seen).toEqual([undefined]);
+    });
+});
+
 describe("main --discard", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-discard-"));
     const configPath = join(dir, "config.json");
@@ -2715,7 +3417,10 @@ describe("main --discard", () => {
 
     // A state directory holding the started attempt, and fakes that discard it:
     // its session is gone and DOT-109 carries `taken`.
-    async function discardDeps(env: Record<string, string> = {}) {
+    async function discardDeps(
+        env: Record<string, string> = {},
+        overrides: Partial<MainDeps> = {},
+    ) {
         const log: string[] = [];
         const calls: string[] = [];
         const attempts = state();
@@ -2731,6 +3436,7 @@ describe("main --discard", () => {
                 workspace: () => fakeWorkspace({}),
                 trackers: () =>
                     trackers(calls, { linear: [task("linear", "DOT-109", ["work", "taken"])] }),
+                ...overrides,
             },
         );
         const stored = () => readFileSync(recordPath(attemptDir(attempts, ATTEMPT)), "utf8");
@@ -2776,10 +3482,15 @@ describe("main --discard", () => {
         });
     });
 
-    it("exits 3 and changes nothing when another run holds the lock", async () => {
+    it("exits 3 and changes nothing when another run holds the lock for 5 minutes", async () => {
         const { dir: held, error } = heldLock();
-        const { d, out, log, calls, sessions } = await discardDeps({ AUTONOMOUS_STATE: held });
+        const time = ticking();
+        const { d, out, log, calls, sessions } = await discardDeps(
+            { AUTONOMOUS_STATE: held },
+            time,
+        );
         expect(await main(argv("--json"), d)).toBe(3);
+        expect(time.elapsed()).toBe(5 * MINUTE_MS);
         expect(log).toEqual([]);
         expect(calls).toEqual([]);
         expect(sessions.calls).toEqual([]);
@@ -2798,10 +3509,40 @@ describe("main --discard", () => {
 
     it("leaves the record alone when the lock is held", async () => {
         const { dir: held } = heldLock();
-        const { d, stored } = await discardDeps({ AUTONOMOUS_STATE: held });
+        const { d, stored } = await discardDeps({ AUTONOMOUS_STATE: held }, ticking());
         const before = stored();
         expect(await main(argv(), d)).toBe(3);
         expect(stored()).toBe(before);
+    });
+
+    it("discards once the lock is released within 5 minutes, and names itself in it", async () => {
+        const { dir: held } = heldLock();
+        await writeRecord(held, record());
+        const holders: (string | undefined)[] = [];
+        const sessions = fakeSessions({
+            observe: () => {
+                holders.push(holderOf(held));
+                return Promise.resolve({ ok: true, value: gone });
+            },
+        });
+        const time = ticking((elapsed) => {
+            if (elapsed === 3 * MINUTE_MS) {
+                rmSync(join(held, "run.lock"));
+            }
+        });
+        const { d, out } = await discardDeps(
+            { AUTONOMOUS_STATE: held },
+            { ...time, sessions: () => resolverOf(sessions) },
+        );
+        expect(await main(argv("--json"), d)).toBe(0);
+        expect(holders).toEqual(["a discard"]);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            startedAt: NOW.toISOString(),
+            outcome: "advance",
+        });
+        const at = new Date(NOW.getTime() + 3 * MINUTE_MS).toISOString();
+        const stored = readFileSync(recordPath(attemptDir(held, ATTEMPT)), "utf8");
+        expect(JSON.parse(stored)).toMatchObject({ state: "discarded", taken: { removed: at } });
     });
 
     it("releases the lock once the discard is done", async () => {
@@ -3011,6 +3752,26 @@ describe("main --loop", () => {
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
     });
 
+    it("keeps in loop.log why the triage failed after a select with nothing to launch", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const loop = looped(1);
+        // `select` reads the workspace root even with no candidate.
+        mkdirSync(join(dir, "WebstormProjects"), { recursive: true });
+        const { d, err } = deps(undefined, {
+            ...loop.overrides,
+            env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: EXAMPLE_PATH, HOME: dir },
+            ...capacity(),
+            chezmoi: fakeChezmoi({ machineType: "personal" }, calls),
+            work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])],
+            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+        });
+        expect(await main(["--loop", "--apply"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(read(stateDir, "loop.notices")).toContain("nothing to launch: select: no open task");
+        expect(read(stateDir, "loop.log")).toContain("bd CLI not found on PATH");
+    });
+
     it("writes one JSON line per iteration with --json, without a handoff", async () => {
         const stateDir = state();
         const loop = looped(2);
@@ -3094,12 +3855,16 @@ describe("main --loop", () => {
         const log: string[] = [];
         const { dir: stateDir, error } = heldLock();
         const loop = looped(2);
+        const time = ticking();
         const { d } = deps([named("reconcile", "advance", log)], {
             ...loop.overrides,
+            now: time.now,
+            wait: (ms) => (ms === LOCK_POLL_MS ? time.wait(ms) : loop.overrides.wait(ms)),
             env: { AUTONOMOUS_STATE: stateDir },
         });
         expect(await main(["--loop", "--apply"], d)).toBe(0);
         expect(log).toEqual([]);
+        expect(loop.waits).toEqual([10 * MINUTE_MS, 10 * MINUTE_MS]);
         const text = read(stateDir, "loop.log");
         expect(text.split("outcome: not-evaluable")).toHaveLength(3);
         expect(text).toContain(`lock: ${error}`);
@@ -3511,22 +4276,19 @@ describe("main update check", () => {
         it("skips the check when another run still holds the run lock after 8 minutes", async () => {
             const { copy, claude } = await cached();
             const { dir: stateDir, error } = heldLock();
-            const waits: number[] = [];
+            const time = ticking();
             const { d, out } = checking(claude, copy, undefined, {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: (ms) => {
-                    waits.push(ms);
-                    return Promise.resolve();
-                },
+                now: time.now,
+                wait: time.wait,
             });
 
             expect(await main(["--update-check", "--apply"], d)).toBe(0);
 
-            expect(waits).toHaveLength((8 * 60_000) / 250);
-            expect(new Set(waits)).toEqual(new Set([250]));
+            expect(time.elapsed()).toBe(8 * MINUTE_MS);
             expect(out).toEqual([`update check skipped: ${error}\nroot: ${copy}`]);
             expect(claude.calls).toEqual([]);
-        }, 30_000);
+        });
 
         it("prints one autonomous.update.v1 document with --json", async () => {
             const { home, copy, claude } = await cached(async (home) => {
@@ -3594,18 +4356,41 @@ describe("main update check", () => {
             expect(signals).toEqual([process.pid]);
             expect(claude.calls).toEqual([]);
         });
+
+        // The default `wait` rejects, so a check that waited for the lock would fail the restart.
+        it("does not wait for a held run lock in either of its checks", async () => {
+            const { copy, claude } = await cached();
+            const { dir: stateDir, error } = heldLock();
+            const lock = join(stateDir, "loop.lock");
+            writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: stateDir },
+                signalLoop: () => rmSync(lock),
+            });
+
+            expect(await main(["--restart-loop"], d)).toBe(0);
+
+            const skipped = out.filter((line) => line === `update check skipped: ${error}`);
+            expect(skipped).toHaveLength(2);
+            expect(claude.calls).toEqual([]);
+        });
     });
 
     describe("the loop", () => {
-        it("records a check that found the run lock held as not run", async () => {
+        it("records a check that found the run lock held as not run, without waiting for it", async () => {
             const { copy, claude } = await cached();
             const { dir: stateDir, error } = heldLock();
             const controller = new AbortController();
+            const time = ticking();
             const { d } = checking(claude, copy, [fakeStep("advance")], {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: () => {
-                    controller.abort("received SIGTERM");
-                    return Promise.resolve();
+                now: time.now,
+                wait: (ms) => {
+                    if (ms !== LOCK_POLL_MS) {
+                        controller.abort("received SIGTERM");
+                        return Promise.resolve();
+                    }
+                    return time.wait(ms);
                 },
                 stopSignal: () => controller.signal,
             });
@@ -3615,6 +4400,38 @@ describe("main update check", () => {
             const lines = readFileSync(join(stateDir, "loop.log"), "utf8").split("\n");
             expect(lines).toContain(JSON.stringify({ ran: false, reason: error }));
             expect(claude.calls).toEqual([]);
+            // The iteration's own wait, and nothing after it.
+            expect(time.elapsed()).toBe(5 * MINUTE_MS);
+        });
+
+        it.each([
+            ["the loop", []],
+            ["the task loop of linear:DOT-120", ["--task", "linear:DOT-120"]],
+        ])("holds the run lock for its own check as %s", async (holder, flags) => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const stateDir = state();
+            const holders = new Set<string | undefined>();
+            const controller = new AbortController();
+            const { d } = checking(claude, copy, [named("reconcile", "advance", [])], {
+                env: { AUTONOMOUS_STATE: stateDir },
+                claude: (args) => {
+                    holders.add(holderOf(stateDir));
+                    return claude.exec(args);
+                },
+                wait: () => {
+                    controller.abort("received SIGTERM");
+                    return Promise.resolve();
+                },
+                stopSignal: () => controller.signal,
+            });
+
+            expect(await main(["--loop", "--apply", ...flags], d)).toBe(0);
+
+            expect(claude.calls).toContain(PLUGIN_UPDATE);
+            expect([...holders]).toEqual([holder]);
         });
     });
 });
@@ -4354,5 +5171,89 @@ describe("main passes the Beads sync to the triage phase", () => {
         expect(built).toEqual(["/probe"]);
         // The probe built the sync and did not use it: the run itself pulls nothing.
         expect(calls).toEqual([]);
+    });
+});
+
+describe("main --host-request", () => {
+    const STATUS = {
+        schema: "autonomous.host-request.v1",
+        op: "status",
+        launches: [],
+        askAgainMinutes: 100,
+    };
+
+    it("Status asked: prints one answer object for status and exits 0", async () => {
+        const { d, out, err } = deps(undefined, { env: { AUTONOMOUS_STATE: state() } });
+
+        expect(await main(["--host-request", JSON.stringify(STATUS)], d)).toBe(0);
+
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0]!)).toMatchObject({
+            schema: "autonomous.host-answer.v1",
+            op: "status",
+            ok: true,
+        });
+        expect(err).toEqual([]);
+    });
+
+    it("Combined with another flag: prints the usage and exits 1", async () => {
+        const { d, out, err } = deps(undefined);
+
+        expect(await main(["--host-request", JSON.stringify(STATUS), "--apply"], d)).toBe(1);
+
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("Usage: /autonomous:run");
+    });
+
+    it("reads the request from a file when given its path", async () => {
+        const dir = state();
+        const file = join(dir, "request.json");
+        writeFileSync(file, JSON.stringify({ ...STATUS, schema: "autonomous.host-request.v2" }));
+        const { d, out } = deps(undefined, { env: { AUTONOMOUS_STATE: dir } });
+
+        expect(await main(["--host-request", file], d)).toBe(0);
+
+        expect(JSON.parse(out[0]!)).toMatchObject({
+            op: "status",
+            ok: false,
+            unread: "autonomous.host-request.v2",
+        });
+    });
+
+    it("answers a request it cannot read, and exits 0", async () => {
+        const { d, out, err } = deps(undefined);
+
+        expect(await main(["--host-request", "{"], d)).toBe(0);
+
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0]!)).toMatchObject({ op: null, ok: false });
+        expect(err).toEqual([]);
+    });
+
+    it("answers a configuration that does not load, and exits 0", async () => {
+        const dir = state();
+        const config = join(dir, "config.json");
+        writeFileSync(config, "{");
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: config, AUTONOMOUS_STATE: dir },
+        });
+        const launch = {
+            schema: "autonomous.host-request.v1",
+            op: "launch",
+            launch: "launch-1",
+            loopMachine: "laptop",
+            task: { source: "linear", id: "DOT-9" },
+            stage: "implement",
+        };
+
+        expect(await main(["--host-request", JSON.stringify(launch)], d)).toBe(0);
+
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0]!)).toMatchObject({
+            op: "launch",
+            ok: false,
+            reason: expect.stringContaining(config) as string,
+        });
+        expect(err).toEqual([]);
     });
 });
