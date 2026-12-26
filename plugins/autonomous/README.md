@@ -1221,9 +1221,10 @@ failures, then the no-loop line:
   per failure, never one per task. A failure counts as told once a line named
   the same forge, the same repository or none, and the same kind of cause,
   whatever the text of the reason. So one that ends and returns is not told
-  again, and the count of the summary line shows it while it lasts. A new loop
-  tells it again. A failure that reaches only tasks of a scope the machine does
-  not accept produces no line, though the report still gives it;
+  again, and the count of the summary line shows it while it sets aside tasks
+  of an accepted scope. A new loop tells it again. A failure that sets aside no
+  task of an accepted scope, even when the lookup of a closed or `no-loop` task
+  met it, produces no line, though the report still gives it;
 - the first iteration of a loop whose select step read the tasks names the
   open tasks that carry `no-loop`, of every scope, after its other detail
   lines: `⏭ no-loop <n>: <task>, <task>`, naming how many and the first five

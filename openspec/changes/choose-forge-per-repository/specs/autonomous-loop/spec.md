@@ -4,7 +4,7 @@
 
 ### Requirement: Forge failure notices
 
-An iteration SHALL record one detail line per forge failure that this loop has not told yet, as `⚠ forge failure <forge>: <reason> · <n> tasks set aside` (`1 task set aside` for one), with `<forge> <owner>/<repository>` when it reaches one repository. A failure SHALL count as told once a line named the same forge, the same repository or none, and the same kind of cause, whatever the text of the reason. A new loop SHALL tell it again.
+An iteration SHALL record one detail line per forge failure that sets aside a task of an accepted scope and that this loop has not told yet, as `⚠ forge failure <forge>: <reason> · <n> tasks set aside` (`1 task set aside` for one), with `<forge> <owner>/<repository>` when it reaches one repository. A failure SHALL count as told once a line named the same forge, the same repository or none, and the same kind of cause, whatever the text of the reason. A new loop SHALL tell it again.
 
 #### Scenario: First time
 
@@ -30,6 +30,11 @@ An iteration SHALL record one detail line per forge failure that this loop has n
 
 - **WHEN** the only failure is that `acme/widgets` is not visible on GitHub
 - **THEN** the line starts with `⚠ forge failure github acme/widgets:`
+
+#### Scenario: No task set aside
+
+- **WHEN** only the lookup of a closed or `no-loop` task in `ready-to-merge` meets the failure, and the failure sets aside no task of an accepted scope
+- **THEN** no line is recorded for it, the iteration's report still gives the failure, and the line is recorded once the failure sets aside a task of an accepted scope
 
 #### Scenario: Tasks of a scope not accepted
 

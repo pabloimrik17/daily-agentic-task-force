@@ -141,7 +141,7 @@ The step's data gains `forgeFailures`: forge, repository or null, cause, reason 
 
 ### D8. Told once per loop, counted in every summary line
 
-A forge failure is one line, never one per task. Its key is the forge, the repository and the cause, because the text of a server error changes on every call. It is recorded in `loop.stuck` beside the stuck tasks and, like them, told once in the life of the loop. A failure that ends and comes back is not told again, but every summary line carries its count while it lasts, so it is never silent. Telling it again on each return would write a line for every drop of a laptop's network.
+A forge failure is one line, never one per task. Its key is the forge, the repository and the cause, because the text of a server error changes on every call. It is recorded in `loop.stuck` beside the stuck tasks and, like them, told once in the life of the loop. A failure that ends and comes back is not told again, but every summary line counts the tasks of an accepted scope that it sets aside. Telling it again on each return would write a line for every drop of a laptop's network. One that sets aside no such task, even when the lookup of a closed or `no-loop` task met it, gets no detail line and is not counted there, though the report gives it. It is told when it first sets one aside.
 
 In a task loop, `launch` waits with `waited: "forge-failure"`, and no row of `task-loop-end.ts` matches it. The task loop goes on through an outage, where two unreadable reads in a row end it today. Its summary line gives the reason each time.
 
@@ -190,6 +190,7 @@ Decided while verifying, with no human asked:
 
 - **Remotes that Git cannot read** no longer end the selection step. D3 made them an unreadable repository prerequisite and said that this was today's behaviour, but no stage ran `git` for a repository prerequisite before this change. One broken clone would have ended every iteration of the loop, with no task named, so the stage's own prerequisites meet the failed read instead, and the loop sets that task aside under the limit of three. The lookup of a merge by hand for a `ready-to-merge` task still ends the step, as before this change.
 - **The main spec of ready-to-merge** needed a delta. It said that the stage declares no repository prerequisites, which the forge check of D3 would contradict once the change is archived. The delta excepts that check, shared by every stage but `test`. The stage itself still declares none.
+- **A forge failure that sets no accepted task aside** gets no detail line and no `· <n> forge failure` count in the summary line, though the report gives it. The reason of a `nothing to launch` line counts tasks of every scope, so it can still name the failure. So a merge that only a closed or `no-loop` task needs can stay unfinished with no notice. A line with 0 tasks would tell a `personal` machine of a failure that only a `work` task met, and would use up the single telling before the failure holds work back. The owner confirmed this behaviour after the verification.
 
 ## Risks / Trade-offs
 
