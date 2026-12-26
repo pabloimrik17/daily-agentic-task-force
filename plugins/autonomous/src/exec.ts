@@ -5,6 +5,8 @@
 import { type ExecFileException, execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 
+import { withoutUserInfo } from "./pull-request/redact.ts";
+
 // The facts of a failed command, so that no caller reads them from the text of `error`.
 export interface ExecFailure {
     kind: "missing" | "timeout" | "exit" | "other"; // missing: the CLI is not on PATH
@@ -70,7 +72,8 @@ export function toExecResult(
             failure: { kind: missingKind(options.cwd), stdout, stderr },
         };
     }
-    const detail = stderr.trim() || error.message;
+    // git quotes the URL of a remote, user name and all, and a pull request can show this text.
+    const detail = withoutUserInfo(stderr.trim() || error.message);
     const failed = { ok: false as const, error: `${command} failed: ${detail}` };
     // Only a numeric `code` is a real exit status; a maxBuffer overflow has a string code and a
     // kill by signal has none, and neither leaves stdout worth reading.
