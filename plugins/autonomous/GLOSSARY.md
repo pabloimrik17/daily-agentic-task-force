@@ -411,6 +411,14 @@ that waits for something that ends by itself, such as a free slot, is not
 stuck.
 _Avoid_: blocked, unlaunchable
 
+**Forge failure**:
+A read of a repository's forge that failed, as opposed to one that answered that
+there is nothing. It reaches the whole forge, as when its CLI is missing or has
+no login, or one repository. Selection sets aside the tasks it reaches and goes
+on with the others, and the next iteration reads again. Its tasks are not stuck
+([ADR 0020](docs/adr/0020-a-forge-failure-sets-its-tasks-aside.md)).
+_Avoid_: outage, unreadable prerequisites
+
 **Subtask**:
 A task whose tracker records another task as its parent. While any subtask is
 open, its parent is never a candidate.
