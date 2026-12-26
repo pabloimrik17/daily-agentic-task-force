@@ -280,8 +280,9 @@ _Avoid_: review comment, inline comment
 A finding thread in which an `AFK` wrap-up puts to the human a decision only
 they can make, with its options, the reply word of each, and its
 recommendation. It stays open until the repository's owner, a member or a
-collaborator replies with one of those words, and the next round takes that
-reply as the decision. While one waits, the task holds no slot.
+collaborator, or on Bitbucket a member of the repository's workspace, replies
+with one of those words, and the next round takes that reply as the decision.
+While one waits, the task holds no slot.
 _Avoid_: question, block
 
 **Walkthrough**:
@@ -350,6 +351,14 @@ _Avoid_: stage summary, report
 The division of a task into subtasks during its grill, each with its own
 definition and autonomy, while the parent keeps the overall definition.
 _Avoid_: breakdown
+
+**Forge**:
+The service that hosts a task's repository and its pull requests, such as
+GitHub or Bitbucket. Each repository has exactly one, told by its git remote
+`origin`, and the same loop works with repositories of several. It is not the
+task's tracker, which holds the task: a Beads task can be about a repository on
+any forge.
+_Avoid_: provider, host (a machine), Git server
 
 **Work unit**:
 A task together with its next stage.
@@ -684,9 +693,10 @@ the taken label, it is neither a property nor a stage
 _Avoid_: manual, exclusion label
 
 **Bug label**:
-`bug`: marks the pull request of a bug task, and on Linear the bug task itself.
-It belongs to no group: it is never required, never missing and never in
-conflict. Like the taken label, it is neither a property nor a stage.
+`bug`: marks the pull request of a bug task, where the forge has labels, and on
+Linear the bug task itself. It belongs to no group: it is never required, never
+missing and never in conflict. Like the taken label, it is neither a property nor
+a stage.
 _Avoid_: Bug
 
 **By-autonomous label**:
