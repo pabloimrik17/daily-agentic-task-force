@@ -258,6 +258,18 @@ describe("A branch behind GitHub with uncommitted work is refused", () => {
         );
     });
 
+    it("an unfinished cherry-pick with a clean status is refused", async () => {
+        const { clones, worktree } = await behindBy(["src/a.ts"]);
+        // The branch already has that commit, so Git stops on an empty cherry-pick.
+        expect(() => {
+            gitSync(["-C", worktree, "cherry-pick", "HEAD~1"]);
+        }).toThrow();
+
+        expect(await reading(clones, worktree)).toEqual(
+            refusal(worktree, "has an unfinished cherry-pick; finish or abort it there"),
+        );
+    });
+
     it("a held index is refused, saying which file may be stale", async () => {
         const { clones, worktree } = await behindBy(["src/a.ts"]);
         writeFileSync(await readGit(worktree, "rev-parse", "--git-path", "index.lock"), "");
