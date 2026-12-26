@@ -20,13 +20,16 @@ export interface TaskLoopMemory {
 const HELD_LOCK_WAIT_MS = 60_000;
 
 // What the predicates read: the task's attempts as reconcile left them, here and still open on
-// another host, whether reconcile ran through (so they can be trusted to list every open one), and
-// the launch step's wait.
+// another host, whether reconcile ran through (so they can be trusted to list every open one), what
+// it says of a host that is another machine, whether the quota gate stopped the iteration, and the
+// launch step's wait.
 interface Pass {
     attempts: ReconciledAttempt[];
     elsewhere: (Dispatched & { host: string })[];
     cleanups: readonly string[];
     reconciled: boolean;
+    taskHost: ReconcileData["taskHost"];
+    stoppedByQuota: boolean;
     launch: Partial<LaunchData>;
     reason: string | null; // launch's reasons[0]
     unreadableTwice: boolean;
@@ -113,8 +116,16 @@ const split: Row = (pass) => {
 };
 
 // A task loop asks no host, so `host-out` there only says that the task's host is another machine.
-// Only the loop launches there, and it leaves a followed task alone.
-const hostElsewhere: Row = (pass) => (excludedAs(pass, "host-out") ? detailOf(pass) : null);
+// Only the loop launches there, and it leaves a followed task alone. When the quota gate stopped the
+// iteration, `launch` did not run, and reconcile's own word on the host stands in for it.
+const hostElsewhere: Row = (pass) => {
+    if (excludedAs(pass, "host-out")) {
+        return detailOf(pass);
+    }
+    return pass.stoppedByQuota && pass.reconciled && !holdsOpen(pass)
+        ? (pass.taskHost?.detail ?? null)
+        : null;
+};
 
 // An open attempt or a pending cleanup of the task holds `taken` too: only one is left to
 // someone else.
@@ -167,7 +178,7 @@ function elsewhereOf(data: ReconcileData | null | undefined, task: TaskRef): Pas
 function reconciledOf(
     report: RunReport,
     task: TaskRef,
-): Pick<Pass, "attempts" | "elsewhere" | "cleanups" | "reconciled"> {
+): Pick<Pass, "attempts" | "elsewhere" | "cleanups" | "reconciled" | "taskHost"> {
     const reconcile = report.steps.find(({ step }) => step === "reconcile");
     const data = reconcile?.data as ReconcileData | null | undefined;
     return {
@@ -175,6 +186,7 @@ function reconciledOf(
         elsewhere: elsewhereOf(data, task),
         cleanups: data?.cleanups ?? [],
         reconciled: reconcile?.outcome === "advance" && data != null,
+        taskHost: data?.taskHost,
     };
 }
 
@@ -193,6 +205,9 @@ function passOf(report: RunReport, task: TaskRef, unreadableBefore: boolean): Pa
     return {
         ...reconciledOf(report, task),
         ...launch,
+        stoppedByQuota: report.steps.some(
+            ({ step, outcome }) => step === "quota-gate" && outcome !== "advance",
+        ),
         unreadableTwice: unreadableBefore && unreadable,
     };
 }

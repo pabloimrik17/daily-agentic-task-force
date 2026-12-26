@@ -100,4 +100,22 @@ describe("a task loop whose task's host is another machine", () => {
         expect(out.join("\n")).toMatch(/linear:DOT-9 is excluded: .*\bstudio\b/);
         expect([...requests, ...created, ...workspace.calls]).toEqual([]);
     });
+
+    it("names the host in a named launch that the quota gate stops", async () => {
+        await dispatched(machine.state);
+        await endedThere();
+        const { deps, requests, created, workspace, out } = loopEdges(machine, copyDir, {
+            tasks: () => [workTask("linear", "DOT-9", ["personal", "AFK", "implement"])],
+            spent: () => true,
+            answering: () => LAUNCHED,
+        });
+        expect(await main(["--apply", "--task", "linear:DOT-9"], deps)).toBe(2);
+        const text = out.join("\n");
+        expect(text).toContain("[quota-gate] wait");
+        expect(text).not.toContain("[launch]");
+        expect(text).toContain(
+            "    - the task's attempts are on studio, and only the loop with --apply launches there",
+        );
+        expect([...requests, ...created, ...workspace.calls]).toEqual([]);
+    });
 });

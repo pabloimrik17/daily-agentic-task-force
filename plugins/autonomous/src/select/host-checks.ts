@@ -53,7 +53,7 @@ const sameTask = (a: TaskRef, b: TaskRef) => a.source === b.source && a.id === b
 const hostOut = (detail: string): ExclusionVerdict => ({ reason: "host-out", detail });
 
 const loopOnly = (label: string) =>
-    hostOut(`the task's attempts are on ${label}, and only the loop with --apply launches there`);
+    `the task's attempts are on ${label}, and only the loop with --apply launches there`;
 
 function openOn({ attempt, host, stage, state, task }: Pointer): ExclusionVerdict {
     if (attempt === null) {
@@ -135,7 +135,7 @@ function staying(holderOf: HolderOf): Judged {
     return {
         held({ task }) {
             const holder = holderOf(task);
-            return holder?.kind === "host" ? { exclusion: loopOnly(holder.label) } : null;
+            return holder?.kind === "host" ? { exclusion: hostOut(loopOnly(holder.label)) } : null;
         },
         repositorySomewhere: () => false,
         maybeRepository: () => [],
@@ -188,8 +188,32 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
     };
 }
 
-// `dispatching`: null in a run that launches nothing on another host. `own`: the labels that are this
-// machine, so what they hold is here.
+// `own`: the labels that are this machine, so what they hold is here.
+function holderIn(
+    records: readonly AttemptRecord[],
+    pointers: readonly Pointer[],
+    own: readonly string[],
+): HolderOf {
+    return (task) => {
+        const holder = taskHost(task, records, pointers);
+        const here = own.some((label) => holder && sameHost(holder, { kind: "host", label }));
+        return here ? { kind: "local" } : holder;
+    };
+}
+
+// The other machine that is the task's host, with what a run that does not dispatch says of it; null
+// when the task has no host or this machine is it.
+export function hostElsewhere(
+    task: TaskRef,
+    records: readonly AttemptRecord[],
+    pointers: readonly Pointer[],
+    own: readonly string[] = [],
+): { host: string; detail: string } | null {
+    const holder = holderIn(records, pointers, own)(task);
+    return holder?.kind === "host" ? { host: holder.label, detail: loopOnly(holder.label) } : null;
+}
+
+// `dispatching`: null in a run that launches nothing on another host. `own`: as in `holderIn`.
 export function hostChecks(
     records: readonly AttemptRecord[],
     pointers: readonly Pointer[],
@@ -197,11 +221,7 @@ export function hostChecks(
     own: readonly string[] = [],
 ): HostChecks {
     const open = openPointers(pointers);
-    const holderOf: HolderOf = (task) => {
-        const holder = taskHost(task, records, pointers);
-        const here = own.some((label) => holder && sameHost(holder, { kind: "host", label }));
-        return here ? { kind: "local" } : holder;
-    };
+    const holderOf = holderIn(records, pointers, own);
     return {
         openAttempt(task) {
             const pointer = open.find((each) => sameTask(each.task, task));

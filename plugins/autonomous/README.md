@@ -1653,7 +1653,9 @@ the wait reason names each one, so the summary line of every iteration does:
 `linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
 by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
 When the task's host is another machine and no attempt of it is open there, the
-task loop ends instead of waiting for the review bots, replies, a review or `Later`.
+task loop ends instead of waiting for the review bots, replies, a review, `Later`
+or this machine's quota. While that quota is exhausted or cannot be read it ends
+even if the task has an open blocker, because `launch`, which reads the blockers, does not run.
 An open attempt may be on another host, a launch that host has not named yet included. A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
 When an iteration is `not-evaluable` because another process still holds the run
 lock after the wait, the next one starts one minute after it ended instead of the
@@ -6154,7 +6156,9 @@ cleanups pending and attempts needing a person, and `nothing changed` when no
 attempt changed. With no record on disk the reason is `nothing to reconcile`
 and no session manager command is run. Without `--apply` the counts read
 `would-finalise`, `would-retain` and so on, and the attempt's `action` in the
-data is what would be done.
+data is what would be done. In a run given a task whose [host](#dispatch) is
+another machine, the last reason is
+`the task's attempts are on <host>, and only the loop with --apply launches there`.
 
 The step is `not-evaluable` when the configuration did not load, a record
 cannot be parsed, or a session manager or tracker command fails for an attempt.
@@ -6197,6 +6201,7 @@ With `--json`, the step's `data` carries the same information:
 | `needsHuman` | The ids whose session is open and needs a person                                                                                                             |
 | `errors`     | The failed manager or tracker commands, one per attempt that hit one                                                                                         |
 | `hosts`      | The hosts that held an open attempt of the loop when the run began, each with why it did not answer and what is still open there; absent when there are none |
+| `taskHost`   | Given a task whose [host](#dispatch) is another machine: `{ host, detail }`, its label and the reason's text; absent otherwise                               |
 
 In an attempt, `manager` is the session manager recorded in the record, and is
 absent (not `null`) when the record names no session, `host` is there only for

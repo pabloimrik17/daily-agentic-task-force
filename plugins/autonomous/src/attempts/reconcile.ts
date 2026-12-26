@@ -17,6 +17,7 @@ import {
     followDispatched,
     type HeldAttempt,
 } from "../dispatch/follow.ts";
+import { readPointers } from "../dispatch/pointers.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { Observed, SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
@@ -25,6 +26,7 @@ import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE, readPublishReceipt } from "../publ
 import { readQaAnnouncement } from "../qa-comment/announce.ts";
 import { answeredLater } from "../merge/deferred.ts";
 import { removeCleanWorkspace } from "../workspace/clean.ts";
+import { hostElsewhere } from "../select/host-checks.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageId } from "../stages/stage.ts";
 import { exists, isCurrentFindings } from "../transition/receipt.ts";
@@ -107,6 +109,9 @@ export interface ReconcileData {
     // The hosts that held a dispatched attempt when the run began, with what is still open there;
     // absent when none. No list of ids above holds one of theirs.
     hosts?: FollowedHost[];
+    // The other machine that is the host of the task this run was given, and why the run launches
+    // nothing there; absent in every other case.
+    taskHost?: { host: string; detail: string };
 }
 
 const EMPTY: ReconcileData = {
@@ -830,10 +835,36 @@ export const reconcileStep: Step<ReconcileData> = {
     async run(ctx) {
         const local = await localStep.run(ctx);
         return ctx.config.ok
-            ? withHosts(local, await followDispatched(ctx), ctx.args.apply)
+            ? withTaskHost(withHosts(local, await followDispatched(ctx), ctx.args.apply), ctx)
             : local;
     },
 };
+
+// Told here because without quota `launch`, which says the same, does not run. The records are read
+// again: an attempt adopted in this run may have made this machine the host.
+async function withTaskHost(
+    done: StepResult<ReconcileData>,
+    ctx: RunContext,
+): Promise<StepResult<ReconcileData>> {
+    const { task } = ctx.args;
+    if (task === undefined || done.outcome !== "advance") {
+        return done;
+    }
+    const pointers = await readPointers(ctx.io.state);
+    if (!pointers.ok) {
+        return result("not-evaluable", [pointers.error], done.data);
+    }
+    let records: AttemptRecord[];
+    try {
+        records = await listRecords(ctx.io.state);
+    } catch (error) {
+        return result("not-evaluable", [messageOf(error)], done.data);
+    }
+    const taskHost = hostElsewhere(task, records, pointers.value, ctx.ownHosts);
+    return taskHost === null
+        ? done
+        : result("advance", [...done.reasons, taskHost.detail], { ...done.data, taskHost });
+}
 
 const NONE_FOLLOWED: Followed = { attempts: [], hosts: [], failures: [] };
 

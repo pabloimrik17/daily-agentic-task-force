@@ -17,8 +17,9 @@ import {
     workTask,
 } from "../select/test-fixtures.ts";
 import { launchStep, launchStepFor } from "./launch.ts";
-import { listRecords } from "./state.ts";
-import { fakeSessions, fakeWorkspace, resolverOf } from "./test-fixtures.ts";
+import { reconcileStep } from "./reconcile.ts";
+import { listRecords, writeRecord } from "./state.ts";
+import { fakeSessions, fakeWorkspace, record, resolverOf } from "./test-fixtures.ts";
 
 const TASK = { source: "linear", id: "DOT-9" } as const;
 
@@ -115,5 +116,87 @@ describe("Runs that do not dispatch", () => {
         const asked = { task: TASK, stage: "verify" } as const;
         await launchStepFor({ launch: "launch-2", loopMachine: "laptop" }, asked).run(ctx);
         expect(workspace.calls).toHaveLength(1);
+    });
+});
+
+describe("reconcile in a run given a task", () => {
+    const endedThere = async () => {
+        await dispatched(machine.state);
+        await updatePointer(machine.state, "launch-1", { state: "completed", open: false });
+    };
+
+    it.each(RUNS)("%s: names the host in the words of launch", async (_, args) => {
+        await endedThere();
+        const { ctx } = setUp(args);
+        const { outcome, reasons, data } = await reconcileStep.run(ctx);
+        const detail = (await launchStep.run(ctx)).data.excluded?.detail;
+        expect(outcome).toBe("advance");
+        expect(reasons).toEqual(["nothing to reconcile", detail]);
+        expect(data.taskHost).toEqual({ host: "studio", detail });
+    });
+
+    it("names it beside a launch there that is not settled", async () => {
+        await endedThere();
+        await dispatched(machine.state, { launch: "launch-2", stage: "verify", attempt: null });
+        const { data } = await reconcileStep.run(setUp({ task: TASK }).ctx);
+        expect(data.taskHost?.host).toBe("studio");
+        expect(data.hosts).toMatchObject([{ host: "studio", open: [{ attempt: null }] }]);
+    });
+
+    it.each<[string, Partial<RunArgs>, string[]]>([
+        ["without a task", {}, []],
+        ["given a task with no host", { task: { source: "linear", id: "DOT-8" } }, []],
+        ["given a task whose host is this machine, listed", { task: TASK }, ["Studio"]],
+    ])("reports no host in a run %s", async (_, args, ownHosts) => {
+        await endedThere();
+        const { ctx } = setUp(args);
+        const { reasons, data } = await reconcileStep.run({ ...ctx, ownHosts });
+        expect(reasons).toEqual(["nothing to reconcile"]);
+        expect(data).not.toHaveProperty("taskHost");
+    });
+
+    it("reports no host once it adopts a later attempt here", async () => {
+        await endedThere();
+        const base = record();
+        await writeRecord(
+            machine.state,
+            record({
+                id: "linear:DOT-9:verify:1",
+                task: { ...TASK, title: "Dispatch" },
+                stage: "verify",
+                state: "pending",
+                session: { ...base.session!, id: null },
+            }),
+        );
+        const sessions = fakeSessions({
+            find: () => Promise.resolve({ ok: true, value: [{ id: "session-here" }] }),
+        });
+        const { ctx } = setUp({ task: TASK });
+        const io = { ...ctx.io, sessions: () => resolverOf(sessions) };
+        const { data } = await reconcileStep.run({ ...ctx, io });
+        expect(data.attempts).toMatchObject([{ action: "adopted" }]);
+        expect(data).not.toHaveProperty("taskHost");
+    });
+
+    it("stays not-evaluable, with its own reason and no host, when an attempt here fails", async () => {
+        await endedThere();
+        const base = record();
+        await writeRecord(
+            machine.state,
+            record({
+                id: "linear:DOT-9:verify:1",
+                task: { ...TASK, title: "Dispatch" },
+                stage: "verify",
+                state: "pending",
+                session: { ...base.session!, id: null },
+            }),
+        );
+        const sessions = fakeSessions({ find: refused });
+        const { ctx } = setUp({ task: TASK });
+        const io = { ...ctx.io, sessions: () => resolverOf(sessions) };
+        const { outcome, reasons, data } = await reconcileStep.run({ ...ctx, io });
+        expect(outcome).toBe("not-evaluable");
+        expect(reasons).toEqual(["linear:DOT-9:verify:1: refused"]);
+        expect(data).not.toHaveProperty("taskHost");
     });
 });
