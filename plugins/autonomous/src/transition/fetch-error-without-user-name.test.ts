@@ -24,18 +24,25 @@ afterEach(() => {
     }
 });
 
-const failingFetch: Exec = (args, input) =>
-    args.includes("fetch")
-        ? Promise.resolve(
-              toExecResult(
-                  "git",
-                  1_000,
-                  Object.assign(new Error("Command failed"), { code: 128, cmd: "git fetch" }),
-                  "",
-                  STDERR,
-              ),
-          )
-        : workTools().git(args, input);
+// What ssh prints, through git, when the host refuses the user of the remote URL.
+const SSH_STDERR = `someone@${HOST}: Permission denied (publickey).\nfatal: Could not read from remote repository.\n`;
+
+const fetchFailingWith =
+    (stderr: string): Exec =>
+    (args, input) =>
+        args.includes("fetch")
+            ? Promise.resolve(
+                  toExecResult(
+                      "git",
+                      1_000,
+                      Object.assign(new Error("Command failed"), { code: 128, cmd: "git fetch" }),
+                      "",
+                      stderr,
+                  ),
+              )
+            : workTools().git(args, input);
+
+const failingFetch = fetchFailingWith(STDERR);
 
 function expectNoUserName(text: string): void {
     expect(text).toContain(HOST);
@@ -48,6 +55,10 @@ it("leaving a stage reports a failed fetch without the user name of the remote U
     const tools = { ...workTools(), git: failingFetch };
 
     expectNoUserName((await guardsOnLeaving("implement", TASK, state, tools)).join("\n"));
+});
+
+it("the check of the pushed commits reports a fetch that ssh refused without the user name of the remote URL", async () => {
+    expectNoUserName((await pushed("/work/tree", BRANCH, fetchFailingWith(SSH_STDERR))) ?? "");
 });
 
 it("the check of the pushed commits reports a failed fetch without the user name of the remote URL", async () => {

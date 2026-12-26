@@ -48,8 +48,22 @@ it.each([
     expect(withoutUserInfo(text)).toBe(clean);
 });
 
+it.each(["publickey", "publickey,password", "publickey,gssapi-with-mic,password"])(
+    "removes the user that ssh names when the host refuses it: %s",
+    (methods) => {
+        expect(
+            withoutUserInfo(
+                `git failed: someone@git.example.com: Permission denied (${methods}).\nfatal: Could not read from remote repository.`,
+            ),
+        ).toBe(
+            `git failed: git.example.com: Permission denied (${methods}).\nfatal: Could not read from remote repository.`,
+        );
+    },
+);
+
 it.each([
-    "git@example.com: Permission denied (publickey).",
+    "someone@example.com: please look at the widgets",
+    "Co-authored-by: Someone <someone@example.com>",
     "node_modules/widgets@1.2.3:12",
     "https://example.com/acme/widgets@v2:main",
     "https://example.com/acme/widgets",
