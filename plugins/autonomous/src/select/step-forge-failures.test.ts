@@ -383,6 +383,32 @@ describe("select: a forge failure met while the candidates are found", () => {
         expect(JSON.stringify(done.result.data)).toMatch(/marked[ -]ready/);
     });
 
+    it("Review bots of a pull request that was found cannot be read: excluded as forge failure, not as a wait, and no other is read", async () => {
+        await attempted("E-1", "widgets", "qa");
+        await attempted("E-2", "gadgets", "qa");
+        const found = {
+            number: 7,
+            url: "https://github.com/acme/widgets/pull/7",
+            title: "T",
+            isCrossRepository: false,
+        };
+        const tasks = [taskIn("widgets", "E-1", EXTERNAL), taskIn("gadgets", "E-2", EXTERNAL)];
+        const done = await run(tasks, {
+            gh: (_, args) =>
+                args[0] === "pr" && args[1] === "list"
+                    ? { ok: true, stdout: JSON.stringify([found]) }
+                    : ghFailed("HTTP 502: Bad Gateway"),
+        });
+
+        expect(done.gh[0]).toBe("widgets: pr list");
+        expect(done.gh.length).toBeGreaterThan(1);
+        expect(done.gh.filter((call) => call.startsWith("gadgets"))).toEqual([]);
+        expect(reasons(done)).toEqual([
+            ["E-1", "forge-failure"],
+            ["E-2", "forge-failure"],
+        ]);
+    });
+
     it("No open pull request: keeps the wait for review bots, as nothing failed", async () => {
         await attempted("E-1", "widgets", "qa");
         const done = await run([taskIn("widgets", "E-1", EXTERNAL)]);
