@@ -104,6 +104,7 @@ import type {
     StepOutcome,
     StepResult,
 } from "./runner.ts";
+import { readsForge } from "./select/forge-fixtures.ts";
 import { fakeChezmoi, fakeReader, fakeSelection, workTask } from "./select/test-fixtures.ts";
 import type { SelectData } from "./select/types.ts";
 import { ACCEPTED_FILE } from "./update/holds.ts";
@@ -119,7 +120,7 @@ import {
     writeCopy,
     writeMarketplace,
 } from "./update/fixtures/fake-cache.ts";
-import { fakeForgeExecs, fakeForges } from "./pull-request/test-fixtures.ts";
+import { fakeForgeExecs, fakeForges, fakeTwg } from "./pull-request/test-fixtures.ts";
 import { createForges } from "./pull-request/forges.ts";
 
 function fakeStep(outcome: StepOutcome): Step<{ value: number }> {
@@ -3677,6 +3678,127 @@ describe("main configuration defaults", () => {
         const json = deps([fakeStep("advance")], { env });
         await main(["--json"], json.d);
         expect(JSON.parse(json.out[0] as string)).not.toHaveProperty("config");
+    });
+});
+
+describe("main with a repository on each forge", () => {
+    const root = mkdtempSync(join(tmpdir(), "autonomous-forges-"));
+    const widgets = join(root, "widgets");
+    const scratch = join(root, "scratch");
+    const configPath = join(root, "config.json");
+    for (const repository of [widgets, scratch]) {
+        mkdirSync(join(repository, ".git"), { recursive: true });
+    }
+    const base = config();
+    writeFileSync(
+        configPath,
+        JSON.stringify({
+            ...base,
+            sources: {
+                beads: { enabled: true, directory: root },
+                github: { enabled: false, repos: [] },
+                linear: { enabled: false },
+            },
+            workspace: { root },
+        }),
+    );
+    afterAll(() => rmSync(root, { recursive: true, force: true }));
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    // One command of a forge's CLI, and the directory it ran in.
+    type Ran = [directory: string, command: string];
+
+    it("runs every gh command in the GitHub repository, and names the Bitbucket one in every twg command", async () => {
+        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(readsForge);
+        const gh: Ran[] = [];
+        const twg: Ran[] = [];
+        const bitbucket = fakeTwg({ "acme/scratch": { defaultBranch: "trunk", pullRequests: [] } });
+        const merged = {
+            number: 7,
+            url: "https://github.com/acme/widgets/pull/7",
+            title: "feat: add widgets",
+            state: "MERGED",
+            isCrossRepository: false,
+        };
+        const execs = fakeForgeExecs({
+            origins: {
+                [widgets]: "git@github.com:acme/widgets.git",
+                [scratch]: "git@bitbucket.org:acme/scratch.git",
+            },
+            gh: (directory) => (args) => {
+                gh.push([directory, args.join(" ")]);
+                const answer =
+                    args[0] === "repo" ? { defaultBranchRef: { name: "main" } } : [merged];
+                return Promise.resolve({ ok: true, stdout: JSON.stringify(answer) });
+            },
+            twg: (directory) => (args) => {
+                twg.push([directory, args.join(" ")]);
+                return bitbucket.twg()(args);
+            },
+            // Each task has its branch, which changes nothing.
+            git: (args) =>
+                Promise.resolve({
+                    ok: true,
+                    stdout: args.includes("for-each-ref") ? `${args.at(-1)}\n` : "",
+                }),
+        });
+        const tasks = ["widgets", "scratch"].map((repository) =>
+            workTask("beads", `${repository}-1`, ["personal", "HITL", "grill-me", repository]),
+        );
+        let made = 0;
+        const { d, out } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath },
+            ...capacity(),
+            chezmoi: fakeChezmoi({ machineType: "personal" }, []),
+            work: () => [fakeReader("beads", tasks, [])],
+            trackers: () => trackers([], { beads: tasks }),
+            // Asked only while there are two: the merged pull request sets the first one aside.
+            selection: fakeSelection(() => ({
+                ok: true,
+                answer: { source: "beads", id: "widgets-1", explanation: "It comes first." },
+            })),
+            sessions: () =>
+                resolverOf(
+                    fakeSessions({ placement: () => Promise.resolve({ ok: true, value: "Lab" }) }),
+                ),
+            git: execs.git,
+            forges: () => {
+                made += 1;
+                return createForges(execs);
+            },
+        });
+
+        expect(await main(["--json"], d)).toBe(0);
+
+        const report = JSON.parse(out[0] as string) as { steps: StepResult[] };
+        const dataOf = (id: string) => report.steps.find(({ step }) => step === id)?.data;
+        expect(dataOf("select")).toMatchObject({
+            selected: { id: "scratch-1" },
+            excluded: [{ id: "widgets-1", reason: "prerequisites" }],
+        });
+        expect(dataOf("launch")).toMatchObject({ repository: { path: scratch } });
+        expect(made).toBe(1);
+
+        const list = "--limit 100 --json number,url,title,state,isCrossRepository";
+        expect(gh).toEqual([
+            [widgets, "repo view --json defaultBranchRef"],
+            [widgets, `pr list --head feature/widgets-1-task-widgets-1 --state all ${list}`],
+        ]);
+
+        const [version, ...named] = twg;
+        expect(version).toEqual([tmpdir(), "--version"]);
+        const lookup = "bitbucket pull-requests query --source feature/scratch-1-task-scratch-1";
+        const repository = "--workspace acme --repo scratch -o json --output-summary none";
+        const reads = [
+            `bitbucket repo get ${repository}`,
+            ...["OPEN", "MERGED", "DECLINED", "SUPERSEDED"].map(
+                (state) => `${lookup} --state ${state} --limit 100 --page 1 ${repository}`,
+            ),
+        ];
+        // Once by the selection and once by the launch.
+        expect(named).toEqual([...reads, ...reads].map((command) => [tmpdir(), command]));
     });
 });
 
