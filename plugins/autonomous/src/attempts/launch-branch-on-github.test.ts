@@ -40,7 +40,11 @@ afterEach(() => dirs.removeAll());
 // A run on this machine's clone for a task whose branch another machine pushed. Git is real, and
 // `wt` is the only part of the workspace that is not.
 function secondMachine() {
-    const clones = clonesOf(dirs, { name: "dotfiles", branch: BRANCH, change: CHANGE });
+    const clones = clonesOf(dirs.make("clones"), {
+        name: "dotfiles",
+        branch: BRANCH,
+        change: CHANGE,
+    });
     for (const workflow of ["verify", "update"]) {
         const skill = `openspec-${workflow}-change`;
         provideWorkflow(clones.here, { skill, command: workflow }, "skill");

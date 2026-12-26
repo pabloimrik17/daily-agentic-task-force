@@ -81,13 +81,17 @@ export function inferRepository(task: WorkTask, repositories: readonly string[])
     return { ok: false, reason: `several repositories match: ${named}` };
 }
 
+// What every branch of the task starts with, whatever its title was.
+export function branchPrefix(id: string): string {
+    return `feature/${id.replace(/[/#]/g, "-")}-`;
+}
+
 export function branchFor(task: { id: string; title: string }): string {
-    const id = task.id.replace(/[/#]/g, "-");
     const slug = task.title
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "")
         .slice(0, 40)
         .replace(/-+$/, "");
-    return `feature/${id}-${slug}`;
+    return `${branchPrefix(task.id)}${slug}`;
 }

@@ -1,5 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+
+import { afterAll, beforeAll } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import {
@@ -7,10 +9,11 @@ import {
     gitSync,
     isolatedGit,
     repositoryAdding,
+    temporaryDirectories,
     type TemporaryDirectories,
 } from "../stages/test-fixtures.ts";
 
-async function read(directory: string, ...args: string[]): Promise<string> {
+export async function readGit(directory: string, ...args: string[]): Promise<string> {
     const run = await isolatedGit(["-C", directory, ...args]);
     if (!run.ok) {
         throw new Error(run.error);
@@ -18,38 +21,51 @@ async function read(directory: string, ...args: string[]): Promise<string> {
     return run.stdout.trim();
 }
 
-export const commitAt = (directory: string, ref: string) => read(directory, "rev-parse", ref);
+export const commitAt = (directory: string, ref: string) => readGit(directory, "rev-parse", ref);
 
-function commitFiles(directory: string, files: readonly string[], message: string): void {
+export function commitFiles(
+    directory: string,
+    files: readonly string[],
+    message = files.join(", "),
+): void {
     for (const file of files) {
         const path = join(directory, file);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, "x\n");
-        gitSync(["-C", directory, "add", file]);
     }
+    gitSync(["-C", directory, "add", ...files]);
     gitSync(["-C", directory, "commit", "-m", message]);
 }
 
-interface Clones {
+export interface Clones {
     root: string; // the workspace root, holding only `here`
     here: string; // this machine's clone
     elsewhere: string; // the clone of the machine that pushed the branch, checked out on it
 }
 
+interface Pushed {
+    name: string; // of the directory of `here`
+    branch: string;
+    change: string;
+}
+
+const clonesIn = (directory: string, name: string): Clones => ({
+    root: join(directory, "root"),
+    here: join(directory, "root", name),
+    elsewhere: join(directory, "elsewhere"),
+});
+
 // Two clones of one bare origin. `elsewhere` pushed `branch`, which adds the OpenSpec change
 // `change` on top of a `main` that gained another change; `here` was cloned before both pushes
 // and has not fetched since, so it knows nothing of the branch and its `origin/main` is old.
-export function clonesOf(
-    dirs: TemporaryDirectories,
-    { name, branch, change }: { name: string; branch: string; change: string },
-): Clones {
-    const origin = dirs.make("origin");
-    const root = dirs.make("root");
-    const here = join(root, name);
-    const elsewhere = repositoryAdding(
-        { directory: dirs.make("elsewhere"), origin, branch },
-        changeFiles(change),
-    );
+export function clonesOf(directory: string, { name, branch, change }: Pushed): Clones {
+    const clones = clonesIn(directory, name);
+    const { root, here, elsewhere } = clones;
+    const origin = join(directory, "origin.git");
+    for (const made of [origin, root, elsewhere]) {
+        mkdirSync(made);
+    }
+    repositoryAdding({ directory: elsewhere, origin, branch }, changeFiles(change));
     gitSync(["clone", origin, here]);
     gitSync(["-C", elsewhere, "checkout", "main"]);
     commitFiles(elsewhere, changeFiles("newer-on-main"), "newer main");
@@ -57,11 +73,47 @@ export function clonesOf(
     gitSync(["-C", elsewhere, "checkout", branch]);
     gitSync(["-C", elsewhere, "merge", "--no-edit", "main"]);
     gitSync(["-C", elsewhere, "push", "-u", "origin", branch]);
-    return { root, here, elsewhere };
+    return clones;
+}
+
+// The clones for each test of a file, made once and copied: making them takes some twenty Git
+// processes.
+export function copiedClones(dirs: TemporaryDirectories, pushed: Pushed): () => Clones {
+    const template = temporaryDirectories("clones");
+    let made = "";
+    beforeAll(() => {
+        made = template.make("template");
+        clonesOf(made, pushed);
+    });
+    afterAll(() => template.removeAll());
+    return () => {
+        const directory = dirs.make("clones");
+        cpSync(made, directory, { recursive: true });
+        const clones = clonesIn(directory, pushed.name);
+        for (const clone of [clones.here, clones.elsewhere]) {
+            const config = join(clone, ".git", "config");
+            const copied = readFileSync(config, "utf8").replaceAll(made, () => directory);
+            writeFileSync(config, copied);
+        }
+        return clones;
+    };
+}
+
+// Gives `here` the branch as origin has it now, checked out nowhere.
+export function takeBranch({ here }: Clones, branch: string): void {
+    const remote = `refs/remotes/origin/${branch}`;
+    gitSync(["-C", here, "fetch", "origin", `+refs/heads/${branch}:${remote}`]);
+    gitSync(["-C", here, "branch", "--no-track", branch, remote]);
+}
+
+// `elsewhere` pushes one more commit of its branch, which adds `files`.
+export function pushFiles({ elsewhere }: Clones, files: readonly string[]): void {
+    commitFiles(elsewhere, files);
+    gitSync(["-C", elsewhere, "push"]);
 }
 
 async function holderOf(repository: string, branch: string): Promise<string | null> {
-    const listing = await read(repository, "worktree", "list", "--porcelain");
+    const listing = await readGit(repository, "worktree", "list", "--porcelain");
     const held = listing
         .split("\n\n")
         .map((block) => block.split("\n"))

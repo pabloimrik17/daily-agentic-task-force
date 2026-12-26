@@ -18,6 +18,7 @@ Measured with Git 2.56.1 and `wt` 0.83.0 in throwaway clones, besides what the g
 | --- | --- |
 | `origin/main` older than the point the branch starts from | `changeCheck`'s diff lists the changes `main` gained too, so the branch seems to add more than one |
 | `git fetch --prune --no-tags origin '+refs/heads/*:refs/remotes/origin/*'` | Works in a single-branch clone, removes the ref of a branch deleted on GitHub, keeps `origin/HEAD`; exits 128 on a bad remote and leaves the refs |
+| `git branch --track` from `origin/<branch>` in a single-branch clone | Exits 128, because the clone's refspec does not cover the ref, even after the explicit fetch |
 | `git branch --track` from `origin/<branch>`, then `wt switch <branch>` | A worktree at the right commit, reported as `created` |
 | `git merge --ff-only` with an ignored file at a path it adds | Overwrites the file. With `--no-overwrite-ignore` it refuses. `git status` shows nothing either way |
 | `git fetch . origin/<b>:refs/heads/<b>` | Fast-forwards a branch no worktree holds; refuses a diverged one, and one held by a worktree, by a deleted worktree or by a rebase |
@@ -84,7 +85,7 @@ The reading refreshed `origin/<default branch>`, so the lagging check drops its 
 | Plan | Before `wt switch <branch>` |
 | --- | --- |
 | `create` | Nothing; `wt switch` gets `--create`, the only case that does |
-| `track` | `git branch --track <branch> refs/remotes/origin/<branch>` |
+| `track` | `git branch --no-track <branch> <commit>`, then `branch.<branch>.remote` and `branch.<branch>.merge` set with `git config` |
 | `use` | Nothing |
 | `fast-forward`, held by a worktree | `git -C <worktree> merge --ff-only --no-autostash --no-overwrite-ignore <commit>` |
 | `fast-forward`, not held | `git fetch . refs/remotes/origin/<branch>:refs/heads/<branch>` |
@@ -98,11 +99,15 @@ The fast-forward comes before the worktree is made, so `wt`'s hooks, such as a d
 | Case | What the reason says to do |
 | --- | --- |
 | Diverged | Merge or rebase the two by hand, then push; gives both counts |
-| Behind with uncommitted work | Commit or remove the files it names; at most five, then a count |
+| Behind with uncommitted work | Remove the files it names, or commit them and rebase onto GitHub's branch; at most five, then a count |
+| Behind, with an unfinished merge or cherry-pick, or a locked index | Finish or abort it; wait for the other Git command, or remove the lock |
 | Nowhere, after `proposal` | Push it from the machine that has it, or move the task back; `ready-to-merge` gives the merge guards' reason (D1) |
 | Several matches | Delete or rename the branches that are not the task's |
 | Worktree gone | `git worktree prune` |
-| Rebase in progress | Finish or abort it in that worktree |
+| Worktree gone and locked | Bring it back, or unlock and prune it |
+| Rebase in progress, also one that `--update-refs` will move the branch with | Finish or abort it in that worktree |
+| Bisect in progress | `git bisect reset` in that worktree |
+| Worktree on the branch, whose local ref was deleted | Switch it to another branch |
 
 ### D6. External review and wrap-up without a record
 
@@ -126,6 +131,9 @@ Made without a person (AFK), for the reviewer to confirm:
 - **A6.** The lookup by id covers local branches too, for a machine whose state directory was lost.
 - **A7.** The waits of `external-review` and `wrap-up` are in scope (D6). This reverses a documented limit of the README, "external review of a task starts on the machine that ran its earlier stages".
 - **A8.** The implementation starts by merging `main` into this branch (task 1.1), because the code this design names is not on it yet.
+- **A9.** Found while implementing: a bisect, a rebase with `--update-refs`, a locked worktree that is gone, and a worktree on a branch whose ref was deleted are refused too, and so are an unfinished merge or cherry-pick and a locked index when the branch is behind. Each would otherwise fail in the preparation, which can end the iteration.
+- **A10.** `track` does not use `--track` (D4), because Git refuses it in a single-branch clone. There `@{upstream}` still does not resolve, but push and pull work.
+- **A11.** The remedy for uncommitted work is not only "commit": a commit on a branch that is behind makes it diverge, which is refused too.
 
 ## Risks / Trade-offs
 

@@ -4,6 +4,7 @@
 
 import type { Exec } from "../exec.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";
+import { parseWorktrees } from "../workspace/worktrees.ts";
 
 type LaggingStage = "grill-me" | "proposal";
 
@@ -86,20 +87,6 @@ async function branchLag({ repository, branch, readers }: StageEnv): Promise<Fou
         : diff;
 }
 
-// The worktree checked out on the branch, unless git marks it prunable: its directory is gone.
-function worktreeOf(listing: string, branch: string): string | null {
-    for (const block of listing.split("\0\0")) {
-        const fields = block.split("\0");
-        const path = fields.find((field) => field.startsWith("worktree "));
-        const onBranch = fields.includes(`branch refs/heads/${branch}`);
-        const gone = fields.some((field) => field.startsWith("prunable"));
-        if (path !== undefined && onBranch && !gone) {
-            return path.slice("worktree ".length);
-        }
-    }
-    return null;
-}
-
 async function workspaceLag({ repository, branch, readers }: StageEnv): Promise<Found> {
     const listing = await gitRead(readers.git, repository, [
         "worktree",
@@ -110,11 +97,14 @@ async function workspaceLag({ repository, branch, readers }: StageEnv): Promise<
     if (!listing.ok) {
         return listing;
     }
-    const path = worktreeOf(listing.value, branch);
-    if (path === null) {
+    // Git marks a worktree prunable when its directory is gone.
+    const held = parseWorktrees(listing.value).find(
+        (worktree) => worktree.branch === branch && !worktree.prunable,
+    );
+    if (held === undefined) {
         return NOTHING;
     }
-    const status = await gitRead(readers.git, path, [
+    const status = await gitRead(readers.git, held.path, [
         "status",
         "--porcelain=v1",
         "-z",
