@@ -116,7 +116,11 @@ export function twgError(printed: string): ForgeError | null {
 
 export const TWG: ForgeCli = {
     command: "twg",
-    version: /(?<![\d.])(\d+)\.(\d+)\.(\d+)(?!\d)/,
+    // The version on the first line that holds nothing else or, with no such line, the first one
+    // anywhere: an update notice may name others. What `twg` prints is not known, so no form of it
+    // is required.
+    version:
+        /^(?:[\s\S]*?^(?=(?:twg(?:-cli)?[ /:]+)?(?:version:? +)?v?\d+\.\d+\.\d+(?:[-+][\w.+-]*)? *(?:\(.*\) *)?$))?[\s\S]*?(?<![\d.])(\d+)\.(\d+)\.(\d+)(?!\d)/im,
     oldest: "1.6.2",
     login: { exit: 77, code: /^AUTH_/ },
     remedies: {

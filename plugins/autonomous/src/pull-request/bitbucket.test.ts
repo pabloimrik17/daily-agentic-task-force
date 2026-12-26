@@ -524,7 +524,12 @@ describe("the version of twg", () => {
         failure: { kind, stdout: "", stderr: "" },
     });
 
-    it.each(["twg version 1.6.2\n", "1.10.0", "twg v2.0.0"])("may be %j", async (stdout) => {
+    it.each([
+        "twg version 1.6.2\n",
+        "1.10.0",
+        "twg v2.0.0",
+        "A new release of twg is available: 1.6.0 -> 1.7.0\ntwg version 1.6.2\n",
+    ])("may be %j", async (stdout) => {
         const { port, forges } = setup(() => repoGet, printing(stdout));
         expect(await port.defaultBranch()).toEqual({ ok: true, value: "main" });
         expect(forges.failures()).toEqual([]);
@@ -534,6 +539,11 @@ describe("the version of twg", () => {
         [
             "cli-version",
             printing("twg version 1.5.0\n"),
+            "twg --version: 1.5.0 is too old, 1.6.2 or newer is needed; upgrade `twg`",
+        ],
+        [
+            "cli-version",
+            printing("Update available: 1.7.0\ntwg version 1.5.0\n"),
             "twg --version: 1.5.0 is too old, 1.6.2 or newer is needed; upgrade `twg`",
         ],
         [
