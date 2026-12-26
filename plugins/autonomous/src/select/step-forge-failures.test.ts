@@ -323,12 +323,10 @@ describe("select: a forge failure met while the candidates are found", () => {
             }),
         );
 
-    it.each([
-        ["external-review", EXTERNAL],
-        ["wrap-up", ["personal", "AFK", "wrap-up"]],
-    ])(
+    it.each(["external-review", "wrap-up"])(
         "Pull request of a task in %s cannot be read: excluded as forge failure, not as a wait, and no other is read",
-        async (stage, labels) => {
+        async (stage) => {
+            const labels = ["personal", "AFK", stage];
             await attempted("E-1", "widgets", "qa");
             await attempted("E-2", "gadgets", "qa");
             const tasks = [
@@ -339,7 +337,6 @@ describe("select: a forge failure met while the candidates are found", () => {
             ];
             const done = await run(tasks, { gh: () => ghFailed("HTTP 502: Bad Gateway") });
 
-            expect(stage).toBe(labels.at(-1));
             expect(done.gh).toEqual(["widgets: pr list"]);
             expect(reasons(done)).toEqual([
                 ["E-1", "forge-failure"],
