@@ -101,8 +101,8 @@ Every command runs with `--workspace <ws> --repo <repo> -o json --output-summary
 | `findAny` | the same for `OPEN`, `MERGED`, `DECLINED` and `SUPERSEDED`, one call per state and page |
 | `summary` | `pull-requests get <id>` |
 | `open` | `pull-requests create --draft --source --dest --title --description-file` |
-| `edit`, `ready` | `pull-requests update <id>` with `--title`, `--description-file` or `--ready` |
-| `comment`, `comments` | `pull-requests comment create --text-file`, `pull-requests comment query --limit` |
+| `edit`, `ready` | `pull-requests update --pull-request <id>` with `--title`, `--description-file` or `--ready` |
+| `comment`, `comments` | `pull-requests comment create --pull-request <id> --text-file`, `pull-requests comment query <id> --limit` |
 
 - **States in that order.** A pull request only moves from `OPEN` to another state, so one that moves during the lookup is found in a later call, and never missed.
 - **Exact match.** The adapter compares the source branch and the source repository of each entry itself, whatever the filter does.
@@ -164,6 +164,22 @@ The forge check is `src/pull-request/check-forges.ts`, run by hand with the dire
 - **#224** (launches on other hosts): moves parts of `select`, `launch` and the loop's notices, and changes "Detail lines" and other requirements modified here. A host that launches runs its own checks, so its machine needs `twg` for Bitbucket tasks.
 - **#200** (reconcile and notices): touches `notices.ts`, `task-loop-end.ts` and "Detail lines".
 
+### D12. What the implementation changed
+
+Decided while implementing, with no human asked:
+
+- **The number of the pull request** goes to `update` and `comment create` as `--pull-request <id>`, as two public tools that call `twg` do. A wrong guess is a failed command, never an empty answer.
+- **The end of a listing** is `size` when the answer gives it, and otherwise an empty page. A `next` that is missing proves nothing, since `twg` may leave it out. A page that repeats a pull request, an empty page before `size`, and more than 50 pages are failed reads.
+- **Comments are whole** when `size` equals their number, or with no `size` when `pagelen` is larger, and no `next` is named.
+- **An envelope with no `ok: true`** is a failed read. One public tool reads a bare list from `twg`; if that is the real shape, every Bitbucket read fails visibly and only the parser changes.
+- **Markers in a fenced block** are translated too. They read back as written.
+- **Other fetches from `origin`.** D4 moved only the one of the lagging label check. The prerequisites of `wrap-up` and `ready-to-merge` fetch as well, and the spec counts any failed fetch: a failed one is asked again ref by ref through `fetchBase`, which records it.
+- **Failed reads of a settled round** were reported as a missing prerequisite, which made the task stuck during an outage. They are unreadable now.
+- **A closed task in a task loop** whose merge cannot be looked up waits as a forge failure. "Not open" would end the loop.
+- **The contract suite** answers from pull requests held in memory, in the shape of the fixtures. The fixtures themselves are read by the adapter's own tests.
+- **A failed read met with a `gh` older than the minimum** counts against all of GitHub, a 404 included, as D4 says.
+- **The forge check** also reads the new pull request back as a draft, so a forge that ignores `--draft` does not pass. It cannot read a description, so it verifies the edited title alone.
+
 ## Risks / Trade-offs
 
 - [The JSON of `twg` differs from the fixtures] → Strict parsing makes it a failed read that sets aside Bitbucket tasks only. The forge check runs before the merge.
@@ -195,3 +211,6 @@ No human was asked during this proposal. Each of these can be changed in review:
 9. The marker starts as a link reference definition on Bitbucket, not as an HTML comment.
 10. The check of the writes is a plain bullet of `tasks.md` until `wrap-up`, which adds it as an unchecked task if it has not run. This departs from ADR 0012, which wants a checkbox from the start: that would stop an AFK task in `implement`, long before the owner wants to be asked.
 11. The rule of no real names covers the recorded answers this change adds, not the older GitHub fixtures.
+12. The decisions of D12, taken while implementing.
+13. `data.values` holds a listing of `twg`, the largest `--limit` is 100, `--state OPEN` lists drafts, and `create` adds the repository's default reviewers, which the runner cannot prevent. The README of the fixtures lists what is still assumed.
+14. In the text of a command's error, an SSH address `user@host:path` loses its user name too.

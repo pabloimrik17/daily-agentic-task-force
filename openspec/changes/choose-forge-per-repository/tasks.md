@@ -60,13 +60,13 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 ## 8. The forge check (design D10)
 
 - [x] 8.1 Write `src/pull-request/check-forges.ts`: the read-only check, and `--writes` for the throwaway repository. Verify with fakes: passed, failed and not run for each reason; no write without `--writes`; nothing written when the name differs from `origin`; the draft is looked up by its branch, open and in any state, before it is marked ready, and a lookup that misses it fails the check; and that `bun run test` starts none of it.
-- [ ] 8.2 Run the read-only check for each forge that has credentials on the machine, and write `openspec/changes/choose-forge-per-repository/evidence/forge-check.md` with its result and, for the writes and for each forge without credentials, "not run" and why. Verify that the file names no real workspace, account or repository of Bitbucket, and marks nothing as passed that did not run.
+- [x] 8.2 Run the read-only check for each forge that has credentials on the machine, and write `openspec/changes/choose-forge-per-repository/evidence/forge-check.md` with its result and, for the writes and for each forge without credentials, "not run" and why. Verify that the file names no real workspace, account or repository of Bitbucket, and marks nothing as passed that did not run.
 - [x] 8.3 Document the check in the README, with what a person has to look at on Bitbucket. Verify that the documented command runs as written.
 
 ## 9. Whole change
 
-- [ ] 9.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow` and `bun run lint:marketplace`, and `openspec validate choose-forge-per-repository --strict`. All pass.
-- [ ] 9.2 Run one dry iteration against the real trackers with a temporary state directory, and compare its exclusions with those of `main` at the same moment. Verify that they differ only for tasks of repositories that are not on GitHub and for tasks that changed in between, and that nothing was written to a tracker.
+- [x] 9.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow` and `bun run lint:marketplace`, and `openspec validate choose-forge-per-repository --strict`. All pass.
+- [x] 9.2 Run one dry iteration against the real trackers with a temporary state directory, and compare its exclusions with those of `main` at the same moment. Verify that they differ only for tasks of repositories that are not on GitHub and for tasks that changed in between, and that nothing was written to a tracker.
 
 ## Workflow follow-up
 
