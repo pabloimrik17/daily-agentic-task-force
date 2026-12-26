@@ -113,11 +113,11 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
         return resolution;
     };
 
-    const known = ({ repository, selecting }: Site) =>
+    const recordedFailure = ({ repository, selecting }: Site) =>
         selecting ? (failures.of(repository)?.reason ?? null) : null;
 
     const gitHubReads = (site: Site): ReadLog => ({
-        failure: () => known(site),
+        failure: () => recordedFailure(site),
         async failed(read, error) {
             const cause = causeOf(GH, read);
             const old = cause === "repository" ? await outdatedGh() : null;
@@ -152,7 +152,7 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
                 return failure?.reason ?? null;
             },
             reads: {
-                failure: () => known(site),
+                failure: () => recordedFailure(site),
                 failed(read, error) {
                     const cause = causeOf(TWG, read);
                     failures.record(repository, { cause, reason: reasonOf(TWG, cause, error) });
@@ -183,7 +183,7 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
                 return fetch();
             }
             const { repository } = origin;
-            const failure = known({ directory, repository, selecting });
+            const failure = recordedFailure({ directory, repository, selecting });
             if (failure !== null) {
                 return { ok: false, error: failure };
             }
