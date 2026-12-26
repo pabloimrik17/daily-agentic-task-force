@@ -12,6 +12,7 @@ import { BUG_LABEL } from "../label-contract/contract.ts";
 import type { Result } from "../result.ts";
 import type { WorkReader, WorkTask } from "../select/types.ts";
 import { cover } from "./cover.ts";
+import type { Forges } from "./forges.ts";
 import {
     EMPTY_COMMIT_SUBJECT,
     type PullRequest,
@@ -27,6 +28,7 @@ export interface PullRequestDeps {
     state: string;
     work: WorkReader[];
     pullRequests: PullRequestsFactory;
+    forges: Pick<Forges, "resolve" | "traits">;
 }
 
 interface Ready {
@@ -40,6 +42,7 @@ type Checked = { ok: true; value: Ready } | { ok: false; reasons: string[] };
 interface Opening extends Ready {
     title: string | undefined;
     pullRequests: PullRequests;
+    forges: PullRequestDeps["forges"];
     report: PullRequestReport;
     base: string;
     found: PullRequest | null;
@@ -79,6 +82,7 @@ export async function runPullRequest(
         ...checked.value,
         title,
         pullRequests: deps.pullRequests(checked.value.record.workspace.path),
+        forges: deps.forges,
         report,
         base: "",
         found: null,
@@ -262,11 +266,16 @@ async function openDraft(opening: Opening): Promise<string | null> {
     return null;
 }
 
-// Only a pull request this run opened is labelled: a reused one is never relabelled. A failure is a
-// reason; the pull request stays open and reported.
+// Only a pull request this run opened is labelled: a reused one is never relabelled. A forge with no
+// labels or a failure is a reason; the pull request stays open and reported.
 async function labelBug(opening: Opening): Promise<string | null> {
     if (!opening.task.bug) {
         return null;
+    }
+    const origin = await opening.forges.resolve(opening.record.workspace.path);
+    const forge = origin.kind === "known" ? opening.forges.traits(origin.repository.forge) : null;
+    if (forge?.labels === false) {
+        return `no ${BUG_LABEL} label: ${forge.label} pull requests have no labels`;
     }
     const { number } = opening.report.pullRequest!; // OPEN runs openDraft first
     const added = await opening.pullRequests.addLabels(number, [BUG_LABEL]);

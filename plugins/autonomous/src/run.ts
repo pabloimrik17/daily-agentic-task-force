@@ -991,11 +991,13 @@ async function runPullRequestMode(
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
+    const forges = deps.forges();
     const pullRequestDeps = {
         config,
         state: resolveStateDir(deps.env),
         work: deps.work(config),
-        pullRequests: deps.forges().pullRequests,
+        pullRequests: forges.pullRequests,
+        forges,
     };
     const report = await runPullRequest(attempt, args.title, pullRequestDeps, startedAt);
     deps.stdout(args.json ? renderPullRequestJson(report) : renderPullRequestText(report));

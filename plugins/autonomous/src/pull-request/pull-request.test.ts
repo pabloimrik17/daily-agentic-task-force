@@ -12,6 +12,8 @@ import type { Result } from "../result.ts";
 import { fakeReader, workTask } from "../select/test-fixtures.ts";
 import type { WorkTask } from "../select/types.ts";
 import { cover } from "./cover.ts";
+import type { ForgeName } from "./forge.ts";
+import type { Forges } from "./forges.ts";
 import { runPullRequest } from "./mode.ts";
 import type { PullRequest, PullRequests } from "./port.ts";
 import {
@@ -20,6 +22,7 @@ import {
     renderPullRequestText,
     unconfiguredPullRequest,
 } from "./report.ts";
+import { fakeForges } from "./test-fixtures.ts";
 
 const STARTED = new Date("2026-11-13T10:40:00.000Z");
 const ID: AttemptId = "linear:DOT-121:grill-me:1";
@@ -162,6 +165,19 @@ interface Arrange {
     detail?: Partial<WorkTask>;
     port?: PortScript;
     listed?: boolean;
+    forge?: ForgeName;
+}
+
+// Every directory is a repository of acme on that forge.
+function forgesOn(forge: ForgeName, pullRequests: (directory: string) => PullRequests): Forges {
+    return {
+        ...fakeForges(pullRequests),
+        resolve: () =>
+            Promise.resolve({
+                kind: "known",
+                repository: { forge, owner: "acme", name: "widgets" },
+            }),
+    };
 }
 
 async function arrange(options: Arrange = {}) {
@@ -200,7 +216,8 @@ async function arrange(options: Arrange = {}) {
         details: { "DOT-121": detail },
     });
     const port = fakePort(options.port);
-    const deps = { config: config(), state, work: [reader], pullRequests: port.factory };
+    const forges = forgesOn(options.forge ?? "github", port.factory);
+    const deps = { config: config(), state, work: [reader], pullRequests: port.factory, forges };
     const dir = attemptDir(state, ID);
     return {
         dir,
@@ -342,6 +359,23 @@ describe("pull-request: The pull request of a bug task carries bug", () => {
         ]);
         expect(report.pullRequest?.action).toBe("reused");
         expect(report.labels).toEqual([]);
+    });
+
+    it("a forge without labels: the draft is opened, none is added and the reason says so", async () => {
+        const { run, port, dir } = await arrange({ task: { bug: true }, forge: "bitbucket" });
+        const report = await run();
+        expect(port.calls.at(-1)).toBe(OPEN_REQUEST(dir));
+        expect(port.calls.some((call) => call.startsWith("addLabels"))).toBe(false);
+        expect(report.pullRequest?.action).toBe("opened");
+        expect(report.labels).toEqual([]);
+        expect(report.reasons).toEqual(["no bug label: Bitbucket pull requests have no labels"]);
+        expect(report.outcome).toBe("advance");
+        expect(exitCodeFor(report.outcome)).toBe(0);
+    });
+
+    it("a task that is not a bug says nothing of labels on a forge without them", async () => {
+        const { run } = await arrange({ forge: "bitbucket" });
+        expect((await run()).reasons).toEqual([]);
     });
 
     it("Label missing in the repository: the pull request is reported, with the failed command, and the mode exits 0", async () => {
