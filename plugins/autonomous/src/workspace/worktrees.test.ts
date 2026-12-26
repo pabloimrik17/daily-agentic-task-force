@@ -167,6 +167,13 @@ describe("A branch held by an unusable worktree is refused", () => {
         });
     });
 
+    it("Bisect still on the branch: the launch goes on as without it", async () => {
+        const { clones, worktree } = await held();
+        gitSync(["-C", worktree, "bisect", "start"]);
+
+        expect(await reading(clones, worktree)).toMatchObject({ plan: { action: "use" } });
+    });
+
     it("a gone worktree is refused before the branch is compared with GitHub's", async () => {
         const { clones, worktree } = await held();
         rmSync(worktree, { recursive: true });

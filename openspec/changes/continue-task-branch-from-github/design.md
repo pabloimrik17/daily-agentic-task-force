@@ -108,7 +108,7 @@ The commands take the commit and not the remote-tracking ref, which another sess
 | Worktree gone | `git worktree prune` |
 | Worktree gone and locked | Bring it back, or unlock and prune it |
 | Rebase in progress, also one that `--update-refs` will move the branch with | Finish or abort it in that worktree |
-| Bisect in progress | `git bisect reset` in that worktree |
+| Bisect that has taken the worktree off the branch | `git bisect reset` in that worktree |
 | Worktree on the branch, whose local ref was deleted | Switch it to another branch |
 
 ### D6. External review and wrap-up without a record
@@ -133,7 +133,7 @@ Made without a person (AFK), for the reviewer to confirm:
 - **A6.** The lookup by id covers local branches too, for a machine whose state directory was lost.
 - **A7.** The waits of `external-review` and `wrap-up` are in scope (D6). This reverses a documented limit of the README, "external review of a task starts on the machine that ran its earlier stages".
 - **A8.** The implementation starts by merging `main` into this branch (task 1.1), because the code this design names is not on it yet.
-- **A9.** Found while implementing: a bisect, a rebase with `--update-refs`, a locked worktree that is gone, and a worktree on a branch whose ref was deleted are refused too, and so are an unfinished merge or cherry-pick and a locked index when the branch is behind. Each would otherwise fail in the preparation, which can end the iteration.
+- **A9.** Found while implementing: a bisect that has taken the worktree off the branch, a rebase with `--update-refs`, a locked worktree that is gone, and a worktree on a branch whose ref was deleted are refused too, and so are an unfinished merge or cherry-pick and a locked index when the branch is behind. Each would otherwise fail in the preparation, which can end the iteration. Deviation, decided by a person and not AFK: a bisect that is still on the branch (just started, only one end given, or `--no-checkout`) is not refused. The preparation succeeds in that state, and refusing it let an old bisect record in another worktree block a healthy one.
 - **A10.** `track` does not use `--track` (D4), because Git refuses it in a single-branch clone. There `@{upstream}` still does not resolve, but push and pull work.
 - **A11.** The remedy for uncommitted work is not only "commit": a commit on a branch that is behind makes it diverge, which is refused too.
 - **A12.** Task 6.1 used its fallback: a throwaway task in a real tracker is a write that needs a person. The real `wt` 0.83.0 and Git 2.56.1 ran the reading and `prepare` on throwaway clones, one per row of the table and one single-branch clone. No session was launched, so 6.1 says nothing about sessions or labels; the launch tests cover them with fakes.

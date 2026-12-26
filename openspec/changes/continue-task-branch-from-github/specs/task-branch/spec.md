@@ -187,7 +187,7 @@ When the branch of a task in `ready-to-merge` exists nowhere, the launch SHALL s
 
 ### Requirement: A branch held by an unusable worktree is refused
 
-Whatever the state of the task's branch on GitHub, the launch SHALL be refused, naming the worktree, when the branch is held by a worktree whose directory is gone, that has a bisect of the branch or a rebase that will move it in progress, or that is on the branch while the branch has no commit on the machine.
+Whatever the state of the task's branch on GitHub, the launch SHALL be refused, naming the worktree, when the branch is held by a worktree whose directory is gone, that a bisect of the branch has taken off the branch, that has a rebase in progress that will move the branch, or that is on the branch while the branch has no commit on the machine.
 
 #### Scenario: Worktree deleted by hand
 
@@ -206,8 +206,13 @@ Whatever the state of the task's branch on GitHub, the launch SHALL be refused, 
 
 #### Scenario: Bisect in progress
 
-- **WHEN** the branch's worktree has a bisect of the branch in progress
+- **WHEN** a bisect of the branch in progress has taken its worktree off the branch
 - **THEN** the task is refused with a reason that says to end it
+
+#### Scenario: Bisect still on the branch
+
+- **WHEN** a bisect was started in the branch's worktree and the worktree is still on the branch
+- **THEN** the launch goes on as it would without the bisect
 
 #### Scenario: Locked worktree deleted by hand
 

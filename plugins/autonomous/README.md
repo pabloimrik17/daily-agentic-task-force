@@ -5808,7 +5808,7 @@ A person releases a stuck task by removing what excludes it:
       ``the directory of the worktree <path> of <branch> is gone; run `git worktree prune` in <repository>``,
       or, when the worktree is locked,
       ``the worktree <path> of <branch> is locked and its directory is gone; bring it back, or run `git worktree unlock <path>` and `git worktree prune` in <repository>``.
-    - A rebase or a bisect in progress:
+    - A rebase in progress, or a bisect that has taken the worktree off the branch:
       `the worktree <path> has a rebase of <branch> in progress; finish or abort it there`,
       or
       `` the worktree <path> has a bisect of <branch> in progress; end it there with `git bisect reset` ``.
@@ -10464,9 +10464,10 @@ none, the derived name stands.
 
 An untracked file counts as uncommitted, and so does an ignored file at a path
 that the missing commits add. An unfinished merge or cherry-pick or a locked index
-refuses a branch that is behind too. A branch is also refused, whatever its row, when the directory of its worktree is gone, when a
-rebase or a bisect of it is in progress in a worktree, or when a worktree is on
-it and it has no local commit.
+refuses a branch that is behind too. A branch is also refused, whatever its row,
+when the directory of its worktree is gone, when a rebase of it is in progress in
+a worktree, when a bisect of it has taken a worktree off the branch, or when a
+worktree is on it and it has no local commit.
 
 A refusal is a failed prerequisite of that task alone: `select` excludes it and
 chooses again in the same run, and `launch` waits. [Stuck tasks](#stuck-tasks)
