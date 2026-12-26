@@ -162,6 +162,15 @@ When the task's branch exists neither on the machine nor on GitHub, a launch for
 - **WHEN** a task in `implement` has no branch anywhere
 - **THEN** the task is refused, and no branch is created
 
+### Requirement: A missing branch in ready-to-merge
+
+When the branch of a task in `ready-to-merge` exists nowhere, the launch SHALL still be refused, with the reason the merge guards give when they fail.
+
+#### Scenario: Branch deleted after a merge
+
+- **WHEN** a person merged the pull request, the branch was deleted on GitHub, and this machine has neither the branch nor a record of the task
+- **THEN** the task is refused, saying that its pull request is already merged
+
 ### Requirement: A branch held by an unusable worktree is refused
 
 When the task's branch is held by a worktree whose directory is gone, or that has a rebase of the branch in progress, the launch SHALL be refused, naming the worktree.
@@ -189,11 +198,6 @@ A refused launch SHALL be a failed prerequisite of the task: `select` SHALL excl
 
 - **WHEN** `studio` refuses a dispatched task for its branch
 - **THEN** `studio` answers that the launch waits, with the reason, and `studio` is not put out
-
-#### Scenario: Branch missing after a merge
-
-- **WHEN** a task in `ready-to-merge` has no branch anywhere
-- **THEN** the reason says to push the branch from the machine that has it, or to close the task if its pull request was merged
 
 ### Requirement: A failed read is never a missing branch
 

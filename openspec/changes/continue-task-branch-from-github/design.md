@@ -55,6 +55,8 @@ The reading is a precondition of the launch, beside the stage's prerequisites, a
 
 Which stages may start a branch (`test`, `grill-me`, `proposal`) is one set in that function, not a new field of the stage contract.
 
+One refusal waits for the stage: when a `ready-to-merge` branch exists nowhere, the merge guards run first and their reason is the one given. A branch is often deleted with its merge, and `ready-to-merge-stage` promises a reason that says the pull request was merged or closed.
+
 *Alternative:* a check inside each stage's list, after the cheap ones. A missing skill would then cost no fetch, but the name must be settled before the pull request lookup, and each new stage could forget it.
 
 ### D2. The commands of the reading
@@ -63,7 +65,7 @@ Which stages may start a branch (`test`, `grill-me`, `proposal`) is one set in t
 2. `git for-each-ref` over `refs/heads/` and `refs/remotes/origin/`, with the commit of each. Names are matched in code: exactly, or by `feature/<id>-` for the lookup by id, with the same cleaning of the id as `branchFor`.
 3. `git rev-list --left-right --count <local>...<remote>` when both exist and differ.
 4. `git worktree list --porcelain -z` for the worktree that holds the branch, whether its directory is gone (`prunable`), and, for each detached worktree, whether `rebase-merge/head-name` or `rebase-apply/head-name` in its Git directory names the branch. The parser moves here from `obsolescence/lagging.ts`.
-5. Only when behind: `git status` with every untracked file, then the paths the missing commits add, each looked for on disk. With a clean status, a path that exists there is an ignored file in the way. A parent of the path that is a file counts too.
+5. Only when behind: `git status` with every untracked file, then the paths the missing commits add (`git diff --no-renames --diff-filter=A`, since a detected rename would hide its destination), each looked for on disk. With a clean status, a path that exists there is an ignored file in the way. A parent of the path that is a file counts too.
 
 After a fetch that succeeded, a branch absent from the list is missing on GitHub. No exit code and no message has to be interpreted.
 
@@ -97,7 +99,7 @@ The fast-forward comes before the worktree is made, so `wt`'s hooks, such as a d
 | --- | --- |
 | Diverged | Merge or rebase the two by hand, then push; gives both counts |
 | Behind with uncommitted work | Commit or remove the files it names; at most five, then a count |
-| Nowhere, after `proposal` | Push it from the machine that has it, move the task back, or close it if its pull request was merged |
+| Nowhere, after `proposal` | Push it from the machine that has it, or move the task back; `ready-to-merge` gives the merge guards' reason (D1) |
 | Several matches | Delete or rename the branches that are not the task's |
 | Worktree gone | `git worktree prune` |
 | Rebase in progress | Finish or abort it in that worktree |
@@ -105,6 +107,8 @@ The fast-forward comes before the worktree is made, so `wt`'s hooks, such as a d
 ### D6. External review and wrap-up without a record
 
 `stageWaitChecks` gives the waits a function that tells a task's repository and branch: from the latest record when there is one, otherwise from `inferRepository` and the reading's name lookup. The pull request is looked up in the repository instead of the worktree, so a removed worktree no longer hides it. A task with a record costs no fetch.
+
+The waits run for every candidate in those two stages, and twice for one in `wrap-up`, not only for the chosen task. So one `select` step fetches each repository at most once: the result, a failure included, is kept for the step, as `repositoryChecks` keeps its own, and the reading of the chosen task uses it too. `launch` always fetches again.
 
 This is needed for the definition's second criterion ("the same holds for every stage the loop launches"), although the definition does not name `select/wait.ts`. Without it, those two stages never reach the reading of D1 on a second machine.
 
@@ -126,10 +130,10 @@ Made without a person (AFK), for the reviewer to confirm:
 ## Risks / Trade-offs
 
 - **A dispatched task that is refused costs an iteration.** Its host answers that the launch waits, and the next iteration chooses again. → These are the rules #224 set for any prerequisite on a host; they are not changed.
-- **The fetch covers every branch, twice per launch** (selection and launch). → It is incremental after the first, and the transition guards already run one like it. A clone that is months old may need more than the 120 s limit once; a fetch by hand clears it.
+- **The fetch covers every branch, once per repository in `select` and once more in `launch`.** → It is incremental after the first, and the transition guards already run one like it. A clone that is months old may need more than the 120 s limit once; a fetch by hand clears it.
 - **`--prune` removes remote-tracking refs of deleted branches in the person's clone.** → Only refs under `refs/remotes/origin/`; no local branch or commit made there is touched.
 - **An id followed by a hyphen could start another id**, as `x-1` and `x-1-2`. → No id of the three trackers extends another of the same repository that way. If it did, several matches refuse; a single wrong match needs the task's own branch to exist nowhere.
-- **[#234](https://github.com/pabloimrik17/daily-agentic-task-force/pull/234) moves the lagging check's fetch into its shared Git operations** (`fetchBase`), so that its failure counts as one of the forge. → The fetch of D2 is one function. Whichever merges second makes it one of those operations, with `--prune`, and drops `fetchBase` from the lagging check. This change avoids every requirement that #234 modifies.
+- **[#234](https://github.com/pabloimrik17/daily-agentic-task-force/pull/234) moves the lagging check's fetch into its shared Git operations** (`fetchBase`), so that its failure counts as one of the forge. → The fetch of D2 is one function. Whichever merges second makes it one of those operations, with `--prune`, drops `fetchBase` from the lagging check, and updates "A failed read is never a missing branch", because #234 tells a forge failure apart from an unreadable prerequisite. This change modifies no requirement that #234 modifies.
 - **More tasks become candidates on a second machine**, those in `external-review` and `wrap-up`, and a draft in `external-review` can be marked ready from there. → That is the point of the change; `taken` still keeps two machines off one task.
 
 ## Migration Plan
