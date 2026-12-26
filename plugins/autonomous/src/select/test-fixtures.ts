@@ -8,7 +8,7 @@ import { vi } from "vitest";
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig, ConfigLoad, Source } from "../config.ts";
 import { type AttemptRecord, type TaskRef } from "../attempts/record.ts";
-import { attemptDir, writeRecord } from "../attempts/state.ts";
+import { attemptDir, listRecords, writeRecord } from "../attempts/state.ts";
 import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
@@ -29,6 +29,7 @@ import { HEAD, prState } from "../review-bots/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
 import { branchesOf, gitWithBranches } from "../workspace/branch-fixtures.ts";
+import { type LocateTask, taskLocator } from "./task-branch.ts";
 import type { Candidate, SelectionExec, SelectionRequest, WorkReader, WorkTask } from "./types.ts";
 
 export function workTask(
@@ -282,6 +283,13 @@ export function fakePullRequests(
         defaultBranch: () => answer("pr defaultBranch", { ok: true, value: "main" }),
     };
     return () => port as PullRequests;
+}
+
+// Where the attempt records in `state` say a task is. One with no record there fails the test.
+export async function recordedLocator(state: string): Promise<LocateTask> {
+    const unexpected = () => Promise.reject(new Error("the task has an attempt record"));
+    const records = await listRecords(state);
+    return taskLocator({ git: unexpected, records, repositories: unexpected, fetch: unexpected });
 }
 
 const tasksOf = (reader: WorkReader) => (reader as Partial<FakeReader>).tasks ?? [];

@@ -27,7 +27,7 @@ Paths are under `plugins/autonomous/` unless they start elsewhere. Tests that us
 
 ## 5. External review and wrap-up on a second machine
 
-- [ ] 5.1 Find the pull request of the waits through the repository and the branch (design D6) in `src/select/wait.ts` and `stageWaitChecks`. Verify with one test per scenario of the `review-bots` delta, one for a `wrap-up` task with no record that waits for replies, one showing that a task with a record costs no fetch, and one showing that two tasks of one repository with no record cost a single fetch in a `select` step, also when it fails. The test "No attempt record" in `src/select/candidates.test.ts` changes with the scenario.
+- [x] 5.1 Find the pull request of the waits through the repository and the branch (design D6) in `src/select/wait.ts` and `stageWaitChecks`. Verify with one test per scenario of the `review-bots` delta, one for a `wrap-up` task with no record that waits for replies, one showing that a task with a record costs no fetch, and one showing that two tasks of one repository with no record cost a single fetch in a `select` step, also when it fails. The test "No attempt record" in `src/select/candidates.test.ts` changes with the scenario.
 - [ ] 5.2 Update the README's "The wait", the note that a task whose earlier stages ran on another machine waits, and the sentence on a `ready-to-merge` task with no record. Verify by searching the README for "machine that ran its earlier stages" and "ran on another machine".
 
 ## 6. Integration

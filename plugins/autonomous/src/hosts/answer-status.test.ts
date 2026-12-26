@@ -433,6 +433,18 @@ describe("The status call reconciles on the host", () => {
         expect(calls).toContain("pr ready 12");
     });
 
+    // A fetch may take as long as the whole answer is given.
+    it("takes the branch of a task in review from its attempt record, so it needs no fetch", async () => {
+        const recorded = { ...ended().workspace, branch: "feature/recorded" };
+        await keep(ended({ workspace: recorded }));
+        const { ask, calls } = host({ tasks: [task("external-review")] });
+
+        expect((await ask()).tasks).toHaveLength(1);
+        expect(calls.filter((call) => call.startsWith("pr find"))).toEqual([
+            "pr find feature/recorded",
+        ]);
+    });
+
     it("Merge asked later on the host: waits as long as the loop says, not this host", async () => {
         await keep(ended({ id: "linear:DOT-9:ready-to-merge:1", stage: "ready-to-merge" }));
         const at = new Date(NOW.getTime() - 30 * 60_000);
