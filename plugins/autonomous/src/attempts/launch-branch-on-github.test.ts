@@ -199,25 +199,31 @@ describe("The report says how the branch is obtained", () => {
         expect(await localState(clones)).toEqual(before);
     });
 
+    const onGitHub = ({ elsewhere }: Clones) => tipOf(elsewhere, BRANCH);
+
     it.each([
-        ["track", "verify", setUp, "created the local branch %b at GitHub's commit %c"],
+        ["track", "verify", setUp, onGitHub, "created the local branch %b at GitHub's commit %c"],
         [
             "fast-forward",
             "verify",
             behind,
+            onGitHub,
             "fast-forwarded the local branch %b by 3 commits, to GitHub's commit %c",
         ],
-        ["use", "verify", ahead, null],
-        ["create", "proposal", nowhere, null],
-    ] as const)("Applied launch, %s", async (_, stage, made, line) => {
-        const { ctx } = secondMachine(stage, made());
+        ["use", "verify", ahead, ({ here }: Clones) => tipOf(here, BRANCH), null],
+        ["create", "proposal", nowhere, ({ here }: Clones) => tipOf(here, "main"), null],
+    ] as const)("Applied launch, %s", async (_, stage, made, expected, line) => {
+        const clones = made();
+        const commit = expected(clones);
+        const { ctx } = secondMachine(stage, clones);
 
         const { outcome, reasons, data } = await launched(ctx);
 
         expect(outcome, reasons.join("\n")).toBe("advance");
         expect(reasons[0]).toContain(`launched linear:DOT-121:${stage}:1`);
-        const commit = short(await commitAt(data.workspace!.path, "HEAD"));
-        const said = line?.replace("%b", BRANCH).replace("%c", commit!);
+        expect(await commitAt(data.workspace!.path, "HEAD")).toBe(commit);
+        expect(await commitAt(data.workspace!.path, BRANCH)).toBe(commit);
+        const said = line?.replace("%b", BRANCH).replace("%c", short(commit)!);
         expect(aboutBranch(reasons)).toEqual(said === undefined ? [] : [said]);
     });
 

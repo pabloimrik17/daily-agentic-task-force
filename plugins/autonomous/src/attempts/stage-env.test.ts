@@ -7,7 +7,7 @@ import type { PullRequest, PullRequests } from "../pull-request/port.ts";
 import { prState } from "../review-bots/test-fixtures.ts";
 import { selectContext, workTask } from "../select/test-fixtures.ts";
 import { CHANGE_KEY, changeCheck, checkAll } from "../stages/openspec-stage.ts";
-import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
+import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageEnv, StageId, StagePrerequisites } from "../stages/stage.ts";
 import {
     gitSync,
@@ -193,21 +193,36 @@ describe("A branch that exists nowhere", () => {
     );
 });
 
+const PULL_REQUEST: PullRequest = {
+    number: 90,
+    url: "https://github.com/demo/repo/pull/90",
+    title: "feat: old title (DOT-9)",
+};
+
+describe("A missing branch and the registered stages", () => {
+    // The merge guards hold on the pull request of these readers.
+    const { pullRequests } = loggingReaders([], PULL_REQUEST);
+
+    it.each(LATER)("%s is refused for the missing branch, not as unreadable", async (id) => {
+        const clones = setUp();
+        deleteOnGitHub(clones);
+
+        expect(await launchPrerequisites(STAGES.get(id)!, check(clones, { pullRequests }))).toEqual(
+            missingBranch(BRANCH),
+        );
+        expect(tipOf(clones.here, BRANCH)).toBeNull();
+    });
+});
+
 describe("A missing branch in ready-to-merge", () => {
     it("Branch deleted after a merge: refused, saying that its pull request is already merged", async () => {
         const clones = setUp();
         deleteOnGitHub(clones);
-        const merged: PullRequest = {
-            number: 90,
-            url: "https://github.com/demo/repo/pull/90",
-            title: "feat: old title (DOT-9)",
-        };
         const state = { ok: true as const, value: prState({ state: "MERGED" }) };
-        const { pullRequests } = loggingReaders([], merged, undefined, { state });
+        const { pullRequests } = loggingReaders([], PULL_REQUEST, undefined, { state });
+        const stage = STAGES.get("ready-to-merge")!;
 
-        expect(
-            await launchPrerequisites(readyToMergeStage, check(clones, { pullRequests })),
-        ).toEqual({
+        expect(await launchPrerequisites(stage, check(clones, { pullRequests }))).toEqual({
             ok: false,
             reason: `pull request #90 of ${BRANCH} is already merged`,
         });
@@ -224,7 +239,6 @@ describe("A missing branch in ready-to-merge", () => {
             { ok: false, reason: "gh failed: HTTP 502", unreadable: true },
             { ok: false, reason: "gh failed: HTTP 502", unreadable: true },
         ],
-        ["that hold leave the missing branch", { ok: true, context: {} }, missingBranch(BRANCH)],
     ])("merge guards %s", async (_, answer, expected) => {
         const clones = setUp();
         deleteOnGitHub(clones);

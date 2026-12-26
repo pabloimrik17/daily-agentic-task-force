@@ -3,6 +3,7 @@
 // what the merge question is composed from, never the agent's text.
 
 import { type MergeGuards, type MergeReading, mergeGuards } from "../../merge/guards.ts";
+import { missingBranch } from "../../workspace/branch.ts";
 import { type BranchChange, readBranchChange } from "../openspec-change.ts";
 import {
     notMet,
@@ -35,8 +36,12 @@ function guardsNotMet(
 async function stageChange({
     repository,
     branch,
+    commit,
     readers,
 }: StageEnv): Promise<ReadResult<BranchChange | null>> {
+    if (commit === null) {
+        return { ok: false, error: missingBranch(branch).reason };
+    }
     const base = await readers.pullRequests.defaultBranch();
     if (!base.ok) {
         return {

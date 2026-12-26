@@ -51,8 +51,15 @@ function stageEnv(
     };
 }
 
-// The stages that create the task's branch when it exists nowhere.
-const STARTS_BRANCH: ReadonlySet<StageId> = new Set(["test", "grill-me", "proposal"]);
+// The stages asked for their prerequisites when the task's branch exists nowhere: those that create
+// it, and ready-to-merge, which refuses it itself after its merge guards. A branch is often deleted
+// with its merge, which only those guards can tell.
+const TAKES_NO_COMMIT: ReadonlySet<StageId> = new Set([
+    "test",
+    "grill-me",
+    "proposal",
+    "ready-to-merge",
+]);
 
 export type LaunchPrerequisites =
     | { ok: true; context: StageContext; branch: string; plan: BranchPlan }
@@ -72,14 +79,9 @@ export async function launchPrerequisites(
         return reading;
     }
     const { branch, plan } = reading;
-    const missing = plan.action === "create" && !STARTS_BRANCH.has(stage.id);
-    // A branch is often deleted with its merge, which only the merge guards can tell.
-    if (missing && stage.id !== "ready-to-merge") {
+    if (plan.action === "create" && !TAKES_NO_COMMIT.has(stage.id)) {
         return missingBranch(branch);
     }
     const ready = await stage.prerequisites(stageEnv(check, branch, plannedCommit(plan)));
-    if (!ready.ok) {
-        return ready;
-    }
-    return missing ? missingBranch(branch) : { ok: true, context: ready.context, branch, plan };
+    return ready.ok ? { ok: true, context: ready.context, branch, plan } : ready;
 }

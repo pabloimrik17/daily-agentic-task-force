@@ -120,6 +120,20 @@ When the local branch only lacks commits that GitHub has and its worktree has un
 - **WHEN** the worktree is clean apart from ignored files at paths the missing commits do not add
 - **THEN** the branch is fast-forwarded
 
+### Requirement: A branch behind GitHub with a busy worktree is refused
+
+When the local branch only lacks commits that GitHub has, and its worktree has an unfinished merge or cherry-pick or a locked index, the launch SHALL be refused.
+
+#### Scenario: Unfinished merge
+
+- **WHEN** the local branch is behind GitHub and its worktree has an unfinished merge
+- **THEN** the task is refused with a reason that says to finish or abort it, and the worktree is unchanged
+
+#### Scenario: Locked index
+
+- **WHEN** the local branch is behind GitHub and another Git process holds the index of its worktree
+- **THEN** the task is refused with a reason that says to wait for it
+
 ### Requirement: A diverged branch is refused
 
 When the local branch and the branch on GitHub each have a commit the other lacks, the launch SHALL be refused.
@@ -131,7 +145,7 @@ When the local branch and the branch on GitHub each have a commit the other lack
 
 ### Requirement: Local work that GitHub lacks is launched as it is
 
-When the local branch is at GitHub's commit, is only ahead of it, or exists only on the machine, the launch SHALL use the local branch as it is.
+When the local branch is at GitHub's commit, is only ahead of it, or exists only on the machine, and no unusable worktree holds it, the launch SHALL use the local branch as it is.
 
 #### Scenario: Same commit
 
@@ -150,7 +164,7 @@ When the local branch is at GitHub's commit, is only ahead of it, or exists only
 
 ### Requirement: A branch that exists nowhere
 
-When the task's branch exists neither on the machine nor on GitHub, a launch for `grill-me`, `proposal` or `test` SHALL create it from the repository's default branch, and a launch for any other stage SHALL be refused.
+When the task's branch exists neither on the machine nor on GitHub, a launch for `grill-me`, `proposal` or `test` SHALL create it from the repository's default branch, unless a worktree is still on it, and a launch for any other stage SHALL be refused.
 
 #### Scenario: First grill
 
@@ -173,7 +187,7 @@ When the branch of a task in `ready-to-merge` exists nowhere, the launch SHALL s
 
 ### Requirement: A branch held by an unusable worktree is refused
 
-When the task's branch is held by a worktree whose directory is gone, or that has a rebase of the branch in progress, the launch SHALL be refused, naming the worktree.
+Whatever the state of the task's branch on GitHub, the launch SHALL be refused, naming the worktree, when the branch is held by a worktree whose directory is gone, that has a bisect of the branch or a rebase that will move it in progress, or that is on the branch while the branch has no commit on the machine.
 
 #### Scenario: Worktree deleted by hand
 
@@ -184,6 +198,26 @@ When the task's branch is held by a worktree whose directory is gone, or that ha
 
 - **WHEN** the branch's worktree stopped in the middle of a rebase
 - **THEN** the task is refused with a reason that says to finish or abort it, and the worktree is unchanged
+
+#### Scenario: Rebase of another branch that moves this one
+
+- **WHEN** a worktree stopped in the middle of a rebase of another branch that will also update the task's branch
+- **THEN** the task is refused with a reason that says to finish or abort it
+
+#### Scenario: Bisect in progress
+
+- **WHEN** the branch's worktree has a bisect of the branch in progress
+- **THEN** the task is refused with a reason that says to end it
+
+#### Scenario: Locked worktree deleted by hand
+
+- **WHEN** the directory of the branch's worktree was deleted without Git and the worktree is locked
+- **THEN** the task is refused with a reason that says to bring it back or to unlock and clear it
+
+#### Scenario: Worktree left on a deleted branch
+
+- **WHEN** a worktree is still on the task's branch, whose local ref was deleted, and the branch is on GitHub or nowhere
+- **THEN** the task is refused with a reason that says to switch that worktree to another branch, and no branch is created
 
 ### Requirement: A refusal excludes only its task
 
@@ -239,7 +273,7 @@ The task's OpenSpec change at `implement`, `verify`, `code-review`, `qa` and `ex
 
 ### Requirement: Preparation ends at the expected commit
 
-Workspace preparation SHALL do what the reading decided, by fast-forward or creation only, and never by force. The launch SHALL go on only when the workspace is at the commit the reading expected; otherwise it SHALL fail, naming the branch, that commit and the one found, before `taken` is written. A branch created from the default branch has no expected commit.
+Workspace preparation SHALL do what the reading decided, by fast-forward or creation only, and never by force. The launch SHALL go on only when the workspace is on the task's branch and at the commit the reading expected; otherwise it SHALL fail, naming the branch, that commit and what was found, before `taken` is written. A branch created from the default branch has no expected commit.
 
 #### Scenario: Branch moved after the reading
 
