@@ -8,6 +8,7 @@ it.each([
     ["a token with no name", "https://:s3cret@example.com/a/b", "https://example.com/a/b"],
     ["an SSH URL with a port", "ssh://git:s3cret@example.com:22/a/b", "ssh://example.com:22/a/b"],
     ["a password with @", "https://someone:s3@cr@et@example.com/a/b", "https://example.com/a/b"],
+    ["a password with /", "https://someone:s3/cr/et@example.com/a/b", "https://example.com/a/b"],
     ["encoded text", "https://some%40one:s3%2Fcret@example.com/a/b", "https://example.com/a/b"],
     ["quotes and marks", "https://someone:s'3\"c#r?et@example.com/a", "https://example.com/a"],
     ["no path", "https://someone:s3cret@example.com", "https://example.com"],
@@ -23,6 +24,27 @@ it("cleans a URL glued to the quotes and punctuation of a git error", () => {
     ).toBe(
         "git failed: fatal: unable to access 'https://example.com/acme/widgets.git/': Could not resolve host: example.com",
     );
+});
+
+it("cleans a URL that git refuses for the / in its password", () => {
+    expect(
+        withoutUserInfo(
+            "git failed: fatal: unable to access 'https://someone:s3/cret@example.com/acme/widgets.git/': URL rejected: Port number was not a decimal number between 0 and 65535",
+        ),
+    ).toBe(
+        "git failed: fatal: unable to access 'https://example.com/acme/widgets.git/': URL rejected: Port number was not a decimal number between 0 and 65535",
+    );
+});
+
+it.each([
+    ["https://example.com:8443/acme/widgets@v2", "https://example.com:8443/acme/widgets@v2"],
+    ["https://someone:s3cret@example.com/a/b@v2", "https://example.com/a/b@v2"],
+    [
+        "https://example.com:8443/a,https://someone@example.com/b",
+        "https://example.com:8443/a,https://example.com/b",
+    ],
+])("keeps the host, the port and an @ of the path: %s", (text, clean) => {
+    expect(withoutUserInfo(text)).toBe(clean);
 });
 
 it("cleans every URL of a text", () => {
