@@ -46,15 +46,22 @@ const NAMED_KEYS: Record<string, (value: string) => boolean> = {
     uuid: (value) => isOneOf(ACCOUNTS, value),
     slug: (value) => isOneOf([...OWNERS, ...REPOSITORIES], value),
     workspace: (value) => isOneOf(OWNERS, value),
+    workspaces: (value) => isOneOf(OWNERS, value),
     owner: (value) => isOneOf(OWNERS, value),
+    name: (value) => isOneOf([...OWNERS, ...REPOSITORIES], value),
 };
 
-function namesOutside(value: unknown): string[] {
-    if (typeof value !== "object" || value === null) return [];
-    return Object.entries(value).flatMap(([key, entry]) => {
-        if (typeof entry !== "string") return namesOutside(entry);
-        return NAMED_KEYS[key]?.(entry) === false ? [`${key}: ${entry}`] : [];
-    });
+// Whose `name` names no one: a branch, and the protocol of a clone link.
+const FREE_NAMES = ["branch", "mainbranch", "clone"];
+
+// An item of a list goes by the key of the list.
+function namesOutside(value: unknown, key = "", parent = ""): string[] {
+    if (typeof value === "string") {
+        const free = key === "name" && FREE_NAMES.includes(parent);
+        return !free && NAMED_KEYS[key]?.(value) === false ? [`${key}: ${value}`] : [];
+    }
+    if (Array.isArray(value)) return value.flatMap((item) => namesOutside(item, key, parent));
+    return Object.entries(value ?? {}).flatMap(([name, entry]) => namesOutside(entry, name, key));
 }
 
 function offenders(file: string, text: string): string[] {
@@ -83,6 +90,10 @@ describe("the Bitbucket fixtures", () => {
 describe("a made-up offender", () => {
     it.each([
         ["workspace", { workspace: { slug: "initech" } }, "slug: initech"],
+        ["workspace name", { workspace: { name: "Initech Corp" } }, "name: Initech Corp"],
+        ["name of an answer", { data: { name: "payroll" } }, "name: payroll"],
+        ["workspace of a list", { workspaces: ["acme", "initech"] }, "workspaces: initech"],
+        ["name in a list", { values: [{ name: "payroll" }] }, "name: payroll"],
         ["owner", { full_name: "initech/widgets" }, "full_name: initech/widgets"],
         ["repository", { full_name: "acme/payroll" }, "full_name: acme/payroll"],
         ["display name", { user: { display_name: "Jane Roe" } }, "display_name: Jane Roe"],
