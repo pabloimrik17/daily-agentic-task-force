@@ -26,6 +26,7 @@ import { CHANGE_KEY } from "../openspec-stage.ts";
 import type { StageEnv, StagePrerequisites } from "../stage.ts";
 import {
     changeFiles,
+    fetchingReaders,
     findingThread,
     gitSync,
     installHandoff,
@@ -102,6 +103,7 @@ interface Setup {
     threads?: Result<ReviewThread[]>;
     checkRuns?: CheckRun[];
     comments?: Result<PullRequestComment[]>;
+    fails?: (refs: string[]) => boolean; // the fetches from origin that fail
 }
 
 function readers(calls: string[], setup: Setup): StageEnv["readers"] {
@@ -118,16 +120,18 @@ function readers(calls: string[], setup: Setup): StageEnv["readers"] {
 
 async function prerequisites(setup: Setup = {}) {
     const calls: string[] = [];
+    const repository = setup.repository ?? pushedRepository();
+    const forge = fetchingReaders(readers(calls, setup), repository, setup.fails ?? (() => false));
     const ready = await wrapUpPrerequisites({
         tool: "claude",
         home: installHandoff(dirs.make("home"), HANDOFF_BODY),
         task: TASK,
-        repository: setup.repository ?? pushedRepository(),
+        repository,
         branch: BRANCH,
-        readers: readers(calls, setup),
+        readers: forge.readers,
         externalReview: { config: CONFIG, now: NOW },
     });
-    return { ready, calls };
+    return { ready, calls, failures: forge.failures() };
 }
 
 const reasonOf = (ready: StagePrerequisites) => (ready.ok ? "" : ready.reason);
@@ -193,6 +197,45 @@ describe("Wrap-up prerequisites", () => {
             reason: "waiting for the review bots of pull request #90: coderabbit is reviewing, 18 minutes left",
         });
         expect(calls.filter((call) => WRITES.test(call))).toEqual([]);
+    });
+});
+
+describe("A fetch from origin that fails in wrap-up", () => {
+    const UNREADABLE = {
+        ok: false,
+        reason: expect.stringContaining("the fetch failed") as string,
+        unreadable: true,
+    };
+
+    // The prerequisites read the change twice: to name it, then to plan the round from it.
+    it.each([
+        ["first", 0],
+        ["second", 1],
+    ])(
+        "the %s read of the change: unreadable, and a failure of the repository",
+        async (_, before) => {
+            let fetches = 0;
+            const { ready, failures } = await prerequisites({
+                fails: () => {
+                    fetches += 1;
+                    return fetches > before;
+                },
+            });
+
+            expect(ready).toEqual(UNREADABLE);
+            expect(failures).toMatchObject([
+                { forge: "github", repository: { owner: "acme", name: "widgets" } },
+            ]);
+        },
+    );
+
+    it("Branch missing on origin alone: unreadable, and no failure of the repository", async () => {
+        const { ready, failures } = await prerequisites({
+            fails: (refs) => refs.includes(BRANCH),
+        });
+
+        expect(ready).toEqual(UNREADABLE);
+        expect(failures).toEqual([]);
     });
 });
 

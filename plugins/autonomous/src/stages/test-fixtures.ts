@@ -14,6 +14,7 @@ import type { ContextReader } from "../context/types.ts";
 import { type Exec, toExecResult } from "../exec.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
+import { createForges, type Forges } from "../pull-request/forges.ts";
 import type {
     CheckRun,
     PullRequest,
@@ -31,7 +32,7 @@ import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
 import { STAGES } from "./registry.ts";
 import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
 import { TEAMMATES_CONTEXT_KEY, type Teammates } from "./teammates.ts";
-import { forgeIo } from "../pull-request/test-fixtures.ts";
+import { fakeForgeExecs, forgeIo } from "../pull-request/test-fixtures.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -314,6 +315,27 @@ export function loggingReaders(
             return isolatedGit(args);
         },
     };
+}
+
+// `readers` on a repository of a known forge, where a fetch from origin fails when `fails` says so of
+// the refs it names, and the failures that the forge records.
+export function fetchingReaders(
+    readers: StageEnv["readers"],
+    repository: string,
+    fails: (refs: string[]) => boolean,
+): { readers: StageEnv["readers"]; failures: Forges["failures"] } {
+    const git: Exec = (args) =>
+        args[2] === "fetch" && fails(args.slice(4))
+            ? Promise.resolve({ ok: false, error: "git failed: fatal: the fetch failed" })
+            : readers.git(args);
+    const origins = { [repository]: "git@github.com:acme/widgets.git" };
+    const forges = createForges(fakeForgeExecs({ origins, git }));
+    const port = forges.pullRequests(repository);
+    const pullRequests: PullRequests = {
+        ...readers.pullRequests,
+        fetchBase: (base) => port.fetchBase(base),
+    };
+    return { readers: { ...readers, git, pullRequests }, failures: forges.failures };
 }
 
 export interface SelectedLaunch {

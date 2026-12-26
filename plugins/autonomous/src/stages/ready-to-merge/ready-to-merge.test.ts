@@ -19,6 +19,7 @@ import { hitlTransition } from "../openspec-stage.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    fetchingReaders,
     gitSync,
     loggingReaders,
     repositoryAdding,
@@ -329,6 +330,29 @@ describe("Ready to merge prerequisites", () => {
             reason: `cannot read the default branch of ${repo}: gh failed: HTTP 502`,
             unreadable: true,
         });
+    });
+
+    it.each([
+        [
+            "the default branch cannot be fetched: a failure of the repository",
+            "main",
+            [{ repository: { name: "widgets" } }],
+        ],
+        ["the branch alone is missing on origin: no failure of the repository", BRANCH, []],
+    ])("is unreadable when %s", async (_, ref, expected) => {
+        const repo = repository();
+        const { readers, failures } = fetchingReaders(
+            loggingReaders([], PULL_REQUEST),
+            repo,
+            (refs) => refs.includes(ref),
+        );
+        const { ready } = await prerequisites(repo, { readers });
+        expect(ready).toEqual({
+            ok: false,
+            reason: expect.stringContaining("the fetch failed") as string,
+            unreadable: true,
+        });
+        expect(failures()).toMatchObject(expected);
     });
 
     it("is unreadable when the change's tasks.md cannot be shown", async () => {
