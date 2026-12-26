@@ -101,6 +101,26 @@ describe("the cause of a failed twg command", () => {
         ["rate-limit", "HTTP 429", answer(rateLimit)],
         ["server", "HTTP 503", answer(server)],
         ["repository", "HTTP 404", answer(notFound)],
+        [
+            "rate-limit",
+            "a status beside the message",
+            answer({ ok: false, error: { message: "Bitbucket API error: 429", statusCode: 429 } }),
+        ],
+        [
+            "rate-limit",
+            "a status in a message in plain text",
+            exit(1, "Error: Bitbucket API error: 429\n"),
+        ],
+        [
+            "server",
+            "a status that the message does not give",
+            answer({ ok: false, error: { message: "Try again later.", statusCode: 503 } }),
+        ],
+        [
+            "repository",
+            "a status of one repository",
+            answer({ ok: false, error: { message: "Resource not found.", statusCode: 404 } }),
+        ],
         ["repository", "exit code 3", exit(3, "", '{"ok":true,"partial":true}')],
         ["repository", "exit code 4, the login one of gh", exit(4, "")],
     ])("is %s for %s", (cause, _sign, failure) => {

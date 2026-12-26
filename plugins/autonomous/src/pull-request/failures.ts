@@ -55,6 +55,7 @@ export function createForgeFailures(): ForgeFailures {
 export interface ForgeError {
     code?: string;
     message: string;
+    status?: number; // of HTTP, when it is given beside the message
 }
 
 // What a failed read shows. Neither is read from the runner's own text, which holds the command: a
@@ -94,15 +95,20 @@ export const GH: ForgeCli = {
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+const statusIn = (value: unknown) => (typeof value === "number" ? { status: value } : {});
 
 /** The error in an answer of `twg` with `ok: false`, or null when `stdout` holds none. */
 export function twgError(stdout: string): ForgeError | null {
     try {
         const { ok, error } = JSON.parse(stdout) as {
             ok?: unknown;
-            error?: { code?: unknown; message?: unknown };
+            error?: { code?: unknown; message?: unknown; statusCode?: unknown };
         };
-        return ok === false ? { code: text(error?.code), message: text(error?.message) } : null;
+        if (ok !== false) {
+            return null;
+        }
+        const { code, message, statusCode } = error ?? {};
+        return { code: text(code), message: text(message), ...statusIn(statusCode) };
     } catch {
         return null;
     }
@@ -129,7 +135,7 @@ interface Signs {
     message: string;
 }
 
-const HTTP_STATUS = /\b(?:HTTP|status code:?) (\d{3})\b/i;
+const HTTP_STATUS = /\b(?:HTTP|status code:?|API error:) (\d{3})\b/i;
 
 // Every phrase holds a space or a mark that no name of a repository can have: "Could not resolve to a
 // Repository with the name 'acme/widgets'" is one repository's failure.
@@ -163,15 +169,18 @@ const CAUSES: readonly [ForgeCause, (signs: Signs, cli: ForgeCli) => boolean][] 
     ["server", ({ status }) => status !== null && status >= 500],
 ];
 
+function statusOf({ status, message }: ForgeError): number | null {
+    const told = HTTP_STATUS.exec(message)?.[1];
+    return status ?? (told === undefined ? null : Number(told));
+}
+
 function signsOf({ failure, said }: FailedRead): Signs {
-    const message = said?.message ?? "";
-    const status = HTTP_STATUS.exec(message)?.[1];
     return {
         kind: failure?.kind,
         exit: failure?.code,
-        status: status === undefined ? null : Number(status),
+        status: said && statusOf(said),
         code: said?.code ?? "",
-        message,
+        message: said?.message ?? "",
     };
 }
 

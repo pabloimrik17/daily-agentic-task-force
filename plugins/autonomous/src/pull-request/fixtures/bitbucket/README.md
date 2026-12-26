@@ -38,7 +38,7 @@ No `twg` was available, so nothing here was recorded. The field names inside the
 - `pull-requests query` with a workspace and a repository lists that repository, with no `--scope`, and only the state asked for.
 - Every comment has `deleted`, and only one on a line of the diff has `inline`.
 - `source.commit.hash` may be an abbreviated hash, as it is in these files.
-- The codes and kinds of the errors, except `AUTH_REQUIRED`, and the HTTP status in their messages. The exit codes are not part of these files.
+- The codes and kinds of the errors, except `AUTH_REQUIRED`, and their HTTP status: as a number in `error.statusCode`, or in the message, as `HTTP 429` or `API error: 429`. The files here give it only in the message. The exit codes are not part of these files.
 
 ## Replacing a fixture with a recorded one
 
