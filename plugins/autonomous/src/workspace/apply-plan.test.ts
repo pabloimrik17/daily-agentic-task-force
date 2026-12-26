@@ -257,12 +257,15 @@ describe("Preparation ends at the expected commit", () => {
         const clones = behind();
         const path = worktreeOf(clones);
         const plan = await planOf(clones);
+        const read = tipOf(clones.elsewhere, BRANCH);
         gitSync(["-C", path, "checkout", "-b", "other", "main"]);
         const other = tipOf(clones.here, "other");
 
         const { prepared } = preparing(clones, plan);
 
-        expect(errorOf(await prepared)).toBe(`the worktree ${path} is on other, not on ${BRANCH}`);
+        expect(errorOf(await prepared)).toBe(
+            `fast-forwarding the branch ${BRANCH} to ${read}: the worktree ${path} is on other, not on ${BRANCH}`,
+        );
         expect(tipOf(clones.here, "other")).toBe(other);
     });
 

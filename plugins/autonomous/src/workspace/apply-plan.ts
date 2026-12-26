@@ -77,7 +77,8 @@ async function fastForward(
         // The merge would move whatever branch is checked out there now.
         const held = await checkWorktree(git, worktree, branch, null);
         if (!held.ok) {
-            return held;
+            const error = `fast-forwarding the branch ${branch} to ${commit}: ${held.error}`;
+            return { ok: false, error };
         }
     }
     const moved = await run(git, [
