@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.14.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.13.0...autonomous--v3.14.0) (2026-12-26)
+
+
+### Features
+
+* **autonomous:** dispatch the loop's launches to hosts (DOT-271) ([#224](https://github.com/pabloimrik17/daily-agentic-task-force/issues/224)) ([82a07b3](https://github.com/pabloimrik17/daily-agentic-task-force/commit/82a07b3cc663b9c60bb456c97dcd1b2ea20a96a0))
+
 ## [3.13.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.12.0...autonomous--v3.13.0) (2026-12-24)
 
 
