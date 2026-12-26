@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { Exec } from "../exec.ts";
-import { gitHubPullRequests } from "../pull-request/github.ts";
+import { gitHubPort } from "../pull-request/test-fixtures.ts";
 import readyState from "../pull-request/fixtures/pr-state-ready.json";
 import type {
     CheckRun,
@@ -268,7 +268,7 @@ it("the merge guards do not hold for a pull request whose base branch requires a
     });
     const unused = vi.fn<Exec>();
     const wait = vi.fn<Wait>().mockResolvedValue(undefined);
-    const adapter = gitHubPullRequests({ gh, git: unused, hooked: unused, wait }, "/work/tree");
+    const adapter = gitHubPort({ gh, git: unused, hooked: unused, wait }, "/work/tree");
     const pullRequests = {
         findAny: () =>
             Promise.resolve({

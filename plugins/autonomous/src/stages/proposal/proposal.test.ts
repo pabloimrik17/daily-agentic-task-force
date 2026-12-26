@@ -31,7 +31,7 @@ import {
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import type { Exec } from "../../exec.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
-import type { PullRequest, PullRequests, PullRequestState } from "../../pull-request/port.ts";
+import type { PullRequest, PullRequests, PullRequestSummary } from "../../pull-request/port.ts";
 import type { RunContext, StepResult } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
 import type { SelectData, WorkTask } from "../../select/types.ts";
@@ -52,6 +52,7 @@ import {
 } from "../test-fixtures.ts";
 import { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY, WORKFLOW_KEY } from "./prompt.ts";
 import { proposalStage } from "./stage.ts";
+import { forgeIo } from "../../pull-request/test-fixtures.ts";
 
 const HANDOFF_BODY = [
     "Write a handoff document summarising the current conversation so a fresh agent can continue the work. Save to the temporary directory of the user's OS.",
@@ -192,7 +193,8 @@ function lagReaders(calls: string[], reads: Reads): Partial<PullRequests> {
             }
             return Promise.resolve({ ok: true, value: { ...found.value, state: "OPEN" } });
         },
-        state: () => Promise.resolve({ ok: true, value: { draft: true } as PullRequestState }),
+        summary: () => Promise.resolve({ ok: true, value: { draft: true } as PullRequestSummary }),
+        fetchBase: () => Promise.resolve({ ok: true, value: undefined }),
         defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
     };
 }
@@ -459,7 +461,7 @@ describe("launch: a proposal unit", () => {
                     github: read.context,
                     linear: read.context,
                 }),
-                pullRequests: () => read.pullRequests,
+                ...forgeIo(() => read.pullRequests),
                 openspec: read.openspec,
                 git: read.git,
                 state,

@@ -50,7 +50,7 @@ function restartDeps(overrides: Pick<MainDeps, "claude" | "copyDir" | "env" | "s
         workspace: unused,
         naming: refused,
         advice: refused,
-        pullRequests: () => unused(),
+        forges: () => unused(),
         context: unused,
         openspec: refused,
         openspecIn: () => refused,

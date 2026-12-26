@@ -1,6 +1,6 @@
 // The branch is read locally after fetching the default branch into its remote-tracking ref, so the
-// check needs the network. The pull request is read through gh so one pushed from another machine is
-// seen too.
+// check needs the network. The pull request is read from the forge so one pushed from another
+// machine is seen too.
 
 import type { Exec } from "../exec.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";
@@ -64,13 +64,13 @@ async function branchLag({ repository, branch, readers }: StageEnv): Promise<Fou
         return unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
     }
     // The default branch moves on origin, so a stale `origin/<base>` would count its files as the branch's.
-    const fetched = await gitRead(readers.git, repository, [
-        "fetch",
-        "origin",
-        `+refs/heads/${base.value}:refs/remotes/origin/${base.value}`,
-    ]);
+    // The refspec updates that ref in a single-branch clone too, where the bare branch name does not.
+    const refspec = `+refs/heads/${base.value}:refs/remotes/origin/${base.value}`;
+    const fetched = await readers.pullRequests.fetchBase(refspec);
     if (!fetched.ok) {
-        return fetched;
+        const command = `git fetch origin ${refspec}`;
+        const reason = fetched.error.replace(`${command}: `, ""); // the port names the command too
+        return unreadable(`cannot run \`${command}\` in ${repository}: ${reason}`);
     }
     const range = `origin/${base.value}...${ref}`;
     const diff = await gitRead(readers.git, repository, [
@@ -144,11 +144,11 @@ async function pullRequestLag({ branch, readers }: StageEnv): Promise<Found> {
     if (pullRequest.state === "MERGED") {
         return { ok: true, value: `the pull request ${pullRequest.url} from ${branch} is merged` };
     }
-    const state = await readers.pullRequests.state(pullRequest.number);
-    if (!state.ok) {
-        return unreadable(`cannot read the state of ${pullRequest.url}: ${state.error}`);
+    const summary = await readers.pullRequests.summary(pullRequest.number);
+    if (!summary.ok) {
+        return unreadable(`cannot read the state of ${pullRequest.url}: ${summary.error}`);
     }
-    return state.value.draft
+    return summary.value.draft
         ? NOTHING
         : {
               ok: true,

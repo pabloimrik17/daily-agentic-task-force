@@ -55,6 +55,7 @@ import type { SessionManagerName } from "./sessions/names.ts";
 import { implementStage } from "./stages/implement/stage.ts";
 import { wrapUpStage } from "./stages/wrap-up/stage.ts";
 import { applyAnswers, copyPath, fakeClaude, writeCopy } from "./update/fixtures/fake-cache.ts";
+import { fakeForges } from "./pull-request/test-fixtures.ts";
 
 // The task loop mode of run.ts (spec task-loop; design D1, D2, D6, D10 of add-task-loop): a task
 // loop is the loop's driver over the supplied-task pass, with its files in its own directory.
@@ -130,7 +131,7 @@ function deps(stateDir: string, overrides: Partial<MainDeps> = {}) {
         naming: failing,
         advice: failing,
         // Launch builds the stage's readers before its prerequisites, so these are inert.
-        pullRequests: () => inertPullRequests,
+        forges: () => fakeForges(() => inertPullRequests),
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
         openspec: failing,
         openspecIn: () => failing,
@@ -1081,9 +1082,9 @@ describe("main --loop --task with the real steps", () => {
         function withPullRequests(labels: string[], facts: () => PullRequestFacts) {
             const w = world(labels);
             const calls: string[] = [];
-            const pullRequests: MainDeps["pullRequests"] = (directory) =>
-                fakePullRequests(calls, facts())(directory);
-            return { ...w, overrides: { ...w.overrides, pullRequests } };
+            const forges = () =>
+                fakeForges((directory) => fakePullRequests(calls, facts())(directory));
+            return { ...w, overrides: { ...w.overrides, forges } };
         }
 
         it("External review followed by wrap-up: the iteration that finalises external-review launches wrap-up, and the task loop goes on", async () => {

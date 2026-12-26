@@ -24,6 +24,7 @@ import {
     writeRecord,
 } from "./state.ts";
 import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
+import { forgeIo } from "../pull-request/test-fixtures.ts";
 
 // Counts settled lookups, so a test lets the faked time pass only after a real file read.
 const lookups = vi.hoisted(() => ({ settled: 0, hangs: false }));
@@ -135,7 +136,7 @@ function verifying(
             naming: answer({ title: "Stage manager" }),
             advice,
             context: () => ({ beads: context, github: context, linear: context }),
-            pullRequests: () => pullRequests,
+            ...forgeIo(() => pullRequests),
             openspec: () => Promise.resolve({ ok: true, stdout: "" }),
             git: () => Promise.resolve({ ok: true, stdout: "" }),
             state,

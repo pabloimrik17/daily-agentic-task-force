@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { gitOperations } from "../pull-request/git-operations.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import {
     changeFiles,
@@ -23,6 +24,7 @@ describe("the lagging stage label with an unstaged submodule change and ignore=a
         const pullRequests = {
             defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
             findAny: () => Promise.resolve({ ok: true, value: null }),
+            ...gitOperations({ git: isolatedGit, hooked: isolatedGit }, repository),
         } as unknown as PullRequests;
         return stageEnv({
             repository,

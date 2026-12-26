@@ -5,6 +5,7 @@ import type { Exec } from "./exec.ts";
 import type { JudgementExec } from "./label-triage/judgement.ts";
 import type { BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
 import type { TrackerFactory, Trackers } from "./label-triage/trackers/tracker.ts";
+import type { Forges } from "./pull-request/forges.ts";
 import type { PullRequestsFactory } from "./pull-request/port.ts";
 import type { QuotaSource } from "./quota-gate/source.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
@@ -68,7 +69,8 @@ export interface RunContext {
         naming: Exec; // claude, bounded to the naming time limit
         advice: Exec; // claude, bounded to the advice time limit
         context: ContextReaderFactory;
-        pullRequests: PullRequestsFactory;
+        pullRequests: PullRequestsFactory; // of `forges`
+        forges: Forges;
         openspec: Exec;
         git: Exec; // run with `-C <directory>`
         state: string; // the resolved state directory

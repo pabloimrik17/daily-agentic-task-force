@@ -83,7 +83,7 @@ async function machine({ version = "3.8.0", ...ports }: Machine = {}) {
             throw new Error("a workspace was used");
         },
         naming: unused,
-        pullRequests: () => {
+        forges: () => {
             throw new Error("a pull request was read");
         },
         context: () => {

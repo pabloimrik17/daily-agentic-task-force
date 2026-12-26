@@ -64,6 +64,7 @@ import {
     teammatesEnv,
     type TeammatesSetup,
 } from "./teammates-fixtures.ts";
+import { forgeIo } from "../../pull-request/test-fixtures.ts";
 
 const HANDOFF_BODY = "Write a handoff document so a fresh agent can continue the work.";
 const CHANGE = "read-github-blockers";
@@ -445,7 +446,7 @@ describe("The implementation stage", () => {
                     github: read.context,
                     linear: read.context,
                 }),
-                pullRequests: () => read.pullRequests,
+                ...forgeIo(() => read.pullRequests),
                 openspec: read.openspec,
                 git: read.git,
                 state,

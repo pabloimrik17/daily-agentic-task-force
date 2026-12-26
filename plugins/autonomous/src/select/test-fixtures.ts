@@ -29,6 +29,7 @@ import { HEAD, prState } from "../review-bots/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Candidate, SelectionExec, SelectionRequest, WorkReader, WorkTask } from "./types.ts";
+import { forgeIo } from "../pull-request/test-fixtures.ts";
 
 export function workTask(
     source: Source = "linear",
@@ -312,7 +313,7 @@ export function selectContext(options: {
             selection:
                 options.selection ??
                 fakeSelection(() => ({ ok: false, error: "selection was not expected" })),
-            ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
+            ...(options.pullRequests === undefined ? {} : forgeIo(options.pullRequests)),
             ...(options.state === undefined ? {} : { state: options.state }),
             ...(options.git === undefined ? {} : { git: options.git }),
         },
@@ -398,7 +399,6 @@ function inertStageReaders({ state }: SelectWorkspace): Partial<RunContext["io"]
             github: reader("github"),
             linear: reader("linear"),
         }),
-        pullRequests: () =>
-            new Proxy({} as ReturnType<RunContext["io"]["pullRequests"]>, { get: () => unread }),
+        ...forgeIo(() => new Proxy({} as ReturnType<PullRequestsFactory>, { get: () => unread })),
     };
 }

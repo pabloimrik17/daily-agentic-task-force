@@ -19,6 +19,7 @@ import { main, type MainDeps } from "../run.ts";
 import type { Step } from "../runner.ts";
 import { applyAnswers, copyPath, fakeClaude, writeCopy } from "../update/fixtures/fake-cache.ts";
 import { NOW } from "./test-fixtures.ts";
+import { fakeForges } from "../pull-request/test-fixtures.ts";
 
 const QA = { id: "qa-stage", reason: "the QA stage needs its labels created first" };
 
@@ -56,7 +57,7 @@ function mainDeps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copy
         workspace: unused,
         naming: refused,
         advice: refused,
-        pullRequests: () => unused(),
+        forges: () => fakeForges(unused),
         context: unused,
         openspec: refused,
         openspecIn: () => refused,

@@ -90,7 +90,15 @@ function fakePort(script: PortScript = {}): FakePort {
             act("findAny", [branch], () =>
                 script.found == null ? null : { ...script.found, state: "OPEN" as const },
             ),
+        summary: (number) =>
+            act("summary", [number], () => ({
+                state: "OPEN" as const,
+                draft: false,
+                base: "main",
+                head: "0ddba11",
+            })),
         ahead: (base) => act("ahead", [base], () => script.ahead ?? 1),
+        fetchBase: (base) => act("fetchBase", [base], () => undefined),
         commitsSince: (base, since) => act("commitsSince", [base, since], () => []),
         emptyCommit: (message) =>
             act("emptyCommit", [message], () => {

@@ -1,9 +1,10 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Exec, ExecResult } from "../exec.ts";
 import { threadMarker } from "../publish/markers.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
+import { hookedTimeoutMs } from "./git-operations.ts";
+import { gitHubPort } from "./test-fixtures.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import checkSuitesFixture from "./fixtures/check-suites.json";
 import comments from "./fixtures/pr-view-comments.json";
@@ -32,12 +33,12 @@ const DIR = "/work/tree";
 function setup(stdout = "") {
     const reply = () => vi.fn<Exec>().mockResolvedValue({ ok: true, stdout });
     const execs = { gh: reply(), git: reply(), hooked: reply() };
-    return { execs, port: gitHubPullRequests(execs, DIR) };
+    return { execs, port: gitHubPort(execs, DIR) };
 }
 
 function failing(error: string) {
     const exec = vi.fn<Exec>().mockResolvedValue({ ok: false, error });
-    return gitHubPullRequests({ gh: exec, git: exec, hooked: exec }, DIR);
+    return gitHubPort({ gh: exec, git: exec, hooked: exec }, DIR);
 }
 
 function errorOf(result: Result<unknown>): string {
@@ -65,6 +66,8 @@ it("finds the first open pull request of a branch", async () => {
         "feature/x",
         "--state",
         "open",
+        "--limit",
+        "100",
         "--json",
         "number,url,title,isCrossRepository",
     ]);
@@ -286,7 +289,7 @@ function scripted(...replies: ExecResult[]) {
     const unused = vi.fn<Exec>();
     const wait = vi.fn<Wait>().mockResolvedValue(undefined);
     const execs = { gh, git: unused, hooked: unused, wait };
-    return { gh, wait, port: gitHubPullRequests(execs, DIR) };
+    return { gh, wait, port: gitHubPort(execs, DIR) };
 }
 
 function data(value: unknown): ExecResult {
@@ -1097,6 +1100,8 @@ const PR_LIST_ANY_ARGS = [
     "feature/x",
     "--state",
     "all",
+    "--limit",
+    "100",
     "--json",
     "number,url,title,state,isCrossRepository",
 ];
@@ -1167,6 +1172,74 @@ it("reports a failed findAny with its label", async () => {
     const port = failing("gh failed: boom");
     expect(errorOf(await port.findAny("feature/x"))).toBe(
         "gh pr list --head feature/x --state all: gh failed: boom",
+    );
+});
+
+// GitHub gives the pull requests of forks with the same branch name in the same list.
+const fromForks = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+        ...anyList[1],
+        number: 1_000 + index,
+        isCrossRepository: true,
+    }));
+
+describe.each([
+    ["find", "gh pr list --head feature/x"],
+    ["findAny", "gh pr list --head feature/x --state all"],
+] as const)("%s in a long list", (method, label) => {
+    it("fails when the list is full and none is the repository's own", async () => {
+        const { port } = setup(JSON.stringify(fromForks(100)));
+        expect(await port[method]("feature/x")).toEqual({
+            ok: false,
+            error: `${label}: the listing may be cut: it holds 100 pull requests, none from the repository itself`,
+        });
+    });
+
+    it("finds the repository's own at position 60 of a full list", async () => {
+        const forks = fromForks(99);
+        const full = [...forks.slice(0, 59), anyList[1], ...forks.slice(59)];
+        const { port } = setup(JSON.stringify(full));
+        expect(await port[method]("feature/x")).toMatchObject({
+            ok: true,
+            value: { number: OPEN_ANY?.number },
+        });
+    });
+
+    it("finds none in a list of forks that is not full", async () => {
+        const { port } = setup(JSON.stringify(fromForks(99)));
+        expect(await port[method]("feature/x")).toEqual({ ok: true, value: null });
+    });
+});
+
+const VIEWED = { state: "OPEN", isDraft: true, baseRefName: "develop", headRefOid: HEAD };
+
+it("reads the summary of a pull request", async () => {
+    const { execs, port } = setup(JSON.stringify(VIEWED));
+    expect(await port.summary(42)).toEqual({
+        ok: true,
+        value: { state: "OPEN", draft: true, base: "develop", head: HEAD },
+    });
+    expect(execs.gh).toHaveBeenCalledExactlyOnceWith([
+        "pr",
+        "view",
+        "42",
+        "--json",
+        "state,isDraft,baseRefName,headRefOid",
+    ]);
+});
+
+it.each(["MERGED", "CLOSED"])("reads the summary of a %s pull request", async (state) => {
+    const { port } = setup(JSON.stringify({ ...VIEWED, state, isDraft: false }));
+    expect(await port.summary(42)).toMatchObject({ ok: true, value: { state, draft: false } });
+});
+
+it("reports a summary that fails or lacks a field", async () => {
+    expect(errorOf(await failing("gh failed: boom").summary(42))).toBe(
+        "gh pr view 42: gh failed: boom",
+    );
+    const { port } = setup(JSON.stringify({ ...VIEWED, headRefOid: undefined }));
+    expect(errorOf(await port.summary(42))).toContain(
+        "gh pr view 42: unparseable output: output.headRefOid",
     );
 });
 

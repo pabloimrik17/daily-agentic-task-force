@@ -91,9 +91,8 @@ import {
     renderQaCommentText,
     unconfiguredQaComment,
 } from "./qa-comment/report.ts";
-import { ghPullRequests } from "./pull-request/github.ts";
+import { createForges, type Forges } from "./pull-request/forges.ts";
 import { runPullRequest } from "./pull-request/mode.ts";
-import type { PullRequestsFactory } from "./pull-request/port.ts";
 import {
     renderPullRequestJson,
     renderPullRequestText,
@@ -187,7 +186,7 @@ export interface MainDeps {
     workspace: WorkspaceManagerFactory;
     naming: Exec;
     advice: Exec; // claude, bounded to the advice time limit
-    pullRequests: PullRequestsFactory;
+    forges: () => Forges; // a new one for each run of the pipeline and each single mode
     context: ContextReaderFactory;
     openspec: Exec;
     // `openspec` finds its root from its working directory and has no flag to name another.
@@ -759,6 +758,7 @@ function context(
     deps: MainDeps,
     limit: RunLimit | undefined,
 ): RunContext {
+    const forges = deps.forges();
     return {
         args,
         now,
@@ -778,7 +778,8 @@ function context(
             naming: deps.naming,
             advice: deps.advice,
             context: deps.context,
-            pullRequests: deps.pullRequests,
+            pullRequests: forges.pullRequests,
+            forges,
             openspec: deps.openspec,
             git: deps.git,
             state,
@@ -892,7 +893,7 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
     const tools = {
         git: deps.git,
         openspecIn: deps.openspecIn,
-        pullRequests: deps.pullRequests,
+        pullRequests: deps.forges().pullRequests,
         bots: config.review.external.bots,
     };
     const state = resolveStateDir(deps.env);
@@ -946,7 +947,7 @@ async function runTransitionMode(ref: TaskRef, args: RunArgs, deps: MainDeps): P
         state: resolveStateDir(deps.env),
         git: deps.git,
         openspecIn: deps.openspecIn,
-        pullRequests: deps.pullRequests,
+        pullRequests: deps.forges().pullRequests,
         bots: config.review.external.bots,
     };
     const report = await runTransition(ref, transitionDeps, startedAt, args.from);
@@ -994,7 +995,7 @@ async function runPullRequestMode(
         config,
         state: resolveStateDir(deps.env),
         work: deps.work(config),
-        pullRequests: deps.pullRequests,
+        pullRequests: deps.forges().pullRequests,
     };
     const report = await runPullRequest(attempt, args.title, pullRequestDeps, startedAt);
     deps.stdout(args.json ? renderPullRequestJson(report) : renderPullRequestText(report));
@@ -1016,7 +1017,7 @@ async function runLogMode(attempt: AttemptId, args: RunArgs, deps: MainDeps): Pr
         config,
         state: resolveStateDir(deps.env),
         trackers: deps.trackers(config),
-        pullRequests: deps.pullRequests,
+        pullRequests: deps.forges().pullRequests,
         home: deps.env.HOME ?? homedir(),
     };
     const report = await runLog(attempt, logDeps, startedAt);
@@ -1038,7 +1039,7 @@ async function runPublishMode(attempt: AttemptId, args: RunArgs, deps: MainDeps)
         config: load.config,
         state: resolveStateDir(deps.env),
         trackers: deps.trackers(load.config),
-        pullRequests: deps.pullRequests,
+        pullRequests: deps.forges().pullRequests,
         git: deps.git,
         plannotatorIn: deps.plannotatorIn,
         walkthrough: updateWalkthrough,
@@ -1065,7 +1066,7 @@ async function runQaCommentMode(
     const qaCommentDeps = {
         config: load.config,
         state: resolveStateDir(deps.env),
-        pullRequests: deps.pullRequests,
+        pullRequests: deps.forges().pullRequests,
         git: deps.git,
         home: deps.env.HOME ?? homedir(),
     };
@@ -1149,7 +1150,7 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
                 workspace: deps.workspace(config),
                 trackers: deps.trackers(config),
                 now: deps.now,
-                pullRequests: deps.pullRequests,
+                pullRequests: deps.forges().pullRequests,
             };
             return print(await discardAttempt(args, discardDeps, startedAt));
         },
@@ -1208,7 +1209,7 @@ if (import.meta.main) {
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
         advice: adviceExec(),
-        pullRequests: ghPullRequests,
+        forges: () => createForges(),
         context: cliContext,
         openspec: execCommand("openspec"),
         openspecIn: (directory) => execCommand("openspec", CLI_TIMEOUT_MS, { cwd: directory }),

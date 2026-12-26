@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { gitOperations } from "../pull-request/git-operations.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import {
     changeFiles,
@@ -55,6 +56,7 @@ describe("the lagging stage label with a stale origin ref", () => {
         const pullRequests = {
             defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
             findAny: () => Promise.resolve({ ok: true, value: null }),
+            ...gitOperations({ git: isolatedGit, hooked: isolatedGit }, repository),
         } as unknown as PullRequests;
         const env = stageEnv({
             repository,

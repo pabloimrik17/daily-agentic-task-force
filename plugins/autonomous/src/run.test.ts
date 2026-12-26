@@ -119,6 +119,8 @@ import {
     writeCopy,
     writeMarketplace,
 } from "./update/fixtures/fake-cache.ts";
+import { fakeForgeExecs, fakeForges } from "./pull-request/test-fixtures.ts";
+import { createForges } from "./pull-request/forges.ts";
 
 function fakeStep(outcome: StepOutcome): Step<{ value: number }> {
     return {
@@ -224,7 +226,7 @@ function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> =
         naming: () => Promise.resolve({ ok: false, error: "unused" }),
         advice: () => Promise.resolve({ ok: false, error: "unused" }),
         // Launch builds the stage's readers before its prerequisites, so these are inert.
-        pullRequests: () => inertPullRequests,
+        forges: () => fakeForges(() => inertPullRequests),
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
         openspec: () => Promise.resolve({ ok: false, error: "unused" }),
         openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
@@ -2453,7 +2455,10 @@ function fakePullRequests(log: string[]): PullRequests {
         defaultBranch: () => ok("defaultBranch", "main"),
         find: () => ok("find", null),
         findAny: () => ok("findAny", null),
+        summary: () =>
+            ok("summary", { state: "OPEN" as const, draft: false, base: "main", head: "0ddba11" }),
         ahead: () => ok("ahead", 1),
+        fetchBase: () => ok("fetchBase", undefined),
         commitsSince: () => ok("commitsSince", []),
         emptyCommit: () => ok("emptyCommit", undefined),
         addLabels: () => ok("addLabels", undefined),
@@ -2509,10 +2514,11 @@ describe("main --pull-request", () => {
         const result = deps([], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
             work: () => [reader],
-            pullRequests: (directory) => {
-                log.push(`port:${directory}`);
-                return fakePullRequests(log);
-            },
+            forges: () =>
+                fakeForges((directory) => {
+                    log.push(`port:${directory}`);
+                    return fakePullRequests(log);
+                }),
         });
         return { ...result, log };
     }
@@ -2621,7 +2627,7 @@ describe("main --log", () => {
         const result = deps([], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
             trackers: () => trackersWith(fakeDocuments("linear")),
-            pullRequests: () => openPullRequest(log),
+            forges: () => fakeForges(() => openPullRequest(log)),
         });
         return { ...result, log, attempt };
     }
@@ -2786,7 +2792,7 @@ describe("main --publish", () => {
         const result = deps([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...options.env },
             trackers: () => options.trackers ?? trackers([], {}),
-            pullRequests: () => threadedPullRequest(log, options.threads ?? []),
+            forges: () => fakeForges(() => threadedPullRequest(log, options.threads ?? [])),
             git: workspaceGit(options.ahead ?? 0),
             plannotatorIn: () => () =>
                 Promise.resolve({ ok: false, error: "plannotator CLI not found on PATH" }),
@@ -2991,7 +2997,7 @@ describe("main --qa-comment", () => {
         const port = fakeQaPort(log, {});
         const result = deps([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
-            pullRequests: () => port,
+            forges: () => fakeForges(() => port),
             git: pushedGit([]),
         });
         return { ...result, log, attempt };
@@ -3750,6 +3756,50 @@ describe("main --loop", () => {
         );
         expect(out).toEqual([start, ...steps, summary, ...steps, summary, stop]);
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
+    });
+
+    it("reads again in the next iteration what a forge failed to give in the last", async () => {
+        const commands: string[] = [];
+        const offline: Exec = (args) => {
+            commands.push(`gh ${args.join(" ")}`);
+            return Promise.resolve({
+                ok: false,
+                error: "gh failed: error connecting to api.github.com",
+                failure: {
+                    kind: "exit",
+                    code: 1,
+                    stdout: "",
+                    stderr: "error connecting to api.github.com",
+                },
+            });
+        };
+        const seen: (string | undefined)[] = [];
+        const reading: Step = {
+            ...named("select", "wait", []),
+            async run({ io }) {
+                await io.forges.selecting("/work/widgets").defaultBranch();
+                await io.forges.selecting("/work/gadgets").defaultBranch();
+                await io.pullRequests("/work/widgets").defaultBranch();
+                seen.push((await io.forges.failureOf("/work/gadgets"))?.cause);
+                return { step: "select", tier: "code", outcome: "wait", reasons: [], data: {} };
+            },
+        };
+        const execs = fakeForgeExecs({
+            origins: {
+                "/work/widgets": "git@github.com:acme/widgets.git",
+                "/work/gadgets": "git@github.com:acme/gadgets.git",
+            },
+            gh: () => offline,
+        });
+        const { d } = deps([reading], {
+            ...looped(2).overrides,
+            env: { AUTONOMOUS_STATE: state(), AUTONOMOUS_CONFIG: configFile({}) },
+            forges: () => createForges(execs),
+        });
+        expect(await main(["--loop", "--apply"], d)).toBe(0);
+        expect(seen).toEqual(["network", "network"]);
+        // In each iteration one read by the selection, and one that nothing cuts short.
+        expect(commands).toEqual(Array(4).fill("gh repo view --json defaultBranchRef"));
     });
 
     it("keeps in loop.log why the triage failed after a select with nothing to launch", async () => {
