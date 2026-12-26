@@ -19,12 +19,16 @@ import {
     afterStart,
     attempt,
     DEAD,
+    forgeFailure,
     launched,
+    NO_TWG,
     NOW,
     reconciled,
     report,
     RUNNING,
     selected,
+    selectedWithFailures,
+    setAsideBy,
     stopStep,
     stuckTask,
     updateResult,
@@ -401,6 +405,52 @@ describe("runLoop lines of an iteration", () => {
             "09:00 ⏸ nothing to launch · next 09:01",
             "09:00 ⏸ nothing to launch · next 09:02",
         ]);
+    });
+});
+
+describe("runLoop forge failure notices", () => {
+    const COUNT = "· 22 forge failure";
+
+    it("tells a failure once however its text varies, and counts it in every summary line", async () => {
+        const dir = state();
+        const iterate = (n: number) => {
+            const failure = forgeFailure({ cause: "server", reason: `HTTP 502 (request ${n})` });
+            const step = selectedWithFailures([failure], setAsideBy(failure, 22));
+            return Promise.resolve(
+                n < 3
+                    ? report("wait", [step])
+                    : report("advance", [step, launched("proposal", "X-12")]),
+            );
+        };
+        await runLoop(harness(dir, iterate, 3).io);
+        expect(notices(dir)).toEqual([
+            summary(`${SELECT} ${COUNT}`),
+            "  ⚠ forge failure bitbucket: HTTP 502 (request 1) · 22 tasks set aside",
+            summary(`${SELECT} ${COUNT}`),
+            summary(`▶ launched 📝 proposal beads:X-12 ${COUNT}`),
+            stopLine(),
+        ]);
+    });
+
+    it("tells it again in a new loop, after the stuck tasks and before the no-loop line", async () => {
+        const dir = state();
+        const failure = forgeFailure();
+        const step = selectedWithFailures(
+            [failure],
+            [...setAsideBy(failure, 22), stuckTask("X-1", { detail: "why" })],
+        );
+        step.data.noLoop = [{ source: "beads", id: "N-1", title: "Task N-1" }];
+        const told = [
+            summary(`${SELECT} ${COUNT} · 1 need you`),
+            "  ⚠ stuck beads:X-1: why",
+            `  ⚠ forge failure bitbucket: ${NO_TWG} · 22 tasks set aside`,
+            "  ⏭ no-loop 1: beads:N-1",
+            stopLine(),
+        ];
+        for (let loop = 0; loop < 2; loop++) {
+            await runLoop(harness(dir, () => Promise.resolve(report("wait", [step])), 1).io);
+            expect(notices(dir)).toEqual(told);
+        }
     });
 });
 

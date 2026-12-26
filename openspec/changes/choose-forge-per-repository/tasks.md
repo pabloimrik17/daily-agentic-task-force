@@ -53,8 +53,8 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 7. The loop and the task loop (design D8)
 
-- [ ] 7.1 Record the notice of a forge failure once per loop and cause, and its count in the summary line. Verify in `notices.test.ts` and `loop.test.ts`: the exact lines of the spec; the same cause with another text is not told again; another cause is; a new loop tells it again; a failure that reaches only tasks of a scope not accepted is not told.
-- [ ] 7.2 Keep a task loop going through a forge failure. Verify in `task-loop-end.test.ts`: three in a row do not end it; two other unreadable reads in a row still do; an unsupported stage and an unknown remote end it with their reason.
+- [x] 7.1 Record the notice of a forge failure once per loop and cause, and its count in the summary line. Verify in `notices.test.ts` and `loop.test.ts`: the exact lines of the spec; the same cause with another text is not told again; another cause is; a new loop tells it again; a failure that reaches only tasks of a scope not accepted is not told.
+- [x] 7.2 Keep a task loop going through a forge failure. Verify in `task-loop-end.test.ts`: three in a row do not end it; two other unreadable reads in a row still do; an unsupported stage and an unknown remote end it with their reason.
 - [ ] 7.3 Document the notice, the count and the task loop in the README, and the notice in `commands/loop.md` where it lists what the relay shows. Verify that `src/loop/relay-text.test.ts` passes.
 
 ## 8. The forge check (design D10)
