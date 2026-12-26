@@ -21,6 +21,7 @@ import {
     forgeWorkspace,
     type ForgeWorkspace,
     ghFailed,
+    lostOnceReady,
     NOT_FOUND,
     OFFLINE,
     onForges,
@@ -366,6 +367,18 @@ describe("select: a forge failure met while the candidates are found", () => {
 
         expect(done.gh).toEqual(["widgets: pr list", "widgets: api graphql"]);
         expect(reasons(done)).toEqual([["E-1", "forge-failure"]]);
+    });
+
+    it("Draft marked ready before the forge fails: excluded as forge failure, and the report says it was marked", async () => {
+        await attempted("E-1", "widgets", "qa");
+        const tasks = [taskIn("widgets", "E-1", EXTERNAL)];
+        const done = await run(tasks, lostOnceReady(), { apply: true });
+
+        expect(done.gh.filter((call) => call.endsWith("pr ready"))).toHaveLength(1);
+        expect(reasons(done)).toEqual([["E-1", "forge-failure"]]);
+        expect(done.result.data.forgeFailures).toMatchObject([{ cause: "server", count: 1 }]);
+        expect(selectStep.render(done.result)).toMatch(/marked ready/);
+        expect(JSON.stringify(done.result.data)).toMatch(/marked[ -]ready/);
     });
 
     it("No open pull request: keeps the wait for review bots, as nothing failed", async () => {

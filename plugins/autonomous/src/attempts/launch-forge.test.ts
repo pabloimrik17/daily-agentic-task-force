@@ -15,6 +15,7 @@ import {
     type ForgeAnswers,
     forgeWorkspace,
     type ForgeWorkspace,
+    lostOnceReady,
     NOT_FOUND,
     OFFLINE,
     onForges,
@@ -249,6 +250,16 @@ describe("launch: a forge failure", () => {
             expect(done.reason).toMatch(/^gh pr list --head feature\/x.*error connecting/);
         },
     );
+
+    it("Draft marked ready before the forge fails: a task loop waits as forge failure and says it was marked", async () => {
+        await attempted("widgets");
+        const task = taskIn("widgets", "X-1", labels("external-review"));
+        const done = await launch(task, TASK_LOOP, lostOnceReady());
+
+        expect(done.commands.filter((call) => call.endsWith("pr ready"))).toHaveLength(1);
+        expect(done).toMatchObject({ data: { waited: "forge-failure" }, end: null });
+        expect(JSON.stringify([done.reason, done.data])).toMatch(/marked[ -]ready/);
+    });
 
     it("Merge of a closed task that cannot be looked up: the task loop goes on, as the task is not finished", async () => {
         await attempted("widgets");

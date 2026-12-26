@@ -83,7 +83,9 @@ export interface Excluded {
     detail: string | null;
     stuck: boolean; // only a person can remove the exclusion (isStuck)
     scope: Scope | null; // null only when the task fails classification
-    wait?: ReviewBotsWait; // only under waiting-for-review-bots
+    // Only under waiting-for-review-bots, or under forge-failure when the read that failed came after
+    // the pull request was marked ready.
+    wait?: ReviewBotsWait;
     until?: string; // only under asked-later: when the wait ends, ISO 8601
     retry?: true; // only under merged: finishing the task failed, so the next run tries again
     failure?: SetAsideFailure; // only under forge-failure

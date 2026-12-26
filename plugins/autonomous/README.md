@@ -5780,7 +5780,8 @@ The text report shows:
 - the excluded tasks that are not stuck, grouped by reason (a task excluded as
   no-loop is listed under no-loop, and each task excluded as scope not accepted
   has its own line), each with its source, id and title, those excluded as forge
-  failure with no reason of their own; for a task waiting for review bots, also
+  failure with no reason of their own, only the pull request that this run marked
+  ready for review before the failure; for a task waiting for review bots, also
   its pull request, the state of each review bot with its reason, the checks
   that have not ended and the minutes left of a wait (see [The
   wait](#the-wait)); for a task asked later, the time the wait ends, in the

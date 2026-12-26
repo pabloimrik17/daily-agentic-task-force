@@ -104,6 +104,22 @@ function waitOf(
     };
 }
 
+// The next run finds no draft, so only this report can say that the pull request was marked.
+function markedThenFailed(pullRequest: PullRequest, failure: ExclusionVerdict): ExclusionVerdict {
+    const marked = `pull request #${pullRequest.number} was marked ready for review`;
+    return {
+        ...failure,
+        detail: [marked, failure.detail].join("; "),
+        wait: {
+            pullRequest: link(pullRequest),
+            draft: "marked-ready",
+            bots: [],
+            running: [],
+            reasons: [],
+        },
+    };
+}
+
 // Either way the task waits this run: marking it ready starts the review bots' wait (design D4).
 // A pull request in wrap-up was converted to a draft by a person, so it stays one.
 async function draftWait(
@@ -126,10 +142,10 @@ async function draftWait(
     if (again.ok) {
         return waiting(waitOf(pullRequest, again.value, "marked-ready"));
     }
-    return (
-        (await failedRead(deps.failureOf, path)) ??
-        unreadable(pullRequest, again.error, "marked-ready")
-    );
+    const failure = await failedRead(deps.failureOf, path);
+    return failure === null
+        ? unreadable(pullRequest, again.error, "marked-ready")
+        : markedThenFailed(pullRequest, failure);
 }
 
 export function reviewBotsCheck(deps: WaitDeps): ReviewBotsCheck {

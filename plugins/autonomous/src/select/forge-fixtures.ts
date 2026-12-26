@@ -40,6 +40,43 @@ export interface ForgeAnswers {
     git?: Exec; // every command that does not read the remotes
 }
 
+const PAGE = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
+
+const DRAFT = {
+    state: "OPEN",
+    mergeStateStatus: "CLEAN",
+    isDraft: true,
+    isMergeQueueEnabled: false,
+    baseRefName: "main",
+    commits: {
+        nodes: [{ commit: { oid: "a".repeat(40), committedDate: "2026-01-05T10:00:00Z" } }],
+    },
+    timelineItems: { nodes: [] },
+    reviewThreads: PAGE,
+    reviews: PAGE,
+};
+
+/** GitHub with one open draft and no check, which fails for good once the draft is marked ready. */
+export function lostOnceReady(): ForgeAnswers {
+    const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
+    const url = "https://github.com/acme/widgets/pull/7";
+    let marked = false;
+    return {
+        gh(_, args) {
+            if (marked) {
+                return ghFailed("HTTP 502: Bad Gateway");
+            }
+            if (args[0] === "pr") {
+                marked = args[1] === "ready";
+                return json([{ number: 7, url, title: "T", isCrossRepository: false }]);
+            }
+            return args[1] === "graphql"
+                ? json({ data: { repository: { pullRequest: DRAFT } } })
+                : json({ total_count: 0, check_runs: [], check_suites: [] });
+        },
+    };
+}
+
 export interface ForgeWorkspace {
     root: string;
     path: (repository: string) => string;
