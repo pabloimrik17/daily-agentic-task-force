@@ -1,5 +1,6 @@
-// Every command runs in the one directory the port was made for:
-// the attempt's worktree, or the repository when the worktree may be gone (discard).
+// A port answers for the repository of one directory: the attempt's worktree, or the repository
+// when the worktree may be gone (discard). `git` and `gh` run on that directory. `twg` runs from
+// the temporary directory, as the version checks of `gh` and `twg` do.
 
 import type { Result } from "../result.ts";
 
