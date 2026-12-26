@@ -56,7 +56,7 @@ The adapter also says which stages it supports, whether it has labels, and its n
 
 Whether the forge is known and supports the stage depends only on the stage and the repository, which is what repository prerequisites are. The check goes in `checkRepository` for selection. In `launch` it goes in `readUnit`, where the task passes through selection's exclusions, before the stage waits: a task loop runs the waits of `external-review`, `wrap-up` and `ready-to-merge` there, before any precondition, and an unsupported operation would otherwise read as a wait that never ends. The wait is reported as `prerequisites` with the detail as its reason, not as a plain exclusion, so the row of `task-loop-end.ts` for a stuck task ends the task loop. That gives, with no new exclusion: one check per stage and repository, before any forge read; a stuck task told once by the loop; a task loop that ends with the reason; and the same answer with `--task`. The `test` stage reads no forge and is left out.
 
-A failed `git` read of the remotes is an unreadable repository prerequisite, which ends the step as today: the definition leaves local reads alone.
+A failed `git` read of the remotes is not an unreadable repository prerequisite in selection. It is left to the stage's own prerequisites, under the limit of three, as today: the definition leaves local reads alone (D13). `launch` waits with it as unreadable prerequisites.
 
 *Alternative:* reuse "unsupported stage". Rejected: it is checked before the repository is known, and it is not stuck, so nobody would be told that a Bitbucket task waits in `code-review`.
 
@@ -184,6 +184,12 @@ Decided while implementing, with no human asked:
 - **Origins over `http://` or `git://`, and `www.github.com`,** have no known forge. The definition names HTTPS and SSH.
 - **From a worktree,** a reason about an unknown forge names the worktree's directory. Selection and launch read the repository itself, so theirs name the repository.
 
+### D13. What the verification changed
+
+Decided while verifying, with no human asked:
+
+- **Remotes that Git cannot read** no longer end the selection step. D3 made them an unreadable repository prerequisite and said that this was today's behaviour, but no stage ran `git` for a repository prerequisite before this change. One broken clone would have ended every iteration of the loop, with no task named, so the stage's own prerequisites meet the failed read instead, and the loop sets that task aside under the limit of three. The lookup of a merge by hand for a `ready-to-merge` task still ends the step, as before this change.
+
 ## Risks / Trade-offs
 
 - [The JSON of `twg` differs from the fixtures] → Strict parsing makes it a failed read that sets aside Bitbucket tasks only. The forge check runs before the merge.
@@ -218,3 +224,4 @@ No human was asked during this proposal. Each of these can be changed in review:
 12. The decisions of D12, taken while implementing.
 13. `data.values` holds a listing of `twg`, the largest `--limit` is 100, `--state OPEN` lists drafts, and `create` adds the repository's default reviewers, which the runner cannot prevent. The README of the fixtures lists what is still assumed.
 14. In the text of a command's error, an SSH address `user@host:path` loses its user name too.
+15. The decisions of D13, taken while verifying.

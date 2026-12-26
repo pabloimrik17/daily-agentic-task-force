@@ -5559,7 +5559,8 @@ In order, the step:
     repository in a run, and the stage's prerequisites at `launch` include them.
     An OpenSpec root that cannot be read, for a reason other than its absence,
     makes the step `not-evaluable` with the read error and excludes no task. A
-    failed `git` read of the remotes makes the step `not-evaluable` too.
+    failed `git` read of the remotes does not: it is left to the stage's own
+    prerequisites, checked once the task is chosen.
 
     **Waiting for your replies**, **waiting for a review** and **waiting for
     review bots** come after the repository checks, in that order, so only a

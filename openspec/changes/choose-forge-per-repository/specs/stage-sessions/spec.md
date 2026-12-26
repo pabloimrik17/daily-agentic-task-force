@@ -4,7 +4,7 @@
 
 ### Requirement: Repository prerequisites of a stage
 
-A stage MAY declare repository prerequisites: checks that read only the repository, never the task or its tracker. `select` SHALL use them to exclude tasks, and they SHALL also hold as part of the stage's prerequisites that `launch` checks. Every stage but `test` SHALL need a repository whose forge is known and supports the stage; a stage MAY declare more.
+A stage MAY declare repository prerequisites: checks that read only the repository, never the task or its tracker. `select` SHALL use them to exclude tasks, and they SHALL also hold as part of the stage's prerequisites that `launch` checks. Every stage but `test` SHALL need a repository whose forge is known and supports the stage; a stage MAY declare more. `select` SHALL leave a failed local read of the remotes to the stage's own prerequisites.
 
 #### Scenario: OpenSpec stages
 
@@ -25,6 +25,11 @@ A stage MAY declare repository prerequisites: checks that read only the reposito
 
 - **WHEN** a task in `grill-me` belongs to a repository whose `origin` is on a host that is not supported
 - **THEN** the repository prerequisites fail with the reason that names `origin` and the host
+
+#### Scenario: Remotes that Git cannot read
+
+- **WHEN** `select` judges a task in `grill-me` whose repository has remotes that Git cannot list
+- **THEN** its repository prerequisites are not unreadable for that reason, and the stage's own prerequisites meet the failed read when the task is chosen
 
 #### Scenario: Stage not supported on the forge
 

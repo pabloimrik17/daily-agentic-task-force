@@ -116,12 +116,12 @@ describe("selectCandidates: the forge of the task's repository", () => {
         },
     );
 
-    it("Git fails: the check is a read that failed, and no task is excluded", async () => {
+    it("Git fails: the read is left to the stage's own prerequisites, and no task is excluded", async () => {
         const { result } = await evaluate([taskIn("unreadable", "U-1"), taskIn("widgets", "G-1")]);
 
-        expect(result).toEqual({
-            ok: false,
-            error: "git failed: fatal: not a git repository",
+        expect(result).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: { id: "U-1" } }, { task: { id: "G-1" } }], excluded: [] },
         });
     });
 });

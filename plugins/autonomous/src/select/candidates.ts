@@ -78,7 +78,9 @@ export function repositoryChecks(
     };
 }
 
-// The forge first, as `launch` checks it, so both give a task the same reason.
+// The forge first, as `launch` checks it, so both give a task the same reason. Remotes that Git cannot
+// read are left to the stage's own prerequisites, so they hold back their task alone (design D13 of
+// choose-forge-per-repository).
 async function checkRepository(
     stage: StageName,
     repository: string,
@@ -89,7 +91,10 @@ async function checkRepository(
         return HOLDS;
     }
     const support = await forgeSupport(forges, found.id, repository);
-    return support.ok ? ((await found.repositoryPrerequisites?.(repository)) ?? HOLDS) : support;
+    if (!support.ok && support.unreadable !== true) {
+        return support;
+    }
+    return (await found.repositoryPrerequisites?.(repository)) ?? HOLDS;
 }
 
 export interface SlotsFull {
