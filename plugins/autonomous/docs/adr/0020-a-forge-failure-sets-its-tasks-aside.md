@@ -26,8 +26,9 @@ with the rest. The next iteration reads again. It holds for GitHub too.
 - With every candidate set aside, a selection ends in `wait` and not in
   `not-evaluable`. The loop's summary line and one notice say why.
 - A failure that the runner cannot recognise counts as one of the repository.
-  That costs a read per repository when the whole forge is down, and never sets
-  aside a task that could have been launched.
+  That costs a read per repository when the whole forge is down. Otherwise it
+  holds back less than blaming the whole forge would, though it can still set
+  aside other tasks of that repository whose own reads would have worked.
 - While a forge is down, the loop can choose a task it would otherwise have left
   for later: a less advanced stage, or the second scope tier.
 - An empty answer has to be told apart from a failure with care, because a
