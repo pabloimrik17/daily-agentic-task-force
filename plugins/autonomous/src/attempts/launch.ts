@@ -43,7 +43,7 @@ import {
     type StageId,
     type StagePrerequisites,
 } from "../stages/stage.ts";
-import { type BranchPlan, plannedCommit } from "../workspace/branch.ts";
+import { type BranchPlan, obtaining, plannedCommit } from "../workspace/branch.ts";
 import { inferRepository, listRepositories } from "../workspace/infer.ts";
 import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
@@ -138,10 +138,10 @@ const EMPTY: LaunchData = {
 };
 
 // A failed precondition stops with `wait`, naming which one, a failed read or write with
-// `not-evaluable`.
+// `not-evaluable`, and `done` as the reasons that say what the launch had done by then.
 type Stop =
     | { ok: false; outcome: "wait"; reason: string; waited: LaunchWait }
-    | { ok: false; outcome: "not-evaluable"; reason: string };
+    | { ok: false; outcome: "not-evaluable"; reason: string; done: string[] };
 
 type Gate<T> = { ok: true; value: T } | Stop;
 
@@ -152,7 +152,12 @@ const wait = (reason: string, waited: LaunchWait): Stop => ({
     waited,
 });
 
-const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable", reason });
+const broken = (reason: string, done: string[] = []): Stop => ({
+    ok: false,
+    outcome: "not-evaluable",
+    reason,
+    done,
+});
 
 const pass = <T>(value: T): Gate<T> => ({ ok: true, value });
 
@@ -210,7 +215,8 @@ function result(
 
 function stopped(stop: Stop, data: LaunchData): StepResult<LaunchData> {
     const waited = stop.outcome === "wait" ? { waited: stop.waited } : {};
-    return result(stop.outcome, [stop.reason], { ...data, ...waited });
+    const done = stop.outcome === "wait" ? [] : stop.done;
+    return result(stop.outcome, [stop.reason, ...done], { ...data, ...waited });
 }
 
 export const launchStep: Step<LaunchData> = launchStepFor(null);
@@ -893,9 +899,17 @@ async function inferFor(
         : wait(inferred.reason, "repository");
 }
 
-function dryRun({ task, stage, repository, branch, naming, advice, agentArgs }: Plan): string[] {
+// One line, or none.
+function branchReason({ branch, branchPlan }: Plan, done: boolean): string[] {
+    const reason = obtaining(branch, branchPlan, done);
+    return reason === null ? [] : [reason];
+}
+
+function dryRun(plan: Plan): string[] {
+    const { task, stage, repository, branch, naming, advice, agentArgs } = plan;
     return [
         `would launch ${stage.id} for ${task.source}:${task.id} in ${repository.path} on ${branch} as "${naming.title}"`,
+        ...branchReason(plan, false),
         naming.source === "fallback"
             ? `name from the fallback: ${naming.error}`
             : naming.source === "llm-retry"
@@ -937,22 +951,25 @@ async function launch(
     data: LaunchData,
     dispatch: Dispatch | null,
 ): Promise<Gate<string[]>> {
-    const prepared = await ctx.io.workspace(config).prepare(plan.repository.path, plan.branch);
+    const { repository, branch, branchPlan } = plan;
+    const prepared = await ctx.io.workspace(config).prepare(repository.path, branch, branchPlan);
     if (!prepared.ok) {
         return broken(prepared.error);
     }
     data.workspace = prepared.value;
+    const obtained = branchReason(plan, true);
     const launching = begin(ctx, config, plan, prepared.value.path, dispatch);
     for (const [name, action] of SEQUENCE) {
         const done = await perform(name, action, launching);
         progress(data, launching.written);
         if (!done.ok) {
-            return broken(done.error);
+            return broken(done.error, obtained);
         }
     }
     const warning = await markTask(launching);
     return pass([
         `launched ${launching.record.id} as "${plan.naming.title}" in ${prepared.value.path}`,
+        ...obtained,
         ...(warning === null ? [] : [warning]),
     ]);
 }

@@ -5,11 +5,15 @@
 
 import type { AutonomousConfig } from "../config.ts";
 import type { Result } from "../result.ts";
+import type { BranchPlan } from "./branch.ts";
 
 export interface WorkspaceManager {
+    // Applies the plan, then makes or reuses the worktree, and fails unless it ends on the branch at
+    // the plan's commit. `created`: the worktree is new, whether or not the branch is.
     prepare(
         repository: string,
         branch: string,
+        plan: BranchPlan,
     ): Promise<Result<{ path: string; created: boolean }>>;
     release(repository: string, branch: string): Promise<Result<void>>; // removes the worktree, keeps the branch
 }

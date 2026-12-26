@@ -21,8 +21,8 @@ Paths are under `plugins/autonomous/` unless they start elsewhere. Tests that us
 
 ## 4. Preparation
 
-- [ ] 4.1 Change `prepare` in `src/workspace/manager.ts` and `worktrunk.ts` to take the plan, apply it and compare the commit (design D4), and pass the plan from `launch`. Verify with real Git and a fake `wt`: one test per plan, one per scenario of "Preparation ends at the expected commit", and one that `--create` is passed for the `create` plan only. The regression of 2.1 passes without its `it.fails` marker, and a second one does for `proposal`.
-- [ ] 4.2 Add the line on how the branch is obtained to the `launch` step's reasons. Verify with a dry-run test on real clones that compares every local branch and the list of worktrees before and after, and with one applied launch per plan.
+- [x] 4.1 Change `prepare` in `src/workspace/manager.ts` and `worktrunk.ts` to take the plan, apply it and compare the commit (design D4), and pass the plan from `launch`. Verify with real Git and a fake `wt`: one test per plan, one per scenario of "Preparation ends at the expected commit", and one that `--create` is passed for the `create` plan only. The regression of 2.1 passes without its `it.fails` marker, and a second one does for `proposal`.
+- [x] 4.2 Add the line on how the branch is obtained to the `launch` step's reasons. Verify with a dry-run test on real clones that compares every local branch and the list of worktrees before and after, and with one applied launch per plan.
 - [ ] 4.3 Update the README's `WorkspaceManager` and "The branch" paragraphs, with the table of proposal.md and the lookup by id. Verify with `bun run lint:markdownlint`.
 
 ## 5. External review and wrap-up on a second machine

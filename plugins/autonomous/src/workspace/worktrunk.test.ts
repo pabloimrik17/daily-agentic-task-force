@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
+import type { BranchPlan } from "./branch.ts";
 import { worktrunkManager } from "./worktrunk.ts";
 
 const dirs: string[] = [];
@@ -28,9 +29,10 @@ function recorder(result: ExecResult, calls: string[][]): Exec {
     };
 }
 
-const SHA: ExecResult = { ok: true, stdout: "0123abc\n" };
-const MISSING: ExecResult = { ok: false, error: "git failed: " };
 const BRANCH = "feature/X-2-demo";
+// The answer to the check of the worktree, which ends on the branch at the plan's commit.
+const HEAD: ExecResult = { ok: true, stdout: `0123abc\nrefs/heads/${BRANCH}\n` };
+const USE: BranchPlan = { action: "use", commit: "0123abc" };
 
 describe("worktrunk prepare", () => {
     it("accepts already_at when wt runs inside the branch's worktree", async () => {
@@ -44,10 +46,10 @@ describe("worktrunk prepare", () => {
                 },
                 wtCalls,
             ),
-            recorder(SHA, []),
+            recorder(HEAD, []),
         );
 
-        expect(await manager.prepare("/r/repo", BRANCH)).toEqual({
+        expect(await manager.prepare("/r/repo", BRANCH, USE)).toEqual({
             ok: true,
             value: { path, created: false },
         });
@@ -66,15 +68,15 @@ describe("worktrunk prepare", () => {
                 },
                 wtCalls,
             ),
-            recorder(SHA, gitCalls),
+            recorder(HEAD, gitCalls),
         );
 
-        expect(await manager.prepare("/r/repo", BRANCH)).toEqual({
+        expect(await manager.prepare("/r/repo", BRANCH, USE)).toEqual({
             ok: true,
             value: { path, created: false },
         });
         expect(gitCalls).toEqual([
-            ["-C", "/r/repo", "rev-parse", "--verify", "--quiet", `refs/heads/${BRANCH}`],
+            ["-C", path, "rev-parse", "HEAD", "--symbolic-full-name", "HEAD"],
         ]);
         expect(wtCalls).toEqual([["-C", "/r/repo", "switch", BRANCH, "--no-cd", "--format=json"]]);
     });
@@ -96,10 +98,10 @@ describe("worktrunk prepare", () => {
                 },
                 wtCalls,
             ),
-            recorder(MISSING, []),
+            recorder(HEAD, []),
         );
 
-        expect(await manager.prepare("/r/repo", BRANCH)).toEqual({
+        expect(await manager.prepare("/r/repo", BRANCH, { action: "create" })).toEqual({
             ok: true,
             value: { path, created: true },
         });
@@ -117,10 +119,10 @@ describe("worktrunk prepare", () => {
                 },
                 [],
             ),
-            recorder(MISSING, []),
+            recorder(HEAD, []),
         );
 
-        expect(await manager.prepare("/r/repo", BRANCH)).toEqual({
+        expect(await manager.prepare("/r/repo", BRANCH, USE)).toEqual({
             ok: false,
             error: "wt switch: path /nowhere/at/all does not exist",
         });
@@ -129,10 +131,10 @@ describe("worktrunk prepare", () => {
     it("fails naming wt switch when wt times out", async () => {
         const manager = worktrunkManager(
             recorder({ ok: false, error: "wt timed out after 120 s" }, []),
-            recorder(SHA, []),
+            recorder(HEAD, []),
         );
 
-        expect(await manager.prepare("/r/repo", BRANCH)).toEqual({
+        expect(await manager.prepare("/r/repo", BRANCH, USE)).toEqual({
             ok: false,
             error: "wt switch: wt timed out after 120 s",
         });
@@ -143,9 +145,9 @@ describe("worktrunk prepare", () => {
         ["a path that is not a string", JSON.stringify({ action: "created", path: 3 })],
         ["an action it does not know", JSON.stringify({ action: "moved", path: "/x" })],
     ])("rejects %s", async (_name, stdout) => {
-        const manager = worktrunkManager(recorder({ ok: true, stdout }, []), recorder(SHA, []));
+        const manager = worktrunkManager(recorder({ ok: true, stdout }, []), recorder(HEAD, []));
 
-        const result = await manager.prepare("/r/repo", BRANCH);
+        const result = await manager.prepare("/r/repo", BRANCH, USE);
 
         expect(result.ok).toBe(false);
         expect(!result.ok && result.error).toMatch(/^wt switch: /);
@@ -157,7 +159,7 @@ describe("worktrunk release", () => {
         const wtCalls: string[][] = [];
         const manager = worktrunkManager(
             recorder({ ok: true, stdout: "[]" }, wtCalls),
-            recorder(SHA, []),
+            recorder(HEAD, []),
         );
 
         expect(await manager.release("/r/repo", BRANCH)).toEqual({
@@ -180,7 +182,7 @@ describe("worktrunk release", () => {
     it("fails naming wt remove", async () => {
         const manager = worktrunkManager(
             recorder({ ok: false, error: "wt failed: ✗ No branch named feature/nope" }, []),
-            recorder(SHA, []),
+            recorder(HEAD, []),
         );
 
         expect(await manager.release("/r/repo", "feature/nope")).toEqual({

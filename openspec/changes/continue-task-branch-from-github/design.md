@@ -85,12 +85,14 @@ The reading refreshed `origin/<default branch>`, so the lagging check drops its 
 | Plan | Before `wt switch <branch>` |
 | --- | --- |
 | `create` | Nothing; `wt switch` gets `--create`, the only case that does |
-| `track` | `git branch --no-track <branch> <commit>`, then `branch.<branch>.remote` and `branch.<branch>.merge` set with `git config` |
+| `track` | `branch.<branch>.remote` and `branch.<branch>.merge` set with `git config`, then `git branch --no-track <branch> <commit>` |
 | `use` | Nothing |
 | `fast-forward`, held by a worktree | `git -C <worktree> merge --ff-only --no-autostash --no-overwrite-ignore <commit>` |
-| `fast-forward`, not held | `git fetch . refs/remotes/origin/<branch>:refs/heads/<branch>` |
+| `fast-forward`, not held | `git fetch --no-prune . <commit>:refs/heads/<branch>` |
 
-The fast-forward comes before the worktree is made, so `wt`'s hooks, such as a dependency install, run on the right commit. Each command refuses by itself what would lose work, which covers a change made after the reading. Then `HEAD` of the workspace is compared with the expected commit, before the attempt record is written.
+The fast-forward comes before the worktree is made, so `wt`'s hooks, such as a dependency install, run on the right commit. Each command refuses by itself what would lose work, which covers a change made after the reading. Then `HEAD` of the workspace is compared with the expected commit, before the attempt record is written, and the worktree must be on the branch, for `create` too.
+
+The commands take the commit and not the remote-tracking ref, which another session's fetch may move after the reading. `track` sets the upstream first: a failure half way then leaves no local branch, and the next reading plans `track` again.
 
 *Alternative:* let `wt switch` create the local branch. It does, but it guesses the remote when there are several, and creating it with Git lets the tests use real Git with only `wt` faked: `wt` is not among the tools CI installs.
 

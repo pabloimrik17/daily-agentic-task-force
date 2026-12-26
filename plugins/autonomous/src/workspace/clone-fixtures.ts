@@ -58,7 +58,7 @@ const clonesIn = (directory: string, name: string): Clones => ({
 // Two clones of one bare origin. `elsewhere` pushed `branch`, which adds the OpenSpec change
 // `change` on top of a `main` that gained another change; `here` was cloned before both pushes
 // and has not fetched since, so it knows nothing of the branch and its `origin/main` is old.
-export function clonesOf(directory: string, { name, branch, change }: Pushed): Clones {
+function clonesOf(directory: string, { name, branch, change }: Pushed): Clones {
     const clones = clonesIn(directory, name);
     const { root, here, elsewhere } = clones;
     const origin = join(directory, "origin.git");

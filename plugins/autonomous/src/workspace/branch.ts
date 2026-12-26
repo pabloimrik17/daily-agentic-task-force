@@ -20,6 +20,19 @@ export function plannedCommit(plan: BranchPlan): string | null {
     return plan.action === "create" ? null : plan.commit;
 }
 
+// How the launch gets the branch from GitHub, or would get it; null when it does not.
+export function obtaining(branch: string, plan: BranchPlan, done: boolean): string | null {
+    switch (plan.action) {
+        case "track":
+            return `${done ? "created" : "would create"} the local branch ${branch} at GitHub's commit ${plan.commit.slice(0, 7)}`;
+        case "fast-forward":
+            return `${done ? "fast-forwarded" : "would fast-forward"} the local branch ${branch} by ${plural(plan.by, "commit")}, to GitHub's commit ${plan.commit.slice(0, 7)}`;
+        case "create":
+        case "use":
+            return null;
+    }
+}
+
 // A failed prerequisite of the task, or an unreadable one.
 type BranchRefusal = Extract<StagePrerequisites, { ok: false }>;
 
