@@ -33,7 +33,7 @@ Paths are under `plugins/autonomous/` unless they start elsewhere. Tests that us
 ## 6. Integration
 
 - [x] 6.1 With the real `wt` and two throwaway clones, run a dry run and then an applied `--stage test` launch for a task whose branch is only on GitHub, with its own state directory and a throwaway task. Verify that the worktree is at GitHub's commit and that no session or label is left behind. If no throwaway task can be used without a person, call `prepare` directly on the clones and record that.
-- [ ] 6.2 Run `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `bun run typecheck`, `bun run test` and `openspec validate continue-task-branch-from-github --strict`. Verify that all pass.
+- [x] 6.2 Run `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `bun run typecheck`, `bun run test` and `openspec validate continue-task-branch-from-github --strict`. Verify that all pass.
 
 ## Workflow follow-up
 
