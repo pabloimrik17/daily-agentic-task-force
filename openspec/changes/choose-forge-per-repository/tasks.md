@@ -40,7 +40,7 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 - [x] 5.3 Report the missing `bug` label in pull-request mode. Verify in `pull-request.test.ts` that a bug task on Bitbucket opens its draft, reports no label and the reason, and exits with code 0.
 - [x] 5.4 Give the review team's subject the base from the facade (D9). Verify in `subject.test.ts`: GitHub runs today's command; Bitbucket runs no `gh`; no known forge falls through to the default branch.
 - [x] 5.5 Take a task of a Bitbucket repository from `grill-me` to the end of `verify` in one test, with recorded answers and real temporary repositories: prerequisites, pull-request mode, log mode, transition and a discard. Verify that it ends with `code-review`, one pull request, one logbook entry per attempt, and no `gh` command.
-- [ ] 5.6 Document in the README the requirements of `twg` with `twg setup bitbucket` and the login profile it uses, what each forge supports and lacks, and the sentences that say that a repository's remote must be on GitHub. Verify by reading every hit of `grep -n "on GitHub" README.md` against the spec.
+- [x] 5.6 Document in the README the requirements of `twg` with `twg setup bitbucket` and the login profile it uses, what each forge supports and lacks, and the sentences that say that a repository's remote must be on GitHub. Verify by reading every hit of `grep -n "on GitHub" README.md` against the spec.
 
 ## 6. Selection and launch (design D4, D7)
 
@@ -49,19 +49,19 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 - [x] 6.3 Remember the task whose read failed, and check it before the comparison in the next iteration. Verify: one read and no comparison while the failure lasts, and all of its tasks are candidates once it ends.
 - [x] 6.4 Make `launch` wait with `waited: "forge-failure"` and the reason. Verify with `--task` for a failure of the whole forge and of one repository.
 - [x] 6.5 Give each failure once in the text and the JSON report. Verify with 22 tasks and one failure, and that a run without failures prints nothing new.
-- [ ] 6.6 Update "The `select` step", "Stuck tasks", "The `launch` step" and the exit codes in the README. Verify by reading every hit of `grep -n "unreadable\|not-evaluable" README.md` in those sections against the spec.
+- [x] 6.6 Update "The `select` step", "Stuck tasks", "The `launch` step" and the exit codes in the README. Verify by reading every hit of `grep -n "unreadable\|not-evaluable" README.md` in those sections against the spec.
 
 ## 7. The loop and the task loop (design D8)
 
 - [x] 7.1 Record the notice of a forge failure once per loop and cause, and its count in the summary line. Verify in `notices.test.ts` and `loop.test.ts`: the exact lines of the spec; the same cause with another text is not told again; another cause is; a new loop tells it again; a failure that reaches only tasks of a scope not accepted is not told.
 - [x] 7.2 Keep a task loop going through a forge failure. Verify in `task-loop-end.test.ts`: three in a row do not end it; two other unreadable reads in a row still do; an unsupported stage and an unknown remote end it with their reason.
-- [ ] 7.3 Document the notice, the count and the task loop in the README, and the notice in `commands/loop.md` where it lists what the relay shows. Verify that `src/loop/relay-text.test.ts` passes.
+- [x] 7.3 Document the notice, the count and the task loop in the README, and the notice in `commands/loop.md` where it lists what the relay shows. Verify that `src/loop/relay-text.test.ts` passes.
 
 ## 8. The forge check (design D10)
 
 - [x] 8.1 Write `src/pull-request/check-forges.ts`: the read-only check, and `--writes` for the throwaway repository. Verify with fakes: passed, failed and not run for each reason; no write without `--writes`; nothing written when the name differs from `origin`; the draft is looked up by its branch, open and in any state, before it is marked ready, and a lookup that misses it fails the check; and that `bun run test` starts none of it.
 - [ ] 8.2 Run the read-only check for each forge that has credentials on the machine, and write `openspec/changes/choose-forge-per-repository/evidence/forge-check.md` with its result and, for the writes and for each forge without credentials, "not run" and why. Verify that the file names no real workspace, account or repository of Bitbucket, and marks nothing as passed that did not run.
-- [ ] 8.3 Document the check in the README, with what a person has to look at on Bitbucket. Verify that the documented command runs as written.
+- [x] 8.3 Document the check in the README, with what a person has to look at on Bitbucket. Verify that the documented command runs as written.
 
 ## 9. Whole change
 
