@@ -173,7 +173,9 @@ function fakePort(options: PortOptions = {}): FakePort {
         find: (branch) =>
             call("find", branch, () => ({ number: 7, url: PR_URL, title: "fix: the login" })),
         findAny: unexpected("findAny"),
+        summary: unexpected("summary"),
         ahead: unexpected("ahead"),
+        fetchBase: unexpected("fetchBase"),
         commitsSince: unexpected("commitsSince"),
         emptyCommit: unexpected("emptyCommit"),
         addLabels: unexpected("addLabels"),

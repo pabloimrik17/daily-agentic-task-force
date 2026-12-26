@@ -15,6 +15,7 @@ import { fakeChezmoi, fakeReader, selectContext, workTask } from "../select/test
 import { launchStep } from "./launch.ts";
 import type { TaskRef } from "./record.ts";
 import { tempState } from "./test-fixtures.ts";
+import { forgeIo } from "../pull-request/test-fixtures.ts";
 
 const REF: TaskRef = { source: "linear", id: "DOT-109" };
 
@@ -54,7 +55,7 @@ function iteration(labels: string[], project: string): RunContext {
         io: {
             ...base.io,
             context: () => ({ beads: context, github: context, linear: context }),
-            pullRequests: () => ({}) as PullRequests,
+            ...forgeIo(() => ({}) as PullRequests),
         },
     };
 }

@@ -32,6 +32,7 @@ import {
     takeInventory,
 } from "./host-inventory.ts";
 import {
+    forgeFailureNotices,
     heldNotice,
     inventoryLogEntry,
     inventoryNotices,
@@ -348,8 +349,10 @@ async function iteration(
     }
     memory.firstIteration = false;
     await appendLog(io.state, io.json ? JSON.stringify(report) : `${io.render(report)}\n`);
-    const stuck = stuckNotices(report, await readStuck(io.state));
-    for (const entry of stuck.entries) {
+    const recorded = await readStuck(io.state);
+    const stuck = stuckNotices(report, recorded);
+    const forge = forgeFailureNotices(report, recorded);
+    for (const entry of [...stuck.entries, ...forge.entries]) {
         await appendStuck(io.state, entry);
     }
     const end = io.ended?.(report) ?? null;
@@ -365,7 +368,7 @@ async function iteration(
         ? { ...NO_CHECK, hosts: [] }
         : { ...updates, hosts };
     const last = [...told.details, ...noLoopLines(report, memory)];
-    const lines = iterationNotices(report, stuck.notices, times, last);
+    const lines = iterationNotices(report, [...stuck.notices, ...forge.notices], times, last);
     await tell(io, [...lines, ...told.announced, ...told.hosts]);
     return next;
 }

@@ -1,0 +1,13 @@
+{
+    "ok": false,
+    "error": {
+        "code": "TWG_COMMAND_FAILED",
+        "kind": "rate_limit",
+        "message": "HTTP 429: rate limit exceeded.",
+        "repair": "Wait before the next request.",
+        "retry": {
+            "recommended": true,
+            "guidance": "Retry later."
+        }
+    }
+}

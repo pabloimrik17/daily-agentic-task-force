@@ -22,6 +22,8 @@ import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtur
 import type { WorkTask } from "./types.ts";
 import { reviewBotsCheck, wrapUpCheck } from "./wait.ts";
 
+const failureOf = () => Promise.resolve(null);
+
 const TASK = workTask("linear", "DOT-7", ["personal", "AFK", "wrap-up"]);
 const ATTEMPT = "linear:DOT-7:wrap-up:";
 
@@ -67,6 +69,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
             wrapUp: wrapUpCheck({
                 bots: CONFIG.bots,
                 state: made.state,
+                failureOf,
                 pullRequests: fakePullRequests(calls, { checkRuns: ALL_PASSED, ...facts }),
             }),
             ...overrides,
@@ -468,11 +471,19 @@ describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
                 config: CONFIG,
                 state: made.state,
                 pullRequests,
+                failureOf,
                 apply: options.apply ?? false,
                 now: NOW,
             }),
             ...(options.wrapUp === true
-                ? { wrapUp: wrapUpCheck({ bots: CONFIG.bots, state: made.state, pullRequests }) }
+                ? {
+                      wrapUp: wrapUpCheck({
+                          bots: CONFIG.bots,
+                          state: made.state,
+                          pullRequests,
+                          failureOf,
+                      }),
+                  }
                 : {}),
         });
         return { result, calls };

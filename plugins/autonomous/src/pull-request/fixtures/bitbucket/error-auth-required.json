@@ -1,0 +1,13 @@
+{
+    "ok": false,
+    "error": {
+        "code": "AUTH_REQUIRED",
+        "kind": "auth",
+        "message": "No Bitbucket credentials are configured.",
+        "repair": "Run `twg setup bitbucket`.",
+        "retry": {
+            "recommended": false,
+            "guidance": "Do not retry before the cause is fixed."
+        }
+    }
+}

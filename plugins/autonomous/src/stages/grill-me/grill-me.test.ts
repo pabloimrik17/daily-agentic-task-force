@@ -45,6 +45,7 @@ import {
 } from "../../obsolescence/definition.ts";
 import { SKILLS_PLUGIN } from "./prompt.ts";
 import { grillMeStage } from "./stage.ts";
+import { forgeIo } from "../../pull-request/test-fixtures.ts";
 
 const GRILL_BODY = 'Call the Skill tool twice, for "grilling" and "domain-modeling".';
 const HANDOFF_BODY = [
@@ -740,7 +741,7 @@ describe("launch: a grill-me unit", () => {
                 naming: answering("Login fix"),
                 advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
                 context: () => ({ beads: env.context, github: env.context, linear: env.context }),
-                pullRequests: () => env.pullRequests,
+                ...forgeIo(() => env.pullRequests),
                 git: env.git,
                 state,
                 home,

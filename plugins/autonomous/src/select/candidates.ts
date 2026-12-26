@@ -8,11 +8,14 @@ import type { AutonomousConfig, Scope } from "../config.ts";
 import { NO_LOOP_LABEL, TAKEN_LABEL, TRIAGE_LABEL } from "../label-contract/contract.ts";
 import { detect, isComplete } from "../label-contract/detect.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
-import type { MergeCheck, MergeVerdict } from "../merge/wait.ts";
+import type { MergeVerdict } from "../merge/wait.ts";
+import type { Forges } from "../pull-request/forges.ts";
+import { forgeSupport } from "../stages/forge-support.ts";
 import { STAGES } from "../stages/registry.ts";
 import { isStageId, type RepositoryPrerequisites, type StageId } from "../stages/stage.ts";
 import { inferRepository } from "../workspace/infer.ts";
 import { type ExclusionVerdict, excludedTask, scopeOf } from "./excluded.ts";
+import type { MergeLookup } from "./forge-failures.ts";
 import { acceptedScopes } from "./machine-scope.ts";
 import { isSupported, nextStage } from "./stage.ts";
 import type { LiveTaskLoop } from "../loop/task-loops.ts";
@@ -20,7 +23,6 @@ import type {
     Candidate,
     Excluded,
     Exclusion,
-    ReviewBotsWait,
     SelectData,
     StageName,
     WorkReader,
@@ -38,11 +40,14 @@ interface CandidateDeps {
     full?: SlotsFull; // set only in a loop iteration; absent, no task is excluded for a slot
     records?: readonly AttemptRecord[]; // absent, no task is excluded for an open attempt
     workspace?: RepositoryChecks; // absent, no task is excluded for its repository
+    // Set by `launch` alone, which has no `workspace`: whether the repository's forge is known and
+    // supports the stage, asked before the stage's waits, which would read that forge.
+    support?: (found: Candidate) => Promise<ExclusionVerdict | null>;
     // Set by the select step and a task loop's launch (design D7 of add-task-loop); a manual run's
     // launch, and so a supplied task outside a task loop, never waits for them.
     wait?: ReviewBotsCheck;
     wrapUp?: WrapUpCheck; // a task in wrap-up waiting for replies or for a person's review
-    merge?: MergeCheck; // likewise: a ready-to-merge task merged by hand, or asked later
+    merge?: MergeLookup; // likewise: a ready-to-merge task merged by hand, or asked later
     // Set only by the select step, so launch never excludes for it (design D5 of add-task-loop).
     followed?: readonly LiveTaskLoop[];
     // Judges the task as if it lacked no-loop; absent, the label excludes.
@@ -57,22 +62,39 @@ export interface RepositoryChecks {
 
 const HOLDS: RepositoryPrerequisites = { ok: true };
 
-export function repositoryChecks(repositories: readonly string[]): RepositoryChecks {
+export function repositoryChecks(
+    repositories: readonly string[],
+    forges: Forges,
+): RepositoryChecks {
     const checked = new Map<string, Promise<RepositoryPrerequisites>>();
     return {
         repositories,
         prerequisites(stage, repository) {
             const key = JSON.stringify([stage, repository]);
-            const known = checked.get(key) ?? checkRepository(stage, repository);
+            const known = checked.get(key) ?? checkRepository(stage, repository, forges);
             checked.set(key, known);
             return known;
         },
     };
 }
 
-function checkRepository(stage: StageName, repository: string): Promise<RepositoryPrerequisites> {
+// The forge first, as `launch` checks it, so both give a task the same reason. Remotes that Git cannot
+// read are left to the stage's own prerequisites, so they hold back their task alone (design D13 of
+// choose-forge-per-repository).
+async function checkRepository(
+    stage: StageName,
+    repository: string,
+    forges: Forges,
+): Promise<RepositoryPrerequisites> {
     const found = isStageId(stage) ? STAGES.get(stage) : undefined;
-    return found?.repositoryPrerequisites?.(repository) ?? Promise.resolve(HOLDS);
+    if (found === undefined) {
+        return HOLDS;
+    }
+    const support = await forgeSupport(forges, found.id, repository);
+    if (!support.ok && support.unreadable !== true) {
+        return support;
+    }
+    return (await found.repositoryPrerequisites?.(repository)) ?? HOLDS;
 }
 
 export interface SlotsFull {
@@ -85,6 +107,9 @@ interface Selection {
     candidates: Candidate[];
     excluded: Excluded[];
     readyToClose: SelectData["readyToClose"];
+    // Closed tasks whose merge could not be looked up, with why; absent: none. `select` says nothing
+    // of them, and a task loop's `launch` must not take its task for finished.
+    leftOut?: Excluded[];
 }
 
 type Check = (task: WorkTask, deps: CandidateDeps) => ExclusionVerdict | null;
@@ -202,11 +227,12 @@ type Verdict = { found: Candidate } | (ExclusionVerdict & { readyToClose?: boole
 // Repository after split (design D2): a Linear task's project is known only after details().
 // A prerequisite that cannot be read is an error, not an exclusion (design D8).
 async function repositoryExclusion(
-    { task, stage }: Candidate,
-    workspace: RepositoryChecks | undefined,
+    found: Candidate,
+    { workspace, support }: CandidateDeps,
 ): Promise<TrackerResult<ExclusionVerdict | null>> {
+    const { task, stage } = found;
     if (workspace === undefined) {
-        return { ok: true, value: null };
+        return { ok: true, value: (await support?.(found)) ?? null };
     }
     const inferred = inferRepository(task, workspace.repositories);
     if (!inferred.ok) {
@@ -228,12 +254,12 @@ const WAITING_STAGES: readonly StageName[] = ["external-review", "wrap-up"];
 async function reviewBotsWait(
     { task, stage }: Candidate,
     { wait }: CandidateDeps,
-): Promise<ReviewBotsWait | null> {
+): Promise<ExclusionVerdict | null> {
     return WAITING_STAGES.includes(stage) && wait !== undefined ? wait(task, stage) : null;
 }
 
 // Design D7, D9: a ready-to-merge task merged by hand, then one asked later. A read that failed is
-// an error, as the repository checks' are.
+// an error, as the repository checks' are, unless the lookup says what sets the task aside.
 async function mergeExclusion(
     { task, stage }: Pick<Candidate, "task" | "stage">,
     { merge }: CandidateDeps,
@@ -242,7 +268,10 @@ async function mergeExclusion(
         return { ok: true, value: null };
     }
     const verdict = await merge(task);
-    return verdict.ok ? { ok: true, value: mergeVerdict(verdict.value) } : verdict;
+    if (verdict.ok) {
+        return { ok: true, value: mergeVerdict(verdict.value) };
+    }
+    return verdict.setAside === undefined ? verdict : { ok: true, value: verdict.setAside };
 }
 
 function mergeVerdict(verdict: MergeVerdict | null): ExclusionVerdict | null {
@@ -270,10 +299,8 @@ async function stageWait(
     if (person !== null) {
         return { ok: true, value: person };
     }
-    const wait = await reviewBotsWait(found, deps);
-    return wait === null
-        ? mergeExclusion(found, deps)
-        : { ok: true, value: { reason: "waiting-for-review-bots", wait } };
+    const bots = await reviewBotsWait(found, deps);
+    return bots === null ? mergeExclusion(found, deps) : { ok: true, value: bots };
 }
 
 // The open subtasks a split names, so a task loop's stop line needs no second read (design D3 of
@@ -294,7 +321,7 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     if (found === null) {
         return { ok: true, value: unsupported(task) };
     }
-    const repository = await repositoryExclusion(found, deps.workspace);
+    const repository = await repositoryExclusion(found, deps);
     if (!repository.ok) {
         return repository;
     }
@@ -365,6 +392,10 @@ function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
         selection.candidates.push(verdict.found);
         return;
     }
+    if (task.closed && verdict.reason !== "merged") {
+        (selection.leftOut ??= []).push(excludedTask(task, verdict));
+        return;
+    }
     if (verdict.readyToClose === true) {
         selection.readyToClose.push({ source: task.source, id: task.id, title: task.title });
     }
@@ -376,7 +407,8 @@ function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
 // leaves it out, as a closed task always was. So does an attempt that still holds the task, as it
 // excludes an open one: its session's repeated answer finishes the task, and reconcile removes the
 // workspace the session runs in. A task a live task loop follows is left to it, which finishes the
-// merge by hand itself (design D5 of add-task-loop).
+// merge by hand itself (design D5 of add-task-loop). A lookup that failed is told to `file`, which
+// keeps it out of the exclusions.
 async function judgeClosed(
     task: WorkTask,
     deps: CandidateDeps,
@@ -388,7 +420,7 @@ async function judgeClosed(
     if (!verdict.ok) {
         return verdict;
     }
-    return { ok: true, value: verdict.value?.reason === "merged" ? verdict.value : null };
+    return { ok: true, value: verdict.value?.reason === "asked-later" ? null : verdict.value };
 }
 
 // The detailed task of each task given; no task makes no call.

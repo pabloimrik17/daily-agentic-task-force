@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
+import { gitOperations } from "../pull-request/git-operations.ts";
 import type {
     PullRequest,
     PullRequestLifecycle,
     PullRequests,
-    PullRequestState,
+    PullRequestSummary,
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import {
@@ -41,7 +42,7 @@ interface Facts {
     failing?: string; // the git subcommand that fails
     findAny?: Result<null>;
     defaultBranch?: Result<string>;
-    state?: Result<PullRequestState>;
+    summary?: Result<PullRequestSummary>;
 }
 
 const ok = (stdout: string): ExecResult => ({ ok: true, stdout });
@@ -83,7 +84,12 @@ function lookup(facts: Facts): Result<(PullRequest & { state: PullRequestLifecyc
     );
 }
 
-function fakePullRequests(facts: Facts, calls: string[]): PullRequests {
+function fakePullRequests(
+    facts: Facts,
+    calls: string[],
+    git: Exec,
+    repository = REPOSITORY,
+): PullRequests {
     const port: Partial<PullRequests> = {
         defaultBranch: () => {
             calls.push("defaultBranch");
@@ -93,25 +99,28 @@ function fakePullRequests(facts: Facts, calls: string[]): PullRequests {
             calls.push(`findAny ${branch}`);
             return Promise.resolve(lookup(facts));
         },
-        state: (number) => {
-            calls.push(`state ${number}`);
-            const value = { state: "OPEN", draft: facts.draft ?? true } as PullRequestState;
-            return Promise.resolve(facts.state ?? { ok: true, value });
+        summary: (number) => {
+            calls.push(`summary ${number}`);
+            const draft = facts.draft ?? true;
+            const value = { state: "OPEN" as const, draft, base: "main", head: "0ddba11" };
+            return Promise.resolve(facts.summary ?? { ok: true, value });
         },
+        ...gitOperations({ git, hooked: git }, repository),
     };
     return port as PullRequests;
 }
 
 function check(facts: Facts, stage: "grill-me" | "proposal" = "proposal") {
     const calls: string[] = [];
+    const git = fakeGit(facts, calls);
     const base = stageEnv();
     const env = stageEnv({
         repository: REPOSITORY,
         branch: BRANCH,
         readers: {
             ...base.readers,
-            git: fakeGit(facts, calls),
-            pullRequests: fakePullRequests(facts, calls),
+            git,
+            pullRequests: fakePullRequests(facts, calls, git),
         },
     });
     return { calls, result: laggingLabel(env, stage) };
@@ -175,7 +184,7 @@ describe("A lagging stage label", () => {
         );
 
         expect(await result).toEqual({ ok: true, value: {} });
-        expect(calls).toContain("state 7");
+        expect(calls).toContain("summary 7");
     });
 
     it("allows glossaries and context maps at any depth and ADRs under any docs/adr/", async () => {
@@ -219,7 +228,7 @@ describe("A lagging stage label", () => {
             ok: false,
             error: `the stage label grill-me lags: the pull request ${PULL_REQUEST.url} from ${BRANCH} is merged`,
         });
-        expect(calls).not.toContain("state 7");
+        expect(calls).not.toContain("summary 7");
     });
 
     it("a closed pull request does not lag", async () => {
@@ -328,7 +337,7 @@ describe("A lagging stage label makes the task stuck", () => {
     it("fails as unreadable when the state of the pull request cannot be read", async () => {
         const { result } = check({
             pullRequest: "OPEN",
-            state: { ok: false, error: "gh pr view 7 failed: HTTP 502" },
+            summary: { ok: false, error: "gh pr view 7 failed: HTTP 502" },
         });
 
         expect(await result).toEqual({
@@ -383,7 +392,7 @@ describe("the lagging stage label on a real repository", () => {
         mkdirSync(join(workspace, "src"));
         writeFileSync(join(workspace, "src", "index.ts"), "x\n");
         const base = stageEnv();
-        const pullRequests = fakePullRequests({}, []);
+        const pullRequests = fakePullRequests({}, [], isolatedGit, repository);
         const env = stageEnv({
             repository,
             branch: BRANCH,

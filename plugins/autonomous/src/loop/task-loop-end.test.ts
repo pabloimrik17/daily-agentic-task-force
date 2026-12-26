@@ -166,6 +166,15 @@ describe("taskLoopEnd: the rows of design D3", () => {
         );
     });
 
+    it.each([
+        "implement is not supported on Bitbucket yet",
+        "origin is on git.example.com, which is not a known forge",
+    ])("ends on a forge the stage cannot use: %s", (reason) => {
+        expect(end(iteration(launchWaited(reason, { waited: "prerequisites" })))).toBe(
+            `${REF} needs you: ${reason}`,
+        );
+    });
+
     it("gives the reason of prerequisites that failed", () => {
         const reason = "the proposal has no tasks.md";
         expect(end(iteration(launchWaited(reason, { waited: "prerequisites" })))).toBe(
@@ -232,6 +241,22 @@ describe("taskLoopEnd: unreadable prerequisites (design D4)", () => {
         expect(end(iteration(TAKEN, [own()]), memory)).toBeNull();
         expect(memory.unreadable).toBe(false);
         expect(end(unreadable(), memory)).toBeNull();
+    });
+
+    it("goes on through any number of forge failures (scenario Forge that cannot be used)", () => {
+        const memory = { unreadable: false };
+        const failed = iteration(
+            launchWaited("gh pr list: error connecting to api.github.com", {
+                waited: "forge-failure",
+            }),
+        );
+        expect([1, 2, 3].map(() => end(failed, memory))).toEqual([null, null, null]);
+
+        // It neither counts as an unreadable read nor joins the two around it.
+        expect(end(unreadable(), memory)).toBeNull();
+        expect(end(failed, memory)).toBeNull();
+        expect(end(unreadable(), memory)).toBeNull();
+        expect(end(unreadable(), memory)).toBe(`${REF} needs you: ${reason}`);
     });
 
     it("starts again after an iteration that found the run lock held", () => {

@@ -58,7 +58,7 @@ The plugin's terms (step, stage, work unit, machine scope, taken task,
 candidate, attempt, managed session, stage contract, workspace, result marker,
 retained attempt, pending cleanup, run lock, handoff, question, round, answer
 mode, update check, loop restart, update hold, task loop, session
-recommendation) are defined in [`GLOSSARY.md`](GLOSSARY.md).
+recommendation, forge failure) are defined in [`GLOSSARY.md`](GLOSSARY.md).
 [ADR 0001](docs/adr/0001-properties-persist-stages-replace.md) records the
 label model of DOT-110: properties persist, stages replace. The
 [label contract](#the-label-contract) implements it, and the
@@ -97,6 +97,8 @@ loops run beside the loop instead of being the loop limited to one task.
 findings, and the decisions only a person can make, live in pull request threads.
 [ADR 0012](docs/adr/0012-tasks-after-the-merge-stay-ordinary-checkboxes.md)
 records why a task for after the merge stays an ordinary checkbox.
+[ADR 0020](docs/adr/0020-a-forge-failure-sets-its-tasks-aside.md) records why
+a forge failure sets its tasks aside instead of stopping selection.
 
 ## Install
 
@@ -122,15 +124,19 @@ records why a task for after the merge stays an ordinary checkbox.
   1.3.0.
 - [`gh`](https://cli.github.com) on `PATH`, 2.100.0 or later, authenticated
   through its own keyring. [QA comment mode](#qa-comment-mode) needs 2.99.0 or
-  later, for `gh pr comment --attach`, and refuses to publish with an older `gh`;
-  the 2.100.0 minimum above already covers it. The `select` step reads a GitHub
-  issue's blockers with `gh issue list --json blockedBy,blocking` and its
+  later, for `gh pr comment --attach`, and refuses to publish with an older
+  `gh`; the 2.100.0 minimum above already covers it. The `select` step reads a
+  GitHub issue's blockers with `gh issue list --json blockedBy,blocking` and its
   sub-issues with `gh issue view --json subIssues`, fields that 2.100.0
-  provides; with an older `gh` those reads fail and the step is
-  `not-evaluable`. For every source,
-  not only GitHub tasks, [pull-request mode](#pull-request-mode) and
-  [log mode](#log-mode) also need `gh` authenticated and a repository whose
-  remote is on GitHub.
+  provides; with an older `gh` those reads fail and the step is `not-evaluable`.
+  For every source, not only GitHub tasks, [pull-request
+  mode](#pull-request-mode) and [log mode](#log-mode) also need the CLI of the
+  repository's forge, signed in: `gh` for a repository on GitHub and `twg` for
+  one on Bitbucket (see [Forges](#forges)).
+- [`twg`](https://github.com/atlassian/twg-cli) 1.6.2 or newer on `PATH`, only
+  for repositories on Bitbucket, signed in with `twg setup bitbucket`. The
+  runner names no login profile, so it uses the one that `twg` uses by default.
+  See [Forges](#forges).
 - [`linear`](https://github.com/schpet/linear-cli) (schpet/linear-cli) on
   `PATH`, 4.0.0 or later (verified against 4.0.0; the output of 2.x is not
   read), authenticated with `linear auth login` (credentials in the macOS
@@ -168,15 +174,14 @@ records why a task for after the merge stays an ordinary checkbox.
 - `git` on `PATH`, to launch the implementation, the verification, the code
   review, the QA or the external review stage and to move a task out of
   `implement`, `verify`, `code-review`, `qa` or `external-review`: all find the
-  change with it, and
-  the guards read the workspace's status and commits with it. Both also read
-  the repository's default branch through `gh`. The task's repository must
-  provide the OpenSpec apply and update workflows for the implementation, and
-  the verify and update workflows for the verification. The code review, the QA
-  and the external review need neither workflow (see
-  [Implementation prerequisites](#implementation-prerequisites),
-  [Verification prerequisites](#verification-prerequisites) and
-  [Code review prerequisites](#code-review-prerequisites)).
+  change with it, and the guards read the workspace's status and commits with
+  it. Both also read the repository's default branch from its forge. The task's
+  repository must provide the OpenSpec apply and update workflows for the
+  implementation, and the verify and update workflows for the verification. The
+  code review, the QA and the external review need neither workflow (see
+  [Implementation prerequisites](#implementation-prerequisites), [Verification
+  prerequisites](#verification-prerequisites) and [Code review
+  prerequisites](#code-review-prerequisites)).
 - `rex` on `PATH`, verified against Rex 1.0.1 (API revision 31), when the
   session manager is Rex, the default. It creates, observes and removes the
   managed sessions. The Rex server must already be running before the runner
@@ -220,6 +225,136 @@ A call given no input reads end of input on stdin, so it never waits for input
 until its limit.
 A missing CLI is installed through the user's dotfiles (`BREW_PACKAGES`);
 adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
+
+## Forges
+
+The runner works with repositories on GitHub and on Bitbucket Cloud, both in one
+run. It finds the forge of each repository and asks only that forge about it:
+`gh` for GitHub, `twg` for Bitbucket. A GitHub issue is a task of the tracker,
+so it is read with `gh` wherever its repository is.
+
+### The forge of a repository
+
+The forge comes from the URL of the `origin` remote, so a worktree gives the
+answer of its repository. Other remotes do not count. HTTPS and SSH URLs are
+read, with or without a user name, a port or a final `.git`.
+
+| Forge     | Hosts of `origin`                                            |
+| --------- | ------------------------------------------------------------ |
+| GitHub    | `github.com`, `ssh.github.com`                               |
+| Bitbucket | `bitbucket.org`, `altssh.bitbucket.org`, `ssh.bitbucket.org` |
+
+Any other host of an SSH URL is resolved with `ssh -G`, so an alias in the SSH
+configuration is the forge it points to.
+
+A repository whose `origin` is missing, names another host or cannot be read as
+a URL has no known forge. The runner runs no forge command for it, and the
+reason names the repository, `origin` and what is wrong. A `git` command that
+fails to read the remotes is a failed local read, not a missing `origin`. No
+reason, report or notice shows the user name, password or token of a URL.
+
+### What each forge supports
+
+| What                                     | GitHub | Bitbucket                                     |
+| ---------------------------------------- | ------ | --------------------------------------------- |
+| Stages                                   | all    | `grill-me`, `proposal`, `implement`, `verify` |
+| Pull requests: open a draft, edit, ready | yes    | yes                                           |
+| General pull request comments            | yes    | yes                                           |
+| Labels on a pull request                 | yes    | no                                            |
+| Review threads and reviews               | yes    | no                                            |
+| Checks                                   | yes    | no                                            |
+| Merge                                    | yes    | no                                            |
+
+Every stage but `test` needs a known forge that supports it. This is a
+repository prerequisite, checked before any read of the forge: `select` excludes
+the task, which is [stuck](#stuck-tasks), and `launch` waits. On Bitbucket the
+reason reads `<stage> is not supported on Bitbucket yet`. So a task there goes
+from the grill to verification, moves to `code-review` and stops.
+
+An operation that Bitbucket lacks fails naming it and runs no command, so
+[publish mode](#publish-mode) and [QA comment mode](#qa-comment-mode) do not
+work there. A pull request is opened as a draft against the default branch, with
+no reviewer set and without asking to close the branch on merge. A declined or
+superseded one reads as closed. Deleted comments and comments on a line of the
+diff are not general comments. A bug task gets no `bug` label, and the report
+says so.
+
+The runner writes its [hidden markers](#the-hidden-markers) as HTML comments,
+which Bitbucket may show. So on Bitbucket each marker is stored as a link
+reference definition, `[//]: # (autonomous:…)`, and read back as the HTML
+comment.
+
+### Forge failures
+
+A **forge failure** is a read of a forge that failed, as opposed to one that
+answered that there is nothing ([ADR
+0020](docs/adr/0020-a-forge-failure-sets-its-tasks-aside.md)). A command that
+fails, an answer that is not the expected JSON, a partial one and one that may
+be cut at a limit are all failed reads, never an empty answer. A failed fetch
+of the default branch from `origin` counts too. A task's own branch that is
+missing on `origin` does not: it is an unreadable prerequisite of that task
+alone. A failed write, an unsupported operation and a merge
+state that stays `UNKNOWN` do not. It has one of two reaches:
+
+| Reach           | Cause                                                                | What to do                                          |
+| --------------- | -------------------------------------------------------------------- | --------------------------------------------------- |
+| The whole forge | Its CLI is missing                                                   | Install `gh` or `twg`                               |
+| The whole forge | Its CLI is older than supported, or `twg` tells no version           | Upgrade it                                          |
+| The whole forge | No valid login                                                       | Run `gh auth login` or `twg setup bitbucket`        |
+| The whole forge | No network, no answer in time, a rate limit or a server error        | Wait: the next run reads again                      |
+| One repository  | Any other failed forge read, or a failed fetch of its default branch | Read the reason: it names the command and its error |
+
+`twg` is asked for its version once in a run, before its first command. `gh` is
+asked only after a failure that no other cause explains, and one older than
+2.99.0 then counts against all of GitHub. There is nothing to reset: the next
+run, or iteration of the loop, reads again.
+
+[`select`](#the-select-step) sets aside, as **forge failure**, every task that
+would otherwise be a candidate and that the failure reaches. It does not read
+again what failed, goes on with the other tasks and makes none stuck.
+[`launch`](#the-launch-step) waits with `waited: "forge-failure"` and the
+reason. A forge failure is not `not-evaluable`: a selection with nothing left
+ends in `wait`, exit code 2, where a script may expect 3 for an outage. With
+another candidate left, the run goes on. A single mode, such as [pull-request
+mode](#pull-request-mode) or [log mode](#log-mode), still exits 3 when its read
+fails. The loop tells a failure once (see [Notices](#notices)), and a [task
+loop](#the-task-loop) waits through it.
+
+### The forge check
+
+A check run by hand, with the directories of the clones to read. It is no test,
+so neither `bun run test` nor a Git hook runs it.
+
+```bash
+bun plugins/autonomous/src/pull-request/check-forges.ts <directory> …
+```
+
+In each repository it reads the default branch and looks up a branch that does
+not exist. It writes nothing. Each forge is reported as passed, failed, or not
+run with the reason. A forge with no repository given, no CLI, a CLI older than
+supported or no login is not run, never passed. A directory with no known forge
+fails. The check exits 0 when nothing failed, 1 when something failed and 2 on a
+usage error.
+
+`--writes` checks the writes instead, in one clone of a repository that you name
+as a throwaway one:
+
+```bash
+bun plugins/autonomous/src/pull-request/check-forges.ts --writes <workspace>/<repository> <directory>
+```
+
+It writes only when that name is the one the `origin` of the clone gives. It
+pushes a new branch with one empty commit, which runs the push hooks of the
+repository, and opens a draft pull request from it. It finds the pull request by
+its branch, edits it, comments with a marker, finds the marker again and marks
+the pull request ready, reading each write back. It reports each step and the
+URL, and leaves the pull request and the branch for you to close. On Bitbucket,
+open the URL and look at the comment: it must start with the heading
+`Forge check` and show no text of the marker.
+
+**A known limit.** Neither the reads nor the writes on Bitbucket have been
+checked against a real repository yet. The tests answer for `twg` with fixtures
+written by hand.
 
 ## Usage
 
@@ -316,12 +451,12 @@ unattended way is [the loop](#the-loop), which needs no `--no-handoff`.
 
 For `/autonomous:run [--force] [--json] [--apply] [--no-handoff]`:
 
-| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                            |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — every step advanced                                                                                                                                                                                                                                                                                                                                                    |
-| 2    | `wait` — a step says to wait (for example, a window exhausted, or no task is selectable)                                                                                                                                                                                                                                                                                           |
-| 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run still holds the [run lock](#the-run-lock) after the wait for it |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                |
+| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — every step advanced                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 2    | `wait` — a step says to wait (for example, a window exhausted, no task is selectable, or every candidate was set aside for a [forge failure](#forge-failures))                                                                                                                                                                                                                                                                                                      |
+| 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run still holds the [run lock](#the-run-lock) after the wait for it. A [forge failure](#forge-failures) is not one of these in `select` and `launch` |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 The outcome is that of the first step that did not advance. A `label-triage`
 that runs after a `select` or `launch` that did not advance does not change it.
@@ -1043,14 +1178,20 @@ lower scope tier, `· <n> lower scope tier`, in that order, before `need you`.
 A count of 0 is left out. These counts raise no `⚠` notice and no detail line,
 and are not counted in `need you`.
 
+When the selection set tasks aside for a [forge failure](#forge-failures), the
+line carries `· <n> forge failure`, after the scope counts and before
+`need you`. It counts the tasks of an accepted scope, whether or not the failure
+was told. A count of 0 is left out, and these tasks are not counted in
+`need you`.
+
 When the selection found stuck tasks of an accepted scope (see
 [The `select` step](#the-select-step)), the line carries `· <n> need you`
 before `next`, counting all of them, told or not. With none, or when selection
 did not run, it carries no count.
 
 After the summary line come the detail lines: the lines of the attempts, attempt
-by attempt, then the `triage-me` line, then the stuck tasks, then the no-loop
-line:
+by attempt, then the `triage-me` line, then the stuck tasks, then the forge
+failures, then the no-loop line:
 
 - an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
   where the last part is the stage label the task now carries, or `closed`;
@@ -1071,6 +1212,15 @@ line:
   report. The five are the ones a person can release soonest: tasks stuck for
   a retained attempt, for prerequisites or for unreadable prerequisites first,
   then for repository prerequisites, then for repository;
+- an iteration meets a forge failure that the loop has not told yet:
+  `⚠ forge failure <forge>: <reason> · <n> tasks set aside`, with
+  `<forge> <owner>/<repository>` when it reaches one repository. It is one line
+  per failure, never one per task. A failure counts as told once a line named
+  the same forge, the same repository or none, and the same kind of cause,
+  whatever the text of the reason. So one that ends and returns is not told
+  again, and the count of the summary line shows it while it lasts. A new loop
+  tells it again. A failure that reaches only tasks of a scope the machine does
+  not accept produces no line, though the report still gives it;
 - the first iteration of a loop whose select step read the tasks names the
   open tasks that carry `no-loop`, of every scope, after its other detail
   lines: `⏭ no-loop <n>: <task>, <task>`, naming how many and the first five
@@ -1087,8 +1237,9 @@ inventory's lines after the check's (see
 [Inventory lines](#inventory-lines)).
 
 When the loop stops it records one line, with no next time:
-`<time> ■ loop stopped: received SIGINT`, `<time> ■ loop stopped: received SIGTERM`
-or `<time> ■ loop stopped: runner error: <message>`. A [task loop](#the-task-loop)
+`<time> ■ loop stopped: received SIGINT`,
+`<time> ■ loop stopped: received SIGTERM` or
+`<time> ■ loop stopped: runner error: <message>`. A [task loop](#the-task-loop)
 that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 
 | Symbol | Line                                                                           |
@@ -1200,7 +1351,7 @@ else `~/.local/state/autonomous`):
 | `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                                                 |
 | `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
 | `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
-| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck ones of an accepted scope are told; emptied when a loop starts                                                                                                                                                          |
+| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, the tasks whose prerequisites could not be read once (`unreadable-once`), the task whose read met each forge failure (`forge-unread`) and the forge failures already told (`forge-told`); only stuck ones of an accepted scope are told; emptied when a loop starts                                              |
 
 ### Stopping it
 
@@ -1425,22 +1576,35 @@ A task loop restarted after an unreadable read starts that count from nothing. F
 11:02 ■ loop stopped: linear:DOT-120 needs you: linear:DOT-120:implement:1 retained: session exited
 ```
 
+A [forge failure](#forge-failures) is not one of the two unreadable reads:
+however many iterations it lasts, `launch` waits and each summary line gives the
+reason. `select` does not run in a task loop, so no `⚠ forge failure` line and
+no count are recorded. A repository with no known forge, or a stage its forge
+does not support, is a repository prerequisite and ends the task loop with
+`needs you: <reason>`.
+
 A task loop goes on from the external review into `wrap-up` and from there to
 `ready-to-merge`, where it ends once the pull request is merged. It waits, and
 does not end, while `wrap-up` waits for your replies in decision threads or for
 a person's new review (see [The wait for a person](#the-wait-for-a-person)).
 
-**What keeps it waiting.** Any other `wait` or `not-evaluable` does not end it: an
-exhausted quota, an unreachable tracker, an open attempt of the task that is not
-retained (a session waiting for the person, a pending cleanup), the review bots,
-the replies to decision threads, a person's new review, a merge answered `Later` and an open blocker. When the task has an open blocker
-the wait reason names each one, so the summary line of every iteration does:
-`linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
-by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
-A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
-When an iteration is `not-evaluable` because another process still holds the run
-lock after the wait, the next one starts one minute after it ended instead of the
-interval, and the summary line's next time says so.
+**What keeps it waiting.** Any other `wait` or `not-evaluable` does not end it:
+an exhausted quota, an unreachable tracker, a [forge failure](#forge-failures),
+an open attempt of the task that is not retained (a session waiting for the
+person, a pending cleanup), the review bots, the replies to decision threads, a
+person's new review, a merge answered `Later` and an open blocker. When the task
+has an open blocker the wait reason names each one, so the summary line of every
+iteration does: `linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The
+task loop goes on by itself once the blocker closes, and
+`/autonomous:loop-stop --task` ends it. A task that is no longer open also keeps
+it waiting while an attempt of it is open: the merge closes the task before its
+`ready-to-merge` session ends, and the iteration that finalises the attempt
+records `→ closed` and ends the task loop. A task a person closes by hand while
+a session waits for them keeps the task loop waiting until that session ends or
+`/autonomous:loop-stop --task` stops it. When an iteration is `not-evaluable`
+because another process still holds the run lock after the wait, the next one
+starts one minute after it ended instead of the interval, and the summary line's
+next time says so.
 
 **Beside the loop.** A task loop holds a lock of its own, named after its task,
 from its start to its end. It starts whether or not the loop or the task loops of
@@ -2413,18 +2577,19 @@ that no longer exists, for instance after `--release-workspace`, gives
 `there is no workspace to check: <path> no longer exists`. Nothing else is
 checked then.
 
-Otherwise, every command runs in the workspace. `git fetch --prune origin` runs
-first, so a deleted remote branch leaves no stale `origin/<branch>`; a fetch that
-fails is a reason, `fetching origin in the workspace: <error>`, and the three
-checks still run. Each check gives at most one reason, and every
-reason that holds is reported, so one run names all there is to finish:
+Otherwise, every command runs in the workspace, but for `twg`, which names its
+repository. `git fetch --prune origin` runs first, so a deleted remote branch
+leaves no stale `origin/<branch>`; a fetch that fails is a reason,
+`fetching origin in the workspace: <error>`, and the three checks still run.
+Each check gives at most one reason, and every reason that holds is reported, so
+one run names all there is to finish:
 
-| Check               | How                                                                                                                                                                                                                                                                                                                         | Reason                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Unchecked tasks     | The repository's default branch is read through `gh`, the change is found as the stage's prerequisites find it (see [Implementation prerequisites](#implementation-prerequisites) and [Verification prerequisites](#verification-prerequisites)), on `HEAD`, and `openspec list --json` gives its completed and total tasks | `the change <name> has <n> of <total> tasks unchecked`                                  |
-| Uncommitted changes | `git status --porcelain --untracked-files=normal` prints a line per change                                                                                                                                                                                                                                                  | `the working tree has <n> uncommitted changes`                                          |
-| Unpushed commits    | `git rev-parse --verify --quiet origin/<branch>`, then `git rev-list --count origin/<branch>..HEAD`, with the branch of the attempt record                                                                                                                                                                                  | `the branch <branch> has <n> commits origin/<branch> lacks`                             |
-| No remote branch    | `origin/<branch>` does not exist; it counts as unpushed                                                                                                                                                                                                                                                                     | `the branch <branch> has no remote branch origin/<branch>, so its commits are unpushed` |
+| Check               | How                                                                                                                                                                                                                                                                                                                           | Reason                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Unchecked tasks     | The repository's default branch is read from its forge, the change is found as the stage's prerequisites find it (see [Implementation prerequisites](#implementation-prerequisites) and [Verification prerequisites](#verification-prerequisites)), on `HEAD`, and `openspec list --json` gives its completed and total tasks | `the change <name> has <n> of <total> tasks unchecked`                                  |
+| Uncommitted changes | `git status --porcelain --untracked-files=normal` prints a line per change                                                                                                                                                                                                                                                    | `the working tree has <n> uncommitted changes`                                          |
+| Unpushed commits    | `git rev-parse --verify --quiet origin/<branch>`, then `git rev-list --count origin/<branch>..HEAD`, with the branch of the attempt record                                                                                                                                                                                    | `the branch <branch> has <n> commits origin/<branch> lacks`                             |
+| No remote branch    | `origin/<branch>` does not exist; it counts as unpushed                                                                                                                                                                                                                                                                       | `the branch <branch> has no remote branch origin/<branch>, so its commits are unpushed` |
 
 The nouns are singular for a count of 1. A check that cannot be made is a
 reason too, never a pass: the default branch, the change, the OpenSpec listing,
@@ -2888,20 +3053,22 @@ hold:
 - the attempt has a record, which can be read;
 - the attempt is open: `pending`, `created`, `started` or `retained`;
 - the attempt's source is enabled;
-- `gh` is installed and authenticated, and the repository's remote is on GitHub.
-  This holds for every source, not only for GitHub tasks: a Linear or a Beads
-  task gets its pull request through `gh` too.
+- the repository's `origin` is on github.com or bitbucket.org, and the CLI of
+  its forge, `gh` or `twg`, is installed and signed in (see [Forges](#forges)).
+  This holds for every source: a Linear or a Beads task gets its pull request
+  through the forge of its repository too.
 
 ### What it does
 
-Every command runs in the attempt's worktree. The mode never marks a pull
-request ready, never merges it and never closes it, and it never forces a push
-or skips a hook. In this order:
+Every `git` and `gh` command runs in the attempt's worktree. A `twg` command
+names its repository and runs outside it. The mode never marks a pull request
+ready, never merges it and never closes it, and it never forces a push or skips
+a hook. In this order:
 
-1. **Find.** `gh` lists the open pull requests of the workspace branch. When one
-   exists, it is reused and nothing is pushed or opened. Only an open pull
-   request counts: a branch whose earlier pull request was merged or closed
-   gets a new one.
+1. **Find.** The forge lists the open pull requests of the workspace branch,
+   drafts included. When one exists, it is reused and nothing is pushed or
+   opened. Only an open pull request counts: a branch whose earlier pull request
+   was merged or closed gets a new one.
 2. **Nothing to show.** The branch is compared with the repository's default
    branch. When it has no commit ahead of it, the mode adds one empty commit,
    `chore: open the pull request of <task id>`, so the pull request can exist.
@@ -2914,14 +3081,17 @@ or skips a hook. In this order:
    exits 3.
 4. **Open.** A **draft** pull request against the default branch, with the
    title and the cover.
-5. **Bug label.** When the task is a bug task (see
-   [The label contract](#the-label-contract)), `gh pr edit <n> --add-label bug`
-   adds `bug` to the pull request it just opened. A pull request of any other
-   task gets no label, and a pull request that is reused is never relabelled.
-   A failure to add the label is a reason in the report: the pull request stays
-   open and reported, and the exit code is unchanged. The label is added after
-   the pull request exists, not by `gh pr create`, so a repository without
-   `bug` still gets its pull request.
+5. **Bug label.** When the task is a bug task (see [The label
+   contract](#the-label-contract)), `gh pr edit <n> --add-label bug` adds `bug`
+   to the pull request it just opened. A pull request of any other task gets no
+   label, and a pull request that is reused is never relabelled. A failure to
+   add the label is a reason in the report: the pull request stays open and
+   reported, and the exit code is unchanged. The label is added after the pull
+   request exists, not by `gh pr create`, so a repository without `bug` still
+   gets its pull request. Bitbucket pull requests have no labels: there no
+   command runs, the report says
+   `no bug label: Bitbucket pull requests have no labels` and the exit code is
+   unchanged.
 6. **Cover.** The description is written again on every run, whether the pull
    request was opened or reused.
 
@@ -3092,9 +3262,10 @@ its files, and puts it above the body:
 ```
 
 The first line is the marker, `<!-- autonomous:logbook <attempt-id> -->`, which
-GitHub does not show. The heading carries the stage's emoji, its name and the
-attempt number. The facts line holds, in this order, and leaves out a value that
-is not recorded:
+GitHub does not show (on Bitbucket it is stored another way: see [What each
+forge supports](#what-each-forge-supports)). The heading carries the stage's
+emoji, its name and the attempt number. The facts line holds, in this order, and
+leaves out a value that is not recorded:
 
 - the task's autonomy label, read from its tracker when the mode runs;
 - the agent arguments of the launch, from the record's `agentArgs` (a record
@@ -5261,11 +5432,11 @@ human nothing and contributes no questions to the [handoff](#the-handoff).
 
 Its outcomes:
 
-| Outcome         | Exit | When                                                                                                                              |
-| --------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `advance`       | 0    | A work unit was selected                                                                                                          |
-| `wait`          | 2    | No task is a candidate, or every chosen task failed its prerequisites. The reasons give the count of excluded tasks per exclusion |
-| `not-evaluable` | 3    | The machine scope or a task could not be read, the LLM failed, or its answer was rejected. It never falls back to an order        |
+| Outcome         | Exit | When                                                                                                                                                                                                 |
+| --------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `advance`       | 0    | A work unit was selected                                                                                                                                                                             |
+| `wait`          | 2    | No task is a candidate, a [forge failure](#forge-failures) having set them aside included, or every chosen task failed its prerequisites. The reasons give the count of excluded tasks per exclusion |
+| `not-evaluable` | 3    | The machine scope, a task or a local prerequisite could not be read, the LLM failed, or its answer was rejected. It never falls back to an order                                                     |
 
 In order, the step:
 
@@ -5298,26 +5469,27 @@ In order, the step:
 
 3. Excludes tasks, each reported once, under the first reason that applies:
 
-    | Order | Exclusion                | When                                                                                                                                                                                                                                                    |
-    | ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | 1     | classification           | A scope, autonomy or stage group is missing or in conflict; autonomy is not missing while the stage is `grill-me`                                                                                                                                       |
-    | 2     | task loop                | A live [task loop](#the-task-loop) follows the task; the detail is `pid <pid>` of that task loop                                                                                                                                                        |
-    | 3     | open attempt             | The task has an attempt, at any stage, that is open: `pending`, `created`, `started` or `retained`, or `completed` with a pending cleanup                                                                                                               |
-    | 4     | taken                    | The task carries `taken`                                                                                                                                                                                                                                |
-    | 5     | triage-me                | The task carries `triage-me`                                                                                                                                                                                                                            |
-    | 6     | no-loop                  | The task carries `no-loop`; never for a task supplied with `--task`                                                                                                                                                                                     |
-    | 7     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                         |
-    | 8     | blocked                  | It has an open blocker                                                                                                                                                                                                                                  |
-    | 9     | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                              |
-    | 10    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                               |
-    | 11    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                        |
-    | 12    | waiting for your replies | Its next stage is `wrap-up` and a decision thread of its latest wrap-up round has no reply of a trusted person, or cannot be read (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop |
-    | 13    | waiting for a review     | Its next stage is `wrap-up` and its report holds nothing open but a trusted person's standing request for changes (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop                 |
-    | 14    | waiting for review bots  | Its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                     |
-    | 15    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                                 |
-    | 16    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop   |
-    | 17    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                               |
-    | 18    | scope not accepted       | Its scope is not accepted by the machine scope: a `work` task on a `personal` machine. In a run and in an iteration, and for a task supplied with `--task`                                                                                              |
+    | Order | Exclusion                | When                                                                                                                                                                                                                                                                           |
+    | ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+    | 1     | classification           | A scope, autonomy or stage group is missing or in conflict; autonomy is not missing while the stage is `grill-me`                                                                                                                                                              |
+    | 2     | task loop                | A live [task loop](#the-task-loop) follows the task; the detail is `pid <pid>` of that task loop                                                                                                                                                                               |
+    | 3     | open attempt             | The task has an attempt, at any stage, that is open: `pending`, `created`, `started` or `retained`, or `completed` with a pending cleanup                                                                                                                                      |
+    | 4     | taken                    | The task carries `taken`                                                                                                                                                                                                                                                       |
+    | 5     | triage-me                | The task carries `triage-me`                                                                                                                                                                                                                                                   |
+    | 6     | no-loop                  | The task carries `no-loop`; never for a task supplied with `--task`                                                                                                                                                                                                            |
+    | 7     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                                                |
+    | 8     | blocked                  | It has an open blocker                                                                                                                                                                                                                                                         |
+    | 9     | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                                                     |
+    | 10    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                                                      |
+    | 11    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                                               |
+    | 12    | forge failure            | A forge read of its repository, or of the whole forge, failed in this run (see [Forge failures](#forge-failures))                                                                                                                                                              |
+    | 13    | waiting for your replies | Its next stage is `wrap-up` and a decision thread of its latest wrap-up round has no reply of a trusted person, or cannot be read, a forge failure aside (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop |
+    | 14    | waiting for a review     | Its next stage is `wrap-up` and its report holds nothing open but a trusted person's standing request for changes (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop                                        |
+    | 15    | waiting for review bots  | Its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read, a forge failure aside (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                     |
+    | 16    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                                                        |
+    | 17    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop                          |
+    | 18    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                                                      |
+    | 19    | scope not accepted       | Its scope is not accepted by the machine scope: a `work` task on a `personal` machine. In a run and in an iteration, and for a task supplied with `--task`                                                                                                                     |
 
     **Scope not accepted** comes after every other exclusion, **no free slot**
     included, so a task another exclusion applies to keeps that reason. A
@@ -5326,9 +5498,9 @@ In order, the step:
     label, and no setting or task state waives it. The report lists one line per
     task excluded for it.
 
-    After the choice (step 5), a nineteenth exclusion, **prerequisites**, applies
-    to the chosen task only. A twentieth, **unreadable prerequisites**, applies
-    only in an iteration of the loop (see step 6).
+    After the choice (step 5), a twentieth exclusion, **prerequisites**, applies
+    to the chosen task only. A twenty-first, **unreadable prerequisites**,
+    applies only in an iteration of the loop (see step 6).
 
     Classification counts present contract labels only: an alias or a
     structural rule does not rescue a task here. A task in `grill-me` without an
@@ -5378,23 +5550,36 @@ In order, the step:
     `not-evaluable`.
 
     **Repository prerequisites** are the checks of a stage that read only the
-    repository, never the task or its tracker. Today that is the OpenSpec root,
-    required by `proposal`, `implement`, `verify`, `code-review`, `qa`,
-    `external-review` and `wrap-up`; `grill-me` and `ready-to-merge` have none. They are checked once per stage and
-    repository in a run, and the
-    stage's prerequisites at `launch` include them. An OpenSpec root that
-    cannot be read, for a reason other than its absence, makes the step
-    `not-evaluable` with the read error and excludes no task.
+    repository, never the task or its tracker. Every stage but `test` needs a
+    known forge that supports it (see [What each forge
+    supports](#what-each-forge-supports)), checked from `origin` first. Then
+    comes the OpenSpec root, required by `proposal`, `implement`, `verify`,
+    `code-review`, `qa`, `external-review` and `wrap-up`; `grill-me` and
+    `ready-to-merge` have no other. They are checked once per stage and
+    repository in a run, and the stage's prerequisites at `launch` include them.
+    An OpenSpec root that cannot be read, for a reason other than its absence,
+    makes the step `not-evaluable` with the read error and excludes no task. A
+    failed `git` read of the remotes does not: it is left to the stage's own
+    prerequisites, checked once the task is chosen.
 
     **Waiting for your replies**, **waiting for a review** and **waiting for
     review bots** come after the repository checks, in that order, so only a
-    task that would otherwise be a candidate pays the GitHub reads, and a task
-    carrying `taken` never has its pull request read. None makes a task stuck.
+    task that would otherwise be a candidate pays the reads of the forge, and a
+    task carrying `taken` never has its pull request read. None makes a task
+    stuck.
 
     **Merged** and **asked later** come after the repository checks, merged first,
     so a task merged by hand within its wait is excluded as merged. A task that
     carries `taken`, or whose attempt is open, never has its pull request read.
     Neither makes a task stuck.
+
+    **Forge failure** comes right after the repository checks. When a forge read
+    of a task is a forge failure, every task that would otherwise be a candidate
+    and that the failure reaches is excluded at once, without another read of
+    what failed. The merge lookup and the waits of the review stages follow this
+    rule too. A task that an earlier reason excludes keeps it, a closed task
+    whose lookup fails is left out until the next run, and no task is stuck for
+    a forge failure.
 
     **No free slot** comes last, so a task that is blocked, split or otherwise
     excluded keeps that reason. It applies only in an iteration of the loop
@@ -5437,12 +5622,14 @@ In order, the step:
    tasks are checked in a run; when all 4 fail, the step is `wait`, its reasons
    say that 4 choices failed their prerequisites and give the counts per
    exclusion, and the tier is `llm`. A prerequisite that cannot be read (the
-   plugin registry, `openspec --version`, the task's context, a pull request or
-   git read) is not a failed one: it makes the step `not-evaluable` with its
-   reason instead of excluding the task, since it is a problem of the machine,
-   not of the task. The step's data names the task and the reason as
-   `unreadable`. With `--task`, selection does not run and `launch` alone
-   checks them.
+   plugin registry, `openspec --version`, the task's context, a git read, a
+   merge state that stays `UNKNOWN`) is not a failed one: it makes the step
+   `not-evaluable` with its reason instead of excluding the task, since it is a
+   problem of the machine, not of the task. The step's data names the task and
+   the reason as `unreadable`. With `--task`, selection does not run and
+   `launch` alone checks them. A [forge failure](#forge-failures) is neither:
+   the tasks it reaches are excluded as forge failure and the choice goes on.
+   That choice is not one of the 4.
 
 In an iteration of the loop, the step also remembers the tasks excluded as
 prerequisites earlier in the same loop (`loop.stuck`, see [Files](#files)). It
@@ -5462,21 +5649,29 @@ sets one more task aside per iteration, up to 3 at once: when one more cannot be
 read, the step is `not-evaluable` again. They all come back when the read works.
 Outside the loop nothing is remembered.
 
+The loop also remembers, for each forge failure, the task whose read met it
+(`forge-unread` in `loop.stuck`). The next iteration checks that task before the
+comparison, so a lasting failure costs one read and no comparison for what it
+reaches. Once the read works, its tasks are candidates again. A task set aside
+for a forge failure does not count among the 3 unreadable ones.
+
 ### Stuck tasks
 
-A task is **stuck** when it is excluded as repository, repository
-prerequisites, prerequisites or unreadable prerequisites, or as open attempt
-with a `retained` attempt. A task with a [lagging stage
-label](GLOSSARY.md) is stuck as prerequisites.
-No other exclusion makes a task stuck: a running attempt, a free slot that
-ends by itself, `taken`, a task loop and the rest are not. The step writes nothing to any
-tracker because a task is stuck: no `triage-me`, no label.
+A task is **stuck** when it is excluded as repository, repository prerequisites,
+prerequisites or unreadable prerequisites, or as open attempt with a `retained`
+attempt. A task with a [lagging stage label](GLOSSARY.md) is stuck as
+prerequisites. No other exclusion makes a task stuck: a running attempt, a free
+slot that ends by itself, `taken`, a task loop and the rest are not. The step
+writes nothing to any tracker because a task is stuck: no `triage-me`, no label.
+A forge failure never makes a task stuck.
 
 A person releases a stuck task by removing what excludes it:
 
 - **Repository:** give the task a repository label equal to the name of a
   directory under `workspace.root` (for Linear, set the project to that name).
-- **Repository prerequisites:** add an OpenSpec root to the repository.
+- **Repository prerequisites:** fix what the reason names: point `origin` at
+  github.com or bitbucket.org, or add an OpenSpec root to the repository. A
+  stage that the forge does not support yet stays stuck.
 - **Prerequisites:** fix what the reason names, the same reason `launch` would
   wait with.
 - **Lagging stage label:** a task in `grill-me` or `proposal` whose branch, or
@@ -5485,15 +5680,16 @@ A person releases a stuck task by removing what excludes it:
   depth, a file under a `docs/adr/` directory or a file under `openspec/`, or
   whose branch has a pull request that is ready for review or merged, has moved
   past its label. The reason reads `the stage label <stage> lags:` and names the
-  files, or the pull request and its state. Correct the label (see
-  [The label contract](#the-label-contract)), or remove the stray file. Commits
-  count from where the branch leaves the default branch, and the check first
-  runs
+  files, or the pull request and its state. Correct the label (see [The label
+  contract](#the-label-contract)), or remove the stray file. Commits count from
+  where the branch leaves the default branch, and the check first runs
   `git fetch origin +refs/heads/<default branch>:refs/remotes/origin/<default branch>`,
   which needs the network and updates `origin/<default branch>`. A task with no
-  branch, no workspace and no ready or merged pull request does not lag.
-- **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
-  git, a file). The task comes back by itself in the next iteration.
+  branch, no workspace and no ready or merged pull request does not lag. A fetch
+  or a lookup that fails as a [forge failure](#forge-failures) sets the task
+  aside instead, and it is not stuck.
+- **Unreadable prerequisites:** fix the read the reason names (a tracker, git, a
+  file). The task comes back by itself in the next iteration.
 - **Retained attempt:** discard it with `--apply --discard` (see
   [Discard mode](#discard-mode)).
 
@@ -5578,13 +5774,16 @@ The text report shows:
 - the stuck tasks, before the other excluded ones, each with its source, id,
   title, scope, exclusion and reason;
 - the excluded tasks that are not stuck, grouped by reason (a task excluded as
-  no-loop is listed under no-loop, and each task excluded as scope not
-  accepted has its own line), each with its
-  source, id and title; for a task waiting for review bots, also its pull
-  request, the state of each review bot with its reason, the checks that have
-  not ended and the minutes left of a wait (see [The wait](#the-wait)); for a task asked later,
-  the time the wait ends, in the machine's time zone; for a task merged by hand,
-  what the step did;
+  no-loop is listed under no-loop, and each task excluded as scope not accepted
+  has its own line), each with its source, id and title, those excluded as forge
+  failure with no reason of their own; for a task waiting for review bots, also
+  its pull request, the state of each review bot with its reason, the checks
+  that have not ended and the minutes left of a wait (see [The
+  wait](#the-wait)); for a task asked later, the time the wait ends, in the
+  machine's time zone; for a task merged by hand, what the step did;
+- each forge failure of the run once, under `forge failures: <n>`: the forge,
+  the repository when it reaches only one, the reason and the number of tasks
+  set aside for it;
 - the `ready to close` tasks: the tasks excluded as split that have no open
   child, as `ready to close: N task(s)` followed by one line per task with its
   source, id and title. Nothing is written for them;
@@ -5592,19 +5791,21 @@ The text report shows:
   `<source> → <id> → <title> → pid <pid>`.
 
 With `--json`, the step's data carries the same information, the wait of each
-task waiting for review bots included, with the ready
-to close tasks as `readyToClose`, `{ source, id, title }` each, and `noLoop`,
-every open task the step read that carries `no-loop`, of every scope and
-whatever its exclusion, `{ source, id, title }` each, plus the
-selection model and effort when the LLM was called. Each task set aside
-carries its `reason`, `lower-scope-tier` or `less-advanced-stage`, and the
-data carries no exception. Every excluded task carries
-`detail`, the reason text of its exclusion (`null` when it has none), and
-`stuck`, whether it is a stuck task; a task a live task loop follows has the reason
-`task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
-that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
-could not be read, `{ source, id, reason }`, when that made the step
-`not-evaluable`, and `null` otherwise.
+task waiting for review bots included, with the ready to close tasks as
+`readyToClose`, `{ source, id, title }` each, and `noLoop`, every open task the
+step read that carries `no-loop`, of every scope and whatever its exclusion,
+`{ source, id, title }` each, plus the selection model and effort when the LLM
+was called. Each task set aside carries its `reason`, `lower-scope-tier` or
+`less-advanced-stage`, and the data carries no exception. Every excluded task
+carries `detail`, the reason text of its exclusion (`null` when it has none),
+and `stuck`, whether it is a stuck task; a task a live task loop follows has the
+reason `task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the
+task loops that could not be read, and is absent when there are none.
+`unreadable` is the task whose prerequisites could not be read,
+`{ source, id, reason }`, when that made the step `not-evaluable`, and `null`
+otherwise. `forgeFailures` holds each forge failure of the run as `forge`,
+`repository` (`<owner>/<repository>`, or `null` for the whole forge), `cause`,
+`reason` and `count`, and is absent when there are none.
 
 ## The `reconcile` step
 
@@ -5972,9 +6173,13 @@ failed check makes the step `wait` with that reason:
    [Sessions and workspaces](#sessions-and-workspaces)). A task with no
    inferable repository waits with the inference's reason, and the
    prerequisites are not checked.
-3. The stage's prerequisites hold (see **The stage contract**, below). An
-   unmet prerequisite waits with its own reason, before anything is written: no
-   record, label, prompt or session exists afterwards.
+3. The stage's prerequisites hold (see **The stage contract**, below). An unmet
+   prerequisite waits with its own reason, before anything is written: no
+   record, label, prompt or session exists afterwards. Before them, every stage
+   but `test` needs a known forge that supports it (see [Forges](#forges)). In a
+   task loop this comes before the waits of the review stages and of a merge. A
+   [forge failure](#forge-failures) met here, or by those waits, makes the step
+   `wait` with `waited: "forge-failure"` and the failure's reason.
 4. The task read again carries no `taken`.
 5. No attempt of the task, at any stage, is `pending`, `created`, `started` or
    `retained`, or `completed` with a pending cleanup.
@@ -6604,9 +6809,10 @@ repository. The constraints section of the prompt carries a rule for every
 source: no absolute path and no other detail of the machine, such as the user
 name, the home directory and the host name, in the definition, the stage summary
 or the logbook entry, and repository-relative paths and URLs instead. The rule
-no longer keys on the task's source, because the pull request is on GitHub
-whatever the tracker is, and it needs no API call. Log mode also rejects an
-entry that names the home directory (see [The logbook](#the-logbook)).
+no longer keys on the task's source, because the pull request is on the
+repository's forge whatever the tracker is, and it needs no API call. Log mode
+also rejects an entry that names the home directory (see [The
+logbook](#the-logbook)).
 
 ### The description layout
 
@@ -6970,13 +7176,14 @@ The first seven are those of proposal preparation (see
   `cannot look up the open pull request of <branch>: <error>`, and no pull
   request gives `the workspace branch <branch> has no open pull request`.
 - The branch adds exactly one OpenSpec change. The repository's default branch
-  is read through `gh`; a failure gives
+  is read from its forge; a failure gives
   `cannot read the default branch of <repository>: <error>`. Then, in the
   repository, `git merge-base origin/<base> <branch>` and
   `git diff --name-only --no-renames --diff-filter=A <merge-base> <branch> -- openspec/changes/`
   list the files the branch adds, grouped by their first directory below
   `openspec/changes/`, `archive` excluded. That directory is the change. None
-  gives `<branch> adds no OpenSpec change under openspec/changes/ compared with origin/<base>`,
+  gives
+  `<branch> adds no OpenSpec change under openspec/changes/ compared with origin/<base>`,
   and several give
   `<branch> adds more than one OpenSpec change compared with origin/<base>: <names>`.
   The check fetches nothing: it reads the branch and `origin/<base>` as the
@@ -8455,12 +8662,13 @@ Bots rarely answer a reply, so the answer wait may be dead time; it is a setting
 ### The wait
 
 A task in `external-review` is excluded by `select` as waiting for review bots
-while its pull request is not settled or cannot be read. The pull request is the
-open pull request of the workspace branch of the task's latest attempt record. A
-task with no attempt record in the state directory, or whose branch has no open
-pull request, cannot be read, and its reason says which: external review of a
-task starts on the machine that ran its earlier stages, or by hand with
-`--task`.
+while its pull request is not settled or cannot be read. A read that is a [forge
+failure](#forge-failures) excludes it as forge failure instead. The pull request
+is the open pull request of the workspace branch of the task's latest attempt
+record. A task with no attempt record in the state directory, or whose branch
+has no open pull request, cannot be read, and its reason says which: external
+review of a task starts on the machine that ran its earlier stages, or by hand
+with `--task`.
 
 With `--apply`, a draft pull request found there is marked ready for review
 before it is classified, and the report says so. This repairs a transition whose
@@ -8972,9 +9180,10 @@ resolves the thread as for a reply.
 A task in `wrap-up` is excluded by `select`, holding no slot and without being
 stuck, in two cases, in this order and before it waits for review bots:
 
-- **Waiting for your replies.** A decision thread of its latest wrap-up round has
-  no reply of a trusted person, or cannot be read. The reason gives the count, as
-  in `waiting for your replies in 2 decision threads`, or the read error. A reply
+- **Waiting for your replies.** A decision thread of its latest wrap-up round
+  has no reply of a trusted person, or cannot be read, a [forge
+  failure](#forge-failures) aside. The reason gives the count, as in
+  `waiting for your replies in 2 decision threads`, or the read error. A reply
   that starts with no option's word still counts, so the next round can put the
   decision again.
 - **Waiting for a review.** Its report holds nothing open but trusted persons'
@@ -9122,12 +9331,14 @@ for `claude` and with no flags for `codex`.
 
 ### Ready to merge prerequisites
 
-The stage declares no repository prerequisite, so a repository with no OpenSpec
-root does not exclude the task. Its prerequisites are the
-[merge guards](#the-merge-guards). A branch whose pull request was closed
-without being merged, or that has none, fails them with that reason, and the task
-is a stuck task. A pull request already merged fails them too: the
-[merged-by-hand rule](#a-pull-request-merged-by-hand) finishes such a task.
+Beyond a known forge that supports it (see [What each forge
+supports](#what-each-forge-supports)), the stage declares no repository
+prerequisite, so a repository with no OpenSpec root does not exclude the task.
+Its prerequisites are the [merge guards](#the-merge-guards). A branch whose pull
+request was closed without being merged, or that has none, fails them with that
+reason, and the task is a stuck task. A pull request already merged fails them
+too: the [merged-by-hand rule](#a-pull-request-merged-by-hand) finishes such a
+task.
 
 They also read what the question is composed from: the pull request's number,
 link and head commit and, when the branch adds an OpenSpec change, its name,
@@ -9274,18 +9485,20 @@ slot until the human answers.
 ### A pull request merged by hand
 
 In the `select` step, and in an iteration of a [task loop](#the-task-loop), a
-task in `ready-to-merge` whose latest attempt's branch
-has a merged pull request is excluded as **merged**, before the asked-later check,
-and no session is launched for it. With `--apply` the step closes the task,
-removes `ready-to-merge` from it and removes its workspace as after a merge; this
-is the one write `select` makes to a tracker. Without `--apply` it only reports the
+task in `ready-to-merge` whose latest attempt's branch has a merged pull request
+is excluded as **merged**, before the asked-later check, and no session is
+launched for it. With `--apply` the step closes the task, removes
+`ready-to-merge` from it and removes its workspace as after a merge; this is the
+one write `select` makes to a tracker. Without `--apply` it only reports the
 task. A failure is reported with its reason and tried again by the next run. To
 that end `select` also reads the closed tasks that still carry `ready-to-merge`,
 so a finish whose label removal failed after the close is tried again; only this
-rule looks at such a task, which is otherwise left out and never launched. A task
-with no attempt record on this machine is not looked up, because nothing names
-its branch: it reaches launch, where its prerequisites report a merged or missing
-pull request as failed, and a person closes it.
+rule looks at such a task, which is otherwise left out and never launched. A
+task with no attempt record on this machine is not looked up, because nothing
+names its branch: it reaches launch, where its prerequisites report a merged or
+missing pull request as failed, and a person closes it. A lookup that fails as a
+[forge failure](#forge-failures) excludes the task as forge failure and writes
+nothing to it. A closed task is then left out until the next run.
 
 ### The workspace after a merge
 
@@ -9628,10 +9841,11 @@ output.
 ### The subject
 
 The subject is the current branch's committed changes: the diff from the merge
-base of `HEAD` with a base ref, to `HEAD`. The base is the one `--base` gives or,
-without it, the base of the branch's open pull request or, when there is none,
-the repository's default branch. Uncommitted changes are left out of the review.
-The plan records that the tree was dirty, and the summary says so.
+base of `HEAD` with a base ref, to `HEAD`. The base is the one `--base` gives
+or, without it, the base of the branch's open pull request, asked of the
+repository's forge, or, when there is none, the repository's default branch.
+Uncommitted changes are left out of the review. The plan records that the tree
+was dirty, and the summary says so.
 
 ### The reviewers
 

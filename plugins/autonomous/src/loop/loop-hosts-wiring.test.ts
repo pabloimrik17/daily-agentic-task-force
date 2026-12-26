@@ -12,6 +12,7 @@ import type { Step } from "../runner.ts";
 import { copyPath, writeCopy } from "../update/fixtures/fake-cache.ts";
 import { taskLoopDir } from "./task-loops.ts";
 import { NOW } from "./test-fixtures.ts";
+import { fakeForges } from "../pull-request/test-fixtures.ts";
 
 const RUNNER = "~/src/autonomous/plugins/autonomous/src/run.ts";
 
@@ -102,7 +103,7 @@ async function loopDeps(stateDir: string, hosts: Hosts = [{ label: "studio" }]) 
         sessions: unused,
         workspace: unused,
         naming: refused,
-        pullRequests: () => unused(),
+        forges: () => fakeForges(unused),
         context: unused,
         openspec: refused,
         openspecIn: () => refused,

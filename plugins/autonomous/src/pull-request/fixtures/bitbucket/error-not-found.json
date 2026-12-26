@@ -1,0 +1,13 @@
+{
+    "ok": false,
+    "error": {
+        "code": "TWG_COMMAND_FAILED",
+        "kind": "not_found",
+        "message": "HTTP 404: the repository acme/widgets does not exist or is not visible to this login.",
+        "repair": "Check the workspace and the repository name.",
+        "retry": {
+            "recommended": false,
+            "guidance": "Do not retry before the cause is fixed."
+        }
+    }
+}

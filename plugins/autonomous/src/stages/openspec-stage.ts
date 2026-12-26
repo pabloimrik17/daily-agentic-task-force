@@ -16,7 +16,7 @@ import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { MAX_WORDS, REQUIRED_SECTIONS } from "../logbook/body.ts";
 import type { PullRequest } from "../pull-request/port.ts";
 import { stageAutonomy, type TransitionStage, transitionRow } from "../transition/table.ts";
-import { findBranchChange, readBranchChange } from "./openspec-change.ts";
+import { findBranchChange, originGit, readBranchChange } from "./openspec-change.ts";
 import { findWorkflow, missingWorkflow } from "./openspec-workflows.ts";
 import { loadPluginSkill, type PluginSkillOptions } from "./plugin-skill.ts";
 import { renderPrompt } from "./prompt.ts";
@@ -644,7 +644,7 @@ export const changeCheck: Check = ({ repository, branch, readers }) =>
 // change the branch adds, active or archived, whose unchecked tasks do not refuse the stage.
 export const wrapUpChangeCheck: Check = ({ repository, branch, readers }) =>
     withDefaultBranch(repository, readers, async (base) => {
-        const change = await readBranchChange(readers.git, {
+        const change = await readBranchChange(originGit(readers), {
             directory: repository,
             base,
             ref: branch,

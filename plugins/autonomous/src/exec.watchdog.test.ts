@@ -44,6 +44,7 @@ describe("execCommand watchdog", () => {
         await expect(pending).resolves.toEqual({
             ok: false,
             error: "bd timed out after 1 s (exit never reported)",
+            failure: { kind: "timeout", stdout: "", stderr: "" },
         });
         expect(child.kill).toHaveBeenCalledWith("SIGKILL");
     });

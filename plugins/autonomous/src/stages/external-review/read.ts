@@ -54,7 +54,7 @@ export async function settledRound<R extends { draft: boolean; settled: Settled 
     const { config, now } = externalReview;
     const found = await reader(readers.pullRequests, number, config, now);
     if (!found.ok) {
-        return found;
+        return { ...found, unreadable: true };
     }
     const { draft, settled } = found.value;
     if (draft) {

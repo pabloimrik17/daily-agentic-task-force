@@ -24,6 +24,7 @@ import {
     PLUGIN_UPDATE,
     writeCopy,
 } from "./fixtures/fake-cache.ts";
+import { fakeForges } from "../pull-request/test-fixtures.ts";
 
 const QA = { id: "qa-stage", reason: "the QA stage needs its labels created first" };
 
@@ -75,7 +76,7 @@ function deps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copyDir"
         },
         naming: () => Promise.resolve({ ok: false, error: "unused" }),
         advice: () => Promise.resolve({ ok: false, error: "unused" }),
-        pullRequests: () => inertPullRequests,
+        forges: () => fakeForges(() => inertPullRequests),
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
         openspec: () => Promise.resolve({ ok: false, error: "unused" }),
         openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),

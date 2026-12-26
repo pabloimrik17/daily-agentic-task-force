@@ -262,6 +262,7 @@ describe("the most advanced stage among the candidates", () => {
                 wrapUp: wrapUpCheck({
                     bots: CONFIG.bots,
                     state: made.state,
+                    failureOf: () => Promise.resolve(null),
                     pullRequests: fakePullRequests([], { checkRuns: ALL_PASSED, threads: [asked] }),
                 }),
             });

@@ -1,0 +1,9 @@
+{
+    "ok": true,
+    "data": {
+        "full_name": "acme/widgets",
+        "mainbranch": {
+            "name": "main"
+        }
+    }
+}

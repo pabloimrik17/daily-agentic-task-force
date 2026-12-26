@@ -11,6 +11,7 @@ import { runTriagePush } from "./label-triage/triage-push.ts";
 import { readUnpushed } from "./label-triage/unpushed.ts";
 import { main, type MainDeps } from "./run.ts";
 import type { AnswerContext, AnswerRecord, AnswerStatus, Step } from "./runner.ts";
+import { fakeForges } from "./pull-request/test-fixtures.ts";
 
 const STARTED = new Date("2026-10-17T09:00:00Z");
 const CTX: AnswerContext = { config: config(), trackers: trackers([], {}) };
@@ -228,7 +229,7 @@ describe("main --answer and the record of unpushed answers", () => {
             sessions: unused,
             workspace: unused,
             naming: refused,
-            pullRequests: () => unused(),
+            forges: () => fakeForges(unused),
             context: unused,
             openspec: refused,
             openspecIn: () => refused,

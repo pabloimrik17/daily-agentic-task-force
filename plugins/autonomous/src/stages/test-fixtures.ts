@@ -31,6 +31,7 @@ import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
 import { STAGES } from "./registry.ts";
 import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
 import { TEAMMATES_CONTEXT_KEY, type Teammates } from "./teammates.ts";
+import { forgeIo } from "../pull-request/test-fixtures.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -402,7 +403,7 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
                 github: readers.context,
                 linear: readers.context,
             }),
-            pullRequests: () => readers.pullRequests,
+            ...forgeIo(() => readers.pullRequests),
             openspec: readers.openspec,
             git: readers.git,
             state,

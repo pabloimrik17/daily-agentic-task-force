@@ -6,7 +6,7 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,6 +28,7 @@ const directories = temporaryDirectories("review-plan");
 let clone: string;
 let tmp: string;
 let calls: string[];
+let twgDirectories: (string | undefined)[];
 
 type Answers = Record<string, ExecResult>;
 
@@ -43,8 +44,11 @@ const AVAILABLE: Answers = {
 // git runs in the clone; `gh` finds no pull request; every other tool answers from `answers`,
 // and one with no answer is not on the PATH.
 function execFor(answers: Answers): PlanDeps["exec"] {
-    return (command): Exec =>
+    return (command, _timeoutMs, cwd): Exec =>
         (args, input) => {
+            if (command === "twg") {
+                twgDirectories.push(cwd);
+            }
             calls.push(`${command} ${args.join(" ")}`);
             if (command === "git") {
                 return isolatedGit(["-C", clone, ...args], input);
@@ -98,6 +102,7 @@ const ids = (planned: Plan): string[] => planned.team.map((member) => member.rev
 // checked out on `feature/work`.
 beforeEach(() => {
     calls = [];
+    twgDirectories = [];
     tmp = directories.make("tmp");
     const origin = directories.make("origin");
     gitSync(["-C", origin, "init", "-q", "-b", "main"]);
@@ -158,6 +163,44 @@ describe("buildPlan", () => {
         expect(planned.team[0]?.required).toBe(true);
         expect(planned.team.some((reviewer) => reviewer.reviewer === "tests-lens")).toBe(false);
         expect(calls.filter((call) => call === "claude --version")).toHaveLength(1);
+    });
+
+    describe("the base of the open pull request", () => {
+        const originAt = (url: string) =>
+            gitSync(["-C", clone, "remote", "set-url", "origin", url]);
+        const view = "gh pr view --json baseRefName,state";
+
+        it("is asked of gh for a repository on GitHub", async () => {
+            commit({ "small.ts": lines(10) });
+            originAt("https://github.com/acme/widgets.git");
+
+            await plan();
+
+            expect(calls.filter((call) => call.startsWith("gh "))).toEqual([view]);
+        });
+
+        it("is not asked of gh for a repository on Bitbucket, or on no known forge", async () => {
+            commit({ "small.ts": lines(10) });
+            originAt("https://bitbucket.org/acme/widgets.git");
+            const onBitbucket = await plan();
+            originAt("https://example.com/acme/widgets.git");
+            const onUnknown = await plan({ dir: join(tmp, "unknown") });
+
+            expect(calls.filter((call) => call.startsWith("gh "))).toEqual([]);
+            expect(onBitbucket.plan.subject.baseSource).toBe("default-branch");
+            expect(onUnknown.plan.subject.baseSource).toBe("default-branch");
+        });
+
+        it("is asked of twg from the temporary directory for a repository on Bitbucket", async () => {
+            commit({ "small.ts": lines(10) });
+            originAt("https://bitbucket.org/acme/widgets.git");
+
+            await plan();
+
+            expect(twgDirectories.length).toBeGreaterThan(0);
+            expect(new Set(twgDirectories)).toEqual(new Set([tmpdir()]));
+            expect(calls.some((call) => call.startsWith("twg "))).toBe(true);
+        });
     });
 
     it("moves an unavailable reviewer to skipped with its reason", async () => {

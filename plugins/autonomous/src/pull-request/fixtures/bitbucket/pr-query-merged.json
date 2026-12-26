@@ -1,0 +1,43 @@
+{
+    "ok": true,
+    "data": {
+        "values": [
+            {
+                "id": 6,
+                "title": "Add the widget export",
+                "state": "MERGED",
+                "draft": false,
+                "source": {
+                    "branch": {
+                        "name": "feature/x-1"
+                    },
+                    "repository": {
+                        "full_name": "acme/widgets"
+                    },
+                    "commit": {
+                        "hash": "0a1b2c3d4e5f"
+                    }
+                },
+                "destination": {
+                    "branch": {
+                        "name": "main"
+                    },
+                    "repository": {
+                        "full_name": "acme/widgets"
+                    }
+                },
+                "links": {
+                    "html": {
+                        "href": "https://bitbucket.org/acme/widgets/pull-requests/6"
+                    }
+                },
+                "reviewers": [],
+                "created_on": "2026-01-05T10:00:00.000000+00:00",
+                "updated_on": "2026-01-05T11:00:00.000000+00:00"
+            }
+        ],
+        "page": 1,
+        "pagelen": 100,
+        "size": 1
+    }
+}

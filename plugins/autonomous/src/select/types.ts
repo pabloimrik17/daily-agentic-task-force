@@ -5,6 +5,8 @@
 import type { AutonomousConfig, Scope, Source } from "../config.ts";
 import type { AutonomyLabel, StageLabel } from "../label-contract/contract.ts";
 import type { TrackerResult, TrackerTask } from "../label-triage/trackers/tracker.ts";
+import type { ForgeCause } from "../pull-request/failures.ts";
+import type { ForgeName } from "../pull-request/forge.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
 
 export interface TaskLink {
@@ -49,6 +51,7 @@ export type Exclusion =
     | "split"
     | "repository"
     | "repository-prerequisites"
+    | "forge-failure" // a read of the task's forge or of its repository there failed in this run
     | "waiting-for-replies" // a task in wrap-up whose decision threads hold no reply
     | "waiting-for-review" // a task in wrap-up awaiting a person's new review
     | "waiting-for-review-bots"
@@ -83,6 +86,16 @@ export interface Excluded {
     wait?: ReviewBotsWait; // only under waiting-for-review-bots
     until?: string; // only under asked-later: when the wait ends, ISO 8601
     retry?: true; // only under merged: finishing the task failed, so the next run tries again
+    failure?: SetAsideFailure; // only under forge-failure
+}
+
+// The forge failure that set a task aside. `forge` and `repository` name one entry of the step's
+// `forgeFailures`.
+export interface SetAsideFailure {
+    forge: ForgeName;
+    repository: string | null; // "owner/name"; null: the whole forge
+    cause: ForgeCause;
+    read: boolean; // met by a read of this very task, so the loop checks it first in the next iteration
 }
 
 // Why a task in external-review waits (spec review-bots, "The wait is reported").
@@ -141,5 +154,8 @@ export interface SelectData {
     noLoop?: { source: Source; id: string; title: string }[]; // every open task read that carries no-loop, whatever its exclusion; absent until the tasks are read
     comparison: { model: string; effort: string } | null; // set only when the LLM was called
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable
+    // Each forge failure of the run once, in the order they were met; absent: none. `count` is the
+    // tasks excluded for it: 0 when only a task that is left out, or excluded for another reason, met it.
+    forgeFailures?: (Omit<SetAsideFailure, "read"> & { reason: string; count: number })[];
     taskLoopsUnreadable?: string[]; // task loops whose lock or arguments cannot be read; absent: none
 }

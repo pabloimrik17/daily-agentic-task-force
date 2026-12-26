@@ -88,6 +88,13 @@ export type StuckEntry = { task: string; exclusion: string; detail: string; scop
 // once, and no task was excluded for it.
 export const UNREAD_ONCE = "unreadable-once";
 
+// As above, for a task whose read met a forge failure.
+export const UNREAD_FORGE = "forge-unread";
+
+// A forge failure this loop told: `task` holds what it reaches, which names no task, and `detail`
+// its cause. An older version finds no meaning in the exclusion.
+export const TOLD_FORGE = "forge-told";
+
 export function appendStuck(state: string, entry: StuckEntry): Promise<void> {
     return appendFile(stuckPath(state), `${JSON.stringify(entry)}\n`);
 }
