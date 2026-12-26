@@ -42,6 +42,7 @@ No flag, configuration key, exit code or report schema version changes. Not brea
 - `stage-sessions`: every stage needs a repository whose forge is known and supports it; a forge failure is told apart from an unreadable prerequisite.
 - `stage-logbook`: the `bug` label only where the forge has labels.
 - `obsolescence-check`: a failed forge read of the lagging label check is a forge failure.
+- `ready-to-merge-stage`: it needs a repository whose forge is known and supports it.
 
 ## Impact
 

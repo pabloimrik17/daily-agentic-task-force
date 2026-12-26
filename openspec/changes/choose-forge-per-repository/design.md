@@ -189,6 +189,7 @@ Decided while implementing, with no human asked:
 Decided while verifying, with no human asked:
 
 - **Remotes that Git cannot read** no longer end the selection step. D3 made them an unreadable repository prerequisite and said that this was today's behaviour, but no stage ran `git` for a repository prerequisite before this change. One broken clone would have ended every iteration of the loop, with no task named, so the stage's own prerequisites meet the failed read instead, and the loop sets that task aside under the limit of three. The lookup of a merge by hand for a `ready-to-merge` task still ends the step, as before this change.
+- **The main spec of ready-to-merge** needed a delta. It said that the stage declares no repository prerequisites, which the forge check of D3 would contradict once the change is archived. The delta excepts that check, shared by every stage but `test`. The stage itself still declares none.
 
 ## Risks / Trade-offs
 

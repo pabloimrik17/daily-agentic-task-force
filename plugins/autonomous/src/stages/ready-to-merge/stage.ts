@@ -1,6 +1,6 @@
 // Spec ready-to-merge-stage, "The ready to merge stage" and "Ready to merge completion"; design
-// D6 and D12. Launched whatever the task's autonomy, with no repository prerequisites: the merge
-// guards and the change reading are its prerequisites.
+// D6 and D12. Launched whatever the task's autonomy, with no repository prerequisites of its own:
+// the merge guards and the change reading are its prerequisites.
 
 import type { Stage } from "../stage.ts";
 import { readyToMergePrompt } from "./prompt.ts";
