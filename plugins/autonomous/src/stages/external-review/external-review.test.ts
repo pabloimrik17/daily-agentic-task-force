@@ -49,6 +49,7 @@ import {
     repositoryAdding,
     selectedLaunch,
     temporaryDirectories,
+    tipOf,
     withOfferedCodex,
 } from "../test-fixtures.ts";
 import { EXTERNAL_REVIEW_KEY, type ExternalReviewContext } from "./read.ts";
@@ -102,12 +103,14 @@ async function prerequisites(setup: Setup = {}) {
         ...(setup.state === undefined ? {} : { state: setup.state }),
         checkRuns: { ok: true, value: setup.checkRuns ?? ALL_PASSED },
     });
+    const directory = setup.env?.repository ?? repository();
     const ready = await externalReviewStage.prerequisites({
         tool: "claude",
         home: installHandoff(dirs.make("home"), HANDOFF_BODY),
         task: TASK,
-        repository: repository(),
+        repository: directory,
         branch: BRANCH,
+        commit: tipOf(directory, BRANCH),
         readers,
         externalReview: { config: CONFIG, now: NOW },
         ...setup.env,

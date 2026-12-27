@@ -12,7 +12,7 @@ import {
     readTaskCounts,
 } from "./openspec-change.ts";
 import { wrapUpChangeCheck } from "./openspec-stage.ts";
-import { gitSync, isolatedGit as git, stageEnv } from "./test-fixtures.ts";
+import { gitSync, isolatedGit as git, stageEnv, tipOf } from "./test-fixtures.ts";
 
 let root: string;
 let clone: string;
@@ -136,6 +136,18 @@ describe("findBranchChange", () => {
         commit("propose");
 
         expect(await findBranchChange(git, lookup("HEAD"))).toEqual({ ok: true, value: "delta" });
+    });
+
+    it("Commit read under the branch's name: the errors name the branch", async () => {
+        const commit = tipOf(clone, "feature/work")!;
+        const named = { ...lookup(commit), name: "feature/work" };
+
+        expect(await findBranchChange(git, named)).toEqual({
+            ok: false,
+            error: "feature/work adds no OpenSpec change under openspec/changes/ compared with origin/main",
+        });
+        const unread = await findBranchChange(git, { ...named, base: "nope" });
+        expect(!unread.ok && unread.error).toContain("merge base of feature/work and origin/nope");
     });
 
     it("Git failure: an unknown base is reported with what was being done", async () => {

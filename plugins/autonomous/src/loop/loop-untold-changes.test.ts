@@ -16,6 +16,7 @@ import type { StatusAnswer, StatusRequest } from "../hosts/request.ts";
 import type { RunReport } from "../report.ts";
 import { main, type MainDeps } from "../run.ts";
 import {
+    fakePullRequests,
     holdPrerequisites,
     type SelectWorkspace,
     selectWorkspace,
@@ -274,7 +275,12 @@ describe("What the loop kept of its hosts' changes", () => {
     it("a marked draft of a task the loop lists: told on its line, once", async () => {
         const listed = [workTask("linear", "DOT-9", ["personal", "AFK", "external-review"])];
         const now = ready(inReview(null, 3));
-        const { selections } = await run([spent(marked), now, now], { listed });
+        const { selections } = await run([spent(marked), now, now], {
+            listed,
+            arrange: (deps) => {
+                deps.pullRequests = fakePullRequests([], { found: null });
+            },
+        });
         const markedReady = { host: "studio", pullRequest: { number: 12 } };
         expect(selections[1]?.excluded).toMatchObject([{ id: "DOT-9", markedReady }]);
         expect(selections[2]?.excluded).toHaveLength(1);

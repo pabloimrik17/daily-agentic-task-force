@@ -18,7 +18,12 @@ import {
 } from "../review-bots/test-fixtures.ts";
 import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { selectCandidates } from "./candidates.ts";
-import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
+import {
+    fakePullRequests,
+    type PullRequestFacts,
+    recordedLocator,
+    workTask,
+} from "./test-fixtures.ts";
 import type { WorkTask } from "./types.ts";
 import { reviewBotsCheck, wrapUpCheck } from "./wait.ts";
 
@@ -66,7 +71,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
             stage: "wrap-up",
             wrapUp: wrapUpCheck({
                 bots: CONFIG.bots,
-                state: made.state,
+                locate: await recordedLocator(made.state),
                 pullRequests: fakePullRequests(calls, { checkRuns: ALL_PASSED, ...facts }),
             }),
             ...overrides,
@@ -460,19 +465,20 @@ describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
         kept.push(made.state, made.workspace);
         const calls: string[] = [];
         const pullRequests = fakePullRequests(calls, facts);
+        const locate = await recordedLocator(made.state);
         const result = await selectCandidates([TASK], {
             config: config(),
             details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
             stage: "wrap-up",
             wait: reviewBotsCheck({
                 config: CONFIG,
-                state: made.state,
+                locate,
                 pullRequests,
                 apply: options.apply ?? false,
                 now: NOW,
             }),
             ...(options.wrapUp === true
-                ? { wrapUp: wrapUpCheck({ bots: CONFIG.bots, state: made.state, pullRequests }) }
+                ? { wrapUp: wrapUpCheck({ bots: CONFIG.bots, locate, pullRequests }) }
                 : {}),
         });
         return { result, calls };

@@ -1,4 +1,5 @@
 import type { ExecFileException } from "node:child_process";
+import { tmpdir } from "node:os";
 
 import { describe, expect, it } from "vitest";
 
@@ -32,6 +33,22 @@ describe("toExecResult", () => {
         expect(toExecResult("bd list --json", 120_000, error, "", "")).toEqual({
             ok: false,
             error: "bd list --json CLI not found on PATH",
+        });
+    });
+
+    it("names a working directory that is gone instead of blaming the CLI", () => {
+        const error = execError("spawn gh ENOENT", { code: "ENOENT" });
+        expect(toExecResult("gh pr list", 120_000, error, "", "", { cwd: "/moved-away" })).toEqual({
+            ok: false,
+            error: "gh pr list cannot run in /moved-away: the folder does not exist",
+        });
+    });
+
+    it("reports a missing CLI when the working directory is there", () => {
+        const error = execError("spawn gh ENOENT", { code: "ENOENT" });
+        expect(toExecResult("gh pr list", 120_000, error, "", "", { cwd: tmpdir() })).toEqual({
+            ok: false,
+            error: "gh pr list CLI not found on PATH",
         });
     });
 
@@ -140,6 +157,14 @@ describe("execCommand", () => {
         expect(result).toEqual({
             ok: false,
             error: "this-binary-does-not-exist-anywhere CLI not found on PATH",
+        });
+    });
+
+    it("reports a real start in a missing working directory by that directory", async () => {
+        const exec = execCommand("sh", undefined, { cwd: "/moved-away" });
+        expect(await exec(["-c", "exit 0"])).toEqual({
+            ok: false,
+            error: "sh cannot run in /moved-away: the folder does not exist",
         });
     });
 

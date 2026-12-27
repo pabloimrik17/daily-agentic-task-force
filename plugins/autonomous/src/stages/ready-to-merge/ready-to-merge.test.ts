@@ -14,6 +14,7 @@ import { task } from "../../label-triage/test-fixtures.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import { CONFIG, run } from "../../review-bots/test-fixtures.ts";
 import { workTask } from "../../select/test-fixtures.ts";
+import { missingBranch } from "../../workspace/branch.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { hitlTransition } from "../openspec-stage.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
@@ -25,6 +26,7 @@ import {
     selectedLaunch,
     stageEnv,
     temporaryDirectories,
+    tipOf,
 } from "../test-fixtures.ts";
 import { READY_TO_MERGE_KEY, type ReadyToMergeContext, readyToMergeOf } from "./read.ts";
 import { readyToMergeStage } from "./stage.ts";
@@ -95,6 +97,7 @@ async function prerequisites(repo: string, env: Partial<StageEnv> = {}) {
             task: workItem(),
             repository: repo,
             branch: BRANCH,
+            commit: tipOf(repo, BRANCH),
             readers: loggingReaders(calls, PULL_REQUEST),
             externalReview: { config: CONFIG, now: new Date("2026-01-01T01:00:00Z") },
             ...env,
@@ -236,6 +239,16 @@ describe("Ready to merge prerequisites", () => {
             "git ls-tree",
             "git show",
         ]);
+    });
+
+    it("a branch that exists nowhere is refused after the guards, and nothing is fetched for it", async () => {
+        const calls: string[] = [];
+        const { ready } = await prerequisites("/nowhere", {
+            commit: null,
+            readers: loggingReaders(calls, PULL_REQUEST),
+        });
+        expect(ready).toEqual(missingBranch(BRANCH));
+        expect(calls).toEqual([`findAny:${BRANCH}`, "state:90", `checkRuns:${HEAD}`, "threads:90"]);
     });
 
     it("Failed check: no session is launched, and launch waits with the check's name", async () => {

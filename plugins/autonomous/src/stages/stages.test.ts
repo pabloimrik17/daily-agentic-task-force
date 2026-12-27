@@ -49,6 +49,7 @@ import {
     isStageId,
     STAGE_IDS,
     type StageContext,
+    type StageEnv,
     type StageId,
     type StagePromptInput,
 } from "./stage.ts";
@@ -61,11 +62,18 @@ import {
 } from "./test-fixtures.ts";
 import { testStage } from "./test.ts";
 import { verifyStage } from "./verify/stage.ts";
+import { gitWithBranches } from "../workspace/branch-fixtures.ts";
 import { WRAP_UP_KEY, type WrapUpContext } from "./wrap-up/read.ts";
 import { wrapUpStage } from "./wrap-up/stage.ts";
 
 const ID = "linear:DOT-109:test:1";
 const RESULT_PATH = "/state/attempts/linear/DOT-109/test/1/result.json";
+
+// For a task with no branch yet; every other read rejects.
+function branchless(): StageEnv["readers"] {
+    const { readers } = stageEnv();
+    return { ...readers, git: gitWithBranches(() => [], readers.git) };
+}
 
 function attempt(): AttemptRecord {
     return {
@@ -425,7 +433,7 @@ describe("prerequisites that cannot be read", () => {
             state,
             home,
             worktree: "/unused/worktree",
-            readers: stageEnv().readers,
+            readers: branchless(),
             specs: [],
         });
 
@@ -497,7 +505,7 @@ describe("repository prerequisites of a stage", () => {
                 state,
                 home: "/unused/home",
                 worktree: "/unused/worktree",
-                readers: stageEnv().readers,
+                readers: branchless(),
                 specs,
             });
             const repository = join(root, "dotfiles");

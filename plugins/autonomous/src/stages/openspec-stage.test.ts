@@ -38,6 +38,7 @@ import type { StageContext } from "./stage.ts";
 import type { CatalogueRow, ModelCatalogue, Teammates } from "./teammates.ts";
 import { inOrder, PERSIST_FAILED, stageEnv } from "./test-fixtures.ts";
 import { verifyStage } from "./verify/stage.ts";
+import { TIP } from "../workspace/branch-fixtures.ts";
 
 const BRANCH = "feature/DOT-121-login-fix";
 
@@ -185,7 +186,7 @@ describe("the change check", () => {
     it("Default branch cannot be read: unreadable, naming the repository", async () => {
         const defaultBranch: PullRequests["defaultBranch"] = () =>
             Promise.resolve({ ok: false, error: "gh failed: HTTP 502" });
-        const env = stageEnv({ branch: BRANCH });
+        const env = stageEnv({ branch: BRANCH, commit: TIP });
 
         const found = await changeCheck(
             {
@@ -202,6 +203,15 @@ describe("the change check", () => {
             ok: false,
             error: `cannot read the default branch of ${env.repository}: gh failed: HTTP 502`,
             unreadable: true,
+        });
+    });
+
+    it("No branch anywhere: fails naming the branch, and reads nothing", async () => {
+        const found = await changeCheck(stageEnv({ branch: BRANCH, commit: null }), {});
+
+        expect(found).toEqual({
+            ok: false,
+            error: expect.stringContaining(`the branch ${BRANCH} exists neither`) as string,
         });
     });
 });

@@ -38,6 +38,7 @@ import {
     repositoryAdding,
     selectedLaunch,
     temporaryDirectories,
+    tipOf,
     withOfferedCodex,
     type WorkflowForm,
 } from "../test-fixtures.ts";
@@ -123,6 +124,7 @@ function stageEnv(
         task: TASK,
         repository: repo,
         branch: BRANCH,
+        commit: tipOf(repo, BRANCH),
         readers: read,
         ...overrides,
     };

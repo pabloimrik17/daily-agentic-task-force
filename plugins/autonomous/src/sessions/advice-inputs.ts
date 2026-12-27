@@ -12,37 +12,45 @@ import { type AdviceInputs, adviceInputsOf } from "./advice.ts";
 export interface AdviceInputsRequest {
     stage: AdvisedStage;
     repository: string; // absolute path; the dry run has no workspace, so the repository is read
-    branch: string; // the workspace branch the attempt will use, read as the local branch
+    branch: string; // the workspace branch the attempt will use, for the errors
+    commit: string | null; // the one the workspace will be at; null for a branch still to create
     change: string | null; // the OpenSpec change's name, from the prerequisites' context
     defaultBranch: () => Promise<Result<string>>; // `pullRequests.defaultBranch`
     git: Exec; // unbound: each call here passes `-C <repository>`
 }
 
 async function diffOf(request: AdviceInputsRequest): Promise<Result<AdviceInputs["diff"]>> {
-    const { repository, branch, git } = request;
+    const { repository, branch, commit, git } = request;
+    if (commit === null) {
+        return { ok: false, error: `measuring the diff: ${branch} has no commit yet` };
+    }
     const base = await request.defaultBranch();
     if (!base.ok) {
         return { ok: false, error: `reading the default branch: ${base.error}` };
     }
     const inRepository: Exec = (args, input) => git(["-C", repository, ...args], input);
-    const merged = await inRepository(["merge-base", `origin/${base.value}`, branch]);
+    const merged = await inRepository(["merge-base", `origin/${base.value}`, commit]);
     if (!merged.ok) {
         return {
             ok: false,
             error: `finding the merge base of ${branch} and origin/${base.value}: ${merged.error}`,
         };
     }
-    return measureDiff(inRepository, merged.stdout.trim(), branch);
+    return measureDiff(inRepository, merged.stdout.trim(), commit);
 }
 
 async function tasksOf(request: AdviceInputsRequest): Promise<Result<AdviceInputs["tasks"]>> {
-    if (request.change === null) {
+    const { change, repository, branch, commit, git } = request;
+    if (change === null) {
         return { ok: false, error: "reading the task count: the context holds no change name" };
     }
+    if (commit === null) {
+        return { ok: false, error: `reading the task count: ${branch} has no commit yet` };
+    }
     const counts = await readTaskCounts(
-        request.git,
-        { directory: request.repository, ref: request.branch },
-        `openspec/changes/${request.change}`,
+        git,
+        { directory: repository, ref: commit, name: branch },
+        `openspec/changes/${change}`,
     );
     return counts.ok ? counts : { ok: false, error: `reading the task count: ${counts.error}` };
 }

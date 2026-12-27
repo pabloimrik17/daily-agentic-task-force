@@ -8,6 +8,7 @@ import {
     repositoryAdding,
     stageEnv,
     temporaryDirectories,
+    tipOf,
 } from "../stages/test-fixtures.ts";
 import { laggingLabel } from "./lagging.ts";
 
@@ -27,6 +28,7 @@ describe("the lagging stage label with an unstaged submodule change and ignore=a
         return stageEnv({
             repository,
             branch: BRANCH,
+            commit: tipOf(repository, BRANCH),
             readers: { ...base.readers, git: isolatedGit, pullRequests },
         });
     }

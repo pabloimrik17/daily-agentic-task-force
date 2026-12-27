@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listRecords, writeRecord } from "../attempts/state.ts";
 import { fakeSessions, fakeWorkspace, record, resolverOf } from "../attempts/test-fixtures.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
+import type { Exec } from "../exec.ts";
 import type { RunContext } from "../runner.ts";
 import {
     fakeChezmoi,
@@ -17,6 +18,9 @@ import {
     workTask,
 } from "../select/test-fixtures.ts";
 import { STAGES } from "../stages/registry.ts";
+import { gitWithBranches } from "../workspace/branch-fixtures.ts";
+import { missingBranch } from "../workspace/branch.ts";
+import { branchFor } from "../workspace/infer.ts";
 import { answerHostRequest } from "./answer.ts";
 import { LAUNCH } from "./request-fixtures.ts";
 
@@ -60,7 +64,7 @@ async function earlier(
     );
 }
 
-async function askForNextStage() {
+async function askForNextStage(git?: Exec) {
     const calls: string[] = [];
     const sessions = fakeSessions({
         calls,
@@ -86,6 +90,7 @@ async function askForNextStage() {
             ...base.io,
             sessions: () => resolverOf(sessions),
             workspace: () => workspace,
+            ...(git === undefined ? {} : { git }),
             naming: fail("no model"),
             advice: fail("no model"),
         },
@@ -116,5 +121,38 @@ describe("Branch of the next stage, on the host the loop asks", () => {
             `prepare ${join(machine.root, REPOSITORY)} feature/DOT-9-latest-title`,
         ]);
         expect(await branchOfTheNewRecord()).toEqual(["feature/DOT-9-latest-title"]);
+    });
+
+    it("Task launched on another host: the host reads the branch in its own repository, and launches on the one found", async () => {
+        const read: string[] = [];
+        const branches = gitWithBranches(() => ["feature/DOT-9-first-title"], fail("unused"));
+        const git: Exec = (args, input) => {
+            read.push(`${args[1]} ${args[2]}`);
+            return branches(args, input);
+        };
+
+        const { answer, prepared } = await askForNextStage(git);
+
+        const repository = join(machine.root, REPOSITORY);
+        expect(answer).toMatchObject({ outcome: "launched" });
+        expect(read.slice(0, 2)).toEqual([`${repository} fetch`, `${repository} for-each-ref`]);
+        expect(prepared).toEqual([`prepare ${repository} feature/DOT-9-first-title`]);
+        expect(await branchOfTheNewRecord()).toEqual(["feature/DOT-9-first-title"]);
+    });
+
+    // For this answer the loop sets the task aside on the host; one that failed puts the host out.
+    it("Refused on another host: it answers that the launch waits, with the reason", async () => {
+        const { answer, prepared } = await askForNextStage(
+            gitWithBranches(() => [], fail("unused")),
+        );
+
+        const refused = missingBranch(branchFor(TASK));
+        expect(answer).toMatchObject({
+            outcome: "waits",
+            waited: "prerequisites",
+            reason: refused.reason,
+        });
+        expect(prepared).toEqual([]);
+        expect(await branchOfTheNewRecord()).toEqual([]);
     });
 });

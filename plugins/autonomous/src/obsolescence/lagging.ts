@@ -1,9 +1,9 @@
-// The branch is read locally after fetching the default branch into its remote-tracking ref, so the
-// check needs the network. The pull request is read through gh so one pushed from another machine is
-// seen too.
+// The branch is read at the commit the workspace will be at, against the `origin/<default branch>`
+// that the reading of the branch has just fetched. The pull request is read through gh.
 
 import type { Exec } from "../exec.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";
+import { parseWorktrees } from "../workspace/worktrees.ts";
 
 type LaggingStage = "grill-me" | "proposal";
 
@@ -44,35 +44,15 @@ async function gitRead(git: Exec, directory: string, args: string[]): Promise<Re
           };
 }
 
-const lines = (text: string) => text.split("\n").filter((line) => line !== "");
-
-async function branchLag({ repository, branch, readers }: StageEnv): Promise<Found> {
-    const ref = `refs/heads/${branch}`;
-    const refs = await gitRead(readers.git, repository, [
-        "for-each-ref",
-        "--format=%(refname)",
-        ref,
-    ]);
-    if (!refs.ok) {
-        return refs;
-    }
-    if (!lines(refs.value).includes(ref)) {
+async function branchLag({ repository, branch, commit, readers }: StageEnv): Promise<Found> {
+    if (commit === null) {
         return NOTHING;
     }
     const base = await readers.pullRequests.defaultBranch();
     if (!base.ok) {
         return unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
     }
-    // The default branch moves on origin, so a stale `origin/<base>` would count its files as the branch's.
-    const fetched = await gitRead(readers.git, repository, [
-        "fetch",
-        "origin",
-        `+refs/heads/${base.value}:refs/remotes/origin/${base.value}`,
-    ]);
-    if (!fetched.ok) {
-        return fetched;
-    }
-    const range = `origin/${base.value}...${ref}`;
+    const range = `origin/${base.value}...${commit}`;
     const diff = await gitRead(readers.git, repository, [
         "diff",
         "--name-only",
@@ -86,20 +66,6 @@ async function branchLag({ repository, branch, readers }: StageEnv): Promise<Fou
         : diff;
 }
 
-// The worktree checked out on the branch, unless git marks it prunable: its directory is gone.
-function worktreeOf(listing: string, branch: string): string | null {
-    for (const block of listing.split("\0\0")) {
-        const fields = block.split("\0");
-        const path = fields.find((field) => field.startsWith("worktree "));
-        const onBranch = fields.includes(`branch refs/heads/${branch}`);
-        const gone = fields.some((field) => field.startsWith("prunable"));
-        if (path !== undefined && onBranch && !gone) {
-            return path.slice("worktree ".length);
-        }
-    }
-    return null;
-}
-
 async function workspaceLag({ repository, branch, readers }: StageEnv): Promise<Found> {
     const listing = await gitRead(readers.git, repository, [
         "worktree",
@@ -110,11 +76,14 @@ async function workspaceLag({ repository, branch, readers }: StageEnv): Promise<
     if (!listing.ok) {
         return listing;
     }
-    const path = worktreeOf(listing.value, branch);
-    if (path === null) {
+    // Git marks a worktree prunable when its directory is gone.
+    const held = parseWorktrees(listing.value).find(
+        (worktree) => worktree.branch === branch && !worktree.prunable,
+    );
+    if (held === undefined) {
         return NOTHING;
     }
-    const status = await gitRead(readers.git, path, [
+    const status = await gitRead(readers.git, held.path, [
         "status",
         "--porcelain=v1",
         "-z",

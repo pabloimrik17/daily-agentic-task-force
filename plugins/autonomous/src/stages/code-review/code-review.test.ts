@@ -41,6 +41,7 @@ import {
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    tipOf,
     withOfferedCodex,
 } from "../test-fixtures.ts";
 import { ADVERSARIAL_REVIEW_KEY, PLANNOTATOR_KEY, REVIEW_TEAM_KEY } from "./prompt.ts";
@@ -127,12 +128,14 @@ async function prerequisites(setup: Setup = {}) {
         setup.pullRequest === undefined ? PULL_REQUEST : setup.pullRequest,
         setup.threads,
     );
+    const directory = setup.env?.repository ?? repository();
     const ready = await codeReviewStage.prerequisites({
         tool: "claude",
         home: installHandoff(dirs.make("home"), HANDOFF_BODY),
         task: TASK,
-        repository: repository(),
+        repository: directory,
         branch: BRANCH,
+        commit: tipOf(directory, BRANCH),
         readers,
         ...setup.env,
     });

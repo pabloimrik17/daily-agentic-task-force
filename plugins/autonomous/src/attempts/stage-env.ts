@@ -1,35 +1,42 @@
 import type { AutonomousConfig } from "../config.ts";
 import type { RunContext } from "../runner.ts";
 import type { WorkTask } from "../select/types.ts";
-import type { StageEnv } from "../stages/stage.ts";
-import { branchFor } from "../workspace/infer.ts";
-import type { AttemptRecord } from "./record.ts";
+import type {
+    Stage,
+    StageContext,
+    StageEnv,
+    StageId,
+    StagePrerequisites,
+} from "../stages/stage.ts";
+import {
+    type BranchPlan,
+    type BranchRequest,
+    missingBranch,
+    plannedCommit,
+    readBranch,
+} from "../workspace/branch.ts";
+import { type AttemptRecord, latestRecord } from "./record.ts";
 
-// One branch per task: the first attempt derives it from the title, every
-// later attempt, at any stage, reuses the latest record's.
-export function branchOf(records: readonly AttemptRecord[], task: WorkTask): string {
-    const latest = records
-        .filter((record) => record.task.source === task.source && record.task.id === task.id)
-        .reduce<AttemptRecord | null>(
-            (best, record) => (best === null || record.attempt > best.attempt ? record : best),
-            null,
-        );
-    return latest?.workspace.branch ?? branchFor(task);
+export interface LaunchCheck extends Pick<BranchRequest, "fetch"> {
+    run: Pick<RunContext, "io" | "now">;
+    config: AutonomousConfig;
+    task: WorkTask;
+    repository: string;
+    records: readonly AttemptRecord[];
 }
 
-export function stageEnv(
-    { io, now }: Pick<RunContext, "io" | "now">,
-    config: AutonomousConfig,
-    task: WorkTask,
-    repository: string,
-    records: readonly AttemptRecord[],
+function stageEnv(
+    { run: { io, now }, config, task, repository }: LaunchCheck,
+    branch: string,
+    commit: string | null,
 ): StageEnv {
     return {
         tool: config.sessions.tool,
         home: io.home,
         task,
         repository,
-        branch: branchOf(records, task),
+        branch,
+        commit,
         readers: {
             context: io.context(config)[task.source],
             pullRequests: io.pullRequests(repository),
@@ -42,4 +49,39 @@ export function stageEnv(
             ? {}
             : { teammates: { config: config.teammates, io: io.teammates } }),
     };
+}
+
+// The stages asked for their prerequisites when the task's branch exists nowhere: those that create
+// it, and ready-to-merge, which refuses it itself after its merge guards. A branch is often deleted
+// with its merge, which only those guards can tell.
+const TAKES_NO_COMMIT: ReadonlySet<StageId> = new Set([
+    "test",
+    "grill-me",
+    "proposal",
+    "ready-to-merge",
+]);
+
+export type LaunchPrerequisites =
+    | { ok: true; context: StageContext; branch: string; plan: BranchPlan }
+    | Extract<StagePrerequisites, { ok: false }>;
+
+// Design D1 of continue-task-branch-from-github: the reading of the task's branch, then the
+// stage's own prerequisites, which read the branch it found.
+export async function launchPrerequisites(
+    stage: Stage,
+    check: LaunchCheck,
+): Promise<LaunchPrerequisites> {
+    const { run, task, repository, records, fetch } = check;
+    // One branch per task: every attempt after the first, at any stage, reuses it.
+    const recorded = latestRecord(records, task)?.workspace.branch ?? null;
+    const reading = await readBranch(run.io.git, { repository, task, recorded, fetch });
+    if (!reading.ok) {
+        return reading;
+    }
+    const { branch, plan } = reading;
+    if (plan.action === "create" && !TAKES_NO_COMMIT.has(stage.id)) {
+        return missingBranch(branch);
+    }
+    const ready = await stage.prerequisites(stageEnv(check, branch, plannedCommit(plan)));
+    return ready.ok ? { ok: true, context: ready.context, branch, plan } : ready;
 }

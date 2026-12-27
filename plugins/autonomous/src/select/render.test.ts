@@ -751,11 +751,11 @@ describe("renderSelect: waiting for review bots", () => {
             draft: null,
             bots: [],
             running: [],
-            reasons: ["there is no workspace to check: the task has no attempt"],
+            reasons: ["the branch feature/DOT-7-away has no open pull request"],
         });
 
         expect(text).toContain(
-            "      linear → DOT-7 → Away → there is no workspace to check: the task has no attempt",
+            "      linear → DOT-7 → Away → the branch feature/DOT-7-away has no open pull request",
         );
     });
 

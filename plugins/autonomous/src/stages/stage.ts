@@ -53,7 +53,10 @@ export interface StageEnv {
     home: string;
     task: WorkTask; // read again and detailed
     repository: string; // absolute path
-    branch: string; // the workspace branch the attempt will use
+    branch: string; // the workspace branch the attempt will use, named in lookups and messages
+    // The commit the workspace will be at, which is what a check reads of the branch; null when the
+    // branch will be created from the default branch.
+    commit: string | null;
     readers: StageReaders;
     // What the external review's prerequisites read besides the readers (design D5 of
     // add-external-review-stage): `review.external` and the run's clock. Launch always gives it;

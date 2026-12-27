@@ -8,7 +8,8 @@ import { loadSkills } from "../skills.ts";
 import { GRILL_ME_SKILLS, grillMePrompt, SKILLS_PLUGIN } from "./prompt.ts";
 
 // The obsolescence check reads the task's comments, and the lagging stage label comes last, so a
-// task that cannot launch for a missing skill costs no tracker, git or gh read.
+// task that cannot launch for a missing skill costs no tracker or gh read, and no git one but the
+// reading of its branch.
 async function prerequisites(env: StageEnv): Promise<StagePrerequisites> {
     const { tool, home } = env;
     if (tool !== "claude") {

@@ -7,7 +7,7 @@ import { access } from "node:fs/promises";
 import {
     type AttemptRecord,
     type AttemptWorkspace,
-    isTaskRecord,
+    latestRecord,
     type TaskRef,
 } from "../attempts/record.ts";
 import { attemptDir } from "../attempts/state.ts";
@@ -44,27 +44,13 @@ export interface MergeWaitDeps {
 // Null when the task has no decision on record: it is a candidate. An error is a read that failed.
 export type MergeCheck = (task: TaskRef) => Promise<Result<MergeVerdict | null>>;
 
-// Every stage of a task shares one workspace, so the latest record of any stage names its branch.
-// The latest is by creation time: `attempt` counts per stage.
-function latestRecord(
-    records: readonly AttemptRecord[],
-    task: TaskRef,
-    stage?: AttemptRecord["stage"],
-): AttemptRecord | undefined {
-    const created = (record: AttemptRecord) => record.history[0]?.at ?? "";
-    return records
-        .filter((record) => isTaskRecord(record, task))
-        .filter((record) => stage === undefined || record.stage === stage)
-        .sort((a, b) => created(b).localeCompare(created(a)))[0];
-}
-
 // The worktree may be gone, so the repository is where the lookup runs.
 async function mergedByHand(
     task: TaskRef,
     deps: MergeWaitDeps,
 ): Promise<Result<MergeVerdict | null>> {
     const latest = latestRecord(deps.records, task);
-    if (latest === undefined) {
+    if (latest === null) {
         return { ok: true, value: null };
     }
     const { repository, branch } = latest.workspace;
@@ -126,8 +112,9 @@ async function askedLater(
     task: TaskRef,
     deps: MergeWaitDeps,
 ): Promise<Result<MergeVerdict | null>> {
-    const latest = latestRecord(deps.records, task, "ready-to-merge");
-    if (latest === undefined) {
+    const merging = deps.records.filter(({ stage }) => stage === "ready-to-merge");
+    const latest = latestRecord(merging, task);
+    if (latest === null) {
         return { ok: true, value: null };
     }
     const read = await readTransitioned(attemptDir(deps.state, latest.id));

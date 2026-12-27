@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { AttemptRecord } from "../attempts/record.ts";
-import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
+import { record as attemptRecord } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
@@ -13,10 +13,18 @@ import { repositoryChecks, selectCandidates } from "./candidates.ts";
 import subIssues from "./readers/fixtures/github-subissues.json";
 import { githubWorkReader } from "./readers/github.ts";
 import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
-import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
+import {
+    fakePullRequests,
+    type PullRequestFacts,
+    recordedLocator,
+    workTask,
+} from "./test-fixtures.ts";
+import { type LocateTask, sharedFetch, taskLocator } from "./task-branch.ts";
 import type { StageName, WorkTask } from "./types.ts";
 import { reviewBotsCheck } from "./wait.ts";
 import type { MergeCheck } from "../merge/wait.ts";
+import { gitWithBranches } from "../workspace/branch-fixtures.ts";
+import { branchFor } from "../workspace/infer.ts";
 
 // Every declared stage is supported, so a test of a stage this
 // build does not support names it here, for that test alone.
@@ -824,17 +832,14 @@ describe("selectCandidates: waiting for review bots", () => {
         }
     });
 
-    // The task's attempt record names an existing workspace unless `state` is given.
-    async function waitDeps(calls: string[], facts: PullRequestFacts, state?: string) {
-        const directories =
-            state === undefined
-                ? await stateWithWorkspace({ source: task.source, id: task.id })
-                : { state, workspace: state };
-        kept.push(directories.state, directories.workspace);
+    // The task's attempt record tells its branch unless `locate` is given.
+    async function waitDeps(calls: string[], facts: PullRequestFacts, locate?: LocateTask) {
+        const { state, workspace } = await stateWithWorkspace({ source: task.source, id: task.id });
+        kept.push(state, workspace);
         return {
             wait: reviewBotsCheck({
                 config: CONFIG,
-                state: directories.state,
+                locate: locate ?? (await recordedLocator(state)),
                 pullRequests: fakePullRequests(calls, facts),
                 apply: false,
                 now: NOW,
@@ -897,9 +902,33 @@ describe("selectCandidates: waiting for review bots", () => {
         expect(calls).toEqual([]);
     });
 
-    it("No attempt record: excludes the task as waiting, because this machine holds no workspace of it", async () => {
+    it("No attempt record: reads the pull request of the branch the task's title gives, and a settled one makes the task a candidate", async () => {
         const calls: string[] = [];
-        const result = await evaluate([task], await waitDeps(calls, {}, tempState()));
+        const here = { ...task, project: "dotfiles" };
+        const git = gitWithBranches(
+            () => [branchFor(here)],
+            () => Promise.resolve({ ok: false, error: "unexpected" }),
+        );
+        const locate = taskLocator({
+            git,
+            records: [],
+            repositories: () => Promise.resolve(["/w/dotfiles"]),
+            fetch: sharedFetch(git),
+        });
+        const deps = await waitDeps(calls, { checkRuns: ALL_PASSED }, locate);
+        const result = await evaluate([here], deps);
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: here, stage: "external-review" }], excluded: [] },
+        });
+        expect(calls[0]).toBe("pr find feature/DOT-7-task-dot-7");
+    });
+
+    it("excludes a task whose branch cannot be told as waiting, with the reason", async () => {
+        const calls: string[] = [];
+        const locate = () => Promise.resolve({ ok: false, error: "no such branch" } as const);
+        const result = await evaluate([task], await waitDeps(calls, {}, locate));
 
         expect(result).toMatchObject({
             ok: true,
@@ -907,11 +936,7 @@ describe("selectCandidates: waiting for review bots", () => {
                 excluded: [
                     {
                         reason: "waiting-for-review-bots",
-                        wait: {
-                            pullRequest: null,
-                            bots: [],
-                            reasons: ["there is no workspace to check: the task has no attempt"],
-                        },
+                        wait: { pullRequest: null, bots: [], reasons: ["no such branch"] },
                     },
                 ],
             },

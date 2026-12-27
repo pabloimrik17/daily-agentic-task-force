@@ -55,6 +55,7 @@ import type { SessionManagerName } from "./sessions/names.ts";
 import { implementStage } from "./stages/implement/stage.ts";
 import { wrapUpStage } from "./stages/wrap-up/stage.ts";
 import { applyAnswers, copyPath, fakeClaude, writeCopy } from "./update/fixtures/fake-cache.ts";
+import { branchesOf, gitWithBranches } from "./workspace/branch-fixtures.ts";
 
 // The task loop mode of run.ts (spec task-loop; design D1, D2, D6, D10 of add-task-loop): a task
 // loop is the loop's driver over the supplied-task pass, with its files in its own directory.
@@ -134,7 +135,7 @@ function deps(stateDir: string, overrides: Partial<MainDeps> = {}) {
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
         openspec: failing,
         openspecIn: () => failing,
-        git: failing,
+        git: gitWithBranches(() => branchesOf([workTask("linear", REF.id)], stateDir), failing),
         plannotatorIn: () => failing,
         stdout: (text) => out.push(text),
         stderr: (text) => err.push(text),
