@@ -67,6 +67,22 @@ async function track(
 
 const MERGE = ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore"];
 
+async function mergeInWorktree(
+    git: Exec,
+    worktree: string,
+    branch: string,
+    commit: string,
+): Promise<Result<void>> {
+    const merged = await run(git, [["-C", worktree, ...MERGE, commit]]);
+    if (merged.ok) {
+        return merged;
+    }
+    // Git runs the `post-merge` hook once the merge is complete, so a time-out there leaves nothing
+    // undone. The hook is not stopped with Git and may still run when the session starts.
+    const reached = await checkWorktree(git, worktree, branch, commit);
+    return reached.ok ? reached : merged;
+}
+
 async function fastForward(
     git: Exec,
     repository: string,
@@ -81,11 +97,12 @@ async function fastForward(
             return { ok: false, error };
         }
     }
-    const moved = await run(git, [
+    const moved =
         worktree === null
-            ? ["-C", repository, "fetch", "--no-prune", ".", `${commit}:refs/heads/${branch}`]
-            : ["-C", worktree, ...MERGE, commit],
-    ]);
+            ? await run(git, [
+                  ["-C", repository, "fetch", "--no-prune", ".", `${commit}:refs/heads/${branch}`],
+              ])
+            : await mergeInWorktree(git, worktree, branch, commit);
     if (moved.ok) {
         return moved;
     }
