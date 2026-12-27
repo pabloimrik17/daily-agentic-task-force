@@ -299,7 +299,7 @@ async function checkDirectory(
     const { forge } = origin.repository;
     const name = nameOf(origin.repository);
     print(`${given} (${forges.traits(forge).label}, ${name})`);
-    if (writes !== null && writes !== name) {
+    if (writes !== null && writes.toLowerCase() !== name.toLowerCase()) {
         print(`  failed: the names differ: --writes gives ${writes} and \`origin\` ${name}`);
         print("  nothing was written");
         return { forge, verdict: { kind: "failed" } };

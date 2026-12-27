@@ -278,6 +278,16 @@ describe("the check of the writes", () => {
         expect(out.slice(-2)).toEqual([`GitHub: ${NO_REPOSITORY}`, "Bitbucket: passed"]);
     });
 
+    it("goes on to the writes when the name differs from origin only in case", async () => {
+        const { run, directory, held, out } = clone();
+
+        const code = await run("--writes", "Acme/Scratch", directory);
+
+        expect(out.filter((line) => line.includes("names differ"))).toEqual([]);
+        expect(code).toBe(0);
+        expect(held.pullRequests).toHaveLength(1);
+    });
+
     it("writes nothing when the name is not the one of origin", async () => {
         const { run, out, commands, git, hooked } = setup();
         expect(await run("--writes", "acme/widgets", SCRATCH)).toBe(1);
