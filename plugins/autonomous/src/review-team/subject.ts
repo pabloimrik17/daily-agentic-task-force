@@ -44,6 +44,7 @@ interface BaseSources {
     forges: Pick<Forges, "resolve" | "pullRequests">;
     gh: Exec;
     directory: string;
+    note?: (text: string) => void; // told why Bitbucket's pull request could not be read
 }
 
 type BaseReader = (sources: BaseSources, branch: string) => Promise<string | undefined>;
@@ -54,21 +55,43 @@ const gitHubBase: BaseReader = async ({ gh }) => {
     return view.ok ? openBase(view.stdout) : undefined;
 };
 
-const bitbucketBase: BaseReader = async ({ forges, directory }, branch) => {
+async function bitbucketOpenBase(
+    { forges, directory }: BaseSources,
+    branch: string,
+): Promise<Result<string | undefined>> {
     const port = forges.pullRequests(directory);
     const found = await port.find(branch);
-    if (!found.ok || found.value === null) {
-        return undefined;
+    if (!found.ok) {
+        return found;
+    }
+    if (found.value === null) {
+        return { ok: true, value: undefined };
     }
     const summary = await port.summary(found.value.number);
-    const open = summary.ok && summary.value.state === "OPEN" && summary.value.base !== "";
-    return open ? summary.value.base : undefined;
+    if (!summary.ok) {
+        return summary;
+    }
+    const open = summary.value.state === "OPEN" && summary.value.base !== "";
+    return { ok: true, value: open ? summary.value.base : undefined };
+}
+
+const bitbucketBase: BaseReader = async (sources, branch) => {
+    const base = await bitbucketOpenBase(sources, branch);
+    if (base.ok) {
+        return base.value;
+    }
+    // One line, whatever `twg` printed.
+    const reason = base.error.trim().replace(/\s*\n\s*/g, " ");
+    sources.note?.(
+        `could not look up the branch's open pull request on Bitbucket, falling back to the default branch: ${reason}`,
+    );
+    return undefined;
 };
 
 const BASE_ON: Record<ForgeName, BaseReader> = { github: gitHubBase, bitbucket: bitbucketBase };
 
 // Any failure, no known forge, no pull request, or one that is not open falls through to the
-// default branch.
+// default branch; a failed read on Bitbucket is told to `note` first.
 export function pullRequestBaseOn(sources: BaseSources): SubjectDeps["pullRequestBase"] {
     return async (branch) => {
         const origin = await sources.forges.resolve(sources.directory);

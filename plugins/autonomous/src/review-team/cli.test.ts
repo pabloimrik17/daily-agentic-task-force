@@ -35,11 +35,16 @@ interface Call {
 }
 
 // The answers of a fake git in a repository whose branch is `numstat` ahead of `origin/main`.
-function gitAnswers(numstat: string, failing?: string, head = HEAD): [string, ExecResult][] {
+function gitAnswers(
+    numstat: string,
+    failing?: string,
+    head = HEAD,
+    origin = "https://github.com/acme/widgets.git",
+): [string, ExecResult][] {
     const ok = (stdout: string): ExecResult => ({ ok: true, stdout });
     const answers: [string, ExecResult][] = [
         ["rev-parse --show-toplevel", ok(`${ROOT}\n`)],
-        [`-C ${ROOT} remote get-url origin`, ok("https://github.com/acme/widgets.git\n")],
+        [`-C ${ROOT} remote get-url origin`, ok(`${origin}\n`)],
         [`-C ${ROOT} remote`, ok("origin\n")],
         ["symbolic-ref refs/remotes/origin/HEAD", ok("refs/remotes/origin/main\n")],
         ["rev-parse --verify", ok(`${MERGE_BASE}\n`)],
@@ -116,6 +121,7 @@ interface Options {
     numstat?: string;
     failingGit?: string;
     head?: string;
+    origin?: string;
     readConfig?: (path: string) => string;
     collected?: Result<Report>;
     file?: ReviewerFile;
@@ -132,7 +138,12 @@ function harness(options: Options = {}): Harness {
     const stderr: string[] = [];
     const collected: Harness["collected"] = [];
     const contexts: RunContext[] = [];
-    const git = gitAnswers(options.numstat ?? SMALL, options.failingGit, options.head);
+    const git = gitAnswers(
+        options.numstat ?? SMALL,
+        options.failingGit,
+        options.head,
+        options.origin,
+    );
     const runner: Runner = (ctx) => {
         contexts.push(ctx);
         return Promise.resolve(options.file ?? reported);
@@ -297,6 +308,20 @@ describe("review-team CLI", () => {
             expect(result.stderr[0]).toContain("$.review.tiers.S.maxLines");
             expect(result.calls).toEqual([]);
             expect(readdirSync(tmp)).toEqual([]);
+        });
+
+        it("says that the lookup of the open pull request failed, and keeps the default branch", async () => {
+            const result = await invoke(
+                ["plan"],
+                harness({ origin: "https://bitbucket.org/acme/widgets.git" }),
+            );
+
+            expect(result.code).toBe(0);
+            const file = readFileSync(join(result.stdout[0]!, "plan.json"), "utf8");
+            expect((JSON.parse(file) as Plan).subject.base).toBe("main");
+            expect([file, ...result.stdout, ...result.stderr].join("\n")).toContain(
+                "twg CLI not found on PATH",
+            );
         });
 
         it("exits 1 when a git call fails", async () => {

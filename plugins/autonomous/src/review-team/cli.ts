@@ -194,6 +194,7 @@ async function plan(request: PlanRequest, deps: CliDeps): Promise<number> {
             fallowPlugin: deps.fallowPlugin,
             review: config.value,
             briefsDir: deps.briefsDir,
+            note: deps.stderr,
         },
     );
     if (!planned.ok) {

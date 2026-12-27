@@ -61,6 +61,7 @@ export interface PlanDeps {
     fallowPlugin: () => Promise<boolean>;
     review: ReviewConfig;
     briefsDir: string; // skills/review-team/reviewers
+    note?: (text: string) => void; // what the person should know beside the plan
 }
 
 export interface PlanRequest {
@@ -121,6 +122,7 @@ async function measured(request: PlanRequest, deps: PlanDeps): Promise<Refusable
         forges: forgesOf(deps),
         gh: deps.exec("gh", CLI_TIMEOUT_MS),
         directory: deps.repoRoot,
+        note: deps.note,
     });
     const subject = await resolveSubject(
         { git, pullRequestBase, repoRoot: deps.repoRoot, leaveOut },
