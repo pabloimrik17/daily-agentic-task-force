@@ -10484,8 +10484,9 @@ the missing commits change that file too, the launch fails while the
 workspace is prepared and the file is left as it was, but a file you deleted does
 not fail the launch and comes back. A marked submodule is not protected: if you
 replaced its directory with a file or a link and the missing commits change the
-submodule, that file or link is lost. An unfinished merge or cherry-pick or a
-locked index refuses a branch that is behind too. A branch is also refused,
+submodule, that file or link is lost. An unfinished merge or cherry-pick, or an
+index that stays locked for about half a second, refuses a branch that is behind
+too. A branch is also refused,
 whatever its row, when the directory of its worktree is gone, when a rebase of it
 is in progress in a worktree, when a bisect of it has taken a worktree off the
 branch, or when a worktree is on it and it has no local commit.

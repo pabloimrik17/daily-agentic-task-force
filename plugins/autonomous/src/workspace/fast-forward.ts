@@ -7,6 +7,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import type { Exec } from "../exec.ts";
+import { sleep } from "../loop/signals.ts";
 import { gitOutput, ifPresent } from "./worktrees.ts";
 
 const SHOWN = 5;
@@ -18,24 +19,38 @@ function shown(files: readonly string[]): string {
 
 const paths = (output: string) => output.split("\0").filter((path) => path !== "");
 
+const LOCKED =
+    "has a locked index; wait for the Git command that uses it, or remove its index.lock if none is running";
+
 const IN_THE_WAY: readonly [file: string, obstacle: string][] = [
     ["MERGE_HEAD", "has an unfinished merge; finish or abort it there"],
     ["CHERRY_PICK_HEAD", "has an unfinished cherry-pick; finish or abort it there"],
-    [
-        "index.lock",
-        "has a locked index; wait for the Git command that uses it, or remove its index.lock if none is running",
-    ],
+    ["index.lock", LOCKED],
 ];
 
-async function unfinished(git: Exec, worktree: string): Promise<string | null> {
-    const args = ["rev-parse", "--path-format=absolute", "--git-dir"];
-    const gitDir = (await gitOutput(git, worktree, args)).trim();
+// `git status`, as an editor or a shell prompt runs it, locks the index for some milliseconds.
+const LOCK_READS = 5;
+const LOCK_PAUSE_MS = 100;
+
+async function foundIn(gitDir: string): Promise<string | null> {
     for (const [name, obstacle] of IN_THE_WAY) {
         if ((await ifPresent(lstat(join(gitDir, name)))) !== null) {
             return obstacle;
         }
     }
     return null;
+}
+
+// Every file is read again after a lock: the command that held it may have left a merge unfinished.
+async function unfinished(git: Exec, worktree: string): Promise<string | null> {
+    const args = ["rev-parse", "--path-format=absolute", "--git-dir"];
+    const gitDir = (await gitOutput(git, worktree, args)).trim();
+    let found = await foundIn(gitDir);
+    for (let reads = 1; found === LOCKED && reads < LOCK_READS; reads += 1) {
+        await sleep(LOCK_PAUSE_MS);
+        found = await foundIn(gitDir);
+    }
+    return found;
 }
 
 async function changesIn(
