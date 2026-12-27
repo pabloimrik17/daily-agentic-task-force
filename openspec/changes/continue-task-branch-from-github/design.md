@@ -30,7 +30,7 @@ Measured with Git 2.56.1 and `wt` 0.83.0 in throwaway clones, besides what the g
 **Goals:**
 
 - One place decides what a branch's state means. Selection, launch, the readers and the preparation all follow it.
-- Everything that can be known before the launch is refused before it.
+- Everything that can be known before the launch is refused before it, except the limits of A14.
 
 **Non-Goals:**
 
@@ -90,7 +90,7 @@ The reading refreshed `origin/<default branch>`, so the lagging check drops its 
 | `fast-forward`, held by a worktree | `git -C <worktree> merge --ff-only --no-autostash --no-overwrite-ignore <commit>` |
 | `fast-forward`, not held | `git fetch --no-prune . <commit>:refs/heads/<branch>` |
 
-The fast-forward comes before the worktree is made, so `wt`'s hooks, such as a dependency install, run on the right commit. Each command refuses by itself what would lose work, which covers a change made after the reading. Then `HEAD` of the workspace is compared with the expected commit, before the attempt record is written, and the worktree must be on the branch, for `create` too.
+The fast-forward comes before the worktree is made, so `wt`'s hooks, such as a dependency install, run on the right commit. Each command refuses by itself what would lose work, which covers a change made after the reading, with the exceptions of A14. Then `HEAD` of the workspace is compared with the expected commit, before the attempt record is written, and the worktree must be on the branch, for `create` too.
 
 The commands take the commit and not the remote-tracking ref, which another session's fetch may move after the reading. `track` sets the upstream first: a failure half way then leaves no local branch, and the next reading plans `track` again.
 
@@ -138,6 +138,7 @@ Made without a person (AFK), for the reviewer to confirm:
 - **A11.** The remedy for uncommitted work is not only "commit": a commit on a branch that is behind makes it diverge, which is refused too.
 - **A12.** Task 6.1 used its fallback: a throwaway task in a real tracker is a write that needs a person. The real `wt` 0.83.0 and Git 2.56.1 ran the reading and `prepare` on throwaway clones, one per row of the table and one single-branch clone. No session was launched, so 6.1 says nothing about sessions or labels; the launch tests cover them with fakes.
 - **A13.** The launch, the waits and the transition guards share one rule for a task's latest record, by creation time. The launch used the attempt number, which counts per stage.
+- **A14.** Deviation, decided by a person and not AFK: the reading keeps relying on `git status`, which hides changes to an entry marked by hand with `git update-index --assume-unchanged` or `--skip-worktree`. A hidden change to a file that the missing commits also change is planned as a fast-forward, which Git's merge refuses in the preparation: the launch fails late, not as an unmet prerequisite, and the file stays as it was; a hidden deletion is not refused, and the merge restores the file with GitHub's content. A hidden change that they do not touch is kept through the fast-forward. A marked submodule whose directory was replaced by a file or a link, when the missing commits change it, is not safe: the merge turns the file or link into an empty directory, and it is lost. Without the mark the reading stops the launch, but the merge does not protect one put there after the reading. A follow-up task is proposed for the submodule. Two attempts to detect the marks each refused launches that work today (a marked submodule at another commit; a sparse checkout with an ignored file at an excluded directory), and the marks are set by hand and rare.
 
 ## Risks / Trade-offs
 

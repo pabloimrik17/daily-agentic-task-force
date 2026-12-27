@@ -10463,11 +10463,17 @@ none, the derived name stands.
 | None                               | None             | `grill-me`, `proposal` and `test` create it from the default branch; a later stage refuses the task |
 
 An untracked file counts as uncommitted, and so does an ignored file at a path
-that the missing commits add. An unfinished merge or cherry-pick or a locked index
-refuses a branch that is behind too. A branch is also refused, whatever its row,
-when the directory of its worktree is gone, when a rebase of it is in progress in
-a worktree, when a bisect of it has taken a worktree off the branch, or when a
-worktree is on it and it has no local commit.
+that the missing commits add. A change that `git status` hides, on an entry you
+marked with `git update-index --assume-unchanged` or `--skip-worktree`, is not
+seen: if the missing commits change that file too, the launch fails while the
+workspace is prepared and the file is left as it was, but a file you deleted does
+not fail the launch and comes back. A marked submodule is not protected: if you
+replaced its directory with a file or a link and the missing commits change the
+submodule, that file or link is lost. An unfinished merge or cherry-pick or a
+locked index refuses a branch that is behind too. A branch is also refused,
+whatever its row, when the directory of its worktree is gone, when a rebase of it
+is in progress in a worktree, when a bisect of it has taken a worktree off the
+branch, or when a worktree is on it and it has no local commit.
 
 A refusal is a failed prerequisite of that task alone: `select` excludes it and
 chooses again in the same run, and `launch` waits. [Stuck tasks](#stuck-tasks)

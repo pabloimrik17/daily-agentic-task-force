@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a launch continue a task on whichever machine runs it: defines how the task's branch is found on that machine and on GitHub, which states of it allow a launch, and how the workspace reaches the right commit without losing local work.
+Lets a launch continue a task on whichever machine runs it: defines how the task's branch is found on that machine and on GitHub, which states of it allow a launch, and how the workspace reaches the right commit without losing the local work that the reading sees.
 
 ## ADDED Requirements
 
@@ -98,7 +98,7 @@ When the local branch only lacks commits that GitHub has, and its worktree, if a
 
 ### Requirement: A branch behind GitHub with uncommitted work is refused
 
-When the local branch only lacks commits that GitHub has and its worktree has uncommitted changes, the launch SHALL be refused. An untracked file SHALL count as an uncommitted change, and so SHALL an ignored file at a path that the missing commits add.
+When the local branch only lacks commits that GitHub has and its worktree has uncommitted changes, the launch SHALL be refused. An untracked file SHALL count as an uncommitted change, and so SHALL an ignored file at a path that the missing commits add. Any other change SHALL count only when `git status` shows it, which it may not for an entry marked with `git update-index --assume-unchanged` or `--skip-worktree`.
 
 #### Scenario: Modified file
 
