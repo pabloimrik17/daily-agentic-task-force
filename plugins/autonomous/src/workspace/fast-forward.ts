@@ -52,53 +52,152 @@ async function uncommitted(git: Exec, worktree: string): Promise<string | null> 
         : `has uncommitted changes to ${shown(files)}; remove them, or commit them and rebase onto GitHub's branch`;
 }
 
+interface Commits {
+    from: string;
+    to: string;
+}
+
+async function addedPaths(
+    git: Exec,
+    worktree: string,
+    { from, to }: Commits,
+    options: readonly string[] = [],
+): Promise<string[]> {
+    const diff = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", ...options];
+    return paths(await gitOutput(git, worktree, [...diff, from, to]));
+}
+
+interface Occupant {
+    path: string;
+    isDirectory: boolean;
+}
+
+// Every directory on the way to `path`, outermost first, and `path` itself.
+const prefixesOf = (path: string) =>
+    path.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+
+const parentsOf = (path: string) => prefixesOf(path).slice(0, -1);
+
 // What sits on disk where `path` goes: a file or a link at one of its parents, or anything at the
 // path itself.
-async function occupantOf(worktree: string, path: string): Promise<string | null> {
-    const parts = path.split("/");
-    for (let depth = 1; depth <= parts.length; depth += 1) {
-        const prefix = parts.slice(0, depth).join("/");
+async function occupantOf(worktree: string, path: string): Promise<Occupant | null> {
+    for (const prefix of prefixesOf(path)) {
         const found = await ifPresent(lstat(join(worktree, prefix)));
         if (found === null) {
             return null;
         }
         if (!found.isDirectory()) {
-            return prefix;
+            return { path: prefix, isDirectory: false };
         }
     }
-    return path;
+    return { path, isDirectory: true };
+}
+
+async function occupantsOf(worktree: string, added: readonly string[]): Promise<Occupant[]> {
+    const occupants = new Map<string, Occupant>();
+    for (const path of added) {
+        const occupant = await occupantOf(worktree, path);
+        if (occupant !== null) {
+            occupants.set(occupant.path, occupant);
+        }
+    }
+    return [...occupants.values()];
+}
+
+// `icase`, because the disk may not tell `Notes.md` from `notes.md`.
+async function listed(
+    git: Exec,
+    worktree: string,
+    options: readonly string[],
+    asked: Iterable<string>,
+): Promise<string[]> {
+    const pathspecs = [...asked].map((path) => `:(literal,icase)${path}`);
+    return paths(
+        await gitOutput(git, worktree, ["ls-files", ...options, "-z", "--", ...pathspecs]),
+    );
+}
+
+// The outermost directory with a `.git` that holds `path`, in a list; Git may not take it for a
+// repository.
+async function dotGitAbove(worktree: string, path: string): Promise<string[]> {
+    for (const prefix of parentsOf(path)) {
+        if ((await ifPresent(lstat(join(worktree, prefix, ".git")))) !== null) {
+            return [prefix];
+        }
+    }
+    return [];
+}
+
+async function isSparse(git: Exec, worktree: string): Promise<boolean> {
+    const args = ["config", "--type=bool", "--default=false", "--get", "core.sparseCheckout"];
+    return (await gitOutput(git, worktree, args)).trim() === "true";
+}
+
+const inTheWay = (files: readonly string[]) =>
+    `has ignored files where the missing commits add theirs: ${shown(files)}; move or remove them`;
+
+// Without only the file, or without its directory, the submodule is modified, which is refused too.
+const submoduleInTheWay = (files: readonly string[], submodules: ReadonlySet<string>) =>
+    `has submodule files where the missing commits add theirs: ${shown(files)}; save what you need, commits included, then empty these directories, .git included, without removing them: ${shown([...submodules])}`;
+
+// `ls-files --others` lists nothing inside another repository. The merge refuses a file there; it
+// refuses a directory, even an empty one, only in an untracked repository and where a file goes.
+// In a sparse checkout it refuses neither, although it overwrites a file inside the checkout.
+async function hidden(
+    git: Exec,
+    worktree: string,
+    commits: Commits,
+    occupants: readonly Occupant[],
+): Promise<string | null> {
+    const above = await Promise.all(occupants.map(({ path }) => dotGitAbove(worktree, path)));
+    const asked = new Set(above.flat());
+    if (asked.size === 0 || (await isSparse(git, worktree))) {
+        return null;
+    }
+    // Git lists an untracked repository as `name/`, a submodule as `name`, and the files of a
+    // directory that it does not take for a repository.
+    const listing = await listed(git, worktree, ["--cached", "--others"], asked);
+    const known = new Set(listing.map((path) => path.toLowerCase()));
+    const isUntracked = (name: string) => known.has(`${name.toLowerCase()}/`);
+    const isSubmodule = (name: string) => known.has(name.toLowerCase());
+    const outermost = ({ path }: Occupant) =>
+        parentsOf(path).find((name) => isUntracked(name) || isSubmodule(name)) ?? "";
+    const files = new Set(await addedPaths(git, worktree, commits, ["--ignore-submodules=all"]));
+    const inUntracked = occupants.filter(
+        (occupant) =>
+            isUntracked(outermost(occupant)) && (!occupant.isDirectory || files.has(occupant.path)),
+    );
+    if (inUntracked.length > 0) {
+        return inTheWay(inUntracked.map(({ path }) => path));
+    }
+    const inSubmodule = occupants.filter(
+        (occupant) => isSubmodule(outermost(occupant)) && !occupant.isDirectory,
+    );
+    return inSubmodule.length === 0
+        ? null
+        : submoduleInTheWay(
+              inSubmodule.map(({ path }) => path),
+              new Set(inSubmodule.map(outermost)),
+          );
 }
 
 // With a clean status, an untracked file is an ignored one. A tracked one on the way is a path that
-// the missing commits remove. `icase`, because the disk may not tell `Notes.md` from `notes.md`.
-async function ignored(
-    git: Exec,
-    worktree: string,
-    { from, to }: { from: string; to: string },
-): Promise<string | null> {
-    const diff = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", from, to];
-    const occupants = new Set<string>();
-    for (const path of paths(await gitOutput(git, worktree, diff))) {
-        const occupant = await occupantOf(worktree, path);
-        if (occupant !== null) {
-            occupants.add(`:(literal,icase)${occupant}`);
-        }
-    }
-    if (occupants.size === 0) {
+// the missing commits remove.
+async function ignored(git: Exec, worktree: string, commits: Commits): Promise<string | null> {
+    const occupants = await occupantsOf(worktree, await addedPaths(git, worktree, commits));
+    if (occupants.length === 0) {
         return null;
     }
-    const listing = ["ls-files", "--others", "-z", "--", ...occupants];
-    const files = paths(await gitOutput(git, worktree, listing));
-    return files.length === 0
-        ? null
-        : `has ignored files where the missing commits add theirs: ${shown(files)}; move or remove them`;
+    const occupied = occupants.map(({ path }) => path);
+    const files = await listed(git, worktree, ["--others"], occupied);
+    return files.length === 0 ? hidden(git, worktree, commits, occupants) : inTheWay(files);
 }
 
 // The problem and what to do about it, or null when the fast-forward loses nothing.
 export async function forwardObstacle(
     git: Exec,
     worktree: string,
-    commits: { from: string; to: string },
+    commits: Commits,
 ): Promise<string | null> {
     return (
         (await unfinished(git, worktree)) ??

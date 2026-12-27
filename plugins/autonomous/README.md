@@ -5798,6 +5798,7 @@ A person releases a stuck task by removing what excludes it:
         - `has uncommitted changes to <files>; remove them, or commit them and rebase onto GitHub's branch`.
           A commit alone makes the branch diverge.
         - `has ignored files where the missing commits add theirs: <files>; move or remove them`
+        - `has submodule files where the missing commits add theirs: <files>; save what you need, commits included, then empty these directories, .git included, without removing them: <submodules>`
         - `has an unfinished merge; finish or abort it there`, or the same of a
           cherry-pick
         - `has a locked index; wait for the Git command that uses it, or remove its index.lock if none is running`
@@ -10468,9 +10469,12 @@ none, the derived name stands.
 | None                               | None             | `grill-me`, `proposal` and `test` create it from the default branch; a later stage refuses the task |
 
 An untracked file counts as uncommitted, and so does an ignored file at a path
-that the missing commits add. A change that `git status` hides, on an entry you
-marked with `git update-index --assume-unchanged` or `--skip-worktree`, is not
-seen: if the missing commits change that file too, the launch fails while the
+that the missing commits add, or a file there that belongs to a submodule or to
+another repository inside the worktree. In a sparse checkout the files of those
+repositories are not checked, and Git may overwrite them. A change that
+`git status` hides, on an entry you marked with
+`git update-index --assume-unchanged` or `--skip-worktree`, is not seen: if
+the missing commits change that file too, the launch fails while the
 workspace is prepared and the file is left as it was, but a file you deleted does
 not fail the launch and comes back. A marked submodule is not protected: if you
 replaced its directory with a file or a link and the missing commits change the

@@ -107,26 +107,51 @@ describe("A path that cannot be read is not taken for an absent one", () => {
     });
 });
 
+const LOCAL_SUBMODULE = ["-c", "protocol.file.allow=always"]; // Git refuses one from a path without it
+
+function sourceWith(file: string): string {
+    const source = dirs.make("submodule");
+    gitSync(["init", "--initial-branch", "main", source]);
+    commitFiles(source, [file]);
+    return source;
+}
+
+// The branch in a clean worktree, with the submodule `sub` that holds `file`.
+async function heldWithSubmodule(clones: Clones, file: string): Promise<string> {
+    const { elsewhere } = clones;
+    const source = sourceWith(file);
+    gitSync(["-C", elsewhere, ...LOCAL_SUBMODULE, "submodule", "add", source, "sub"]);
+    gitSync(["-C", elsewhere, "commit", "-m", "submodule"]);
+    gitSync(["-C", elsewhere, "push"]);
+    const worktree = await held(clones);
+    gitSync(["-C", worktree, ...LOCAL_SUBMODULE, "submodule", "update", "--init"]);
+    return worktree;
+}
+
+// The same for a clone committed by accident, which `.gitmodules` does not name.
+async function heldWithClone(clones: Clones, file: string): Promise<string> {
+    const { elsewhere } = clones;
+    const source = sourceWith(file);
+    gitSync(["clone", source, join(elsewhere, "sub")]);
+    gitSync(["-C", elsewhere, "add", "sub"]);
+    gitSync(["-C", elsewhere, "commit", "-m", "clone"]);
+    gitSync(["-C", elsewhere, "push"]);
+    const worktree = await held(clones);
+    gitSync(["clone", source, join(worktree, "sub")]);
+    return worktree;
+}
+
 describe("A submodule at another commit in a branch behind GitHub", () => {
     it.each(["none", "all"])(
         "is refused with diff.ignoreSubmodules=%s",
         { timeout: 20_000 },
         async (hidden) => {
             const clones = setUp();
-            const { here, elsewhere } = clones;
-            const source = dirs.make("submodule");
-            gitSync(["init", "--initial-branch", "main", source]);
-            commitFiles(source, ["a.md"]);
-            const allowed = ["-c", "protocol.file.allow=always"];
-            gitSync(["-C", elsewhere, ...allowed, "submodule", "add", source, "sub"]);
-            gitSync(["-C", elsewhere, "commit", "-m", "submodule"]);
-            gitSync(["-C", elsewhere, "push"]);
-            const worktree = await held(clones);
-            gitSync(["-C", worktree, ...allowed, "submodule", "update", "--init"]);
+            const worktree = await heldWithSubmodule(clones, "a.md");
             pushFiles(clones, ["src/a.ts"]);
             expect(await reading(clones)).toMatchObject({ plan: { action: "fast-forward" } });
             commitFiles(join(worktree, "sub"), ["mine.md"]);
-            gitSync(["-C", here, "config", "diff.ignoreSubmodules", hidden]);
+            gitSync(["-C", clones.here, "config", "diff.ignoreSubmodules", hidden]);
 
             expect(await reading(clones)).toMatchObject({
                 ok: false,
@@ -134,6 +159,109 @@ describe("A submodule at another commit in a branch behind GitHub", () => {
             });
         },
     );
+});
+
+// Real Git agrees with the reading on whether the fast-forward goes through.
+async function expectForwards(clones: Clones, worktree: string): Promise<void> {
+    expect(await reading(clones)).toMatchObject({ ok: true, plan: { action: "fast-forward" } });
+    merge(worktree);
+}
+
+function merge(worktree: string): void {
+    const command = ["merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore"];
+    gitSync(["-C", worktree, ...command, `refs/remotes/origin/${BRANCH}`]);
+}
+
+describe("A repository inside the worktree of a branch behind GitHub", { timeout: 20_000 }, () => {
+    async function heldWithNested(clones: Clones): Promise<string> {
+        const worktree = await held(clones, "/vendor");
+        gitSync(["init", join(worktree, "vendor", "x")]);
+        return worktree;
+    }
+
+    function replaceSubmodule(clones: Clones, file: string): void {
+        gitSync(["-C", clones.elsewhere, "rm", "--cached", "-f", "sub"]);
+        rmSync(join(clones.elsewhere, "sub"), { recursive: true, force: true });
+        pushFiles(clones, [file]);
+    }
+
+    it.each([
+        ["a submodule", heldWithSubmodule],
+        ["a clone committed without .gitmodules", heldWithClone],
+    ])("a file of %s is refused, and doing what it says works", async (_kind, make) => {
+        const clones = setUp();
+        const worktree = await make(clones, "a");
+        replaceSubmodule(clones, "sub/a");
+
+        expect(await reading(clones)).toEqual({
+            ok: false,
+            reason: `the branch ${BRANCH} is 1 commit behind GitHub, and its worktree ${worktree} has submodule files where the missing commits add theirs: sub/a; save what you need, commits included, then empty these directories, .git included, without removing them: sub`,
+        });
+
+        rmSync(join(worktree, "sub"), { recursive: true });
+        mkdirSync(join(worktree, "sub"));
+        await expectForwards(clones, worktree);
+    });
+
+    it("a directory of a submodule is not refused, because Git replaces it", async () => {
+        const clones = setUp();
+        const worktree = await heldWithSubmodule(clones, "a/b");
+        replaceSubmodule(clones, "sub/a");
+
+        await expectForwards(clones, worktree);
+    });
+
+    it("an empty directory of an ignored repository is refused, as Git does", async () => {
+        const clones = setUp();
+        const worktree = await heldWithNested(clones);
+        mkdirSync(join(worktree, "vendor/x/a"));
+        pushFiles(clones, ["vendor/x/a"]);
+
+        expect(await reading(clones)).toMatchObject({
+            ok: false,
+            reason: expect.stringContaining("add theirs: vendor/x/a;") as string,
+        });
+        expect(() => {
+            merge(worktree);
+        }).toThrow("vendor/x/a");
+    });
+
+    it("a directory of it where the missing commits add a submodule is not refused", async () => {
+        const clones = setUp();
+        const worktree = await heldWithNested(clones);
+        put(worktree, "vendor/x/a/b");
+        const { elsewhere } = clones;
+        const entry = `160000,${await readGit(elsewhere, "rev-parse", "HEAD")},vendor/x/a`;
+        gitSync(["-C", elsewhere, "update-index", "--add", "--cacheinfo", entry]);
+        gitSync(["-C", elsewhere, "commit", "-m", "submodule"]);
+        gitSync(["-C", elsewhere, "push"]);
+
+        await expectForwards(clones, worktree);
+    });
+
+    it("a file of it is refused below a `.git` that is no repository to Git", async () => {
+        const clones = setUp();
+        const worktree = await held(clones, "/vendor");
+        mkdirSync(join(worktree, "vendor", ".git"), { recursive: true });
+        gitSync(["init", join(worktree, "vendor", "x")]);
+        put(worktree, "vendor/x/a");
+        pushFiles(clones, ["vendor/x/a"]);
+
+        expect(await reading(clones)).toMatchObject({
+            ok: false,
+            reason: expect.stringContaining("add theirs: vendor/x/a;") as string,
+        });
+    });
+
+    it("a file of it is not refused in a sparse checkout, where Git does not refuse it", async () => {
+        const clones = setUp();
+        const worktree = await heldWithNested(clones);
+        put(worktree, "vendor/x/a");
+        gitSync(["-C", worktree, "sparse-checkout", "set", "openspec"]);
+        pushFiles(clones, ["vendor/x/a"]);
+
+        await expectForwards(clones, worktree);
+    });
 });
 
 describe("An ignored file whose name differs only in case", () => {
