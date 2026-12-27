@@ -1,7 +1,8 @@
-// What keeps a worktree from being fast-forwarded without losing work (spec task-branch, "A branch
-// behind GitHub with uncommitted work is refused"). Git refuses the merge itself in most of these
-// cases, and reading them first excludes one task instead of failing the launch; but it deletes a
-// directory of a submodule where it writes a file.
+// What keeps a worktree from being fast-forwarded (spec task-branch, "A branch behind GitHub with
+// uncommitted work is refused"). Reading it first excludes one task instead of failing the launch.
+// Git would not refuse all of it: any change that `git status` shows is refused on purpose, also one
+// that the merge would leave alone, and Git deletes a directory of a submodule where it writes a
+// file.
 
 import { lstat, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -298,7 +299,7 @@ async function replaced(git: Exec, worktree: string, commits: Commits): Promise<
     return lost.length === 0 ? null : submoduleInTheWay(lost, holders);
 }
 
-// The problem and what to do about it, or null when the fast-forward loses nothing.
+// The problem and what to do about it, or null when no obstacle was seen.
 export async function forwardObstacle(
     git: Exec,
     worktree: string,
