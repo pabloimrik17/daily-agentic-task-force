@@ -140,14 +140,26 @@ function goneReason(branch: string, { path, locked }: Holder, repository: string
         : `the directory of the worktree ${path} of ${branch} is gone; run ${prune}`;
 }
 
-function unusable(
+// With `extensions.worktreeConfig`, a `core.worktree` set without `--worktree` would send every
+// linked worktree to the main one.
+async function unlocatedReason(git: Exec, branch: string, repository: string): Promise<string> {
+    const args = ["config", "--type=bool", "--default=false", "--get", "extensions.worktreeConfig"];
+    const perWorktree = (await gitOutput(git, repository, args)).trim() === "true";
+    const config = `git config ${perWorktree ? "--worktree " : ""}core.worktree "$PWD"`;
+    return `the main worktree of ${repository} is on ${branch}, and wt cannot find its directory, because the setting core.worktree does not give it; run \`${config}\` in the top directory of that worktree`;
+}
+
+async function unusable(
+    git: Exec,
     { name, local }: TaskBranch,
     holder: Holder | null,
     repository: string,
-): string | null {
+): Promise<string | null> {
     switch (holder?.state) {
         case "gone":
             return goneReason(name, holder, repository);
+        case "unlocated":
+            return unlocatedReason(git, name, repository);
         case "rebase":
             return `the worktree ${holder.path} has a rebase of ${name} in progress; finish or abort it there`;
         case "bisect":
@@ -204,7 +216,7 @@ async function planOf(
 ): Promise<BranchPlan | BranchRefusal> {
     const { name, local, remote } = branch;
     const holder = await holderOf(git, repository, name);
-    const reason = unusable(branch, holder, repository);
+    const reason = await unusable(git, branch, holder, repository);
     if (reason !== null) {
         return refused(reason);
     }

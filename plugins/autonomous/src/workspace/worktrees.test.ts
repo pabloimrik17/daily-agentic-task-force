@@ -52,6 +52,13 @@ async function reading({ here }: Clones, worktree: string, title = "Old title") 
     return found;
 }
 
+// The branch in the main worktree of a clone that keeps its Git directory in `gitDir`.
+function separate(clones: Clones, gitDir: string): void {
+    takeBranch(clones, BRANCH);
+    gitSync(["-C", clones.here, "checkout", BRANCH]);
+    gitSync(["init", `--separate-git-dir=${gitDir}`, clones.here]);
+}
+
 // Leaves `worktree` in a rebase that stopped on a conflict.
 function stopRebase({ here }: Clones, worktree: string, backend: string): void {
     gitSync(["-C", here, "checkout", "-b", "onto", BRANCH]);
@@ -174,6 +181,37 @@ describe("A branch held by an unusable worktree is refused", () => {
         expect(await reading(clones, worktree)).toMatchObject({ plan: { action: "use" } });
     });
 
+    it.each([
+        { settings: "shared", perWorktree: "false", flag: [] },
+        { settings: "per worktree", perWorktree: "true", flag: ["--worktree"] },
+    ])(
+        "a main worktree that wt cannot find, settings $settings: the reason says how to set it, and that works",
+        async ({ perWorktree, flag }) => {
+            const clones = setUp();
+            const main = clones.here;
+            separate(clones, join(dirs.make("git-directory"), "repo.git"));
+            const linked = join(dirs.make("worktrees"), "other");
+            gitSync(["-C", main, "worktree", "add", linked, "-b", "other"]);
+            gitSync(["-C", main, "config", "extensions.worktreeConfig", perWorktree]);
+            const linkedTop = await readGit(linked, "rev-parse", "--show-toplevel");
+            pushFiles(clones, ["src/a.ts"]);
+
+            expect(await reading(clones, main)).toEqual({
+                ok: false,
+                reason: `the main worktree of ${main} is on ${BRANCH}, and wt cannot find its directory, because the setting core.worktree does not give it; run \`${["git config", ...flag, "core.worktree"].join(" ")} "$PWD"\` in the top directory of that worktree`,
+            });
+
+            gitSync(["-C", main, "config", ...flag, "core.worktree", main]);
+            expect(await reading(clones, main)).toMatchObject({
+                plan: {
+                    action: "fast-forward",
+                    worktree: await readGit(main, "rev-parse", "--show-toplevel"),
+                },
+            });
+            expect(await readGit(linked, "rev-parse", "--show-toplevel")).toBe(linkedTop);
+        },
+    );
+
     it("a gone worktree is refused before the branch is compared with GitHub's", async () => {
         const { clones, worktree } = await held();
         rmSync(worktree, { recursive: true });
@@ -203,6 +241,18 @@ describe("A branch held by an unusable worktree is refused", () => {
             ok: false,
             reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${worktree} <new path>\`, which keeps its files`,
         });
+    });
+});
+
+it("a main worktree whose Git directory is a folder inside it is used: wt finds it there", async () => {
+    const clones = setUp();
+    const main = await readGit(clones.here, "rev-parse", "--show-toplevel");
+    separate(clones, join(main, ".gitdir"));
+    writeFileSync(join(main, ".gitdir", "info", "exclude"), ".gitdir/\n");
+    pushFiles(clones, ["src/a.ts"]);
+
+    expect(await reading(clones, main)).toMatchObject({
+        plan: { action: "fast-forward", worktree: main },
     });
 });
 

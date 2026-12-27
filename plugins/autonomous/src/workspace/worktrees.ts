@@ -62,12 +62,43 @@ export function parseWorktrees(listing: string): Worktree[] {
 
 export interface Holder {
     path: string;
-    state: "present" | "gone" | "rebase" | "bisect";
+    state: "present" | "gone" | "unlocated" | "rebase" | "bisect"; // only a main one is unlocated
     locked: boolean;
 }
 
+async function hasGit(directory: string): Promise<boolean> {
+    return (await ifPresent(lstat(join(directory, ".git")))) !== null;
+}
+
 async function isGone({ path, prunable }: Pick<Worktree, "path" | "prunable">): Promise<boolean> {
-    return prunable || (await ifPresent(lstat(join(path, ".git")))) === null;
+    return prunable || !(await hasGit(path));
+}
+
+async function usesGitDir(git: Exec, directory: string, gitDir: string): Promise<boolean> {
+    const args = ["rev-parse", "--absolute-git-dir"];
+    return (await hasGit(directory)) && (await gitOutput(git, directory, args)).trim() === gitDir;
+}
+
+// Git lists the main worktree by its Git directory when that is not `<worktree>/.git`. wt then opens
+// the directory that `core.worktree` gives or, without it, the parent of the Git directory.
+async function mainWorktree(
+    git: Exec,
+    repository: string,
+    listed: string,
+): Promise<{ path: string; state: "present" | "unlocated" }> {
+    if (await hasGit(listed)) {
+        return { path: listed, state: "present" };
+    }
+    // With `--git-dir`, Git answers the current directory when there is no `core.worktree`.
+    const args = ["--git-dir=.", "rev-parse", "--show-toplevel"];
+    const top = (await gitOutput(git, listed, args)).trim();
+    const opened = top === listed ? dirname(listed) : top;
+    if (await usesGitDir(git, opened, listed)) {
+        return { path: opened, state: "present" };
+    }
+    // The repository may itself be a linked worktree, and then nothing tells where the main one is.
+    const known = await usesGitDir(git, repository, listed);
+    return { path: known ? repository : listed, state: "unlocated" };
 }
 
 // The last one lists the other branches that `git rebase --update-refs` will move.
@@ -104,7 +135,11 @@ async function operatedHolder(
             continue;
         }
         const pointer = await ifPresent(readFile(join(gitDir, "gitdir"), "utf8"));
-        const path = pointer === null ? main : dirname(resolve(gitDir, pointer.trim()));
+        if (pointer === null) {
+            const { path } = await mainWorktree(git, repository, main);
+            return { path, state, locked: false };
+        }
+        const path = dirname(resolve(gitDir, pointer.trim()));
         const gone = await isGone({ path, prunable: false });
         const locked = (await ifPresent(lstat(join(gitDir, "locked")))) !== null;
         return { path, state: gone ? "gone" : state, locked };
@@ -119,16 +154,20 @@ export async function holderOf(
 ): Promise<Holder | null> {
     const args = ["worktree", "list", "--porcelain", "-z"];
     const worktrees = parseWorktrees(await gitOutput(git, repository, args));
+    const [main] = worktrees;
     const attached: Holder[] = [];
     for (const worktree of worktrees.filter((candidate) => candidate.branch === branch)) {
         const { path, locked } = worktree;
-        attached.push({ path, locked, state: (await isGone(worktree)) ? "gone" : "present" });
+        attached.push(
+            worktree === main
+                ? { ...(await mainWorktree(git, repository, path)), locked }
+                : { path, locked, state: (await isGone(worktree)) ? "gone" : "present" },
+        );
     }
     const held = attached.find(({ state }) => state === "present") ?? attached[0];
     if (held !== undefined) {
         return held;
     }
-    const [main] = worktrees;
     return main !== undefined && worktrees.some((candidate) => candidate.branch === null)
         ? operatedHolder(git, repository, branch, main.path)
         : null;

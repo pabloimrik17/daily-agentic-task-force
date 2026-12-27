@@ -5810,6 +5810,11 @@ A person releases a stuck task by removing what excludes it:
       ``the directory of the worktree <path> of <branch> is gone; run `git worktree prune` in <repository>``,
       or, when the worktree is locked,
       ``the worktree <path> of <branch> is locked and its directory is gone; bring it back, or run `git worktree unlock <path>` and `git worktree prune` in <repository>``.
+    - It is in the repository's main worktree, whose Git directory is elsewhere
+      (`git clone --separate-git-dir`), so wt would open the wrong directory:
+      ``the main worktree of <repository> is on <branch>, and wt cannot find its directory, because the setting core.worktree does not give it; run `git config core.worktree "$PWD"` in the top directory of that worktree``.
+      With `extensions.worktreeConfig` on, the command is
+      `git config --worktree core.worktree "$PWD"`.
     - A rebase in progress, or a bisect that has taken the worktree off the branch:
       `the worktree <path> has a rebase of <branch> in progress; finish or abort it there`,
       or
@@ -10487,7 +10492,8 @@ replaced its directory with a file or a link and the missing commits change the
 submodule, that file or link is lost. An unfinished merge or cherry-pick, or an
 index that stays locked for about half a second, refuses a branch that is behind
 too. A branch is also refused,
-whatever its row, when the directory of its worktree is gone, when a rebase of it
+whatever its row, when the directory of its worktree is gone, when it is in a main
+worktree that wt cannot find, when a rebase of it
 is in progress in a worktree, when a bisect of it has taken a worktree off the
 branch, or when a worktree is on it and it has no local commit.
 
