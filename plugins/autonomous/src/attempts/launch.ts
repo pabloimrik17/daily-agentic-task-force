@@ -959,11 +959,11 @@ async function launch(
 ): Promise<Gate<string[]>> {
     const { repository, branch, branchPlan } = plan;
     const prepared = await ctx.io.workspace(config).prepare(repository.path, branch, branchPlan);
+    const obtained = branchReason(plan, true);
     if (!prepared.ok) {
-        return broken(prepared.error);
+        return broken(prepared.error, prepared.applied === true ? obtained : []);
     }
     data.workspace = prepared.value;
-    const obtained = branchReason(plan, true);
     const launching = begin(ctx, config, plan, prepared.value.path, dispatch);
     for (const [name, action] of SEQUENCE) {
         const done = await perform(name, action, launching);

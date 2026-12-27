@@ -33,15 +33,15 @@ function parseSwitch(stdout: string): Result<Prepared> {
     } catch (error) {
         return {
             ok: false,
-            error: `wt switch: output is not valid JSON: ${(error as Error).message}`,
+            error: `output is not valid JSON: ${(error as Error).message}`,
         };
     }
     const { path, action } = (parsed ?? {}) as { path?: unknown; action?: unknown };
     if (typeof path !== "string" || path === "") {
-        return { ok: false, error: "wt switch: output has no path" };
+        return { ok: false, error: "output has no path" };
     }
     if (action !== "created" && !REUSED_ACTIONS.includes(action)) {
-        return { ok: false, error: `wt switch: unexpected action ${JSON.stringify(action)}` };
+        return { ok: false, error: `unexpected action ${JSON.stringify(action)}` };
     }
     return { ok: true, value: { path, created: action === "created" } };
 }
@@ -70,11 +70,11 @@ async function switchTo(
         "--format=json",
     ]);
     if (!switched.ok) {
-        return { ok: false, error: `wt switch: ${switched.error}` };
+        return { ok: false, error: switched.error };
     }
     const prepared = parseSwitch(switched.stdout);
     return prepared.ok && !(await isDirectory(prepared.value.path))
-        ? { ok: false, error: `wt switch: path ${prepared.value.path} does not exist` }
+        ? { ok: false, error: `path ${prepared.value.path} does not exist` }
         : prepared;
 }
 
@@ -86,13 +86,15 @@ export function worktrunkManager(wt: Exec, git: Exec): WorkspaceManager {
             if (!applied.ok) {
                 return applied;
             }
+            const commit = plannedCommit(plan);
             const prepared = await switchTo(wt, repository, branch, plan.action === "create");
             if (!prepared.ok) {
-                return prepared;
+                const target = commit === null ? branch : `${branch}, expected at ${commit}`;
+                const error = `wt switch: the branch ${target}: ${prepared.error}`;
+                return { ok: false, error, applied: true };
             }
-            const { path } = prepared.value;
-            const checked = await checkWorktree(git, path, branch, plannedCommit(plan));
-            return checked.ok ? prepared : checked;
+            const checked = await checkWorktree(git, prepared.value.path, branch, commit);
+            return checked.ok ? prepared : { ...checked, applied: true };
         },
         async release(repository, branch) {
             // --no-delete-branch: `wt remove` deletes a merged branch otherwise, and a branch is

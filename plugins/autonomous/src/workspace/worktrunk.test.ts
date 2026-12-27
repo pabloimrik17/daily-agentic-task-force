@@ -124,19 +124,24 @@ describe("worktrunk prepare", () => {
 
         expect(await manager.prepare("/r/repo", BRANCH, USE)).toEqual({
             ok: false,
-            error: "wt switch: path /nowhere/at/all does not exist",
+            error: `wt switch: the branch ${BRANCH}, expected at 0123abc: path /nowhere/at/all does not exist`,
+            applied: true,
         });
     });
 
-    it("fails naming wt switch when wt times out", async () => {
+    it.each<[string, BranchPlan, string]>([
+        ["the branch and its commit", USE, `${BRANCH}, expected at 0123abc`],
+        ["only the branch when it has no commit yet", { action: "create" }, BRANCH],
+    ])("fails naming wt switch and %s when wt times out", async (_name, plan, named) => {
         const manager = worktrunkManager(
             recorder({ ok: false, error: "wt timed out after 120 s" }, []),
             recorder(HEAD, []),
         );
 
-        expect(await manager.prepare("/r/repo", BRANCH, USE)).toEqual({
+        expect(await manager.prepare("/r/repo", BRANCH, plan)).toEqual({
             ok: false,
-            error: "wt switch: wt timed out after 120 s",
+            error: `wt switch: the branch ${named}: wt timed out after 120 s`,
+            applied: true,
         });
     });
 
