@@ -3,6 +3,7 @@
 // command in every error message.
 
 import { type ExecFileException, execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 
 export type ExecResult =
     | { ok: true; stdout: string }
@@ -24,6 +25,13 @@ const WATCHDOG_GRACE_MS = 5_000;
 
 const MAX_BUFFER = 64 * 1024 * 1024;
 
+// A working directory that is gone fails with the same ENOENT as a program that is not installed.
+function notStarted(command: string, cwd: string | undefined): string {
+    return cwd === undefined || existsSync(cwd)
+        ? `${command} CLI not found on PATH`
+        : `${command} cannot run in ${cwd}: the folder does not exist`;
+}
+
 export function toExecResult(
     command: string,
     timeoutMs: number,
@@ -41,7 +49,7 @@ export function toExecResult(
         return { ok: false, error: `${command} timed out after ${timeoutMs / 1000} s` };
     }
     if (error.code === "ENOENT") {
-        return { ok: false, error: `${command} CLI not found on PATH` };
+        return { ok: false, error: notStarted(command, options.cwd) };
     }
     const detail = stderr.trim() || error.message;
     const failed = { ok: false as const, error: `${command} failed: ${detail}` };
