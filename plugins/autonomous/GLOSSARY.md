@@ -690,6 +690,14 @@ done by hand once the task is closed. Only people read it: no stage, triage or
 selection rule does. Like the taken label, it is neither a property nor a stage.
 _Avoid_: autonomous (in Beads, the topic of tasks about this plugin)
 
+**Repository label**:
+The label of a Beads task that names the repository the task changes, such as
+`dotfiles`. The runner opens the task's session in that repository. A task that
+is not an epic has exactly one, unless it changes no repository. It is not part
+of the label contract: its names come from the repositories, not from a fixed
+set.
+_Avoid_: project label, repo tag
+
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's
 stage. The runner writes them to a prompt file in the attempt's directory, and
