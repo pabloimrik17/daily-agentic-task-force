@@ -5815,7 +5815,9 @@ A person releases a stuck task by removing what excludes it:
       ``the main worktree of <repository> is on <branch>, and wt cannot find its directory, because the setting core.worktree does not give it; run `git config core.worktree "$PWD"` in the top directory of that worktree``.
       With `extensions.worktreeConfig` on, the command is
       `git config --worktree core.worktree "$PWD"`.
-    - A rebase in progress, or a bisect that has taken the worktree off the branch:
+    - A rebase in progress, or a bisect that has taken the worktree off the branch,
+      or, for a branch behind GitHub, either left open in a worktree now on another
+      branch:
       `the worktree <path> has a rebase of <branch> in progress; finish or abort it there`,
       or
       `` the worktree <path> has a bisect of <branch> in progress; end it there with `git bisect reset` ``.
@@ -10491,9 +10493,10 @@ not fail the launch and comes back. A marked submodule is not protected: if you
 replaced its directory with a file or a link and the missing commits change the
 submodule, that file or link is lost. An unfinished merge or cherry-pick, or an
 index that stays locked for about half a second, refuses a branch that is behind
-too. A branch is also refused,
-whatever its row, when the directory of its worktree is gone, when it is in a main
-worktree that wt cannot find, when a rebase of it
+too. So does a rebase or a bisect of it left open in a worktree that is now on
+another branch, unless some worktree is on the task's branch. A branch is also
+refused, whatever its row, when the directory of its worktree is gone, when it
+is in a main worktree that wt cannot find, when a rebase of it
 is in progress in a worktree, when a bisect of it has taken a worktree off the
 branch, or when a worktree is on it and it has no local commit.
 

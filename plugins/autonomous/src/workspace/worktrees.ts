@@ -147,13 +147,28 @@ async function operatedHolder(
     return null;
 }
 
+async function worktreesOf(git: Exec, repository: string): Promise<Worktree[]> {
+    const args = ["worktree", "list", "--porcelain", "-z"];
+    return parseWorktrees(await gitOutput(git, repository, args));
+}
+
+// Also one whose worktree has since moved to another branch: `git fetch` still refuses to move the
+// branch then, although a worktree can be made for it.
+export async function openOperation(
+    git: Exec,
+    repository: string,
+    branch: string,
+): Promise<Holder | null> {
+    const [main] = await worktreesOf(git, repository);
+    return main === undefined ? null : operatedHolder(git, repository, branch, main.path);
+}
+
 export async function holderOf(
     git: Exec,
     repository: string,
     branch: string,
 ): Promise<Holder | null> {
-    const args = ["worktree", "list", "--porcelain", "-z"];
-    const worktrees = parseWorktrees(await gitOutput(git, repository, args));
+    const worktrees = await worktreesOf(git, repository);
     const [main] = worktrees;
     const attached: Holder[] = [];
     for (const worktree of worktrees.filter((candidate) => candidate.branch === branch)) {

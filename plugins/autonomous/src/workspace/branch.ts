@@ -8,7 +8,7 @@ import type { Result } from "../result.ts";
 import type { StagePrerequisites } from "../stages/stage.ts";
 import { forwardObstacle } from "./fast-forward.ts";
 import { branchFor, branchPrefix } from "./infer.ts";
-import { gitOutput, type Holder, holderOf } from "./worktrees.ts";
+import { gitOutput, type Holder, holderOf, openOperation } from "./worktrees.ts";
 
 export type BranchPlan =
     | { action: "create" } // it exists nowhere: from the default branch, with no expected commit
@@ -185,12 +185,39 @@ async function counts(git: Exec, repository: string, local: string, remote: stri
     return { ahead: ahead!, behind: behind! };
 }
 
+interface ComparedBranch extends TaskBranch {
+    local: string;
+    remote: string;
+}
+
+async function forwarded(
+    git: Exec,
+    repository: string,
+    branch: ComparedBranch,
+    { worktree, behind }: { worktree: string | null; behind: number },
+): Promise<BranchPlan | BranchRefusal> {
+    const { name, local, remote } = branch;
+    const plan = { action: "fast-forward", commit: remote, by: behind, worktree } as const;
+    if (worktree === null) {
+        const operation = await openOperation(git, repository, name);
+        const reason = await unusable(git, branch, operation, repository);
+        return reason === null ? plan : refused(reason);
+    }
+    const obstacle = await forwardObstacle(git, worktree, { from: local, to: remote });
+    return obstacle === null
+        ? plan
+        : refused(
+              `the branch ${name} is ${plural(behind, "commit")} behind GitHub, and its worktree ${worktree} ${obstacle}`,
+          );
+}
+
 async function compared(
     git: Exec,
     repository: string,
-    { name, local, remote }: { name: string; local: string; remote: string },
+    branch: ComparedBranch,
     worktree: string | null,
 ): Promise<BranchPlan | BranchRefusal> {
+    const { name, local, remote } = branch;
     const { ahead, behind } = await counts(git, repository, local, remote);
     if (behind === 0) {
         return { action: "use", commit: local };
@@ -200,13 +227,7 @@ async function compared(
             `the branch ${name} has diverged: ${plural(ahead, "commit")} only on this machine and ${behind} only on GitHub; merge or rebase the two by hand, then push`,
         );
     }
-    const commits = { from: local, to: remote };
-    const obstacle = worktree === null ? null : await forwardObstacle(git, worktree, commits);
-    return obstacle === null
-        ? { action: "fast-forward", commit: remote, by: behind, worktree }
-        : refused(
-              `the branch ${name} is ${plural(behind, "commit")} behind GitHub, and its worktree ${worktree} ${obstacle}`,
-          );
+    return forwarded(git, repository, branch, { worktree, behind });
 }
 
 async function planOf(
