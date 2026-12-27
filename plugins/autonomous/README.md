@@ -143,7 +143,8 @@ records why a task for after the merge stays an ordinary checkbox.
 - [`chezmoi`](https://www.chezmoi.io) on `PATH`. The `select` step reads the
   machine scope from `chezmoi data`, and so does `launch` for a task supplied
   with `--task` that its candidate checks admit; without it, that step or that
-  `launch` is `not-evaluable`.
+  `launch` is `not-evaluable`. A task loop's `launch` also reads it before it
+  marks a draft ready (see [The wait](#the-wait)).
 - [`claude`](https://claude.com/product/claude-code) 2.1.283 or later, for
   `-p`, `--model`, `--effort`, `--output-format json`, `--json-schema`,
   `--safe-mode`, `--tools`, `--strict-mcp-config` and
@@ -2724,7 +2725,7 @@ applied (exit 3 in transition mode) and running it again repeats both. A task
 whose workspace this machine does not hold, because it has no attempt record in
 the state directory, is transitioned without the marking, and the report says
 so; the wait then marks the pull request ready, also on a machine with no record
-of the task (see [The wait](#the-wait)).
+of the task, when the task's scope is accepted (see [The wait](#the-wait)).
 
 **Leaving.** The transition from `external-review` to `wrap-up` refuses the task
 on the guards of a task in `code-review` (see
@@ -6674,7 +6675,8 @@ naming no-loop.
 
 `launch` also reads the machine scope from `chezmoi data` for a supplied task,
 once the candidate checks admit it: an excluded task, one merged by hand
-included, does not need the scope. A task whose scope the machine does not
+included, does not need the scope, except before a task loop marks its draft
+ready (see [The wait](#the-wait)). A task whose scope the machine does not
 accept waits as excluded: `scope not accepted on this machine`, unless its
 repository cannot be inferred or fails the stage's repository prerequisites,
 which is reported instead. When `chezmoi data` cannot be read the launch of an
@@ -8883,8 +8885,11 @@ With `--apply`, the draft pull request of a task in `external-review` is marked
 ready for review before it is classified, and the report says so, also on a
 machine that has no record of the task. This repairs a transition whose
 marking did not happen and migrates the tasks already in `external-review`.
-Without `--apply` the report names the draft and nothing is written. Either
-way the task waits in that run.
+Without `--apply` the report names the draft and nothing is written. The same
+holds with `--apply` for a task whose scope is not accepted (see
+[The `select` step](#the-select-step)). When a task loop cannot read the machine
+scope, the draft stays a draft too, and the reason says so. Either way the task
+waits in that run.
 
 A [task loop](#the-task-loop) makes the same wait before it launches
 `external-review`: its `launch` waits while a review bot is still reviewing the
@@ -9096,7 +9101,7 @@ configuration file needs no change (see
    [The label contract](#the-label-contract)), before the first transition out of
    `external-review`.
 2. A task already in `external-review` has a draft pull request. The first run
-   with `--apply` that reads it marks it ready, and the
+   with `--apply` that reads it and accepts its scope marks it ready, and the
    loop takes it once the bots report. To keep one out, mark it `no-loop` first.
 3. A task whose earlier stages ran on another machine can continue on this one
    (see [The wait](#the-wait)), unless the loop on this machine

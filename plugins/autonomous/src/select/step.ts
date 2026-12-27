@@ -43,7 +43,13 @@ import type {
     WorkReader,
     WorkTask,
 } from "./types.ts";
-import { type ReviewBotsCheck, reviewBotsCheck, type WrapUpCheck, wrapUpCheck } from "./wait.ts";
+import {
+    type AcceptedScopes,
+    type ReviewBotsCheck,
+    reviewBotsCheck,
+    type WrapUpCheck,
+    wrapUpCheck,
+} from "./wait.ts";
 
 const SELECT = "select";
 
@@ -242,12 +248,15 @@ function mergeCheckOf(
 
 // Design D7 of add-task-loop: the review-bots and merge checks of select, which a task loop's
 // launch also passes, with wrap-up's waits on a person. `known` is what the caller already holds;
-// without it a task with no attempt record makes the waits list the repositories and fetch.
+// without it a task with no attempt record makes the waits list the repositories and fetch, and a
+// draft is marked ready whatever its task's scope.
 export function stageWaitChecks(
     ctx: RunContext,
     config: AutonomousConfig,
     records: readonly AttemptRecord[],
-    known: Partial<Pick<PrerequisiteEnv, "repositories" | "fetch">> = {},
+    known: Partial<Pick<PrerequisiteEnv, "repositories" | "fetch">> & {
+        scopes?: AcceptedScopes;
+    } = {},
 ): { wait: ReviewBotsCheck; wrapUp: WrapUpCheck; merge: MergeCheck } {
     const { git, pullRequests } = ctx.io;
     const locate = taskLocator({
@@ -262,6 +271,7 @@ export function stageWaitChecks(
             locate,
             pullRequests,
             apply: ctx.args.apply,
+            scopes: known.scopes,
             now: ctx.now,
         }),
         wrapUp: wrapUpCheck({ bots: config.review.external.bots, locate, pullRequests }),
@@ -288,10 +298,9 @@ async function selectAmong(
     if (!read.ok) {
         return result("not-evaluable", [read.error], own);
     }
-    const known =
-        ctx.hosts === undefined
-            ? own
-            : { ...own, acceptedScopes: read.value.hosts.scopes(machineScope) };
+    const accepted = read.value.hosts.scopes(machineScope);
+    const known = ctx.hosts === undefined ? own : { ...own, acceptedScopes: accepted };
+    const scopes: AcceptedScopes = () => Promise.resolve({ ok: true, value: accepted });
     const found = await selectCandidates(tasks, {
         config,
         details,
@@ -301,7 +310,7 @@ async function selectAmong(
         ...slots(ctx),
         records: read.value.records,
         workspace: repositoryChecks(read.value.repositories),
-        ...stageWaitChecks(ctx, config, read.value.records, read.value),
+        ...stageWaitChecks(ctx, config, read.value.records, { ...read.value, scopes }),
     });
     if (!found.ok) {
         return result("not-evaluable", [found.error], known);

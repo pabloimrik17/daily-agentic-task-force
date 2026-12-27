@@ -3061,6 +3061,35 @@ describe("launch: the waits of a task loop", () => {
             expect(sessionCalls(sessions.calls)).toEqual([]);
         });
 
+        it("Machine scope unreadable: the draft stays a draft, and its wait says why", async () => {
+            const made = waiting({
+                state: await reviewState(),
+                tasks: [reviewing],
+                args: TASK_LOOP,
+                facts: { draft: true },
+            });
+            const chezmoi = fakeChezmoi("chezmoi: not found", made.calls);
+
+            const result = await launchStep.run({
+                ...made.ctx,
+                io: { ...made.ctx.io, chezmoi },
+            });
+
+            const error = "cannot mark pull request #12 ready: chezmoi data: chezmoi: not found";
+            expect(result).toMatchObject({
+                outcome: "wait",
+                data: {
+                    excluded: {
+                        wait: {
+                            draft: "left-draft",
+                            reasons: expect.arrayContaining([error]) as unknown,
+                        },
+                    },
+                },
+            });
+            expect(made.calls).not.toContain("pr ready 12");
+        });
+
         it("Manual run: launches at once and reads no pull request, only the advice's default branch", async () => {
             vi.spyOn(externalReviewStage, "prerequisites").mockResolvedValue({
                 ok: true,

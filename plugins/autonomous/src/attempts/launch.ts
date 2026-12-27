@@ -722,8 +722,14 @@ function stageWaits(
     if (!inTaskLoop(ctx.args)) {
         return {};
     }
-    const checks = stageWaitChecks(ctx, config, records);
+    const scopes = () => machineScopes(ctx);
+    const checks = stageWaitChecks(ctx, config, records, { scopes });
     return task.closed ? { ...checks, records } : checks;
+}
+
+async function machineScopes(ctx: RunContext): Promise<Result<readonly Scope[]>> {
+    const read = await readMachineScope(ctx.io.chezmoi);
+    return read.ok ? { ok: true, value: acceptedScopes(read.scope) } : read;
 }
 
 // A closed task that is not finished as merged leaves no candidate and no exclusion.

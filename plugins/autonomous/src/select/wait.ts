@@ -1,6 +1,7 @@
 // The wait for the review bots, and the waits of a task in wrap-up on a person. The pull request is
 // looked up in the task's repository, so neither an attempt record nor a worktree is needed.
 
+import type { Scope } from "../config.ts";
 import { plural } from "../label-triage/render.ts";
 import type {
     PullRequest,
@@ -14,7 +15,7 @@ import { threadsWithoutReply } from "../review-bots/decisions.ts";
 import { botOf } from "../review-bots/identify.ts";
 import { type ExternalReviewRead, readExternalReview } from "../review-bots/read.ts";
 import type { ExternalReviewConfig, ReviewBot } from "../review-bots/types.ts";
-import type { ExclusionVerdict } from "./excluded.ts";
+import { type ExclusionVerdict, scopeOf } from "./excluded.ts";
 import { openBesides, requestingPersons } from "./person-review.ts";
 import type { LocateTask } from "./task-branch.ts";
 import type { ReviewBotsWait, StageName, WorkTask } from "./types.ts";
@@ -24,8 +25,12 @@ interface WaitDeps {
     locate: LocateTask;
     pullRequests: PullRequestsFactory;
     apply: boolean; // only then is a draft marked ready
+    scopes?: AcceptedScopes; // absent, no draft is left a draft for its task's scope
     now: Date;
 }
+
+// Read only when a draft would be marked ready, so no other wait needs the machine scope.
+export type AcceptedScopes = () => Promise<Result<readonly Scope[]>>;
 
 // Null when the task's pull request is settled.
 export type ReviewBotsCheck = (task: WorkTask, stage?: StageName) => Promise<ReviewBotsWait | null>;
@@ -85,19 +90,35 @@ function waitOf(
     };
 }
 
+// A pull request in wrap-up was converted to a draft by a person, so it stays one. The scope is an
+// exclusion checked after the waits, so the write is withheld here.
+async function mayMark(
+    task: WorkTask,
+    stage: StageName | undefined,
+    { apply, scopes }: WaitDeps,
+): Promise<Result<boolean>> {
+    if (!apply || stage === "wrap-up") {
+        return { ok: true, value: false };
+    }
+    if (scopes === undefined) {
+        return { ok: true, value: true };
+    }
+    const accepted = await scopes();
+    return accepted.ok ? { ok: true, value: accepted.value.includes(scopeOf(task)) } : accepted;
+}
+
 // Either way the task waits this run: marking it ready starts the review bots' wait (design D4).
-// A pull request in wrap-up was converted to a draft by a person, so it stays one.
 async function draftWait(
     found: Found,
     read: ExternalReviewRead,
     deps: WaitDeps,
-    stage: StageName | undefined,
+    allowed: Result<boolean>,
 ): Promise<ReviewBotsWait> {
     const { port, pullRequest } = found;
-    if (!deps.apply || stage === "wrap-up") {
+    if (allowed.ok && !allowed.value) {
         return waitOf(pullRequest, read, "left-draft");
     }
-    const marked = await port.ready(pullRequest.number);
+    const marked = allowed.ok ? await port.ready(pullRequest.number) : allowed;
     if (!marked.ok) {
         const wait = waitOf(pullRequest, read, "left-draft");
         const reason = `cannot mark pull request #${pullRequest.number} ready: ${marked.error}`;
@@ -122,7 +143,8 @@ export function reviewBotsCheck(deps: WaitDeps): ReviewBotsCheck {
             return unreadable(pullRequest, read.error);
         }
         if (read.value.draft) {
-            return draftWait(found.value, read.value, deps, stage);
+            const allowed = await mayMark(task, stage, deps);
+            return draftWait(found.value, read.value, deps, allowed);
         }
         return read.value.settled.settled ? null : waitOf(pullRequest, read.value, null);
     };
