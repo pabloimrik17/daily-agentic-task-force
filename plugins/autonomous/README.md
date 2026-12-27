@@ -10470,8 +10470,14 @@ none, the derived name stands.
 
 An untracked file counts as uncommitted, and so does an ignored file at a path
 that the missing commits add, or a file there that belongs to a submodule or to
-another repository inside the worktree. In a sparse checkout the files of those
-repositories are not checked, and Git may overwrite them. A change that
+another repository inside the worktree. In a sparse checkout the files of another
+repository and the tracked files of a submodule are not checked, and Git may
+overwrite them. Where the missing
+commits put a file or a link in place of a directory, Git deletes that directory.
+When it is a submodule, or is above or inside one, the branch is refused, in a
+sparse checkout too, if the directory holds an uncommitted or ignored file of a
+submodule, any file of one that is not populated, or a `.git` directory,
+whatever is in it. A change that
 `git status` hides, on an entry you marked with
 `git update-index --assume-unchanged` or `--skip-worktree`, is not seen: if
 the missing commits change that file too, the launch fails while the

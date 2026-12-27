@@ -1,9 +1,10 @@
 // What keeps a worktree from being fast-forwarded without losing work (spec task-branch, "A branch
-// behind GitHub with uncommitted work is refused"). Git refuses the merge itself in each of these
-// cases; reading them first excludes one task instead of failing the launch.
+// behind GitHub with uncommitted work is refused"). Git refuses the merge itself in most of these
+// cases, and reading them first excludes one task instead of failing the launch; but it deletes a
+// directory of a submodule where it writes a file.
 
-import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readdir } from "node:fs/promises";
+import { join, relative } from "node:path";
 
 import type { Exec } from "../exec.ts";
 import { gitOutput, ifPresent } from "./worktrees.ts";
@@ -37,16 +38,25 @@ async function unfinished(git: Exec, worktree: string): Promise<string | null> {
     return null;
 }
 
-async function uncommitted(git: Exec, worktree: string): Promise<string | null> {
-    const status = await gitOutput(git, worktree, [
+async function changesIn(
+    git: Exec,
+    directory: string,
+    options: readonly string[] = [],
+): Promise<string[]> {
+    const status = await gitOutput(git, directory, [
         "status",
         "--porcelain=v1",
         "-z",
         "--no-renames",
         "--untracked-files=all",
         "--ignore-submodules=none",
+        ...options,
     ]);
-    const files = paths(status).map((entry) => entry.slice(3));
+    return paths(status).map((entry) => entry.slice(3));
+}
+
+async function uncommitted(git: Exec, worktree: string): Promise<string | null> {
+    const files = await changesIn(git, worktree);
     return files.length === 0
         ? null
         : `has uncommitted changes to ${shown(files)}; remove them, or commit them and rebase onto GitHub's branch`;
@@ -193,6 +203,86 @@ async function ignored(git: Exec, worktree: string, commits: Commits): Promise<s
     return files.length === 0 ? hidden(git, worktree, commits, occupants) : inTheWay(files);
 }
 
+// In a sparse checkout the merge writes only the files that its patterns include, and a pattern that
+// ends in `/` includes one where a directory is now. Without patterns to read it writes them all.
+async function written(git: Exec, worktree: string, files: string[]): Promise<string[]> {
+    if (!(await isSparse(git, worktree))) {
+        return files;
+    }
+    const args = ["-C", worktree, "sparse-checkout", "check-rules", "-z"];
+    const included = await git(args, files.map((file) => `${file}\0${file}/\0`).join(""));
+    return included.ok ? paths(included.stdout).map((path) => path.replace(/\/$/, "")) : files;
+}
+
+async function submodulesIn(git: Exec, directory: string): Promise<string[]> {
+    const entries = await listed(git, directory, ["--stage"], []);
+    return entries
+        .filter((entry) => entry.startsWith("160000 "))
+        .map((entry) => entry.slice(entry.indexOf("\t") + 1));
+}
+
+// A `.git` directory counts as one file.
+async function filesUnder(directory: string): Promise<string[]> {
+    const entries = (await ifPresent(readdir(directory, { withFileTypes: true }))) ?? [];
+    const files = entries.map(async (entry) => {
+        const path = join(directory, entry.name);
+        return entry.isDirectory() && entry.name !== ".git" ? filesUnder(path) : [path];
+    });
+    return (await Promise.all(files)).flat();
+}
+
+// What only the directory of a submodule holds, those inside it included. A `.git` directory is its
+// repository, with all that is only there; a `.git` file points to one elsewhere, which stays.
+async function onlyIn(git: Exec, submodule: string): Promise<string[]> {
+    const dotGit = await ifPresent(lstat(join(submodule, ".git")));
+    if (dotGit === null) {
+        return filesUnder(submodule); // not populated
+    }
+    const changed = await changesIn(git, submodule, ["--ignored"]);
+    const changes = changed.map((path) => join(submodule, path));
+    const isRepository = (path: string) => path.endsWith("/"); // how Git lists one that is no submodule
+    const inside = await Promise.all([
+        ...changes.filter(isRepository).map(filesUnder),
+        ...(await submodulesIn(git, submodule)).map((inner) => onlyIn(git, join(submodule, inner))),
+    ]);
+    return [
+        ...(dotGit.isDirectory() ? [join(submodule, ".git")] : []),
+        ...changes.filter((path) => !isRepository(path)),
+        ...inside.flat(),
+    ];
+}
+
+// The disk may not tell `Lib` from `lib`.
+const isWithin = (path: string, directory: string) =>
+    `${path}/`.toLowerCase().startsWith(`${directory}/`.toLowerCase());
+
+// Where the merge writes a file or a link, it deletes a directory without a word when it is a
+// submodule, holds one or is inside one.
+async function replaced(git: Exec, worktree: string, commits: Commits): Promise<string | null> {
+    const submodules = await submodulesIn(git, worktree);
+    if (submodules.length === 0) {
+        return null;
+    }
+    const options = ["--diff-filter=T", "--ignore-submodules=all"]; // T besides A
+    const files = await addedPaths(git, worktree, commits, options);
+    const occupants = await occupantsOf(worktree, await written(git, worktree, files));
+    const lost: string[] = [];
+    const holders = new Set<string>();
+    for (const submodule of submodules) {
+        const near = occupants.filter(
+            ({ path }) => isWithin(submodule, path) || isWithin(path, submodule),
+        );
+        const held = near.length === 0 ? [] : await onlyIn(git, join(worktree, submodule));
+        for (const file of held.map((path) => relative(worktree, path))) {
+            if (near.some(({ path }) => isWithin(file, path))) {
+                lost.push(file);
+                holders.add(submodule);
+            }
+        }
+    }
+    return lost.length === 0 ? null : submoduleInTheWay(lost, holders);
+}
+
 // The problem and what to do about it, or null when the fast-forward loses nothing.
 export async function forwardObstacle(
     git: Exec,
@@ -202,6 +292,7 @@ export async function forwardObstacle(
     return (
         (await unfinished(git, worktree)) ??
         (await uncommitted(git, worktree)) ??
-        (await ignored(git, worktree, commits))
+        (await ignored(git, worktree, commits)) ??
+        (await replaced(git, worktree, commits))
     );
 }
