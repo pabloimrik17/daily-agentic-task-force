@@ -592,6 +592,21 @@ runner removes it only when an attempt is discarded with `--release-workspace`
 and after a merge, when it has no uncommitted or untracked change and never by
 force. It never deletes the branch.
 
+**GitHub account**:
+An account that the GitHub CLI, `gh`, is logged in to on a machine. A machine can
+hold several, and `gh` uses its default one when nothing names another. It has
+nothing to do with the active account, which is a Claude account.
+_Avoid_: active account, login, user
+
+**Repository account**:
+The GitHub account that work on a repository hosted on GitHub uses on a machine:
+the one set for the repository's owner; with none set, the one named like the
+owner; with neither, the machine's default one. A managed session keeps the one it
+was launched with, and every command of the plugin uses that of the repository it
+acts on
+([ADR 0021](docs/adr/0021-a-session-carries-a-reference-to-its-github-account.md)).
+_Avoid_: owner's account, session account
+
 **Result marker**:
 The file `result.json` that the agent writes in the attempt's directory, with
 the schema `autonomous.result.v1`, the attempt's id and the outcome
