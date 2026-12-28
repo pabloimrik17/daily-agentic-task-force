@@ -697,6 +697,22 @@ the session's initial instruction tells the agent to read that file. The
 `grill-me` prompt asks for a grill that ends with the ticket updated and shown
 to the human.
 
+**Trusted author**:
+A person whose words may reach a stage prompt from a tracker or a pull request;
+anyone else's are left out, and only counted or linked. On GitHub, the
+repository's owner, its members and its collaborators. On a pull request, a
+configured review bot is trusted too.
+_Avoid_: collaborator, maintainer
+
+**Trusted description**:
+A task's description whose last writer is entitled to define the task: a person
+other than the task's author who edited it, or the author when they are a trusted
+author. A bot's edit never makes it trusted. Editing a stranger's description
+therefore approves all of it, and the title it stands under. On Linear and Beads
+every description is trusted
+([ADR 0022](docs/adr/0022-the-last-writer-decides-whether-a-description-is-trusted.md)).
+_Avoid_: safe description, approved task
+
 **Transition**:
 A task leaving its stage: its stage label is replaced and, when the stage
 decided it, its autonomy label is set. It follows the human's answer to a
