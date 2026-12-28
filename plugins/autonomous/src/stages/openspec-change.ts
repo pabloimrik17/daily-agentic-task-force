@@ -143,10 +143,12 @@ export function countTasks(tasks: string): { total: number; unchecked: number } 
     let unchecked = 0;
     for (const line of tasks.split("\n")) {
         const match = TASK_LINE.exec(line);
-        if (match !== null) {
-            total += 1;
-            unchecked += isDone(match) ? 0 : 1;
+        if (match === null) {
+            continue;
         }
+
+        total += 1;
+        unchecked += isDone(match) ? 0 : 1;
     }
     return { total, unchecked };
 }
@@ -237,14 +239,16 @@ async function changeOf(
 // ref at a time. The first is the base, through the port of the pull requests, where a failure
 // counts as one of the repository. The branch of the task is then a plain `git` command: with the
 // base fetched, a failure says something of that task alone, such as a branch that is not on origin.
-export function originGit({
-    git,
-    pullRequests,
-}: Pick<StageEnv["readers"], "git" | "pullRequests">): Exec {
-    return async (args, input) => {
+export const originGit =
+    ({ git, pullRequests }: Pick<StageEnv["readers"], "git" | "pullRequests">): Exec =>
+    async (args, input) => {
         const result = await git(args, input);
         const [, directory = "", command, , base = "", ...branches] = args;
-        if (result.ok || command !== "fetch" || !(await pullRequests.fetchBase(base)).ok) {
+        if (command !== "fetch" || result.ok) {
+            return result;
+        }
+        const fetched = await pullRequests.fetchBase(base);
+        if (!fetched.ok) {
             return result;
         }
         for (const branch of branches) {
@@ -255,7 +259,6 @@ export function originGit({
         }
         return { ok: true, stdout: "" };
     };
-}
 
 // The files the branch `ref` adds under `openspec/changes/` since its merge base with
 // `origin/<base>`, archived ones included: an archive moves a change, so the change of an archived

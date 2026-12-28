@@ -7,7 +7,7 @@ import { claudePrint, parseMessage } from "../claude-print.ts";
 import type { Exec } from "../exec.ts";
 import type { WorkTask } from "../select/types.ts";
 import type { StageId } from "../stages/stage.ts";
-import { type Json, rejectUnknownKeys, string } from "../validate.ts";
+import { rejectUnknownKeys, string, type Json } from "../validate.ts";
 
 export const NAMING_TIMEOUT_MS = 10_000;
 
@@ -70,7 +70,7 @@ function hasLetter(value: string): boolean {
 function isUsableEnglish(value: string): boolean {
     return (
         hasLetter(value) &&
-        ![...value].some((char) => /\p{Letter}/u.test(char) && !/[a-z]/i.test(char))
+        [...value].every((char) => !/\p{Letter}/u.test(char) || /[a-z]/i.test(char))
     );
 }
 
@@ -79,7 +79,7 @@ export function fallbackName(title: string): string {
     const stripped = title
         .replace(CONVENTIONAL_PREFIX, "")
         .replace(/^\s*review\s*[-:]\s*/i, "")
-        .replace(/\s+/g, " ")
+        .replaceAll(/\s+/g, " ")
         .trim();
     if (!isUsableEnglish(stripped)) {
         return "";
@@ -97,7 +97,7 @@ function validName(answer: string): Answer {
             rejected: answer,
         };
     }
-    if (!words.every((word) => WORD.test(word)) || !words.some(hasLetter)) {
+    if (words.some((word) => !WORD.test(word)) || !words.some(hasLetter)) {
         return {
             ok: false,
             error: `name "${answer}" must be letters, digits, apostrophes or hyphens, with a letter`,
@@ -140,6 +140,7 @@ export async function nameSession(
     settings: { model: string; effort: string },
     task: WorkTask,
     stage: { id: StageId; emoji: string },
+    isDispatched = false, // asked for by the loop of another machine
 ): Promise<Naming> {
     const first = await infer(exec, settings, task);
     const rejection: Rejection | undefined =
@@ -149,7 +150,7 @@ export async function nameSession(
     const inferred = rejection ? await infer(exec, settings, task, rejection) : first;
     const name = inferred.ok ? inferred.name : fallbackName(task.title) || task.id;
     return {
-        title: `auto ${stage.emoji} ${name} (${task.id})`,
+        title: `auto ${isDispatched ? "⌂ " : ""}${stage.emoji} ${name} (${task.id})`,
         name,
         source: inferred.ok ? (rejection ? "llm-retry" : "llm") : "fallback",
         error: inferred.ok ? null : inferred.error,

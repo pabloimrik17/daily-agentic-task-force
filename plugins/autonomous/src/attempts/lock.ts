@@ -85,7 +85,7 @@ async function look(file: string): Promise<Seen | null> {
 }
 
 // True when this call created the file.
-async function create(file: string, owner: LockOwner): Promise<boolean> {
+async function didCreate(file: string, owner: LockOwner): Promise<boolean> {
     try {
         await writeFile(file, `${JSON.stringify(owner)}\n`, { flag: "wx" });
         return true;
@@ -101,7 +101,7 @@ async function create(file: string, owner: LockOwner): Promise<boolean> {
 // (another run took the lock in between), after putting it back. Contents
 // alone cannot tell: a replacement still being created is as empty as a stale
 // ownerless lock, so the file itself and its mtime must match too.
-async function reclaim(file: string, observed: Seen): Promise<boolean> {
+async function didReclaim(file: string, observed: Seen): Promise<boolean> {
     const aside = `${file}.${process.pid}.${randomUUID()}.stale`;
     try {
         await rename(file, aside);
@@ -121,13 +121,13 @@ async function reclaim(file: string, observed: Seen): Promise<boolean> {
         await rm(aside, { force: true });
         return true;
     }
-    await rename(aside, file).catch(() => rm(aside, { force: true }));
+    await rename(aside, file).catch(async () => rm(aside, { force: true }));
     return false;
 }
 
 // A parsed owner holds the lock while its process lives; no owner means a
 // creator that may still be writing, until the grace period has passed.
-function holds(seen: Seen, now: Date): boolean {
+function isHeld(seen: Seen, now: Date): boolean {
     return seen.owner
         ? isAlive(seen.owner.pid)
         : now.getTime() - seen.mtimeMs <= OWNERLESS_GRACE_MS;
@@ -170,19 +170,19 @@ async function acquire(
     holder: string,
     heldAs?: string,
 ): Promise<LockResult> {
-    const owner = { pid, startedAt: now.toISOString(), ...(heldAs ? { holder: heldAs } : {}) };
+    const owner = { pid, startedAt: now.toISOString(), ...(heldAs && { holder: heldAs }) };
     await mkdir(dirname(file), { recursive: true });
-    if (await create(file, owner)) {
+    if (await didCreate(file, owner)) {
         return { ok: true, release: releaser(file, pid) };
     }
     const seen = await look(file);
-    if (seen && holds(seen, now)) {
+    if (seen && isHeld(seen, now)) {
         return heldBy(file, seen, holder);
     }
-    if (seen !== null && !(await reclaim(file, seen))) {
+    if (seen !== null && !(await didReclaim(file, seen))) {
         return heldBy(file, await look(file), holder);
     }
-    if (await create(file, owner)) {
+    if (await didCreate(file, owner)) {
         return { ok: true, release: releaser(file, pid) };
     }
     return heldBy(file, await look(file), holder);
@@ -192,19 +192,19 @@ export async function acquireLockAt(
     file: string,
     pid: number = process.pid,
     now: Date = new Date(),
-    holder: string = "run",
+    holder = "run",
     heldAs?: string,
 ): Promise<LockResult> {
     try {
         return await acquire(file, pid, now, holder, heldAs);
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = Error.isError(error) ? error.message : String(error);
         return { ok: false, error: `cannot take ${file}: ${message}`, held: null };
     }
 }
 
 // `heldAs` is written into the lock, for whoever it refuses to name.
-export function acquireLock(
+export async function acquireLock(
     state: string,
     pid?: number,
     now?: Date,
@@ -213,21 +213,60 @@ export function acquireLock(
     return acquireLockAt(lockFile(state, RUN_LOCK), pid, now, undefined, heldAs);
 }
 
+interface Refusal {
+    error: string;
+    held?: LockHolder | null; // null when the refusal is not a held lock
+    stopped?: boolean; // a stop ended the wait, so nothing refused the lock
+}
+
+interface Taken {
+    release: () => Promise<void>;
+    waited?: boolean; // the first try did not take it
+}
+
+// How a caller takes the run lock: whether it waits for it, and the name it holds it under.
+export type Acquire = (
+    state: string,
+) => Promise<({ ok: true } & Taken) | ({ ok: false } & Refusal)>;
+
+export const atOnce =
+    (heldAs: string): Acquire =>
+    async (state) =>
+        acquireLock(state, undefined, undefined, heldAs);
+
+// Design D12: one run at a time reads or writes attempts.
+export async function withLock<T>(
+    state: string,
+    acquire: Acquire,
+    held: (lock: Taken) => Promise<T>,
+    refused: (refusal: Refusal) => T | Promise<T>,
+): Promise<T> {
+    const lock = await acquire(state);
+    if (!lock.ok) {
+        return refused(lock);
+    }
+    try {
+        return await held(lock);
+    } finally {
+        await lock.release();
+    }
+}
+
 // `holder` names who holds it in a refusal: a task loop is "task loop of <source>:<id>" (design D2
 // of add-task-loop).
-export function acquireLoopLock(
+export async function acquireLoopLock(
     state: string,
     pid?: number,
     now?: Date,
-    holder: string = "loop",
+    holder = "loop",
 ): Promise<LockResult> {
     return acquireLockAt(lockFile(state, LOOP_LOCK), pid, now, holder);
 }
 
 // True while a live process holds the loop lock; never writes.
-export async function loopIsAlive(state: string, now: Date = new Date()): Promise<boolean> {
+export async function isLoopAlive(state: string, now: Date = new Date()): Promise<boolean> {
     const seen = await look(lockFile(state, LOOP_LOCK));
-    return seen !== null && holds(seen, now);
+    return seen !== null && isHeld(seen, now);
 }
 
 export type LoopLockRead =
@@ -237,7 +276,7 @@ export type LoopLockRead =
     | { kind: "ownerless" };
 
 // What the loop lock says about its owner; never writes. An owner that does not parse
-// is reported as such whatever the file's age, unlike `loopIsAlive`'s grace period.
+// is reported as such whatever the file's age, unlike `isLoopAlive`'s grace period.
 export async function readLoopLock(state: string): Promise<LoopLockRead> {
     const seen = await look(lockFile(state, LOOP_LOCK));
     if (seen === null) {

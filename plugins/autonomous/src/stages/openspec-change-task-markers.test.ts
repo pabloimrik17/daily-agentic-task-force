@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { readBranchChange } from "./openspec-change.ts";
-import { gitSync, isolatedGit as git } from "./test-fixtures.ts";
+import { isolatedGit as git, gitSync } from "./test-fixtures.ts";
 
 let root: string;
 let clone: string;

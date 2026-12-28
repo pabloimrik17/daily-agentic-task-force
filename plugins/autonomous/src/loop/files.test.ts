@@ -13,8 +13,8 @@ import {
     readNotices,
     readStuck,
     startFiles,
-    type StuckEntry,
     writeLoopArgs,
+    type StuckEntry,
 } from "./files.ts";
 import { taskLoopDir } from "./task-loops.ts";
 
@@ -165,6 +165,7 @@ describe("loop.args.json", () => {
 
         expect(await readLoopArgs(state)).toBeNull();
     });
+
     it("reads the recorded root, and null when none is", async () => {
         await writeFile(
             join(state, "loop.args.json"),

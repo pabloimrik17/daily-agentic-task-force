@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import { workTask } from "../select/test-fixtures.ts";
-import { fallbackName, NAMING_TIMEOUT_MS, nameSession } from "./naming.ts";
+import { fallbackName, nameSession, NAMING_TIMEOUT_MS } from "./naming.ts";
 
 const SETTINGS = { model: "haiku", effort: "low" };
 
@@ -17,7 +17,7 @@ function fakeExec(
     handler: () => ExecResult,
 ): Exec & { calls: { args: string[]; input: string | undefined }[] } {
     const calls: { args: string[]; input: string | undefined }[] = [];
-    const exec = (args: string[], input?: string) => {
+    const exec = async (args: string[], input?: string) => {
         calls.push({ args, input });
         return Promise.resolve(handler());
     };
@@ -45,6 +45,15 @@ const FALLBACK = {
 describe("nameSession", () => {
     it("allows 10 s per call", () => {
         expect(NAMING_TIMEOUT_MS).toBe(10_000);
+    });
+
+    it("Session launched by a loop on another machine: carries ⌂ right after auto", async () => {
+        const exec = answering({ title: "Stage session manager" });
+
+        expect(await nameSession(exec, SETTINGS, TASK, STAGE, true)).toMatchObject({
+            title: "auto ⌂ 🧪 Stage session manager (DOT-109)",
+            name: "Stage session manager",
+        });
     });
 
     it("titles the session with a valid answer, capitalised, from the llm", async () => {

@@ -7,7 +7,7 @@
 import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { type AttemptId, type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type AttemptId, type TaskKey } from "../attempts/record.ts";
 import { logbookEntryPath, recommendationPath, stageSummaryPath } from "../attempts/state.ts";
 import { renderContext } from "../context/render.ts";
 import type { TaskContext } from "../context/types.ts";
@@ -15,7 +15,7 @@ import type { AutonomyLabel } from "../label-contract/contract.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { MAX_WORDS, REQUIRED_SECTIONS } from "../logbook/body.ts";
 import type { PullRequest } from "../pull-request/port.ts";
-import { stageAutonomy, type TransitionStage, transitionRow } from "../transition/table.ts";
+import { stageAutonomy, transitionRow, type TransitionStage } from "../transition/table.ts";
 import { findBranchChange, originGit, readBranchChange } from "./openspec-change.ts";
 import { findWorkflow, missingWorkflow } from "./openspec-workflows.ts";
 import { loadPluginSkill, type PluginSkillOptions } from "./plugin-skill.ts";
@@ -24,9 +24,9 @@ import {
     closingTarget,
     OTHERWISE_FAILED,
     recommendationLines,
-    type Recommends,
     SETTLE_REFUSAL,
     writeRecommendation,
+    type Recommends,
 } from "./recommendation-prompt.ts";
 import { HANDOFF_SKILL, loadSkills, SKILLS_PLUGIN } from "./skills.ts";
 import type { CatalogueRow, Teammates } from "./teammates.ts";
@@ -248,7 +248,7 @@ export interface Orchestration {
 }
 
 function cellText(value: string): string {
-    return value.replaceAll(/\r\n|[\n\r\v\f\u2028\u2029]/gu, " ").replaceAll("|", "\\|");
+    return value.replaceAll(/\r\n|[\n\r\v\f\u{2028}\u{2029}]/gu, " ").replaceAll("|", "\\|");
 }
 
 // A Markdown reader drops one space at each end of a code span that has both, unless it is all spaces.
@@ -283,8 +283,8 @@ const CODEX_TEAMMATE_LINES = [
 ];
 
 export function orchestrationSection({ each, ends, teammates }: Orchestration): Section {
-    const codex = teammates?.codex.offered === true;
-    const kinds = codex
+    const isCodex = teammates?.codex.offered === true;
+    const kinds = isCodex
         ? "A teammate is either a Claude agent you start from this session or a headless Codex process."
         : "Every teammate is a Claude agent you start from this session.";
     return {
@@ -295,7 +295,7 @@ export function orchestrationSection({ each, ends, teammates }: Orchestration): 
             `- Delegate the work to as many teammates as you see fit, each on ${each}.`,
             "- Give each teammate the model and the effort level its block needs. You may set any model and any effort level for a teammate, from the cheapest up, not only levels near your own. No block should cost more than it needs: choose the cheapest that does it well.",
             `- Keep your own context under about 30% until ${ends}: leave the reading, the writing and the checking to teammates, and keep for yourself the plan, the review of their work and the commits.`,
-            ...(codex ? CODEX_TEAMMATE_LINES : []),
+            ...(isCodex ? CODEX_TEAMMATE_LINES : []),
             ...(teammates === undefined
                 ? []
                 : [
@@ -389,7 +389,7 @@ export function fixCommitsSection(rules: readonly string[], push?: string): Sect
     const shared = commitsSection({
         unit: "each fixed finding on its own: its fix, and its reproduction test when it has one",
         next: "the next fix",
-        ...(push === undefined ? {} : { push }),
+        ...(push !== undefined && { push }),
     });
     return { ...shared, lines: [...shared.lines, ...rules] };
 }
@@ -537,25 +537,25 @@ const unreadable = (error: string): ReadResult<StageContext> => ({
 
 const claudeOnly =
     (stage: OpenspecStage): Check =>
-    ({ tool }) =>
-        Promise.resolve(
-            tool === "claude"
-                ? NOTHING
-                : failed(`${stage} runs only with claude; sessions.tool is ${tool}`),
-        );
+    // eslint-disable-next-line @typescript-eslint/require-await -- a stage check is async; this one has nothing to await
+    async ({ tool }) =>
+        tool === "claude"
+            ? NOTHING
+            : failed(`${stage} runs only with claude; sessions.tool is ${tool}`);
 
 const oneAutonomy =
     (stage: OpenspecStage): Check =>
-    ({ task }) => {
+    // eslint-disable-next-line @typescript-eslint/require-await -- a stage check is async; this one has nothing to await
+    async ({ task }) => {
         const found = stageAutonomy(task, task.labels, stage);
-        return Promise.resolve(found.ok ? NOTHING : failed(found.error));
+        return found.ok ? NOTHING : failed(found.error);
     };
 
 // The stat errors that say the path is not there, as opposed to not readable.
 const ABSENT = new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
 
 function isAbsence(error: unknown): boolean {
-    return error instanceof Error && "code" in error && ABSENT.has(error.code as string);
+    return Error.isError(error) && "code" in error && ABSENT.has(error.code as string);
 }
 
 // Only looked at: OpenSpec is initialised by a human, never by a run.
@@ -567,7 +567,7 @@ export async function openspecRepository(repository: string): Promise<Repository
         }
     } catch (error) {
         if (!isAbsence(error)) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = Error.isError(error) ? error.message : String(error);
             return {
                 ok: false,
                 reason: `the OpenSpec root ${root} of ${repository} cannot be read: ${message}`,
@@ -603,7 +603,7 @@ const openspecCli: Check = async ({ readers }) => {
     return run.ok ? NOTHING : unreadable(`\`openspec --version\` cannot run: ${run.error}`);
 };
 
-const handoffSkill: Check = ({ home }) => loadSkills(home, SKILLS_PLUGIN, [HANDOFF_SKILL]);
+const handoffSkill: Check = async ({ home }) => loadSkills(home, SKILLS_PLUGIN, [HANDOFF_SKILL]);
 
 const taskContext: Check = async ({ task, readers }) => {
     const read = await readers.context.read(task);
@@ -613,7 +613,7 @@ const taskContext: Check = async ({ task, readers }) => {
 };
 
 const openPullRequest =
-    (required: boolean): Check =>
+    (isRequired: boolean): Check =>
     async ({ branch, readers }) => {
         const found = await readers.pullRequests.find(branch);
         if (!found.ok) {
@@ -622,7 +622,7 @@ const openPullRequest =
         if (found.value !== null) {
             return { ok: true, value: { [PULL_REQUEST_KEY]: JSON.stringify(found.value) } };
         }
-        return required
+        return isRequired
             ? failed(`the workspace branch ${branch} has no open pull request`)
             : NOTHING;
     };
@@ -630,7 +630,7 @@ const openPullRequest =
 // Design D3 of the implementation stage: the change the workspace branch adds, compared with the
 // repository's default branch. It runs in the repository, where the branch the proposal stage
 // pushed is a local ref.
-export const changeCheck: Check = ({ repository, branch, readers }) =>
+export const changeCheck: Check = async ({ repository, branch, readers }) =>
     withDefaultBranch(repository, readers, async (base) => {
         const change = await findBranchChange(readers.git, {
             directory: repository,
@@ -642,7 +642,7 @@ export const changeCheck: Check = ({ repository, branch, readers }) =>
 
 // Only wrap-up archives, so it reads its change as ready to merge's prerequisites do: the one
 // change the branch adds, active or archived, whose unchecked tasks do not refuse the stage.
-export const wrapUpChangeCheck: Check = ({ repository, branch, readers }) =>
+export const wrapUpChangeCheck: Check = async ({ repository, branch, readers }) =>
     withDefaultBranch(repository, readers, async (base) => {
         const change = await readBranchChange(originGit(readers), {
             directory: repository,

@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import nodePath from "node:path";
 
 import type { Source } from "../config.ts";
 import type { Exec, ExecResult } from "../exec.ts";
@@ -15,6 +15,7 @@ import type { RunContext } from "../runner.ts";
 import { notMet, type StageEnv, type StagePrerequisites } from "../stages/stage.ts";
 import { workTask } from "./test-fixtures.ts";
 import type { WorkTask } from "./types.ts";
+import type { ContextReader } from "../context/types.ts";
 
 export const ORIGINS = {
     widgets: "git@github.com:acme/widgets.git",
@@ -56,26 +57,29 @@ const DRAFT = {
     reviews: PAGE,
 };
 
+const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
+
 /** GitHub with one open draft and no check, which fails for good once the draft is marked ready. */
-export function lostOnceReady(): ForgeAnswers {
-    const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
+export const lostOnceReady = (): ForgeAnswers => {
     const url = "https://github.com/acme/widgets/pull/7";
-    let marked = false;
+    let isMarked = false;
     return {
-        gh(_, args) {
-            if (marked) {
+        gh(_, args): ExecResult {
+            if (isMarked) {
                 return ghFailed("HTTP 502: Bad Gateway");
             }
             if (args[0] === "pr") {
-                marked = args[1] === "ready";
+                isMarked = args[1] === "ready";
                 return json([{ number: 7, url, title: "T", isCrossRepository: false }]);
             }
-            return args[1] === "graphql"
-                ? json({ data: { repository: { pullRequest: DRAFT } } })
-                : json({ total_count: 0, check_runs: [], check_suites: [] });
+            return json(
+                args[1] === "graphql"
+                    ? { data: { repository: { pullRequest: DRAFT } } }
+                    : { total_count: 0, check_runs: [], check_suites: [] },
+            );
         },
     };
-}
+};
 
 export interface ForgeWorkspace {
     root: string;
@@ -91,47 +95,57 @@ export const NO_ORIGIN = "no origin";
  * One directory per repository, each with an OpenSpec root. Its origin is a URL, `NO_ORIGIN` for a
  * repository whose one remote has another name, or `null` for remotes that Git cannot read.
  */
-export function forgeWorkspace(
+export const forgeWorkspace = (
     origins: Readonly<Record<string, string | null>> = ORIGINS,
-): ForgeWorkspace {
-    const root = mkdtempSync(join(tmpdir(), "forge-root-"));
-    const path = (repository: string) => join(root, repository);
+): ForgeWorkspace => {
+    const root = mkdtempSync(nodePath.join(tmpdir(), "forge-root-"));
+    const path = (repository: string): string => nodePath.join(root, repository);
     const readable: Record<string, string> = {};
     for (const [name, url] of Object.entries(origins)) {
-        mkdirSync(join(path(name), ".git"), { recursive: true });
-        mkdirSync(join(path(name), "openspec"));
+        mkdirSync(nodePath.join(path(name), ".git"), { recursive: true });
+        mkdirSync(nodePath.join(path(name), "openspec"));
         if (url !== null) {
             readable[path(name)] = url;
         }
     }
-    const forges = (answers: ForgeAnswers = {}) => {
+    const forges = (answers: ForgeAnswers = {}): ReturnType<ForgeWorkspace["forges"]> => {
         const gh: string[] = [];
         const twg: string[] = [];
         const empty = { defaultBranch: "main", pullRequests: [] };
         const bitbucket = fakeTwg({ "acme/scratch": empty, "acme/sketch": empty }).twg();
         const execs = fakeForgeExecs({
             origins: readable,
-            git: answers.git ?? (() => Promise.resolve({ ok: true, stdout: "" })),
-            gh: (directory) => (args) => {
-                if (args[0] === "--version") {
-                    return Promise.resolve({ ok: true, stdout: "gh version 2.99.0 (2026-12-01)" });
-                }
-                const repository = basename(directory);
-                gh.push(`${repository}: ${args.slice(0, 2).join(" ")}`);
-                return Promise.resolve(answers.gh?.(repository, args) ?? EMPTY_LIST);
-            },
-            twg: () => (args) => {
-                if (args[0] === "--version") {
-                    return bitbucket(args);
-                }
-                const repository = args[args.indexOf("--repo") + 1];
-                twg.push(`${repository}: ${args.slice(1, 3).join(" ")}`);
-                return answers.twg === undefined
-                    ? bitbucket(args)
-                    : Promise.resolve(answers.twg(args));
-            },
+            git:
+                answers.git ??
+                (async (): Promise<{ ok: true; stdout: string }> =>
+                    Promise.resolve({ ok: true, stdout: "" })),
+            gh:
+                (directory) =>
+                async (args): Promise<ExecResult> => {
+                    if (args[0] === "--version") {
+                        return Promise.resolve({
+                            ok: true,
+                            stdout: "gh version 2.99.0 (2026-12-01)",
+                        });
+                    }
+                    const repository = nodePath.basename(directory);
+                    gh.push(`${repository}: ${args.slice(0, 2).join(" ")}`);
+                    return Promise.resolve(answers.gh?.(repository, args) ?? EMPTY_LIST);
+                },
+            twg:
+                () =>
+                async (args): Promise<ExecResult> => {
+                    if (args[0] === "--version") {
+                        return bitbucket(args);
+                    }
+                    const repository = args[args.indexOf("--repo") + 1];
+                    twg.push(`${repository}: ${args.slice(1, 3).join(" ")}`);
+                    return answers.twg === undefined
+                        ? bitbucket(args)
+                        : Promise.resolve(answers.twg(args));
+                },
         });
-        const git: Exec = (args) => {
+        const git: Exec = async (args) => {
             const [, directory = "", command] = args;
             return command === "remote" && readable[directory] === NO_ORIGIN
                 ? Promise.resolve({ ok: true, stdout: "upstream\n" })
@@ -139,16 +153,17 @@ export function forgeWorkspace(
         };
         return { forges: createForges({ ...execs, git }), gh, twg };
     };
-    return { root, path, remove: () => rm(root, { recursive: true, force: true }), forges };
-}
+    return { root, path, remove: async () => rm(root, { recursive: true, force: true }), forges };
+};
 
 /** `base` on `forges`, with task contexts that no test reads. */
-export function onForges(base: RunContext, forges: Forges): RunContext {
-    const reader = (source: Source) => ({
+export const onForges = (base: RunContext, forges: Forges): RunContext => {
+    const reader = (source: Source): ContextReader => ({
         source,
-        read: () => Promise.resolve({ ok: false as const, error: "unused" }),
+        read: async (): Promise<{ ok: false; error: string }> =>
+            Promise.resolve({ ok: false as const, error: "unused" }),
     });
-    const context = () => ({
+    const context = (): Record<Source, ContextReader> => ({
         beads: reader("beads"),
         github: reader("github"),
         linear: reader("linear"),
@@ -157,20 +172,17 @@ export function onForges(base: RunContext, forges: Forges): RunContext {
         ...base,
         io: { ...base.io, context, forges, pullRequests: forges.pullRequests },
     };
-}
+};
 
 /** A Beads task whose label names its repository. */
-export function taskIn(
+export const taskIn = (
     repository: string,
     id: string,
     labels: string[] = ["personal", "grill-me"],
-    overrides: Partial<WorkTask> = {},
-): WorkTask {
-    return workTask("beads", id, [...labels, repository], overrides);
-}
+): WorkTask => workTask("beads", id, [...labels, repository]);
 
 /** The prerequisites of a grill without its skills: what they read of Git and of the forge. */
-export async function readsForge(env: StageEnv): Promise<StagePrerequisites> {
+export const readsForge = async (env: StageEnv): Promise<StagePrerequisites> => {
     const read = await laggingLabel(env, "grill-me");
     return read.ok ? { ok: true, context: {} } : notMet(read);
-}
+};

@@ -5,12 +5,14 @@ import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { AnswerRecord, AnswerStatus } from "../runner.ts";
-import { clearUnpushed, readUnpushed, recordUnpushedAnswers, setUnpushed } from "./unpushed.ts";
+import { clearUnpushed, hasUnpushed, recordUnpushedAnswers, setUnpushed } from "./unpushed.ts";
 
 const AT = new Date("2026-10-17T09:00:00Z");
 
 const root = mkdtempSync(join(tmpdir(), "autonomous-unpushed-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+});
 
 let state = "";
 let counter = 0;
@@ -28,32 +30,32 @@ const record = (id: string, status: AnswerStatus): AnswerRecord => ({
 
 describe("the record of unpushed answers", () => {
     it("is not set in a state directory that does not exist", async () => {
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("is set by setUnpushed, creating the state directory, and leaves only the record behind", async () => {
         await setUnpushed(state, AT);
-        expect(await readUnpushed(state)).toBe(true);
+        expect(await hasUnpushed(state)).toBe(true);
         expect(readdirSync(state)).toEqual(["triage-unpushed.json"]);
     });
 
     it("is cleared by clearUnpushed, and clearing an unset record is not an error", async () => {
         await setUnpushed(state, AT);
         await clearUnpushed(state);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
         await expect(clearUnpushed(state)).resolves.toBeUndefined();
     });
 
     it("stays set when it is set again", async () => {
         await setUnpushed(state, AT);
         await setUnpushed(state, new Date("2026-10-17T10:00:00Z"));
-        expect(await readUnpushed(state)).toBe(true);
+        expect(await hasUnpushed(state)).toBe(true);
     });
 
     it("counts by existence, whatever the file holds", async () => {
         await setUnpushed(state, AT);
         writeFileSync(join(state, "triage-unpushed.json"), "not json");
-        expect(await readUnpushed(state)).toBe(true);
+        expect(await hasUnpushed(state)).toBe(true);
     });
 });
 
@@ -63,7 +65,7 @@ describe("recordUnpushedAnswers", () => {
     ): Promise<{ set: boolean; warnings: string[] }> {
         const warnings: string[] = [];
         await recordUnpushedAnswers(records, state, AT, (text) => warnings.push(text));
-        return { set: await readUnpushed(state), warnings };
+        return { set: await hasUnpushed(state), warnings };
     }
 
     it("Beads answer applied: sets the record", async () => {

@@ -27,13 +27,15 @@ describe("IBKR screenshots", () => {
             orders: [[trail]],
         });
         expect(result.ok).toBe(true);
-        if (result.ok) {
-            expect(result.read.provenance).toBe("screenshots");
-            expect(result.read.positions).toEqual([hool, acme, strk]);
-            expect(result.read.orders).toEqual([trail]);
-            expect(result.markdown).toContain("| HOOL | 8 |");
-            expect(result.markdown).toContain("| HOOL | sell | 8 | trailing-stop | - | 12.5 |");
+        if (!result.ok) {
+            return;
         }
+
+        expect(result.read.provenance).toBe("screenshots");
+        expect(result.read.positions).toEqual([hool, acme, strk]);
+        expect(result.read.orders).toEqual([trail]);
+        expect(result.markdown).toContain("| HOOL | 8 |");
+        expect(result.markdown).toContain("| HOOL | sell | 8 | trailing-stop | - | 12.5 |");
     });
 
     it("accepts one screen, trivially contiguous", () => {

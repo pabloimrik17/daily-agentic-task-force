@@ -3,6 +3,7 @@
 // the comparison (D6) and the step's data (D9).
 
 import type { AutonomousConfig, Scope, Source } from "../config.ts";
+import type { HostEligibility } from "../dispatch/eligible.ts";
 import type { AutonomyLabel, StageLabel } from "../label-contract/contract.ts";
 import type { TrackerResult, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { ForgeCause } from "../pull-request/failures.ts";
@@ -30,10 +31,10 @@ export interface WorkTask extends TrackerTask {
 
 export interface WorkReader {
     source: Source;
-    list(): Promise<TrackerResult<WorkTask[]>>; // open tasks, as label-triage defines them per source
+    list: () => Promise<TrackerResult<WorkTask[]>>; // open tasks, as label-triage defines them per source
     // The tasks in the order given, or one error; fills description and children when the listing
     // lacks them. An empty list makes no call.
-    details(tasks: readonly WorkTask[]): Promise<TrackerResult<WorkTask[]>>;
+    details: (tasks: readonly WorkTask[]) => Promise<TrackerResult<WorkTask[]>>;
 }
 
 export type WorkReaderFactory = (config: AutonomousConfig) => WorkReader[]; // one per enabled source
@@ -49,6 +50,7 @@ export type Exclusion =
     | "unsupported-stage"
     | "blocked"
     | "split"
+    | "host-out" // the host of the task's attempts cannot take it now
     | "repository"
     | "repository-prerequisites"
     | "forge-failure" // a read of the task's forge or of its repository there failed in this run
@@ -57,6 +59,7 @@ export type Exclusion =
     | "waiting-for-review-bots"
     | "merged" // a ready-to-merge task whose pull request is merged
     | "asked-later" // a ready-to-merge task whose merge question was answered `later`
+    | "no-host" // only in a loop with other hosts: none can take the task
     | "no-free-slot"
     | "scope-not-accepted" // Other candidate exclusions take precedence.
     | "prerequisites" // checked for the chosen task only, after the comparison
@@ -86,6 +89,9 @@ export interface Excluded {
     // Only under waiting-for-review-bots, or under forge-failure when the read that failed came after
     // the pull request was marked ready.
     wait?: ReviewBotsWait;
+    host?: string; // only under waiting-for-review-bots: the other host that marked the draft ready
+    markedReady?: MarkedReady; // absent when `host` tells it
+    elsewhere?: true; // only under open-attempt: it is on another host, which `detail` names
     until?: string; // only under asked-later: when the wait ends, ISO 8601
     retry?: true; // only under merged: finishing the task failed, so the next run tries again
     failure?: SetAsideFailure; // only under forge-failure
@@ -98,6 +104,13 @@ export interface SetAsideFailure {
     repository: string | null; // "owner/name"; null: the whole forge
     cause: ForgeCause;
     read: boolean; // met by a read of this very task, so the loop checks it first in the next iteration
+}
+
+// The other host that marked the task's draft ready in this iteration, told beside what this
+// machine says of the task.
+export interface MarkedReady {
+    host: string;
+    pullRequest: ReviewBotsWait["pullRequest"];
 }
 
 // Why a task in external-review waits (spec review-bots, "The wait is reported").
@@ -142,19 +155,29 @@ export interface Unreadable {
     reason: string;
 }
 
-type Summary = { source: Source; id: string; title: string; scope: Scope; stage: StageName };
+interface Summary {
+    source: Source;
+    id: string;
+    title: string;
+    scope: Scope;
+    stage: StageName;
+    markedReady?: MarkedReady;
+}
 
 export type SetAsideReason = "lower-scope-tier" | "less-advanced-stage";
 
 export interface SelectData {
     machineScope: Scope | null;
+    acceptedScopes?: readonly Scope[]; // only in an iteration with other hosts, whose scopes count too
     selected: SelectedUnit | null;
     candidates: Summary[]; // Only the most advanced stage in the first eligible scope.
     setAside: (Summary & { reason: SetAsideReason })[];
     excluded: Excluded[];
     readyToClose: { source: Source; id: string; title: string }[]; // split parents whose children are all closed
     noLoop?: { source: Source; id: string; title: string }[]; // every open task read that carries no-loop, whatever its exclusion; absent until the tasks are read
-    comparison: { model: string; effort: string } | null; // set only when the LLM was called
+    // Set only when the LLM was called; `host` when another host called it.
+    comparison: { model: string; effort: string; host?: string } | null;
+    hostEligibility?: HostEligibility; // where the selected unit can go; only in an iteration with other hosts
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable
     // Each forge failure of the run once, in the order they were met; absent: none. `count` is the
     // tasks excluded for it: 0 when only a task that is left out, or excluded for another reason, met it.

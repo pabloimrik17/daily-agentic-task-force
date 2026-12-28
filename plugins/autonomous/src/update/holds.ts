@@ -58,7 +58,7 @@ function parseHolds(text: string): UpdateHold[] {
 }
 
 function isMissing(error: unknown): boolean {
-    return error instanceof Error && "code" in error && error.code === "ENOENT";
+    return Error.isError(error) && "code" in error && error.code === "ENOENT";
 }
 
 function unreadable(copyDir: string, detail: string): UpdateHold[] {
@@ -79,7 +79,7 @@ export async function readDeclaredHolds(copyDir: string): Promise<UpdateHold[]> 
         if (isMissing(error)) {
             return [];
         }
-        return unreadable(copyDir, error instanceof Error ? error.message : String(error));
+        return unreadable(copyDir, Error.isError(error) ? error.message : String(error));
     }
 }
 
@@ -87,12 +87,9 @@ export async function readDeclaredHolds(copyDir: string): Promise<UpdateHold[]> 
 export async function readAcceptedHolds(state: string): Promise<string[]> {
     try {
         const parsed: unknown = JSON.parse(await readFile(join(state, ACCEPTED_FILE), "utf8"));
-        if (!isRecord(parsed) || !Array.isArray(parsed["accepted"])) {
-            return [];
-        }
-        return (parsed["accepted"] as unknown[]).filter(
-            (id): id is string => typeof id === "string",
-        );
+        return isRecord(parsed) && Array.isArray(parsed["accepted"])
+            ? (parsed["accepted"] as unknown[]).filter((id): id is string => typeof id === "string")
+            : [];
     } catch {
         return [];
     }

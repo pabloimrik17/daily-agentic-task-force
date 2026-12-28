@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { gitSync, isolatedGit } from "../stages/test-fixtures.ts";
-import { type AdviceInputsRequest, readAdviceInputs } from "./advice-inputs.ts";
+import { readAdviceInputs, type AdviceInputsRequest } from "./advice-inputs.ts";
 
 let root: string;
 let clone: string;
@@ -56,7 +56,7 @@ function request(overrides: Partial<AdviceInputsRequest> = {}): AdviceInputsRequ
         repository: clone,
         branch: "feature/work",
         change: "add-export",
-        defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
+        defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
         git: isolatedGit,
         ...overrides,
     };
@@ -122,7 +122,7 @@ describe("readAdviceInputs", () => {
 
     it("Verify: every git call runs in the repository", async () => {
         const calls: string[][] = [];
-        const git = (args: string[], input?: string) => {
+        const git = async (args: string[], input?: string) => {
             calls.push(args);
             return isolatedGit(args, input);
         };
@@ -143,7 +143,9 @@ describe("readAdviceInputs", () => {
 
     it("Unreadable default branch: unknown and the error", async () => {
         const inputs = await readAdviceInputs(
-            request({ defaultBranch: () => Promise.resolve({ ok: false, error: "gh failed" }) }),
+            request({
+                defaultBranch: async () => Promise.resolve({ ok: false, error: "gh failed" }),
+            }),
         );
 
         expect(inputs).toEqual({
@@ -174,7 +176,7 @@ describe("readAdviceInputs", () => {
     });
 
     it.each(["grill-me", "proposal"] as const)("%s: no inputs, and no git call", async (stage) => {
-        const git = () => Promise.reject(new Error("unused"));
+        const git = async () => Promise.reject(new Error("unused"));
 
         expect(await readAdviceInputs(request({ stage, git }))).toEqual({
             tasks: null,

@@ -26,7 +26,13 @@ import {
     recordPath,
     writeRecord,
 } from "./state.ts";
-import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState as temporaryState,
+} from "./test-fixtures.ts";
 
 const STARTED = new Date("2026-10-17T13:00:00.000Z");
 const LATER = new Date("2026-10-17T13:00:07.000Z");
@@ -51,18 +57,18 @@ afterEach(() => {
 // The discard reads the state from disk before the read-back waits, so the fake clock advances
 // until it settles instead of once.
 async function withoutSleeping<T>(pending: Promise<T>): Promise<T> {
-    let settled = false;
+    let isSettled = false;
     const done = () => {
-        settled = true;
+        isSettled = true;
     };
     void pending.then(done, done);
-    while (!settled) {
+    while (!isSettled) {
         await vi.advanceTimersByTimeAsync(1000);
     }
     return pending;
 }
 
-function args(discard: string, releaseWorkspace = false): RunArgs {
+function args(discard: string, shouldReleaseWorkspace = false): RunArgs {
     return {
         task: undefined,
         stage: undefined,
@@ -75,7 +81,7 @@ function args(discard: string, releaseWorkspace = false): RunArgs {
         log: undefined,
         publish: undefined,
         qaComment: undefined,
-        releaseWorkspace,
+        releaseWorkspace: shouldReleaseWorkspace,
         force: false,
         json: false,
         apply: true,
@@ -112,11 +118,11 @@ const MARKER = "<!-- autonomous:logbook linear:DOT-109:test:1 -->";
 
 // Its calls go to their own log, so the shared `calls` of the other tests stay what they assert.
 function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullRequests {
-    const unexpected = (method: string) => () =>
+    const unexpected = (method: string) => async () =>
         Promise.resolve({ ok: false as const, error: `${method} was not expected` });
     return {
         defaultBranch: unexpected("defaultBranch"),
-        find: (branch) => {
+        find: async (branch) => {
             calls.push(`find ${branch}`);
             return script.find?.(branch) ?? Promise.resolve({ ok: true, value: null });
         },
@@ -130,7 +136,7 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
         push: unexpected("push"),
         open: unexpected("open"),
         edit: unexpected("edit"),
-        comment: (number, file) => {
+        comment: async (number, file) => {
             calls.push(`comment ${number}`);
             const body = readFileSync(file, "utf8");
             published.push(body);
@@ -138,7 +144,7 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
                 script.comment?.(number, file) ?? Promise.resolve({ ok: true, value: undefined })
             );
         },
-        comments: (number) => {
+        comments: async (number) => {
             calls.push(`comments ${number}`);
             return script.comments?.(number) ?? Promise.resolve({ ok: true, value: [] });
         },
@@ -166,7 +172,7 @@ const published: string[] = [];
 
 // Everything shares one `calls` log, so a test can assert the order of the whole discard.
 async function setup(options: Setup = {}) {
-    const state = tempState();
+    const state = temporaryState();
     states.push(state);
     for (const attempt of options.records ?? [record()]) {
         await writeRecord(state, attempt);
@@ -174,13 +180,13 @@ async function setup(options: Setup = {}) {
     const calls: string[] = [];
     const sessions = fakeSessions({
         calls,
-        observe: () => Promise.resolve({ ok: true, value: OPEN }),
-        capture: () => Promise.resolve({ ok: true, value: "the pane" }),
-        remove: () => Promise.resolve({ ok: true, value: undefined }),
+        observe: async () => Promise.resolve({ ok: true, value: OPEN }),
+        capture: async () => Promise.resolve({ ok: true, value: "the pane" }),
+        remove: async () => Promise.resolve({ ok: true, value: undefined }),
         ...options.sessions,
     });
     const workspace = fakeWorkspace({
-        release: (repository, branch) => {
+        release: async (repository, branch) => {
             calls.push(`released ${repository} ${branch}`);
             return Promise.resolve({ ok: true, value: undefined });
         },
@@ -189,7 +195,7 @@ async function setup(options: Setup = {}) {
     const tasks = [task("linear", "DOT-109", options.labels ?? ["AFK", "taken"])];
     const pullRequestCalls: string[] = [];
     const directories: string[] = [];
-    const deps = {
+    const dependencies = {
         state,
         sessions: resolverOf(sessions),
         workspace,
@@ -200,10 +206,10 @@ async function setup(options: Setup = {}) {
         },
         now: () => LATER,
     };
-    return { state, calls, deps, sessions, workspace, pullRequestCalls, directories };
+    return { state, calls, deps: dependencies, sessions, workspace, pullRequestCalls, directories };
 }
 
-const read = (state: string, id: AttemptId = "linear:DOT-109:test:1") =>
+const read = async (state: string, id: AttemptId = "linear:DOT-109:test:1") =>
     readRecord(recordPath(attemptDir(state, id)));
 
 describe("discardAttempt by attempt id", () => {
@@ -250,7 +256,7 @@ describe("discardAttempt by attempt id", () => {
     it("saves the capture and the conversation id before it removes a live session", async () => {
         const { state, calls, deps } = await setup({
             sessions: {
-                observe: () =>
+                observe: async () =>
                     Promise.resolve({ ok: true, value: { ...OPEN, agentSessionId: "conv-7" } }),
             },
         });
@@ -279,7 +285,9 @@ describe("discardAttempt by attempt id", () => {
 
     it("discards anyway when the capture fails, and says so", async () => {
         const { state, calls, deps } = await setup({
-            sessions: { capture: () => Promise.resolve({ ok: false, error: "aoe: no pane" }) },
+            sessions: {
+                capture: async () => Promise.resolve({ ok: false, error: "aoe: no pane" }),
+            },
         });
 
         const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
@@ -341,7 +349,7 @@ describe("discardAttempt by attempt id", () => {
 
     it("reports a release failure after the attempt was discarded", async () => {
         const { state, deps } = await setup({
-            workspace: { release: () => Promise.resolve({ ok: false, error: "wt: dirty" }) },
+            workspace: { release: async () => Promise.resolve({ ok: false, error: "wt: dirty" }) },
         });
 
         const report = await discardAttempt(args("linear:DOT-109:test:1", true), deps, STARTED);
@@ -357,7 +365,7 @@ describe("discardAttempt by attempt id", () => {
         const original = record();
         const { state, calls, deps } = await setup({
             records: [original],
-            sessions: { remove: () => Promise.resolve({ ok: false, error: "aoe: busy" }) },
+            sessions: { remove: async () => Promise.resolve({ ok: false, error: "aoe: busy" }) },
         });
 
         const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
@@ -375,7 +383,9 @@ describe("discardAttempt by attempt id", () => {
         const original = record();
         const { state, calls, deps } = await setup({
             records: [original],
-            sessions: { observe: () => Promise.resolve({ ok: false, error: "aoe: timeout" }) },
+            sessions: {
+                observe: async () => Promise.resolve({ ok: false, error: "aoe: timeout" }),
+            },
         });
 
         const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
@@ -391,7 +401,8 @@ describe("discardAttempt by attempt id", () => {
     it("skips the removal of a session that is already gone and still discards", async () => {
         const { state, calls, deps } = await setup({
             sessions: {
-                observe: () => Promise.resolve({ ok: true, value: { ...OPEN, state: "gone" } }),
+                observe: async () =>
+                    Promise.resolve({ ok: true, value: { ...OPEN, state: "gone" } }),
             },
         });
 
@@ -415,6 +426,100 @@ describe("discardAttempt by attempt id", () => {
             calls.filter((call) => call.startsWith("observe") || call.startsWith("remove")),
         ).toEqual([]);
         expect((await read(state)).state).toBe("discarded");
+    });
+
+    describe("of a pending attempt whose launch recorded no session id", () => {
+        const { session } = record();
+        const unrecorded = record({
+            state: "pending",
+            history: [{ state: "pending", at: "2026-10-17T12:00:00.000Z" }],
+            session: session && { ...session, id: null },
+        });
+        const FIND = `find ${JSON.stringify({
+            path: unrecorded.workspace.path,
+            title: session?.title,
+            attempt: unrecorded.id,
+        })}`;
+
+        it("removes the one session its manager finds, and records its id", async () => {
+            const { state, calls, deps } = await setup({
+                records: [unrecorded],
+                sessions: {
+                    find: async () => Promise.resolve({ ok: true, value: [{ id: "s-1" }] }),
+                },
+            });
+
+            const report = await discardAttempt(args(unrecorded.id), deps, STARTED);
+
+            expect(report.outcome).toBe("advance");
+            expect(report.removed.session).toBe(true);
+            expect(report.reasons).toEqual([
+                "session s-1 found, not recorded by the launch",
+                "session s-1 removed",
+                "taken removed from linear:DOT-109",
+                "attempt linear:DOT-109:test:1 discarded",
+            ]);
+            expect(calls.slice(0, 4)).toEqual([
+                FIND,
+                "observe s-1",
+                "capture s-1 200",
+                "remove s-1",
+            ]);
+            expect(await read(state)).toMatchObject({ state: "discarded", session: { id: "s-1" } });
+        });
+
+        it("discards it as one without a session when its manager finds none", async () => {
+            const { state, calls, deps } = await setup({
+                records: [unrecorded],
+                sessions: { find: async () => Promise.resolve({ ok: true, value: [] }) },
+            });
+
+            const report = await discardAttempt(args(unrecorded.id), deps, STARTED);
+
+            expect(report.outcome).toBe("advance");
+            expect(report.removed).toEqual({ session: false, taken: true, workspace: false });
+            expect(report.reasons[0]).toBe("no session recorded");
+            expect(calls.slice(0, 2)).toEqual([FIND, "linear:readTask:DOT-109"]);
+            expect(await read(state)).toMatchObject({ state: "discarded", session: { id: null } });
+        });
+
+        it("never asks its manager when the launch stopped before it wrote taken", async () => {
+            const { calls, deps } = await setup({
+                records: [{ ...unrecorded, taken: { added: null, removed: null } }],
+            });
+
+            const report = await discardAttempt(args(unrecorded.id), deps, STARTED);
+
+            expect(report.outcome).toBe("advance");
+            expect(report.reasons[0]).toBe("no session recorded");
+            expect(calls).not.toContain(FIND);
+        });
+
+        it.each<[string, SessionManager["find"], string]>([
+            [
+                "its manager finds several",
+                async () => Promise.resolve({ ok: true, value: [{ id: "s-1" }, { id: "s-2" }] }),
+                "2 sessions match the attempt: s-1, s-2; nothing was changed",
+            ],
+            [
+                "its manager cannot look for it",
+                async () => Promise.resolve({ ok: false, error: "aoe: timeout" }),
+                "finding the session of linear:DOT-109:test:1 failed: aoe: timeout; nothing was changed",
+            ],
+        ])("stops with nothing changed when %s", async (_, find, reason) => {
+            const { state, calls, deps } = await setup({
+                records: [unrecorded],
+                sessions: { find },
+            });
+
+            const report = await discardAttempt(args(unrecorded.id), deps, STARTED);
+
+            expect(report.outcome).toBe("not-evaluable");
+            expect(report.removed).toEqual({ session: false, taken: false, workspace: false });
+            expect(report.reasons).toEqual([reason]);
+            expect(calls).toEqual([FIND]);
+            expect(await read(state)).toEqual(unrecorded);
+        });
     });
 
     // Which manager the configuration selects is the run's to pass on (run.ts): the discard
@@ -448,9 +553,9 @@ describe("discardAttempt by attempt id", () => {
         const aoe = fakeSessions({});
         const rex = fakeSessions({
             calls,
-            observe: () => Promise.resolve({ ok: true, value: OPEN }),
-            capture: () => Promise.resolve({ ok: true, value: "the tab" }),
-            remove: () => Promise.resolve({ ok: true, value: undefined }),
+            observe: async () => Promise.resolve({ ok: true, value: OPEN }),
+            capture: async () => Promise.resolve({ ok: true, value: "the tab" }),
+            remove: async () => Promise.resolve({ ok: true, value: undefined }),
         });
         deps.sessions = resolverOf({ aoe, rex });
 
@@ -474,8 +579,8 @@ describe("discardAttempt by attempt id", () => {
         const { state, deps } = await setup({ records: [original] });
         const stubborn = {
             ...deps.trackers.linear,
-            removeLabel: () => Promise.resolve({ ok: true as const, value: undefined }),
-            readTask: (id: string) =>
+            removeLabel: async () => Promise.resolve({ ok: true as const, value: undefined }),
+            readTask: async (id: string) =>
                 Promise.resolve({
                     ok: true as const,
                     value: task("linear", id, ["AFK", "taken"]),
@@ -577,7 +682,7 @@ describe("discardAttempt by attempt id", () => {
 describe("the discard entry", () => {
     const retained = () => record({ state: "retained", retained: { at: "t", reason: "exited" } });
     const withPullRequest: Partial<PullRequests> = {
-        find: () => Promise.resolve({ ok: true, value: OPEN_PULL_REQUEST }),
+        find: async () => Promise.resolve({ ok: true, value: OPEN_PULL_REQUEST }),
     };
 
     it("comments once on the open pull request of a retained attempt without a receipt", async () => {
@@ -626,7 +731,7 @@ describe("the discard entry", () => {
             records: [retained()],
             pullRequest: {
                 ...withPullRequest,
-                comment: () =>
+                comment: async () =>
                     Promise.resolve({ ok: false, error: "gh pr comment 7 failed: HTTP 502" }),
             },
         });
@@ -645,7 +750,9 @@ describe("the discard entry", () => {
 
     it("notes a failed lookup and still discards", async () => {
         const { deps } = await setup({
-            pullRequest: { find: () => Promise.resolve({ ok: false, error: "gh pr list failed" }) },
+            pullRequest: {
+                find: async () => Promise.resolve({ ok: false, error: "gh pr list failed" }),
+            },
         });
 
         const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
@@ -692,7 +799,8 @@ describe("the discard entry", () => {
             records: [retained()],
             pullRequest: {
                 ...withPullRequest,
-                comments: () => Promise.resolve({ ok: true, value: [`${MARKER}\n### entry`] }),
+                comments: async () =>
+                    Promise.resolve({ ok: true, value: [`${MARKER}\n### entry`] }),
             },
         });
 
@@ -709,7 +817,7 @@ describe("the discard entry", () => {
     it("runs only when every earlier step succeeded", async () => {
         const { deps, directories } = await setup({
             pullRequest: withPullRequest,
-            workspace: { release: () => Promise.resolve({ ok: false, error: "wt: dirty" }) },
+            workspace: { release: async () => Promise.resolve({ ok: false, error: "wt: dirty" }) },
         });
 
         const report = await discardAttempt(args("linear:DOT-109:test:1", true), deps, STARTED);

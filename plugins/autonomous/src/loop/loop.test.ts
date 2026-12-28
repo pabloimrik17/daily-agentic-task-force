@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { lockWhenFree } from "../attempts/lock-wait.ts";
-import { lockClock, tempState } from "../attempts/test-fixtures.ts";
+import { lockClock, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { labelTriageStep } from "../label-triage/step.ts";
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import { gateOverLogins } from "../quota-gate/iteration-fixtures.ts";
@@ -14,7 +14,7 @@ import { runSteps, type Step, type StepOutcome, type StepResult } from "../runne
 import type { UpdateCheck } from "../update/types.ts";
 import { readLoopArgs } from "./files.ts";
 import { loopFlags } from "./loop-args.ts";
-import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
+import { runLoop, type LoopIo, type LoopUpdate } from "./loop.ts";
 import {
     afterStart,
     attempt,
@@ -44,7 +44,7 @@ afterAll(() => {
 });
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     return dir;
 }
@@ -78,7 +78,7 @@ function harness(
         state: dir,
         json: false,
         now: () => NOW,
-        wait: (ms, stop) => {
+        wait: async (ms, stop) => {
             waits.push(ms);
             if (stop !== controller.signal) {
                 return Promise.reject(new Error("the wait is not given the stop signal"));
@@ -89,7 +89,7 @@ function harness(
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
-        iterate: (observer) => iterate(++count, controller, observer),
+        iterate: async (observer) => iterate(++count, controller, observer),
         render: (done) => `autonomous run — started ${done.startedAt}\noutcome: ${done.outcome}`,
         intervalMs: () => INTERVAL_MS,
         formatTime,
@@ -98,8 +98,8 @@ function harness(
         args: [],
         version: RUNNING,
         updateMinutes: () => 0,
-        updateCheck: () => Promise.reject(new Error("no update check is expected")),
-        orphanedAt: () => Promise.resolve(null),
+        updateCheck: async () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: async () => Promise.resolve(null),
         ...overrides,
     };
     return { io, waits, err, out, iterations: () => count };
@@ -109,7 +109,7 @@ const at = (n: number) => new Date(NOW.getTime() + (n - 1) * 60_000);
 
 const outcomes =
     (...each: StepOutcome[]) =>
-    (n: number) =>
+    async (n: number) =>
         Promise.resolve(report(each[(n - 1) % each.length] ?? "advance", [], at(n)));
 
 const read = (dir: string, name: string) => readFileSync(join(dir, name), "utf8");
@@ -138,7 +138,7 @@ describe("runLoop", () => {
         const dir = state();
         const h = harness(
             dir,
-            (n, stop) => {
+            async (n, stop) => {
                 stop.abort("received SIGINT");
                 return outcomes("advance")(n);
             },
@@ -155,7 +155,7 @@ describe("runLoop", () => {
         const dir = state();
         const h = harness(
             dir,
-            (n) => (n === 2 ? Promise.reject(new Error("boom")) : outcomes("advance")(n)),
+            async (n) => (n === 2 ? Promise.reject(new Error("boom")) : outcomes("advance")(n)),
             9,
         );
         expect(await runLoop(h.io)).toBe(1);
@@ -198,7 +198,7 @@ describe("runLoop", () => {
         let owner: unknown = null;
         const h = harness(
             dir,
-            (n) => {
+            async (n) => {
                 owner = JSON.parse(read(dir, "loop.lock"));
                 return outcomes("advance")(n);
             },
@@ -272,7 +272,7 @@ describe("runLoop notices", () => {
         const byIteration = [[retained], [still, finalised], [still]];
         const h = harness(
             dir,
-            (n) => Promise.resolve(report("advance", [reconciled(byIteration[n - 1] ?? [])])),
+            async (n) => Promise.resolve(report("advance", [reconciled(byIteration[n - 1] ?? [])])),
             3,
         );
         await runLoop(h.io);
@@ -293,7 +293,7 @@ describe("runLoop notices", () => {
         });
         const h = harness(
             dir,
-            () => Promise.resolve(report("advance", [reconciled([waiting])])),
+            async () => Promise.resolve(report("advance", [reconciled([waiting])])),
             2,
         );
         await runLoop(h.io);
@@ -305,7 +305,7 @@ describe("runLoop notices", () => {
 function ticking(h: ReturnType<typeof harness>, clock: { now: Date }): void {
     const wait = h.io.wait;
     h.io.now = () => clock.now;
-    h.io.wait = (ms, signal) => {
+    h.io.wait = async (ms, signal) => {
         clock.now = new Date(clock.now.getTime() + ms);
         return wait(ms, signal);
     };
@@ -324,7 +324,7 @@ describe("runLoop stop line", () => {
         const dir = state();
         const h = harness(
             dir,
-            (n) => (n === 2 ? Promise.reject(new Error("boom")) : outcomes("advance")(n)),
+            async (n) => (n === 2 ? Promise.reject(new Error("boom")) : outcomes("advance")(n)),
             9,
         );
         ticking(h, { now: NOW });
@@ -352,7 +352,7 @@ describe("runLoop lines of an iteration", () => {
         });
         const h = harness(
             dir,
-            () =>
+            async () =>
                 Promise.resolve(
                     report("advance", [reconciled([finalised]), selected([stuckTask("X-12")])]),
                 ),
@@ -360,7 +360,7 @@ describe("runLoop lines of an iteration", () => {
         );
         let before = "";
         const wait = h.io.wait;
-        h.io.wait = (ms, signal) => {
+        h.io.wait = async (ms, signal) => {
             before = read(dir, "loop.notices");
             return wait(ms, signal);
         };
@@ -413,11 +413,14 @@ describe("runLoop forge failure notices", () => {
 
     it("tells a failure once however its text varies, and counts it in every summary line", async () => {
         const dir = state();
-        const iterate = (n: number) => {
-            const failure = forgeFailure({ cause: "server", reason: `HTTP 502 (request ${n})` });
+        const iterate = async (request: number): Promise<RunReport> => {
+            const failure = forgeFailure({
+                cause: "server",
+                reason: `HTTP 502 (request ${request})`,
+            });
             const step = selectedWithFailures([failure], setAsideBy(failure, 22));
             return Promise.resolve(
-                n < 3
+                request < 3
                     ? report("wait", [step])
                     : report("advance", [step, launched("proposal", "X-12")]),
             );
@@ -448,7 +451,7 @@ describe("runLoop forge failure notices", () => {
             stopLine(),
         ];
         for (let loop = 0; loop < 2; loop++) {
-            await runLoop(harness(dir, () => Promise.resolve(report("wait", [step])), 1).io);
+            await runLoop(harness(dir, async () => Promise.resolve(report("wait", [step])), 1).io);
             expect(notices(dir)).toEqual(told);
         }
     });
@@ -457,12 +460,12 @@ describe("runLoop forge failure notices", () => {
 describe("runLoop stuck notices", () => {
     const REASON = "no repository label names a directory of the workspace";
     const NEED_YOU = `${SELECT} · 1 need you`;
-    const stuckReport = (...tasks: Parameters<typeof selected>[0]) =>
+    const stuckReport = async (...tasks: Parameters<typeof selected>[0]) =>
         Promise.resolve(report("wait", [selected(tasks)]));
 
     it("tells a stuck task once, not in the iterations after", async () => {
         const dir = state();
-        await runLoop(harness(dir, () => stuckReport(stuckTask("X-12")), 3).io);
+        await runLoop(harness(dir, async () => stuckReport(stuckTask("X-12")), 3).io);
         expect(notices(dir)).toEqual([
             summary(NEED_YOU),
             `  ⚠ stuck beads:X-12: ${REASON}`,
@@ -478,11 +481,7 @@ describe("runLoop stuck notices", () => {
             reason: "repository-prerequisites",
             detail: "no OpenSpec root",
         });
-        const h = harness(
-            dir,
-            (n) => (n === 1 ? stuckReport(stuckTask("X-12")) : stuckReport(later)),
-            3,
-        );
+        const h = harness(dir, async (n) => stuckReport(n === 1 ? stuckTask("X-12") : later), 3);
         await runLoop(h.io);
         expect(notices(dir)).toEqual([
             summary(NEED_YOU),
@@ -497,7 +496,7 @@ describe("runLoop stuck notices", () => {
     it("names five of 56 and counts the rest, once", async () => {
         const dir = state();
         const tasks = Array.from({ length: 56 }, (_, n) => stuckTask(`X-${n}`));
-        await runLoop(harness(dir, () => stuckReport(...tasks), 2).io);
+        await runLoop(harness(dir, async () => stuckReport(...tasks), 2).io);
         expect(notices(dir)).toEqual([
             summary(`${SELECT} · 56 need you`),
             ...[0, 1, 2, 3, 4].map((n) => `  ⚠ stuck beads:X-${n}: ${REASON}`),
@@ -509,7 +508,9 @@ describe("runLoop stuck notices", () => {
 
     it("records a task of another scope without a detail line or a count", async () => {
         const dir = state();
-        await runLoop(harness(dir, () => stuckReport(stuckTask("W-1", { scope: "work" })), 2).io);
+        await runLoop(
+            harness(dir, async () => stuckReport(stuckTask("W-1", { scope: "work" })), 2).io,
+        );
         expect(notices(dir)).toEqual([summary(SELECT), summary(SELECT), stopLine()]);
         expect(
             read(dir, "loop.stuck")
@@ -523,7 +524,7 @@ describe("runLoop stuck notices", () => {
         const dir = state();
         const unreadable = { source: "linear" as const, id: "DOT-1", reason: "cannot read" };
         const iteration = report("not-evaluable", [selected([], "personal", unreadable)]);
-        await runLoop(harness(dir, () => Promise.resolve(iteration), 2).io);
+        await runLoop(harness(dir, async () => Promise.resolve(iteration), 2).io);
         expect(notices(dir)).toEqual([summary(SELECT), summary(SELECT), stopLine()]);
         expect(read(dir, "loop.stuck").trim().split("\n")).toEqual([
             JSON.stringify({
@@ -536,8 +537,8 @@ describe("runLoop stuck notices", () => {
 
     it("tells the task again in a new loop", async () => {
         const dir = state();
-        await runLoop(harness(dir, () => stuckReport(stuckTask("X-12")), 1).io);
-        await runLoop(harness(dir, () => stuckReport(stuckTask("X-12")), 1).io);
+        await runLoop(harness(dir, async () => stuckReport(stuckTask("X-12")), 1).io);
+        await runLoop(harness(dir, async () => stuckReport(stuckTask("X-12")), 1).io);
         expect(notices(dir)).toEqual([
             summary(NEED_YOU),
             `  ⚠ stuck beads:X-12: ${REASON}`,
@@ -554,7 +555,7 @@ describe("runLoop stuck notices", () => {
         });
         const h = harness(
             dir,
-            () =>
+            async () =>
                 Promise.resolve(
                     report("advance", [reconciled([finalised]), selected([stuckTask("X-12")])]),
                 ),
@@ -605,7 +606,7 @@ function updates(...each: LoopUpdate[]) {
     const calls: Date[] = [];
     return {
         calls,
-        bind: (clock: { now: Date }) => () => {
+        bind: (clock: { now: Date }) => async () => {
             calls.push(clock.now);
             const next = each[Math.min(calls.length, each.length) - 1];
             return next === undefined
@@ -643,7 +644,7 @@ describe("runLoop update check between iterations", () => {
         let waitedAfter = 0;
         const h = checking(dir, answers, 1);
         const wait = h.io.wait;
-        h.io.wait = (ms, signal) => {
+        h.io.wait = async (ms, signal) => {
             waitedAfter = answers.calls.length;
             return wait(ms, signal);
         };
@@ -675,16 +676,16 @@ describe("runLoop update check between iterations", () => {
             launched("proposal", "X-12"),
         ]);
         let during: string[] = [];
-        const h = harness(dir, () => Promise.resolve(iteration), 1, {
+        const h = harness(dir, async () => Promise.resolve(iteration), 1, {
             updateMinutes: () => 60,
-            updateCheck: () => {
+            updateCheck: async () => {
                 during = notices(dir);
                 return Promise.resolve(ran(updateResult("installed")));
             },
         });
         let before: string[] = [];
         const wait = h.io.wait;
-        h.io.wait = (ms, signal) => {
+        h.io.wait = async (ms, signal) => {
             before = notices(dir);
             return wait(ms, signal);
         };
@@ -723,7 +724,7 @@ describe("runLoop update check between iterations", () => {
         const h = checking(dir, answers, 9);
         const controller = new AbortController();
         h.io.stopSignal = () => controller.signal;
-        h.io.iterate = () => {
+        h.io.iterate = async () => {
             controller.abort("received SIGINT");
             return outcomes("wait")(1);
         };
@@ -736,7 +737,7 @@ describe("runLoop update check between iterations", () => {
         const dir = state();
         const controller = new AbortController();
         const h = checking(dir, updates(), 9, {
-            updateCheck: () => {
+            updateCheck: async () => {
                 controller.abort("received SIGTERM");
                 return Promise.resolve(ran(updateResult("installed")));
             },
@@ -886,7 +887,7 @@ describe("runLoop stop before its files are removed", () => {
         const dir = state();
         const mark = new Date(NOW.getTime() - 13 * DAY_MS + 5 * MINUTE_MS);
         const h = checking(dir, updates(ran(updateResult("installed"))), 9, {
-            orphanedAt: () => Promise.resolve(mark),
+            orphanedAt: async () => Promise.resolve(mark),
         });
         expect(await runLoop(h.io)).toBe(0);
         expect(h.iterations()).toBe(2);
@@ -903,7 +904,7 @@ describe("runLoop stop before its files are removed", () => {
         const mark = new Date(NOW.getTime() - 12 * DAY_MS + 30 * MINUTE_MS);
         const h = checking(dir, updates(ran(updateResult("installed"))), 9, {
             intervalMs: () => 2 * DAY_MS,
-            orphanedAt: () => Promise.resolve(mark),
+            orphanedAt: async () => Promise.resolve(mark),
         });
         await runLoop(h.io);
         expect(h.iterations()).toBe(2);
@@ -926,7 +927,7 @@ describe("runLoop stop before its files are removed", () => {
         const answers = updates(ran(updateResult("installed")));
         const h = checking(dir, answers, 9, {
             updateMinutes: () => 0,
-            orphanedAt: () => Promise.resolve(new Date(NOW.getTime() - 13 * DAY_MS)),
+            orphanedAt: async () => Promise.resolve(new Date(NOW.getTime() - 13 * DAY_MS)),
         });
         await runLoop(h.io);
         expect(answers.calls).toEqual([]);
@@ -939,7 +940,7 @@ describe("runLoop stop before its files are removed", () => {
         const h = checking(dir, answers, 9, {
             version: null,
             intervalMs: () => 13 * DAY_MS,
-            orphanedAt: () => Promise.reject(new Error("EACCES")),
+            orphanedAt: async () => Promise.reject(new Error("EACCES")),
         });
         await runLoop(h.io);
         expect(h.iterations()).toBe(2);
@@ -1027,7 +1028,7 @@ describe("runLoop start line", () => {
         let before: string[] = [];
         const h = harness(
             dir,
-            (n, stop, observer) => {
+            async (n, stop, observer) => {
                 before = allNotices(dir);
                 return running(["reconcile"])(n, stop, observer);
             },
@@ -1053,7 +1054,7 @@ describe("runLoop start line", () => {
 function piped(results: readonly StepResult[]) {
     const steps = results.map((result): Step => {
         const base = result.step === "label-triage" ? labelTriageStep : { id: result.step };
-        return { ...base, run: () => Promise.resolve(result), render: () => "" };
+        return { ...base, run: async () => Promise.resolve(result), render: () => "" };
     });
     return async (n: number, _stop: AbortController, observer: StepObserver) => {
         const observed = observeSteps(steps, observer, () => NOW);
@@ -1066,7 +1067,7 @@ const PASSED = ["reconcile", "capacity", "quota-gate"].map((id) => stopStep(id, 
 const stepIds = (dir: string) =>
     allNotices(dir)
         .filter(isStep)
-        .map((line) => line.split(" ")[2]);
+        .map((line) => line.split(" ", 3)[2]);
 
 describe("runLoop with the triage after the launch", () => {
     it("Triage after a launch: the step lines in order, ▶ launched, and the triage's outcome in the log", async () => {
@@ -1102,6 +1103,29 @@ describe("runLoop with the triage after the launch", () => {
             "label-triage",
         ]);
         expect(notices(dir).at(-2)).toBe(summary(`${SELECT}: no candidate`));
+    });
+
+    it("Dispatch with no host for the task: label-triage runs, launch does not, and the summary names dispatch", async () => {
+        const dir = state();
+        const results = [
+            ...PASSED,
+            stopStep("select", "advance", []),
+            stopStep("dispatch", "wait", ["no host can take beads:X-12"]),
+            launched("proposal", "X-12"),
+            stopStep("label-triage", "advance", []),
+        ];
+        await runLoop(harness(dir, piped(results), 1).io);
+        expect(stepIds(dir)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "select",
+            "dispatch",
+            "label-triage",
+        ]);
+        expect(notices(dir).at(-2)).toBe(
+            summary("⏸ nothing to launch: dispatch: no host can take beads:X-12"),
+        );
     });
 });
 
@@ -1144,7 +1168,7 @@ describe("runLoop step lines in the notices", () => {
         const held = { ...report("not-evaluable"), lock: { error: "another run holds the lock" } };
         const h = harness(
             dir,
-            (n, stop, observer) =>
+            async (n, stop, observer) =>
                 n === 1 ? Promise.resolve(held) : running(["reconcile"])(n, stop, observer),
             2,
         );
@@ -1194,7 +1218,9 @@ describe("runLoop waiting for the run lock", () => {
             JSON.stringify({ pid: process.pid, startedAt, holder }),
         );
     }
-    const freeRunLock = (dir: string) => rmSync(join(dir, "run.lock"));
+    const freeRunLock = (dir: string) => {
+        rmSync(join(dir, "run.lock"));
+    };
 
     // A loop whose iteration takes the run lock as a run does, on a clock that only its waits move:
     // `onPoll` hears the time waited for the lock, and the loop stops in the interval that follows.
@@ -1209,7 +1235,7 @@ describe("runLoop waiting for the run lock", () => {
         });
         const time = {
             now: clock.now,
-            wait: (ms: number) => {
+            wait: async (ms: number) => {
                 if (ms !== INTERVAL_MS) {
                     return clock.wait(ms);
                 }
@@ -1258,7 +1284,7 @@ describe("runLoop waiting for the run lock", () => {
         ];
         expect(notices(dir)).toEqual(lines);
         expect(h.out).toEqual([START, ...lines]);
-        expect(read(dir, "loop.log").split("\n")[1]).toBe(
+        expect(read(dir, "loop.log").split("\n", 2)[1]).toBe(
             "2026-11-14T09:01:00Z ⋯ busy: run lock held by the task loop of linear:DOT-120 since 2026-11-14T08:59:00Z · waiting until 2026-11-14T09:05:00Z",
         );
     });
@@ -1324,7 +1350,7 @@ describe("runLoop waiting for the run lock", () => {
 
         expect(await runLoop(h.io)).toBe(0);
 
-        const busy = read(dir, "loop.log").split("\n")[1] ?? "";
+        const busy = read(dir, "loop.log").split("\n", 2)[1] ?? "";
         expect(JSON.parse(busy)).toEqual({
             at: "2026-11-14T09:01:00Z",
             event: "lock-wait",
@@ -1385,7 +1411,7 @@ describe("runLoop step log lines", () => {
         const ran = ["reconcile", "capacity", "quota-gate", "label-triage"];
         const h = harness(
             dir,
-            (n, stop, observer) => running(n === 1 ? ["reconcile"] : ran)(n, stop, observer),
+            async (n, stop, observer) => running(n === 1 ? ["reconcile"] : ran)(n, stop, observer),
             2,
         );
         await runLoop(h.io);

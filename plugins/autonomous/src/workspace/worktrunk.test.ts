@@ -7,22 +7,22 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Exec, ExecResult } from "../exec.ts";
 import { worktrunkManager } from "./worktrunk.ts";
 
-const dirs: string[] = [];
+const directories: string[] = [];
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) {
+    for (const dir of directories.splice(0)) {
         rmSync(dir, { recursive: true, force: true });
     }
 });
 
 function worktree(): string {
     const dir = mkdtempSync(join(tmpdir(), "wt-"));
-    dirs.push(dir);
+    directories.push(dir);
     return dir;
 }
 
 function recorder(result: ExecResult, calls: string[][]): Exec {
-    return (args) => {
+    return async (args) => {
         calls.push(args);
         return Promise.resolve(result);
     };

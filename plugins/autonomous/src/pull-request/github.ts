@@ -1,47 +1,47 @@
 // `gh` reads its repository from its working directory, so its exec is made with `cwd: directory`.
 
-import { READ_BACK_TRIES, type Wait, readUntil } from "../read-back.ts";
+import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import {
-    type Json,
-    ParseError,
     array,
-    boolean,
     choice,
+    isFieldTrue,
     number,
     object,
+    ParseError,
     string,
+    type Json,
 } from "../validate.ts";
 import { isOlder, versionIn } from "./cli-version.ts";
 import {
-    type Answer,
     answerIn,
-    type ForgeCall,
-    type ForgeCalls,
     nothing,
     printed,
     valueIn,
+    type Answer,
+    type ForgeCall,
+    type ForgeCalls,
 } from "./forge-calls.ts";
 import { GH } from "./failures.ts";
-import {
-    type CheckRun,
-    type CheckSuite,
-    type CorePullRequests,
-    type OwnerPlan,
-    type PullRequestComment,
-    type DiffSide,
-    type ForgePullRequests,
-    type NewThread,
-    type PostedReview,
-    type PullRequest,
-    type PullRequestLifecycle,
-    type PullRequestState,
-    type PullRequestSummary,
-    type Review,
-    type ReviewAndMerge,
-    type ReviewThread,
-    type ThreadAnchor,
-    type ThreadComment,
+import type {
+    CheckRun,
+    CheckSuite,
+    CorePullRequests,
+    DiffSide,
+    ForgePullRequests,
+    NewThread,
+    OwnerPlan,
+    PostedReview,
+    PullRequest,
+    PullRequestComment,
+    PullRequestLifecycle,
+    PullRequestState,
+    PullRequestSummary,
+    Review,
+    ReviewAndMerge,
+    ReviewThread,
+    ThreadAnchor,
+    ThreadComment,
 } from "./port.ts";
 
 function readPullRequest(value: unknown, path: string): PullRequest {
@@ -63,7 +63,7 @@ function readDefaultBranch(json: unknown): string {
 function ownIndex(list: unknown[]): number {
     return list.findIndex((item, index) => {
         const path = `output[${index}]`;
-        return !boolean(object(item, path), "isCrossRepository", path);
+        return !isFieldTrue(object(item, path), "isCrossRepository", path);
     });
 }
 
@@ -71,8 +71,10 @@ const LIST_LIMIT = 100;
 
 // The newest first, as `gh pr list` orders it. A full list with none of the repository's own proves
 // nothing: the branch's pull request may be past the limit.
-function ownIn<T>(read: (item: unknown, path: string) => T): (stdout: string) => Answer<T | null> {
-    return answerIn((json) => {
+const ownIn = <T>(
+    read: (item: unknown, path: string) => T,
+): ((stdout: string) => Answer<T | null>) =>
+    answerIn((json) => {
         const list = array(json, "output");
         const own = ownIndex(list);
         if (own !== -1) {
@@ -85,27 +87,26 @@ function ownIn<T>(read: (item: unknown, path: string) => T): (stdout: string) =>
                   error: `the listing may be cut: it holds ${list.length} pull requests, none from the repository itself`,
               };
     });
-}
 
 const LIFECYCLES: readonly PullRequestLifecycle[] = ["OPEN", "MERGED", "CLOSED"];
 
-function readAnyPullRequest(
+const readAnyPullRequest = (
     value: unknown,
     path: string,
-): PullRequest & { state: PullRequestLifecycle } {
+): PullRequest & { state: PullRequestLifecycle } => {
     const state = choice(object(value, path), "state", path, LIFECYCLES);
     return { ...readPullRequest(value, path), state };
-}
+};
 
-function readSummary(json: unknown): PullRequestSummary {
+const readSummary = (json: unknown): PullRequestSummary => {
     const summary = object(json, "output");
     return {
         state: choice(summary, "state", "output", LIFECYCLES),
-        draft: boolean(summary, "isDraft", "output"),
+        draft: isFieldTrue(summary, "isDraft", "output"),
         base: string(summary, "baseRefName", "output"),
         head: string(summary, "headRefOid", "output"),
     };
-}
+};
 
 function readCommentBodies(json: unknown): string[] {
     const comments = array(object(json, "output").comments, "output.comments");
@@ -125,8 +126,9 @@ function readCommentRecords(json: unknown): PullRequestComment[] {
 }
 
 // `gh pr create` prints the new pull request's URL, `…/pull/<n>`, as its last line.
-function createdAs(title: string): (stdout: string) => Answer<PullRequest> {
-    return (stdout) => {
+const createdAs =
+    (title: string): ((stdout: string) => Answer<PullRequest>) =>
+    (stdout) => {
         const url = stdout.trim().split("\n").at(-1)?.trim() ?? "";
         const match = /\/pull\/(\d+)$/.exec(url);
         if (match === null) {
@@ -135,7 +137,6 @@ function createdAs(title: string): (stdout: string) => Answer<PullRequest> {
         }
         return { ok: true, value: { number: Number(match[1]), url, title } };
     };
-}
 
 // Review threads exist only in GitHub's GraphQL API (design D8 of add-code-review-stage). Strings go
 // with `-f`, so a body such as "true" or "12" stays a string; `-F` types the numbers and fills
@@ -247,17 +248,16 @@ function graphQlErrors(response: Json): string | null {
 
 // gh exits non-zero when a response holds `errors`; they are read here too, so that a 200 response
 // holding them is never taken for data.
-function dataIn<T>(read: (data: Json) => T): (stdout: string) => Answer<T> {
-    return answerIn((json) => {
+const dataIn = <T>(read: (data: Json) => T): ((stdout: string) => Answer<T>) =>
+    answerIn((json) => {
         const response = object(json, "output");
         const errors = graphQlErrors(response);
         return errors === null
             ? { ok: true, value: read(object(response.data, "output.data")) }
             : { ok: false, error: errors, said: { message: errors } };
     });
-}
 
-function graphql<T>(
+async function graphql<T>(
     call: ForgeCall,
     label: string,
     query: string,
@@ -303,12 +303,12 @@ function readPage<T>(
 ): Page<T> {
     const connection = object(value, path);
     const info = object(connection.pageInfo, `${path}.pageInfo`);
-    const more = boolean(info, "hasNextPage", `${path}.pageInfo`);
+    const hasMore = isFieldTrue(info, "hasNextPage", `${path}.pageInfo`);
     return {
         nodes: array(connection.nodes, `${path}.nodes`).map((node, index) =>
             read(node, `${path}.nodes[${index}]`),
         ),
-        next: more ? string(info, "endCursor", `${path}.pageInfo`) : null,
+        next: hasMore ? string(info, "endCursor", `${path}.pageInfo`) : null,
     };
 }
 
@@ -373,8 +373,8 @@ function readThread(value: unknown, path: string): ListedThread {
             line,
             startLine: startLine === line ? null : startLine,
             side: json.diffSide === null ? null : choice(json, "diffSide", path, DIFF_SIDES),
-            resolved: boolean(json, "isResolved", path),
-            outdated: boolean(json, "isOutdated", path),
+            resolved: isFieldTrue(json, "isResolved", path),
+            outdated: isFieldTrue(json, "isOutdated", path),
             comments: comments.nodes,
         },
         moreComments: comments.next,
@@ -400,11 +400,14 @@ function readPendingReview(data: Json): string | null {
         : string(object(first, `${path}.nodes[0]`), "url", `${path}.nodes[0]`);
 }
 
-async function listThreads(call: ForgeCall, pullNumber: number): Promise<Result<ReviewThread[]>> {
+const listThreads = async (
+    call: ForgeCall,
+    pullNumber: number,
+): Promise<Result<ReviewThread[]>> => {
     const label = `gh api graphql reviewThreads ${pullNumber}`;
     const variables = pullRequestVariables(pullNumber);
     const listed = await collect(
-        (after) =>
+        async (after) =>
             graphql(call, label, THREADS_QUERY, [...variables, ...cursor(after)], readThreadPage),
         null,
     );
@@ -420,20 +423,20 @@ async function listThreads(call: ForgeCall, pullNumber: number): Promise<Result<
         threads.push({ ...thread, comments: [...thread.comments, ...rest.value] });
     }
     return { ok: true, value: threads };
-}
+};
 
-function restOfComments(
+async function restOfComments(
     call: ForgeCall,
     thread: string,
     after: string | null,
 ): Promise<Result<ThreadComment[]>> {
     if (after === null) {
-        return Promise.resolve({ ok: true, value: [] });
+        return { ok: true, value: [] };
     }
     const label = `gh api graphql comments ${thread}`;
     const variables = text("thread", thread);
     return collect(
-        (page) =>
+        async (page) =>
             graphql(call, label, COMMENTS_QUERY, [...variables, ...cursor(page)], readCommentPage),
         after,
     );
@@ -483,11 +486,11 @@ async function addThreads(
     return { ok: true, value: undefined };
 }
 
-function submitReview(
+const submitReview = async (
     call: ForgeCall,
     review: string,
     body: string,
-): Promise<Result<PostedReview>> {
+): Promise<Result<PostedReview>> => {
     const label = `gh api graphql submitPullRequestReview ${review}`;
     const variables = [...text("review", review), ...text("body", body)];
     return graphql(call, label, SUBMIT_REVIEW_MUTATION, variables, (data) => {
@@ -495,15 +498,15 @@ function submitReview(
         const posted = payloadNode(data, "submitPullRequestReview", "pullRequestReview");
         return { id: string(posted, "id", path), url: string(posted, "url", path) };
     });
-}
+};
 
 // A pending review left behind would block the next run's, since an account holds one per
 // pull request.
-async function discardReview(
+const discardReview = async (
     call: ForgeCall,
     review: string,
     error: string,
-): Promise<Result<never>> {
+): Promise<Result<never>> => {
     const label = `gh api graphql deletePullRequestReview ${review}`;
     const deleted = await graphql(
         call,
@@ -514,7 +517,7 @@ async function discardReview(
     );
     const outcome = deleted.ok ? `the pending review ${review} was deleted` : deleted.error;
     return { ok: false, error: `${error}; ${outcome}` };
-}
+};
 
 async function postReview(
     call: ForgeCall,
@@ -583,8 +586,8 @@ function readState(data: Json): PullRequestState {
     return {
         state: choice(pullRequest, "state", path, LIFECYCLES),
         mergeStateStatus: string(pullRequest, "mergeStateStatus", path),
-        draft: boolean(pullRequest, "isDraft", path),
-        mergeQueue: boolean(pullRequest, "isMergeQueueEnabled", path),
+        draft: isFieldTrue(pullRequest, "isDraft", path),
+        mergeQueue: isFieldTrue(pullRequest, "isMergeQueueEnabled", path),
         base: string(pullRequest, "baseRefName", path),
         head: {
             sha: string(head, "oid", headPath),
@@ -615,15 +618,15 @@ function readReviewPage(data: Json): Page<Review> {
     return readPage(pullRequestOf(data).reviews, path, readReview);
 }
 
-function listReviews(call: ForgeCall, pullNumber: number): Promise<Result<Review[]>> {
+const listReviews = async (call: ForgeCall, pullNumber: number): Promise<Result<Review[]>> => {
     const label = `gh api graphql reviews ${pullNumber}`;
     const variables = pullRequestVariables(pullNumber);
     return collect(
-        (after) =>
+        async (after) =>
             graphql(call, label, REVIEWS_QUERY, [...variables, ...cursor(after)], readReviewPage),
         null,
     );
-}
+};
 
 // The check runs and check suites listings are wrapped in { total_count, check_runs } and
 // { total_count, check_suites }. Both are held to 100 a page, so a page is known to be the
@@ -654,24 +657,24 @@ function readCheckRunPage(page: number): (json: unknown) => Page<CheckRun> {
         const runs = array(listing.check_runs, "output.check_runs").map((run, index) =>
             readCheckRun(run, `output.check_runs[${index}]`),
         );
-        const more = runs.length > 0 && page * CHECKS_PER_PAGE < total;
-        return { nodes: runs, next: more ? String(page + 1) : null };
+        const hasMore = runs.length > 0 && page * CHECKS_PER_PAGE < total;
+        return { nodes: runs, next: hasMore ? String(page + 1) : null };
     };
 }
 
-function listChecks<T>(
+const listChecks = async <T>(
     call: ForgeCall,
     [sha, kind]: [sha: string, kind: "check-runs" | "check-suites"],
     readPageOf: (page: number) => (json: unknown) => Page<T>,
-): Promise<Result<T[]>> {
+): Promise<Result<T[]>> => {
     const label = `gh api commits/${sha}/${kind}`;
-    return collect((after) => {
+    return collect(async (after) => {
         const page = after === null ? 1 : Number(after);
         const endpoint = `repos/{owner}/{repo}/commits/${sha}/${kind}`;
         const args = ["api", `${endpoint}?per_page=${CHECKS_PER_PAGE}&page=${page}`];
         return call(label, args, valueIn(readPageOf(page)));
     }, null);
-}
+};
 
 // A suite without a creation time carries no push time, so it reads as null and is left out.
 function readCheckSuite(value: unknown, path: string): CheckSuite | null {
@@ -691,8 +694,8 @@ function readCheckSuitePage(page: number): (json: unknown) => Page<CheckSuite> {
             const read = readCheckSuite(suite, `output.check_suites[${index}]`);
             return read === null ? [] : [read];
         });
-        const more = listed.length > 0 && page * CHECKS_PER_PAGE < total;
-        return { nodes: suites, next: more ? String(page + 1) : null };
+        const hasMore = listed.length > 0 && page * CHECKS_PER_PAGE < total;
+        return { nodes: suites, next: hasMore ? String(page + 1) : null };
     };
 }
 
@@ -718,7 +721,7 @@ async function readPullRequestState(
 ): Promise<Result<PullRequestState>> {
     const label = `gh api graphql state ${pullNumber}`;
     const variables = pullRequestVariables(pullNumber);
-    const read = () => graphql(call, label, STATE_QUERY, variables, readState);
+    const read = async () => graphql(call, label, STATE_QUERY, variables, readState);
     if (settle === null) {
         return read();
     }
@@ -731,42 +734,40 @@ async function readPullRequestState(
           };
 }
 
-function externalReview(
+const externalReview = (
     { read, run }: ForgeCalls,
     wait: Wait | undefined,
-): Pick<ReviewAndMerge, ExternalReviewOperation> {
-    return {
-        state: (pullNumber, options) =>
-            readPullRequestState(
-                read,
-                pullNumber,
-                options?.settleMergeState === true ? { wait } : null,
-            ),
-        // No `--delete-branch`, `--auto` or `--admin`: the head is the commit the human saw.
-        merge: (pullNumber, { method, head }) => {
-            const args = ["pr", "merge", String(pullNumber), `--${method}`];
-            const label = `gh pr merge ${pullNumber}`;
-            return run(label, [...args, "--match-head-commit", head], nothing);
-        },
-        checkRuns: (sha) => listChecks(read, [sha, "check-runs"], readCheckRunPage),
-        checkSuites: (sha) => listChecks(read, [sha, "check-suites"], readCheckSuitePage),
-        reviews: (pullNumber) => listReviews(read, pullNumber),
-        // The review is named by its node id alone, so the pull request number is not sent.
-        dismiss: (_pullNumber, review, message) =>
-            graphql(
-                run,
-                `gh api graphql dismissPullRequestReview ${review}`,
-                DISMISS_MUTATION,
-                [...text("review", review), ...text("message", message)],
-                ignoreData,
-            ),
-    };
-}
+): Pick<ReviewAndMerge, ExternalReviewOperation> => ({
+    state: async (pullNumber, options) =>
+        readPullRequestState(
+            read,
+            pullNumber,
+            options?.settleMergeState === true ? { wait } : null,
+        ),
+    // No `--delete-branch`, `--auto` or `--admin`: the head is the commit the human saw.
+    merge: async (pullNumber, { method, head }) => {
+        const args = ["pr", "merge", String(pullNumber), `--${method}`];
+        const label = `gh pr merge ${pullNumber}`;
+        return run(label, [...args, "--match-head-commit", head], nothing);
+    },
+    checkRuns: async (sha) => listChecks(read, [sha, "check-runs"], readCheckRunPage),
+    checkSuites: async (sha) => listChecks(read, [sha, "check-suites"], readCheckSuitePage),
+    reviews: async (pullNumber) => listReviews(read, pullNumber),
+    // The review is named by its node id alone, so the pull request number is not sent.
+    dismiss: async (_pullNumber, review, message) =>
+        graphql(
+            run,
+            `gh api graphql dismissPullRequestReview ${review}`,
+            DISMISS_MUTATION,
+            [...text("review", review), ...text("message", message)],
+            ignoreData,
+        ),
+});
 
 type ThreadOperation = "threads" | "pendingReview" | "review" | "reply" | "resolve" | "unresolve";
 
-function reviewThreads({ read, run }: ForgeCalls): Pick<ReviewAndMerge, ThreadOperation> {
-    const onThread = (mutation: string, query: string, thread: string, body: string[] = []) =>
+const reviewThreads = ({ read, run }: ForgeCalls): Pick<ReviewAndMerge, ThreadOperation> => {
+    const onThread = async (mutation: string, query: string, thread: string, body: string[] = []) =>
         graphql(
             run,
             `gh api graphql ${mutation} ${thread}`,
@@ -775,8 +776,8 @@ function reviewThreads({ read, run }: ForgeCalls): Pick<ReviewAndMerge, ThreadOp
             ignoreData,
         );
     return {
-        threads: (pullNumber) => listThreads(read, pullNumber),
-        pendingReview: (pullNumber) =>
+        threads: async (pullNumber) => listThreads(read, pullNumber),
+        pendingReview: async (pullNumber) =>
             graphql(
                 read,
                 `gh api graphql pendingReview ${pullNumber}`,
@@ -785,13 +786,13 @@ function reviewThreads({ read, run }: ForgeCalls): Pick<ReviewAndMerge, ThreadOp
                 readPendingReview,
             ),
         // Its first command only reads, but the whole is one write.
-        review: (pullNumber, body, threads) => postReview(run, pullNumber, body, threads),
-        reply: (thread, body) =>
+        review: async (pullNumber, body, threads) => postReview(run, pullNumber, body, threads),
+        reply: async (thread, body) =>
             onThread("addPullRequestReviewThreadReply", REPLY_MUTATION, thread, text("body", body)),
-        resolve: (thread) => onThread("resolveReviewThread", RESOLVE_MUTATION, thread),
-        unresolve: (thread) => onThread("unresolveReviewThread", UNRESOLVE_MUTATION, thread),
+        resolve: async (thread) => onThread("resolveReviewThread", RESOLVE_MUTATION, thread),
+        unresolve: async (thread) => onThread("unresolveReviewThread", UNRESOLVE_MUTATION, thread),
     };
-}
+};
 
 // What the QA comment needs of the pull request (design D6 and D7 of add-qa-stage). The comment, its
 // files and nothing else go in one command: a failure names it whole, and no fallback posts the text
@@ -835,7 +836,7 @@ function readPlan(json: unknown): { login: string; plan: string | null } {
     };
 }
 
-async function readOwnerPlan({ read, run }: ForgeCalls): Promise<Result<OwnerPlan>> {
+const readOwnerPlan = async ({ read, run }: ForgeCalls): Promise<Result<OwnerPlan>> => {
     const repository = "repos/{owner}/{repo}";
     const owner = await read(`gh api ${repository}`, ["api", repository], valueIn(readOwner));
     if (!owner.ok) {
@@ -849,14 +850,14 @@ async function readOwnerPlan({ read, run }: ForgeCalls): Promise<Result<OwnerPla
     // `user` is the token's own account, which says nothing of another owner's plan.
     const known = account.ok && account.value.login === login ? account.value.plan : null;
     return { ok: true, value: { owner: login, plan: known } };
-}
+};
 
 type QaCommentOperation = "commentAttached" | "checkAttach" | "commentRecords" | "ownerPlan";
 
-function qaComment(calls: ForgeCalls): Pick<ReviewAndMerge, QaCommentOperation> {
+const qaComment = (calls: ForgeCalls): Pick<ReviewAndMerge, QaCommentOperation> => {
     const { read, run } = calls;
     return {
-        commentAttached(pullNumber, file, attachments) {
+        async commentAttached(pullNumber, file, attachments) {
             const files = attachments.flatMap((attachment) => ["--attach", attachment]);
             const args = ["pr", "comment", String(pullNumber), "--body-file", file, ...files];
             return run(`gh ${args.join(" ")}`, args, nothing);
@@ -865,16 +866,16 @@ function qaComment(calls: ForgeCalls): Pick<ReviewAndMerge, QaCommentOperation> 
             const out = await run("gh --version", ["--version"], printed);
             return out.ok ? checkVersion(out.value) : out;
         },
-        commentRecords(pullNumber) {
+        async commentRecords(pullNumber) {
             const args = ["pr", "view", String(pullNumber), "--json", "comments"];
             return read(`gh pr view ${pullNumber}`, args, valueIn(readCommentRecords));
         },
-        ownerPlan: () => readOwnerPlan(calls),
+        ownerPlan: async () => readOwnerPlan(calls),
     };
-}
+};
 
-function lookups(read: ForgeCall): Pick<CorePullRequests, "find" | "findAny"> {
-    const list = <T>(
+const lookups = (read: ForgeCall): Pick<CorePullRequests, "find" | "findAny"> => {
+    const list = async <T>(
         label: string,
         [branch, state]: [branch: string, state: string],
         fields: string,
@@ -885,14 +886,14 @@ function lookups(read: ForgeCall): Pick<CorePullRequests, "find" | "findAny"> {
         return read(label, [...args, ...limit, "--json", fields], ownIn(item));
     };
     return {
-        find: (branch) =>
+        find: async (branch) =>
             list(
                 `gh pr list --head ${branch}`,
                 [branch, "open"],
                 "number,url,title,isCrossRepository",
                 readPullRequest,
             ),
-        findAny: (branch) =>
+        findAny: async (branch) =>
             list(
                 `gh pr list --head ${branch} --state all`,
                 [branch, "all"],
@@ -900,46 +901,46 @@ function lookups(read: ForgeCall): Pick<CorePullRequests, "find" | "findAny"> {
                 readAnyPullRequest,
             ),
     };
-}
+};
 
-export function gitHubPullRequests(
+export const gitHubPullRequests = (
     calls: ForgeCalls,
     wait?: Wait, // between the reads of a merge state that is still UNKNOWN; tests pass their own
-): ForgePullRequests {
+): ForgePullRequests => {
     const { read, run } = calls;
 
     return {
-        defaultBranch() {
+        async defaultBranch() {
             const args = ["repo", "view", "--json", "defaultBranchRef"];
             return read("gh repo view", args, valueIn(readDefaultBranch));
         },
-        summary(pullNumber) {
+        async summary(pullNumber) {
             const fields = "state,isDraft,baseRefName,headRefOid";
             const args = ["pr", "view", String(pullNumber), "--json", fields];
             return read(`gh pr view ${pullNumber}`, args, valueIn(readSummary));
         },
-        open({ base, branch, title, bodyFile }) {
+        async open({ base, branch, title, bodyFile }) {
             const args = ["pr", "create", "--draft", "--base", base, "--head", branch];
             const content = ["--title", title, "--body-file", bodyFile];
             return run(`gh pr create --head ${branch}`, [...args, ...content], createdAs(title));
         },
-        edit(pullNumber, change) {
+        async edit(pullNumber, change) {
             const title = change.title === undefined ? [] : ["--title", change.title];
             const args = ["pr", "edit", String(pullNumber), ...title];
             const label = `gh pr edit ${pullNumber}`;
             return run(label, [...args, "--body-file", change.bodyFile], nothing);
         },
-        ready: (pullNumber) =>
+        ready: async (pullNumber) =>
             run(`gh pr ready ${pullNumber}`, ["pr", "ready", String(pullNumber)], nothing),
-        addLabels(pullNumber, labels) {
+        async addLabels(pullNumber, labels) {
             const args = ["pr", "edit", String(pullNumber), "--add-label", labels.join(",")];
             return run(`gh ${args.join(" ")}`, args, nothing);
         },
-        comment(pullNumber, file) {
+        async comment(pullNumber, file) {
             const args = ["pr", "comment", String(pullNumber), "--body-file", file];
             return run(`gh pr comment ${pullNumber}`, args, nothing);
         },
-        comments(pullNumber) {
+        async comments(pullNumber) {
             const args = ["pr", "view", String(pullNumber), "--json", "comments"];
             return read(`gh pr view ${pullNumber}`, args, valueIn(readCommentBodies));
         },
@@ -948,4 +949,4 @@ export function gitHubPullRequests(
         ...externalReview(calls, wait),
         ...qaComment(calls),
     };
-}
+};

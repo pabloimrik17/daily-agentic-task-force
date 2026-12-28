@@ -1,13 +1,13 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { AttemptId } from "../attempts/record.ts";
 import { attemptDir, logbookEntryPath, writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
-import { type Exec, type ExecFailure, type ExecResult, toExecResult } from "../exec.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { toExecResult, type Exec, type ExecFailure, type ExecResult } from "../exec.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { runLog } from "../logbook/logbook.ts";
 import type { HeldPullRequest } from "./contract.ts";
@@ -29,11 +29,12 @@ import pageOne from "./fixtures/bitbucket/pr-query-page-1.json";
 import pageTwo from "./fixtures/bitbucket/pr-query-page-2.json";
 import partialEmpty from "./fixtures/bitbucket/pr-query-partial-empty.json";
 import superseded from "./fixtures/bitbucket/pr-query-superseded.json";
-import repoGet from "./fixtures/bitbucket/repo-get.json";
-import { createForges } from "./forges.ts";
+import repositoryGet from "./fixtures/bitbucket/repo-get.json";
+import { createForges, type Forges } from "./forges.ts";
 import { perform, REVIEW_OPERATIONS } from "./operations.ts";
 import type { PullRequests } from "./port.ts";
 import { fakeForgeExecs, fakeTwg, refusedByTwg } from "./test-fixtures.ts";
+import type { LogReport } from "../logbook/report.ts";
 
 const REPOSITORY = "/work/widgets";
 const GADGETS = "/work/gadgets";
@@ -46,24 +47,43 @@ const ORIGINS = {
     [ON_GITHUB]: "git@github.com:acme/scratch.git",
 };
 
-const FILES = mkdtempSync(join(tmpdir(), "autonomous-bitbucket-"));
-afterAll(() => rmSync(FILES, { recursive: true, force: true }));
-const BODY = join(FILES, "body.md");
+const FILES = mkdtempSync(path.join(tmpdir(), "autonomous-bitbucket-"));
+afterAll(() => {
+    rmSync(FILES, { recursive: true, force: true });
+});
+const BODY = path.join(FILES, "body.md");
 writeFileSync(BODY, "<!-- autonomous:logbook a -->\nThe text.");
 
 const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
 
-const flag = (args: string[], name: string) => args[args.indexOf(name) + 1] ?? "";
+const flag = (args: string[], name: string): string => args[args.indexOf(name) + 1] ?? "";
 
 type Answer = (args: string[]) => unknown;
 
+const isResult = (given: unknown): given is ExecResult =>
+    typeof given === "object" && given !== null && ("stdout" in given || "failure" in given);
+
+const VERSION: ExecResult = { ok: true, stdout: "twg version 1.6.2\n" };
+
+const idle: Exec = async () => Promise.resolve(json([]));
+
 // `answer` gives what `twg` answers, as JSON or as the result of the command.
-function setup(answer: Answer, version: ExecResult = { ok: true, stdout: "twg version 1.6.2\n" }) {
+const setup = (
+    answer: Answer,
+    version: ExecResult = VERSION,
+): {
+    forges: Forges;
+    port: PullRequests;
+    commands: string[][];
+    versions: string[];
+    directories: Set<string>;
+} => {
     const commands: string[][] = [];
     const versions: string[] = [];
     const directories = new Set<string>();
-    const twg = (directory: string): Exec => {
-        return (args) => {
+    const twg =
+        (directory: string): Exec =>
+        async (args) => {
             directories.add(directory);
             if (args[0] === "--version") {
                 versions.push(args.join(" "));
@@ -73,15 +93,9 @@ function setup(answer: Answer, version: ExecResult = { ok: true, stdout: "twg ve
             const given = answer(args);
             return Promise.resolve(isResult(given) ? given : json(given));
         };
-    };
-    const gh = () => () => Promise.resolve(json([]));
-    const forges = createForges(fakeForgeExecs({ origins: ORIGINS, twg, gh }));
+    const forges = createForges(fakeForgeExecs({ origins: ORIGINS, twg, gh: () => idle }));
     return { forges, port: forges.pullRequests(REPOSITORY), commands, versions, directories };
-}
-
-function isResult(given: unknown): given is ExecResult {
-    return typeof given === "object" && given !== null && ("stdout" in given || "failure" in given);
-}
+};
 
 const exit = (code: number, value: unknown): ExecResult => ({
     ok: false,
@@ -92,16 +106,20 @@ const exit = (code: number, value: unknown): ExecResult => ({
 const FAILED = { ok: false, error: expect.stringMatching(/^twg bitbucket /) as string };
 
 // A listing of the state asked for, and an empty one for the others.
-const only = (state: string, listing: unknown): Answer => {
-    return (args) => (flag(args, "--state") === state ? listing : empty);
-};
+const only =
+    (state: string, listing: unknown): Answer =>
+    (args) =>
+        flag(args, "--state") === state ? listing : empty;
 
 const [ENTRY] = openDraft.data.values;
-const listing = (values: unknown[], rest: object = { size: values.length }) => ({
+const listing = (
+    values: unknown[],
+    rest?: object,
+): { ok: boolean; data: { values: unknown[] } } => ({
     ok: true,
-    data: { values, ...rest },
+    data: { values, ...(rest ?? { size: values.length }) },
 });
-const numbered = (...ids: number[]) => ids.map((id) => ({ ...ENTRY, id }));
+const numbered = (...ids: number[]): object[] => ids.map((id) => ({ ...ENTRY, id }));
 const DRAFT = {
     number: 7,
     title: "Add the widget export",
@@ -111,7 +129,7 @@ const DRAFT = {
 describe("every command", () => {
     it("names the repository, asks for whole JSON and runs outside the checkout", async () => {
         const { port, commands, directories } = setup(([, topic, command]) => {
-            if (topic === "repo") return repoGet;
+            if (topic === "repo") return repositoryGet;
             if (command === "comment") return comments;
             return command === "query" ? empty : draftGet;
         });
@@ -141,7 +159,10 @@ describe("the lookups", () => {
         expect(await port.findAny(BRANCH)).toEqual({ ok: true, value: null });
         expect(commands.map((args) => flag(args, "--state"))).toEqual([
             "OPEN",
-            ...["OPEN", "MERGED", "DECLINED", "SUPERSEDED"],
+            "OPEN",
+            "MERGED",
+            "DECLINED",
+            "SUPERSEDED",
         ]);
         expect(commands[0]?.slice(0, 11)).toEqual(
             `bitbucket pull-requests query --source ${BRANCH} --state OPEN --limit 100 --page 1`.split(
@@ -213,20 +234,26 @@ describe("the lookups", () => {
     delete unsourced.repository;
 
     it.each<[string, Answer]>([
-        ["a partial answer", () => partialEmpty],
-        ["partial data", () => listing([], { size: 0, partial: true })],
-        ["ok: false with exit code 0", () => ({ ...empty, ok: false })],
-        ["no ok", () => ({ data: empty.data })],
-        ["a bare list", () => []],
-        ["no list", () => ({ ok: true, data: {} })],
-        ["exit code 3 with a readable answer", () => exit(3, empty)],
-        ["an empty page before the size", () => listing([], { size: 2 })],
-        ["an empty page that names a next one", () => listing([], { next: "https://example.com" })],
-        ["the same page for ever", () => listing(numbered(9), {})],
-        ["the same page before the size", () => listing(numbered(9), { size: 3 })],
-        ["pages without end", (args) => listing(numbered(Number(flag(args, "--page"))), {})],
-        ["another state than the one asked for", () => merged],
-        ["no source repository", () => listing([{ ...ENTRY, source: unsourced }])],
+        ["a partial answer", (): unknown => partialEmpty],
+        ["partial data", (): unknown => listing([], { size: 0, partial: true })],
+        ["ok: false with exit code 0", (): unknown => ({ ...empty, ok: false })],
+        ["no ok", (): unknown => ({ data: empty.data })],
+        ["a bare list", (): unknown => []],
+        ["no list", (): unknown => ({ ok: true, data: {} })],
+        ["exit code 3 with a readable answer", (): unknown => exit(3, empty)],
+        ["an empty page before the size", (): unknown => listing([], { size: 2 })],
+        [
+            "an empty page that names a next one",
+            (): unknown => listing([], { next: "https://example.com" }),
+        ],
+        ["the same page for ever", (): unknown => listing(numbered(9), {})],
+        ["the same page before the size", (): unknown => listing(numbered(9), { size: 3 })],
+        [
+            "pages without end",
+            (args): unknown => listing(numbered(Number(flag(args, "--page"))), {}),
+        ],
+        ["another state than the one asked for", (): unknown => merged],
+        ["no source repository", (): unknown => listing([{ ...ENTRY, source: unsourced }])],
     ])("fail with %s, and never answer none", async (_case, answer) => {
         const { port, forges } = setup(answer);
         expect(await port.find(BRANCH)).toEqual(FAILED);
@@ -248,7 +275,7 @@ describe("the lookups", () => {
 });
 
 it("reads the default branch and the summary of a draft", async () => {
-    const { port } = setup(([, topic]) => (topic === "repo" ? repoGet : draftGet));
+    const { port } = setup(([, topic]) => (topic === "repo" ? repositoryGet : draftGet));
     expect(await port.defaultBranch()).toEqual({ ok: true, value: "main" });
     expect(await port.summary(7)).toEqual({
         ok: true,
@@ -258,7 +285,7 @@ it("reads the default branch and the summary of a draft", async () => {
 
 describe("the comments", () => {
     const [GENERAL] = comments.data.values;
-    const many = (count: number) => Array.from({ length: count }, () => GENERAL);
+    const many = (count: number): unknown[] => Array.from({ length: count }, () => GENERAL);
 
     it("are the general ones, oldest first, with their markers", async () => {
         const { port, commands } = setup(() => comments);
@@ -303,11 +330,16 @@ describe("the comments", () => {
 
 describe("log mode on Bitbucket", () => {
     const id = "linear:DOT-109:grill-me:1" as AttemptId;
-    const state = tempState();
-    afterAll(() => rmSync(state, { recursive: true, force: true }));
+    const state = temporaryState();
+    afterAll(() => {
+        rmSync(state, { recursive: true, force: true });
+    });
 
     // The runs of log mode for one attempt, on a pull request that holds `count` comments, or on `port`.
-    async function logging(count: number, port?: PullRequests) {
+    const logging = async (
+        count: number,
+        port?: PullRequests,
+    ): Promise<{ held: HeldPullRequest; run: () => Promise<LogReport> }> => {
         await writeRecord(state, record({ id, stage: "grill-me" }));
         writeFileSync(
             logbookEntryPath(attemptDir(state, id)),
@@ -315,15 +347,22 @@ describe("log mode on Bitbucket", () => {
         );
         const { workspace } = record({ id });
         const held: HeldPullRequest = {
-            ...{ number: 7, fork: false, title: "T", description: "", state: "OPEN", draft: true },
-            ...{ branch: workspace.branch, base: "main", head: "0a1b2c3d4e5f" },
+            number: 7,
+            fork: false,
+            title: "T",
+            description: "",
+            state: "OPEN",
+            draft: true,
+            branch: workspace.branch,
+            base: "main",
+            head: "0a1b2c3d4e5f",
             comments: Array.from({ length: count }, () => "A remark."),
         };
         const repository = { defaultBranch: "main", pullRequests: [held] };
         const { twg } = fakeTwg({ "acme/widgets": repository });
-        const git: Exec = () => Promise.resolve({ ok: true, stdout: "" });
+        const git: Exec = async () => Promise.resolve({ ok: true, stdout: "" });
         const forges = createForges(fakeForgeExecs({ origins: ORIGINS, twg, git }));
-        const run = () =>
+        const run = async (): Promise<LogReport> =>
             runLog(
                 id,
                 {
@@ -332,12 +371,12 @@ describe("log mode on Bitbucket", () => {
                     trackers: trackers([], { linear: [task("linear", "DOT-109", ["proposal"])] }),
                     pullRequests: () => port ?? forges.pullRequests(REPOSITORY),
                     home: "/Users/someone",
-                    wait: () => Promise.resolve(),
+                    wait: async () => Promise.resolve(),
                 },
                 new Date("2026-11-13T10:40:30.000Z"),
             );
         return { held, run };
-    }
+    };
 
     it("publishes an entry once, with its marker hidden", async () => {
         const { held, run } = await logging(1);
@@ -387,7 +426,10 @@ describe("the writes", () => {
             "--dest",
             "--title",
             "--description-file",
-            ...["--workspace", "--repo", "-o", "--output-summary"],
+            "--workspace",
+            "--repo",
+            "-o",
+            "--output-summary",
         ]);
     });
 
@@ -401,32 +443,35 @@ describe("the writes", () => {
     it("give the path of a file from the directory of the pull request", async () => {
         const { port, commands } = setup(() => draftGet);
         await port.edit(7, { bodyFile: "body.md" });
-        expect(flag(commands[0] ?? [], "--description-file")).toBe(join(REPOSITORY, "body.md"));
+        expect(flag(commands[0] ?? [], "--description-file")).toBe(
+            path.join(REPOSITORY, "body.md"),
+        );
     });
 
     it.each([
-        ["posted", () => draftGet, true],
-        ["refused", () => refusedByTwg("HTTP 503"), false],
+        ["posted", (): unknown => draftGet, true],
+        ["refused", (): unknown => refusedByTwg("HTTP 503"), false],
     ])("send a comment translated in a private file, gone once it is %s", async (_end, end, ok) => {
         const sent = { file: "", text: "", mode: 0 };
         const { port } = setup((args) => {
             sent.file = flag(args, "--text-file");
             sent.text = readFileSync(sent.file, "utf8");
-            sent.mode = statSync(sent.file).mode & 0o777;
+            // The permission bits, without the type of the file.
+            sent.mode = statSync(sent.file).mode % 0o1000;
             return end();
         });
         expect(await port.comment(7, BODY)).toMatchObject({ ok });
-        expect(isAbsolute(sent.file)).toBe(true);
+        expect(path.isAbsolute(sent.file)).toBe(true);
         expect(sent).toMatchObject({
             text: "\n[//]: # (autonomous:logbook a)\n\nThe text.",
             mode: 0o600,
         });
-        expect(() => statSync(dirname(sent.file))).toThrow(/ENOENT/);
+        expect(() => statSync(path.dirname(sent.file))).toThrow(/ENOENT/);
     });
 
     it("run no command for a comment whose file cannot be read", async () => {
         const { port, commands } = setup(() => draftGet);
-        expect(await port.comment(7, join(FILES, "gone.md"))).toEqual({
+        expect(await port.comment(7, path.join(FILES, "gone.md"))).toEqual({
             ok: false,
             error: expect.stringContaining("gone.md") as string,
         });
@@ -452,7 +497,8 @@ describe("a failed read of twg", () => {
         error: "twg failed",
         failure,
     });
-    const other = (kind: ExecFailure["kind"]) => failing({ kind, stdout: "", stderr: "" });
+    const other = (kind: ExecFailure["kind"]): ExecResult =>
+        failing({ kind, stdout: "", stderr: "" });
 
     it.each<[ForgeCause, string, unknown]>([
         ["cli-missing", "no twg", other("missing")],
@@ -494,7 +540,7 @@ describe("a failed read of twg", () => {
         const error = { code: "AUTH_INVALID", message: "The Bitbucket token was refused." };
         const stderr = JSON.stringify({ ok: false, error }, null, 2);
         const exited = Object.assign(new Error("Command failed"), { code: 1, cmd: "twg" });
-        const { port, forges } = setup(() => toExecResult("twg", 1_000, exited, "", stderr));
+        const { port, forges } = setup(() => toExecResult("twg", 1000, exited, "", stderr));
         await port.defaultBranch();
         expect(forges.failures()).toEqual([
             {
@@ -530,7 +576,7 @@ describe("the version of twg", () => {
         "twg v2.0.0",
         "A new release of twg is available: 1.6.0 -> 1.7.0\ntwg version 1.6.2\n",
     ])("may be %j", async (stdout) => {
-        const { port, forges } = setup(() => repoGet, printing(stdout));
+        const { port, forges } = setup(() => repositoryGet, printing(stdout));
         expect(await port.defaultBranch()).toEqual({ ok: true, value: "main" });
         expect(forges.failures()).toEqual([]);
     });
@@ -567,7 +613,7 @@ describe("the version of twg", () => {
             "twg --version: twg timed out after 120 s",
         ],
     ])("stops every command, and is the forge's failure: %s", async (cause, version, reason) => {
-        const { forges, port, commands, versions } = setup(() => repoGet, version);
+        const { forges, port, commands, versions } = setup(() => repositoryGet, version);
         const refused = { ok: false, error: reason };
         expect(await port.ready(7)).toEqual(refused); // a write is enough to record it
         const failure = { forge: "bitbucket", repository: null, cause, reason };
@@ -607,9 +653,17 @@ it.each(REVIEW_OPERATIONS)("%s fails naming itself, with no command", async (nam
 
 // Read through the port from the `twg` that the other tests share, page by page.
 describe("a listing in pages of two", () => {
-    const pullRequest = (number: number, fork: boolean): HeldPullRequest => ({
-        ...{ number, fork, title: "T", description: "", state: "OPEN", draft: true },
-        ...{ branch: BRANCH, base: "main", head: "0a1b2c3d4e5f", comments: ["a", "b", "c"] },
+    const pullRequest = (number: number, isFork: boolean): HeldPullRequest => ({
+        number,
+        fork: isFork,
+        title: "T",
+        description: "",
+        state: "OPEN",
+        draft: true,
+        branch: BRANCH,
+        base: "main",
+        head: "0a1b2c3d4e5f",
+        comments: ["a", "b", "c"],
     });
     const pullRequests = [9, 8, 7, 6, 5].map((number) => pullRequest(number, number !== 5));
 

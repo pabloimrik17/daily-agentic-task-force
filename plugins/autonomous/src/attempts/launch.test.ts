@@ -10,10 +10,10 @@ import type { CapacityData } from "../capacity/step.ts";
 import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
 import {
+    shippedAdvice,
     type AdviceConfig,
     type AutonomousConfig,
     type ConfigLoad,
-    shippedAdvice,
     type Source,
 } from "../config.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
@@ -27,10 +27,10 @@ import {
     fakeChezmoi,
     fakePullRequests,
     fakeReader,
-    type PullRequestFacts,
     readyToMergeState,
     selectContext,
     workTask,
+    type PullRequestFacts,
 } from "../select/test-fixtures.ts";
 import type { SelectData, SelectedUnit, StageName, WorkTask } from "../select/types.ts";
 import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
@@ -49,7 +49,7 @@ import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
-import { type LaunchData, launchStep } from "./launch.ts";
+import { launchStep, launchStepFor, type LaunchData } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
@@ -67,7 +67,13 @@ import {
     writeRecord,
 } from "./state.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
-import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState as temporaryState,
+} from "./test-fixtures.ts";
 import { forgeIo } from "../pull-request/test-fixtures.ts";
 
 // Every declared stage is supported, so a test of a stage this build does not support names it
@@ -92,7 +98,7 @@ vi.mock("./received.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("./received.ts")>();
     return {
         ...actual,
-        findRecommendation: (...args: Parameters<typeof actual.findRecommendation>) => {
+        findRecommendation: async (...args: Parameters<typeof actual.findRecommendation>) => {
             lookup.calls += 1;
             return lookup.error === null
                 ? actual.findRecommendation(...args)
@@ -125,7 +131,7 @@ let root: string;
 let worktree: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     root = mkdtempSync(join(tmpdir(), "launch-root-"));
     mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
     worktree = mkdtempSync(join(tmpdir(), "launch-worktree-"));
@@ -133,20 +139,20 @@ beforeEach(() => {
 
 afterEach(async () => {
     await Promise.all(
-        [state, root, worktree].map((dir) => rm(dir, { recursive: true, force: true })),
+        [state, root, worktree].map(async (dir) => rm(dir, { recursive: true, force: true })),
     );
 });
 
 const ok =
     <T>(value: T) =>
-    () =>
+    async () =>
         Promise.resolve({ ok: true as const, value });
 
-const fail = (error: string) => () => Promise.resolve({ ok: false as const, error });
+const fail = (error: string) => async () => Promise.resolve({ ok: false as const, error });
 
 // `claude -p` answering the naming schema with `title`.
 function answering(title: string): Exec {
-    return () =>
+    return async () =>
         Promise.resolve({
             ok: true,
             stdout: JSON.stringify({
@@ -158,7 +164,7 @@ function answering(title: string): Exec {
         });
 }
 
-const timingOut: Exec = () =>
+const timingOut: Exec = async () =>
     Promise.resolve({ ok: false, error: "claude: timed out after 10000 ms" });
 
 function selectResult(overrides: Partial<SelectedUnit> = {}): StepResult<SelectData> {
@@ -260,13 +266,16 @@ function setup(options: Setup = {}) {
         },
     });
     const readers = {
-        context: { source: "linear", read: () => Promise.resolve({ ok: false, error: "unused" }) },
+        context: {
+            source: "linear",
+            read: async () => Promise.resolve({ ok: false, error: "unused" }),
+        },
         // The advice reads the default branch from `verify` on; unread, the diff is unknown.
         pullRequests: {
             defaultBranch: fail("no default branch here"),
         } as Partial<PullRequests> as PullRequests,
-        openspec: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
-        git: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
+        openspec: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
+        git: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
     } satisfies { context: ContextReader; pullRequests: PullRequests; openspec: Exec; git: Exec };
     const bound: string[] = [];
     const ctx: RunContext = {
@@ -314,7 +323,7 @@ const reportOf = (result: StepResult): RunReport => ({
     outcome: result.outcome,
 });
 
-const readAttempt = (id: AttemptId = ATTEMPT): Promise<AttemptRecord> =>
+const readAttempt = async (id: AttemptId = ATTEMPT): Promise<AttemptRecord> =>
     readRecord(recordPath(attemptDir(state, id)));
 
 describe("launch: the unit", () => {
@@ -611,7 +620,7 @@ describe("launch: select's exclusions leave launch's own checks alone", () => {
             data: { task: { id: "DOT-109" }, workspace: null, attempt: null },
         });
         expect(calls.filter((call) => call.includes("DOT-110"))).toEqual([]);
-        expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+        expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
         expect(sessionCalls(sessions.calls)).toEqual([]);
         expect(workspace.calls).toEqual([]);
         expect(await readdir(join(state, "attempts", "linear", "DOT-109"))).toEqual(["test"]);
@@ -669,7 +678,7 @@ describe("launch: stage prerequisites", () => {
         });
         expect(await readdir(state)).toEqual([]);
         expect(existsSync(promptPath(attemptDir(state, ATTEMPT)))).toBe(false);
-        expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+        expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
         expect(sessionCalls(sessions.calls)).toEqual([]);
         expect(workspace.calls).toEqual([]);
     });
@@ -784,7 +793,7 @@ describe("launch: stage prerequisites", () => {
         });
 
         it("Prerequisite about the repository: waits naming the repository and what it lacks, and writes nothing", async () => {
-            vi.spyOn(testStage, "prerequisites").mockImplementation((env) =>
+            vi.spyOn(testStage, "prerequisites").mockImplementation(async (env) =>
                 Promise.resolve(lacking(env)),
             );
             const { ctx, calls, workspace, sessions } = setup();
@@ -795,7 +804,7 @@ describe("launch: stage prerequisites", () => {
                 data: { workspace: null, attempt: null },
             });
             expect(await readdir(state)).toEqual([]);
-            expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+            expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
             expect(sessionCalls(sessions.calls)).toEqual([]);
             expect(workspace.calls).toEqual([]);
         });
@@ -912,7 +921,7 @@ describe("launch: the sequence", () => {
             `prepare ${join(root, "dotfiles")} feature/DOT-109-stage-session-manager`,
         ]);
         const order = calls.filter((call) => /addLabel|^create|^start/.test(call));
-        expect(order.map((call) => call.split(" ")[0])).toEqual([
+        expect(order.map((call) => call.split(" ", 1)[0])).toEqual([
             "linear:addLabel:DOT-109:taken",
             "create",
             "start",
@@ -1163,7 +1172,7 @@ describe("launch: a failure to mark the task is a warning", () => {
         write: () => ReturnType<typeof tracked.linear.addLabel>,
     ): void {
         const addLabel = tracked.linear.addLabel.bind(tracked.linear);
-        vi.spyOn(tracked.linear, "addLabel").mockImplementation((id, label) => {
+        vi.spyOn(tracked.linear, "addLabel").mockImplementation(async (id, label) => {
             if (label !== "by-autonomous") {
                 return addLabel(id, label);
             }
@@ -1281,7 +1290,7 @@ describe("launch: a failure to mark the task is a warning", () => {
 
     it("warns with the message when the write throws, and the launch still succeeds", async () => {
         const run = setup({ tracker: { linear: { createsLabels: true, labels: [LABEL] } } });
-        marking(run, () => Promise.reject(new Error("spawn linear EMFILE")));
+        marking(run, async () => Promise.reject(new Error("spawn linear EMFILE")));
 
         const result = await launchStep.run(run.ctx);
 
@@ -1291,7 +1300,7 @@ describe("launch: a failure to mark the task is a warning", () => {
 
     it("warns with the labels found when no read shows the label", async () => {
         const run = setup({ tracker: { linear: { createsLabels: true, labels: [LABEL] } } });
-        marking(run, () => Promise.resolve({ ok: true, value: undefined }));
+        marking(run, async () => Promise.resolve({ ok: true, value: undefined }));
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
         const running = launchStep.run(run.ctx);
@@ -1299,7 +1308,7 @@ describe("launch: a failure to mark the task is a warning", () => {
             () => {
                 expect(markWrites(run.calls)).toHaveLength(1);
             },
-            { timeout: 4_000 },
+            { timeout: 4000 },
         );
         await vi.advanceTimersByTimeAsync(30_000);
 
@@ -1417,7 +1426,7 @@ describe("launch: session title and group", () => {
 
     it("titles with llm-retry when the second answer is the valid one, at the llm tier", async () => {
         const answers = ["One two three four five", "Stage manager"];
-        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const naming: Exec = async (args, input) => answering(answers.shift()!)(args, input);
         const { ctx } = setup({ naming });
 
         const result = await launchStep.run(ctx);
@@ -1438,7 +1447,7 @@ describe("launch: session title and group", () => {
 
     it("says in a dry run that the name came on the second try", async () => {
         const answers = ["One two three four five", "Stage manager"];
-        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const naming: Exec = async (args, input) => answering(answers.shift()!)(args, input);
         const { ctx } = setup({ naming, args: { apply: false } });
 
         expect((await launchStep.run(ctx)).reasons[1]).toBe(
@@ -1645,7 +1654,7 @@ function advising(
     answer: object = { model: "fable", effort: "xhigh", reason: "A wide change." },
 ): Exec & { calls: { args: string[]; input: string | undefined }[] } {
     const calls: { args: string[]; input: string | undefined }[] = [];
-    const exec: Exec = (args, input) => {
+    const exec: Exec = async (args, input) => {
         calls.push({ args, input });
         return Promise.resolve({
             ok: true,
@@ -1691,7 +1700,7 @@ describe("launch: session advice", () => {
         const set = setup({
             args: { stage: "grill-me" },
             sessions: {
-                create: (spec) => {
+                create: async (spec) => {
                     specs.push(spec);
                     return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
                 },
@@ -1828,7 +1837,7 @@ describe("launch: session advice", () => {
     });
 
     it("a judgement that throws falls back to the stage's default pair, and the launch goes on", async () => {
-        const advice: Exec = () => Promise.reject(new Error("claude: spawn EACCES"));
+        const advice: Exec = async () => Promise.reject(new Error("claude: spawn EACCES"));
         const { ctx, specs } = grilling({ advice });
 
         expect(await launchStep.run(ctx)).toMatchObject({
@@ -1858,13 +1867,13 @@ describe("launch: session advice", () => {
             args: { stage: "implement" },
             advice,
             sessions: {
-                create: (spec) => {
+                create: async (spec) => {
                     specs.push(spec);
                     return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
                 },
             },
         });
-        ctx.io.git = () => Promise.reject(new Error("git: not found"));
+        ctx.io.git = async () => Promise.reject(new Error("git: not found"));
 
         expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
         expect(advice.calls).toEqual([]);
@@ -1885,12 +1894,14 @@ describe("launch: session advice", () => {
         const advice = advising();
         const { ctx, readers } = setup({ args: { stage: "implement" }, advice });
         const git: string[][] = [];
-        readers.git = (args) => {
+        readers.git = async (args) => {
             git.push(args);
-            const shown = args.includes("show");
+            const isShowCall = args.includes("show");
             return Promise.resolve({
                 ok: true,
-                stdout: shown ? "- [x] 1.1 One\n- [ ] 1.2 Two\n- [ ] 1.3 Three\n" : "tasks.md\n",
+                stdout: isShowCall
+                    ? "- [x] 1.1 One\n- [ ] 1.2 Two\n- [ ] 1.3 Three\n"
+                    : "tasks.md\n",
             });
         };
         ctx.io.git = readers.git;
@@ -1918,7 +1929,7 @@ describe("launch: session advice", () => {
             defaultBranch: ok("trunk"),
         } as Partial<PullRequests> as PullRequests;
         const git: string[][] = [];
-        readers.git = (args) => {
+        readers.git = async (args) => {
             git.push(args);
             return Promise.resolve({
                 ok: true,
@@ -1952,7 +1963,7 @@ describe("launch: session creation arguments", () => {
         let promptBeforeCreate = "";
         const { ctx } = setup({
             sessions: {
-                create: (spec) => {
+                create: async (spec) => {
                     specs.push(spec);
                     promptBeforeCreate = existsSync(promptPath(dir))
                         ? readFileSync(promptPath(dir), "utf8")
@@ -1999,7 +2010,7 @@ describe("launch: session creation arguments", () => {
                 },
             },
             sessions: {
-                create: (spec) => {
+                create: async (spec) => {
                     specs.push(spec);
                     return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
                 },
@@ -2080,7 +2091,7 @@ describe("launch: the report shows the advice", () => {
         },
         {
             origin: "fallback",
-            options: () => ({ advice: () => Promise.resolve({ ok: false, error: TIMEOUT }) }),
+            options: () => ({ advice: async () => Promise.resolve({ ok: false, error: TIMEOUT }) }),
             advice: {
                 model: "opus",
                 effort: "high",
@@ -2095,13 +2106,13 @@ describe("launch: the report shows the advice", () => {
     ];
 
     // The title falls back, so the tier tells whether the advice came from the LLM.
-    function grillReport(options: Setup, apply: boolean) {
+    function grillReport(options: Setup, shouldApply: boolean) {
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
         return setup({
             naming: timingOut,
             ...options,
-            args: { stage: "grill-me", apply },
+            args: { stage: "grill-me", apply: shouldApply },
         });
     }
 
@@ -2363,7 +2374,7 @@ describe("launch: the session recommendation", () => {
         expect(errors.at(-1)).toContain(
             `the recommendation of ${LEFT_BY} is not used: recommendation.json is invalid`,
         );
-        expect(errors.join()).not.toContain(state);
+        expect(errors.join(",")).not.toContain(state);
         expect(received(id)).toBeNull();
     });
 
@@ -2395,14 +2406,14 @@ describe("launch: the session recommendation", () => {
 
         const errors = (await readAttempt(VERIFY)).advice?.inputs.errors ?? [];
         expect(errors).toContain(`the lookup of the session recommendation failed (${cause})`);
-        expect(errors.join()).not.toContain("/Users/x");
+        expect(errors.join(",")).not.toContain("/Users/x");
     });
 
     it("an inputs read that throws falls back, and does not lose the recommendation", async () => {
         await left("implement", recommending("verify"));
         const { ctx, readers } = launching();
         readers.pullRequests = {
-            defaultBranch: () => Promise.reject(new Error("gh: not found")),
+            defaultBranch: async () => Promise.reject(new Error("gh: not found")),
         } as Partial<PullRequests> as PullRequests;
 
         const result = await launchStep.run(ctx);
@@ -2456,7 +2467,7 @@ describe("launch: the session recommendation", () => {
             const { model, effort } = shippedAdvice().stages.verify;
 
             const { text, data } = await report({
-                advice: () => Promise.resolve({ ok: false, error: TIMEOUT }),
+                advice: async () => Promise.resolve({ ok: false, error: TIMEOUT }),
             });
 
             expect(text).toContain(
@@ -2688,7 +2699,7 @@ describe("launch: the time left of a run that waited for the run lock", () => {
         const name = answering("Stage manager");
         const made = setup({
             args: { apply: options.apply ?? true },
-            naming: (...args) => {
+            naming: async (...args) => {
                 now = new Date(deadline.getTime() - leftMs);
                 return name(...args);
             },
@@ -2742,7 +2753,7 @@ describe("launch: the time left of a run that waited for the run lock", () => {
         const deadline = new Date(NOW.getTime() + 10 * 60_000);
         let now = NOW;
         const { ctx, calls } = setup({
-            prepare: () => {
+            prepare: async () => {
                 now = new Date(deadline.getTime() + 1);
                 return Promise.resolve({ ok: true, value: { path: worktree, created: true } });
             },
@@ -2847,6 +2858,7 @@ describe("launch: the launch kind in the record", () => {
         const final = await readAttempt();
         expect(final.state).toBe("started");
         expect(final.named).toBe(true);
+        expect(final).not.toHaveProperty("outsideLoop");
     });
 
     it("Iteration of a task loop: writes named true", async () => {
@@ -2854,7 +2866,9 @@ describe("launch: the launch kind in the record", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt(GRILL)).named).toBe(true);
+        const written = await readAttempt(GRILL);
+        expect(written.named).toBe(true);
+        expect(written).not.toHaveProperty("outsideLoop");
     });
 
     it("Run without --task: writes named false, and keeps it once started", async () => {
@@ -2869,6 +2883,7 @@ describe("launch: the launch kind in the record", () => {
         const final = await readAttempt(GRILL);
         expect(final.state).toBe("started");
         expect(final.named).toBe(false);
+        expect(final.outsideLoop).toBe(true);
     });
 
     it("Iteration of the loop: writes named false", async () => {
@@ -2880,7 +2895,51 @@ describe("launch: the launch kind in the record", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt(GRILL)).named).toBe(false);
+        const written = await readAttempt(GRILL);
+        expect(written.named).toBe(false);
+        expect(written).not.toHaveProperty("outsideLoop");
+    });
+
+    it("Asked by another machine's loop: is not a run outside the loop", async () => {
+        const { ctx } = setup({ tasks: [moved], args: { task: undefined, stage: undefined } });
+        const dispatch = { launch: "launch-1", loopMachine: "laptop" };
+        const unit = { task: { source: "linear", id: "DOT-109" }, stage: "grill-me" } as const;
+
+        await launchStepFor(dispatch, unit).run(ctx);
+
+        const written = await readAttempt(GRILL);
+        expect(written.dispatch).toEqual(dispatch);
+        expect(written).not.toHaveProperty("outsideLoop");
+    });
+});
+
+describe("launch: asked by the loop of another machine", () => {
+    const DISPATCH = { launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11", loopMachine: "laptop" };
+
+    it("keeps the launch and the loop's machine from before the session exists", async () => {
+        const written: AttemptRecord["dispatch"][] = [];
+        const { ctx } = setup({
+            sessions: {
+                create: async () => {
+                    written.push((await readAttempt()).dispatch);
+                    return { ok: true, value: { id: SESSION, group: "Dotfiles" } };
+                },
+            },
+        });
+
+        const result = await launchStepFor(DISPATCH).run(ctx);
+
+        expect(result.outcome).toBe("advance");
+        expect(written).toEqual([DISPATCH]);
+        expect(await readAttempt()).toMatchObject({ state: "started", dispatch: DISPATCH });
+    });
+
+    it("keeps nothing of the kind for a launch of this machine", async () => {
+        const { ctx } = setup();
+
+        await launchStep.run(ctx);
+
+        expect(await readAttempt()).not.toHaveProperty("dispatch");
     });
 });
 
@@ -2911,7 +2970,9 @@ describe("launch: the waits of a task loop", () => {
 
     afterEach(async () => {
         vi.restoreAllMocks();
-        await Promise.all(kept.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+        await Promise.all(
+            kept.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })),
+        );
     });
 
     interface Waiting extends Setup {
@@ -2932,7 +2993,7 @@ describe("launch: the waits of a task loop", () => {
                 ...made.ctx.io,
                 state: options.state,
                 ...forgeIo(fakePullRequests(made.calls, options.facts ?? {})),
-                ...(options.closing === true ? { trackers: () => closing } : {}),
+                ...(options.closing === true && { trackers: () => closing }),
             },
         };
         return { ...made, ctx };
@@ -3089,7 +3150,7 @@ describe("launch: the waits of a task loop", () => {
     describe("A task asked later waits", () => {
         const merging = workTask("linear", "DOT-109", MERGING);
 
-        const laterState = () =>
+        const laterState = async () =>
             readyToMergeState({ source: "linear", id: "DOT-109" }, { laterAt: ago(30) });
 
         it("Task loop within the wait: waits with the task asked later, until the wait ends", async () => {
@@ -3137,7 +3198,7 @@ describe("launch: the waits of a task loop", () => {
     });
 
     describe("A pull request merged by hand finishes the task", () => {
-        const mergeState = () => readyToMergeState({ source: "linear", id: "DOT-109" });
+        const mergeState = async () => readyToMergeState({ source: "linear", id: "DOT-109" });
 
         it("Merged by hand while a task loop follows it: the task is closed and loses ready-to-merge, and no session is launched", async () => {
             const { ctx, calls, workspace, sessions } = waiting({
@@ -3294,7 +3355,7 @@ describe("launch: the waits of a task loop", () => {
     });
 
     it("is not evaluable in a task loop when the attempt records cannot be read", async () => {
-        const broken = tempState();
+        const broken = temporaryState();
         const brokenDir = join(broken, "attempts", "beads", "broken", "implement", "1");
         mkdirSync(brokenDir, { recursive: true });
         writeFileSync(join(brokenDir, "record.json"), "{");

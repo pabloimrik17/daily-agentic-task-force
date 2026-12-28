@@ -3,18 +3,18 @@
 // this and for the repeat counters, never as an input to a check.
 
 import type { ActiveOrder, Movement, Position, Snapshot } from "../domain.ts";
-import { samePrice, sameQuantity } from "../ticker.ts";
+import { isSamePrice, isSameQuantity } from "../ticker.ts";
 
 /** The capture carries no stable order id, so orders are matched on these fields. */
-function sameOrder(a: ActiveOrder, b: ActiveOrder): boolean {
+function isSameOrder(a: ActiveOrder, b: ActiveOrder): boolean {
     return (
         a.ticker === b.ticker &&
         a.side === b.side &&
-        sameQuantity(a.quantity, b.quantity) &&
+        isSameQuantity(a.quantity, b.quantity) &&
         a.orderType === b.orderType &&
         (a.limitPrice === null || b.limitPrice === null
             ? a.limitPrice === b.limitPrice
-            : samePrice(a.limitPrice, b.limitPrice))
+            : isSamePrice(a.limitPrice, b.limitPrice))
     );
 }
 
@@ -23,7 +23,7 @@ function unmatched(from: ActiveOrder[], other: ActiveOrder[]): ActiveOrder[] {
     const pool = [...other];
     const rest: ActiveOrder[] = [];
     for (const order of from) {
-        const at = pool.findIndex((candidate) => sameOrder(order, candidate));
+        const at = pool.findIndex((candidate) => isSameOrder(order, candidate));
         if (at === -1) {
             rest.push(order);
         } else {
@@ -42,8 +42,8 @@ const byTicker = (a: Movement, b: Movement): number => a.ticker.localeCompare(b.
 /** Consumes `remaining` as it explains a disappeared order, so one change cannot absorb two orders. */
 function classifyGone(order: ActiveOrder, remaining: Map<string, number>): Movement {
     const change = remaining.get(order.ticker) ?? 0;
-    const buy = order.side === "buy";
-    const explained = buy ? change : -change;
+    const isBuy = order.side === "buy";
+    const explained = isBuy ? change : -change;
     if (explained <= 1e-6) {
         return {
             kind: "cancelled-order",
@@ -53,9 +53,9 @@ function classifyGone(order: ActiveOrder, remaining: Map<string, number>): Movem
         };
     }
     const quantity = Math.min(order.quantity, explained);
-    remaining.set(order.ticker, change + (buy ? -quantity : quantity));
+    remaining.set(order.ticker, change + (isBuy ? -quantity : quantity));
     return {
-        kind: buy ? "fill" : "triggered-sell",
+        kind: isBuy ? "fill" : "triggered-sell",
         ticker: order.ticker,
         quantity,
         side: order.side,

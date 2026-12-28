@@ -15,8 +15,8 @@ import type { AttemptId, AttemptRecord } from "./record.ts";
 import { capacityStep } from "../capacity/step.ts";
 import { capacityContext } from "../capacity/test-fixtures.ts";
 import { reconcileStep } from "./reconcile.ts";
-import { readRecord, recordPath, attemptDir, writeRecord } from "./state.ts";
-import { fakeSessions, record, resolverOf, tempState } from "./test-fixtures.ts";
+import { attemptDir, readRecord, recordPath, writeRecord } from "./state.ts";
+import { fakeSessions, record, resolverOf, tempState as temporaryState } from "./test-fixtures.ts";
 
 const FOLLOWED = "linear:DOT-120:test:1";
 const FINISHED = "linear:DOT-120:test:2";
@@ -27,7 +27,7 @@ const DEAD = 2_147_483_000; // no process has this id
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -62,7 +62,9 @@ const open: Observed = {
 };
 
 function run(args: Partial<RunArgs> = {}) {
-    const sessions = fakeSessions({ observe: () => Promise.resolve({ ok: true, value: open }) });
+    const sessions = fakeSessions({
+        observe: async () => Promise.resolve({ ok: true, value: open }),
+    });
     const base = triageContext({
         trackers: trackers([], { linear: [task("linear", "DOT-109", ["taken"])] }),
         args: { apply: true, ...args },
@@ -89,7 +91,7 @@ describe("reconcile: which attempts it takes", () => {
         expect(data.attempts.map(({ id }) => id)).toEqual([OTHER]);
         expect(data.leftOpen).toEqual([FOLLOWED]);
         expect(sessions.calls.filter((call) => call.includes("observe"))).toHaveLength(1);
-        expect(reasons.join()).not.toContain("DOT-120");
+        expect(reasons.join(",")).not.toContain("DOT-120");
     });
 
     it("leaves a followed attempt's record unchanged and unrendered", async () => {
@@ -223,6 +225,54 @@ describe("reconcile: which attempts it takes", () => {
             attempts: [OTHER],
             named: [FOLLOWED],
         });
+    });
+
+    it("Dispatched attempt on its host: reaches capacity from its record, and occupies no slot", async () => {
+        const dispatch = { launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11", loopMachine: "laptop" };
+        await given(attemptOf(FOLLOWED, { dispatch }), attemptOf(OTHER));
+        const reconciled = await run().result;
+        const named = [{ attempt: FOLLOWED, loopMachine: "laptop" }];
+        expect(reconciled.data.dispatchedHere).toEqual(named);
+        const capacity = await capacityStep.run({ ...capacityContext(), results: [reconciled] });
+        expect(capacity.data?.work).toMatchObject({
+            occupied: 1,
+            attempts: [OTHER],
+            dispatchedHere: named,
+        });
+    });
+
+    it("Dispatched attempt on its host: the text and the data name the machine whose loop launched it", async () => {
+        const dispatch = { launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11", loopMachine: "laptop" };
+        await given(attemptOf(FOLLOWED, { dispatch }));
+        const reconciled = await run().result;
+        const capacity = await capacityStep.run({ ...capacityContext(), results: [reconciled] });
+        const named = [{ attempt: FOLLOWED, loopMachine: "laptop" }];
+        expect(capacityStep.render(capacity)).toContain(
+            `    ${FOLLOWED}  dispatched by another machine (laptop), not counted`,
+        );
+        expect(reconciled.data.dispatchedHere).toEqual(named);
+        expect(capacity.data?.work.dispatchedHere).toEqual(named);
+    });
+
+    it("Dispatched attempt that does not hold its task: dispatchedHere is absent", async () => {
+        const dispatch = { launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11", loopMachine: "laptop" };
+        await given(attemptOf(FOLLOWED, { dispatch, state: "completed" }), attemptOf(OTHER));
+        const { data } = await run().result;
+        expect(data).not.toHaveProperty("dispatchedHere");
+    });
+
+    it("Attempt of a run outside the loop: its id reaches capacity, which still counts it", async () => {
+        await given(attemptOf(FOLLOWED, { outsideLoop: true }), attemptOf(OTHER));
+        const reconciled = await run().result;
+        expect(reconciled.data.outsideLoop).toEqual([FOLLOWED]);
+        const capacity = await capacityStep.run({ ...capacityContext(), results: [reconciled] });
+        expect(capacity.data?.work).toMatchObject({ occupied: 2, outsideLoop: [FOLLOWED] });
+    });
+
+    it("Attempt of a run outside the loop that does not hold its task: outsideLoop is absent", async () => {
+        await given(attemptOf(FOLLOWED, { outsideLoop: true, state: "completed" }));
+        const { data } = await run().result;
+        expect(data).not.toHaveProperty("outsideLoop");
     });
 
     it("counts a followed attempt with a pending cleanup as left open", async () => {

@@ -65,24 +65,24 @@ const OPEN: readonly OpeningStep[] = [
     labelBug,
 ];
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 export async function runPullRequest(
     attempt: AttemptId,
     title: string | undefined,
-    deps: PullRequestDeps,
+    dependencies: PullRequestDeps,
     startedAt: Date,
 ): Promise<PullRequestReport> {
     const report = blankPullRequest(attempt, startedAt);
-    const checked = await check(attempt, deps, report);
+    const checked = await check(attempt, dependencies, report);
     if (!checked.ok) {
         return { ...report, reasons: checked.reasons };
     }
     const opening: Opening = {
         ...checked.value,
         title,
-        pullRequests: deps.pullRequests(checked.value.record.workspace.path),
-        forges: deps.forges,
+        pullRequests: dependencies.pullRequests(checked.value.record.workspace.path),
+        forges: dependencies.forges,
         report,
         base: "",
         found: null,
@@ -93,7 +93,7 @@ export async function runPullRequest(
     if (stopped !== null) {
         report.reasons.push(stopped);
     }
-    report.outcome = report.pullRequest !== null || !report.needed ? "advance" : "not-evaluable";
+    report.outcome = report.pullRequest === null && report.needed ? "not-evaluable" : "advance";
     return report;
 }
 
@@ -113,16 +113,16 @@ async function runSteps(steps: readonly OpeningStep[], opening: Opening): Promis
 
 async function check(
     attempt: AttemptId,
-    deps: PullRequestDeps,
+    dependencies: PullRequestDeps,
     report: PullRequestReport,
 ): Promise<Checked> {
-    const found = await readOpenAttempt(deps.state, attempt, deps.config);
+    const found = await readOpenAttempt(dependencies.state, attempt, dependencies.config);
     if (!found.ok) {
         return { ok: false, reasons: [found.error] };
     }
     const { record, dir } = found.value;
     report.branch = record.workspace.branch;
-    const read = await readTask(deps.work, record);
+    const read = await readTask(dependencies.work, record);
     if (!read.ok) {
         return { ok: false, reasons: [read.error] };
     }
@@ -209,12 +209,11 @@ async function reuse(opening: Opening): Promise<string | null> {
     return null;
 }
 
-function requireTitle(opening: Opening): Promise<string | null> {
-    return Promise.resolve(
-        opening.title === undefined
-            ? "a title is required to open the pull request: pass --title"
-            : null,
-    );
+// eslint-disable-next-line @typescript-eslint/require-await -- the opening checks are async; this one has nothing to await
+async function requireTitle(opening: Opening): Promise<string | null> {
+    return opening.title === undefined
+        ? "a title is required to open the pull request: pass --title"
+        : null;
 }
 
 async function countAhead(opening: Opening): Promise<string | null> {

@@ -8,7 +8,7 @@ import type {
     IbkrRead,
     TrackingSheet,
 } from "../domain.ts";
-import { normaliseTicker, sameQuantity } from "../ticker.ts";
+import { isSameQuantity, normaliseTicker } from "../ticker.ts";
 import {
     entriesByTicker,
     finding,
@@ -48,7 +48,7 @@ export function checkC(
     return findings;
 }
 
-const has = (entries: Entry[], estado: Estado): boolean =>
+const hasEstado = (entries: Entry[], estado: Estado): boolean =>
     entries.some((entry) => entry.estado === estado);
 
 function traderIn(
@@ -61,7 +61,7 @@ function traderIn(
 ): Finding[] {
     const isHeld = held > 0;
     return [
-        ...shouldBeRoger(ticker, entries, isHeld),
+        ...missingRogerFindings(ticker, entries, isHeld),
         ...soldWhileIn(ticker, entries, isHeld),
         ...pendingBuy(ticker, entries, buys),
         ...(isHeld && card.trailing.activated
@@ -70,11 +70,16 @@ function traderIn(
     ];
 }
 
-const inPosition = (entries: Entry[]): boolean =>
-    has(entries, "Invertido") || has(entries, "Vender");
+const isInPosition = (entries: Entry[]): boolean =>
+    hasEstado(entries, "Invertido") || hasEstado(entries, "Vender");
 
-function shouldBeRoger(ticker: string, entries: Entry[], isHeld: boolean): Finding[] {
-    if (isHeld || inPosition(entries) || has(entries, "Roger") || has(entries, "Comprar")) {
+function missingRogerFindings(ticker: string, entries: Entry[], isHeld: boolean): Finding[] {
+    if (
+        isHeld ||
+        isInPosition(entries) ||
+        hasEstado(entries, "Roger") ||
+        hasEstado(entries, "Comprar")
+    ) {
         return [];
     }
     return [
@@ -87,7 +92,7 @@ function shouldBeRoger(ticker: string, entries: Entry[], isHeld: boolean): Findi
 }
 
 function soldWhileIn(ticker: string, entries: Entry[], isHeld: boolean): Finding[] {
-    if (isHeld || !inPosition(entries)) {
+    if (isHeld || !isInPosition(entries)) {
         return [];
     }
     return [
@@ -100,7 +105,7 @@ function soldWhileIn(ticker: string, entries: Entry[], isHeld: boolean): Finding
 }
 
 function pendingBuy(ticker: string, entries: Entry[], buys: ActiveOrder[]): Finding[] {
-    if (!has(entries, "Comprar") || buys.length === 0) {
+    if (!hasEstado(entries, "Comprar") || buys.length === 0) {
         return [];
     }
     return [
@@ -133,7 +138,7 @@ function missingOwnTrailing(
     entries: Entry[],
     sells: ActiveOrder[],
 ): Finding[] {
-    if (!has(entries, "Invertido") || has(entries, "Vender") || sells.length > 0) {
+    if (!hasEstado(entries, "Invertido") || hasEstado(entries, "Vender") || sells.length > 0) {
         return [];
     }
     return [
@@ -173,7 +178,7 @@ function compareTrails(
         ];
     }
     const percents = trailing.map((order) => order.trailPercent);
-    if (percents.some((percent) => percent === null)) {
+    if (percents.includes(null)) {
         return [
             notEvaluableTrail(
                 ticker,
@@ -188,7 +193,7 @@ function compareTrails(
     if (traderPercent === null) {
         return [notEvaluableTrail(ticker, userSides, "the Trader's trail percentage is unknown")];
     }
-    if (known.every((percent) => sameQuantity(percent, traderPercent))) {
+    if (known.every((percent) => isSameQuantity(percent, traderPercent))) {
         return [];
     }
     return [finding("C6", ticker, userSides)];
@@ -213,7 +218,7 @@ function traderOut(ticker: string, entries: Entry[], held: number, buys: ActiveO
 }
 
 function staleRoger(ticker: string, entries: Entry[]): Finding[] {
-    if (!has(entries, "Roger")) {
+    if (!hasEstado(entries, "Roger")) {
         return [];
     }
     return [
@@ -225,7 +230,7 @@ function staleRoger(ticker: string, entries: Entry[]): Finding[] {
 }
 
 function exitedStillIn(ticker: string, entries: Entry[], held: number): Finding[] {
-    if (held <= 0 || !has(entries, "Invertido")) {
+    if (held <= 0 || !hasEstado(entries, "Invertido")) {
         return [];
     }
     return [
@@ -238,7 +243,7 @@ function exitedStillIn(ticker: string, entries: Entry[], held: number): Finding[
 }
 
 function soldTraderOut(ticker: string, entries: Entry[], isHeld: boolean): Finding[] {
-    if (isHeld || !has(entries, "Vender")) {
+    if (isHeld || !hasEstado(entries, "Vender")) {
         return [];
     }
     return [
@@ -251,7 +256,7 @@ function soldTraderOut(ticker: string, entries: Entry[], isHeld: boolean): Findi
 }
 
 function liveBuyTraderOut(ticker: string, entries: Entry[], buys: ActiveOrder[]): Finding[] {
-    const hasComprar = has(entries, "Comprar");
+    const hasComprar = hasEstado(entries, "Comprar");
     if (!hasComprar && buys.length === 0) {
         return [];
     }

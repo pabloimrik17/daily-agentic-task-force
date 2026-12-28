@@ -1,12 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path from "node:path";
 
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi, type Mock } from "vitest";
 
-import { type Exec, execCommand } from "../exec.ts";
+import { execCommand, type Exec } from "../exec.ts";
 import { gitSync, isolatedGit } from "../stages/test-fixtures.ts";
-import { resolveForge } from "./forge.ts";
+import { resolveForge, type ForgeResolution } from "./forge.ts";
 
 const DIR = "/work/scratch";
 const UNREADABLE_URL = "the URL of the `origin` remote of the repository scratch cannot be read";
@@ -19,34 +19,37 @@ const ALIASES: Record<string, string> = {
 };
 
 // As `ssh -G`: it answers for any host, with the host itself when nothing is configured.
-function fakeSsh() {
-    return vi.fn<Exec>((args) => {
+const fakeSsh = (): Mock<Exec> =>
+    vi.fn<Exec>(async (args) => {
         const host = args[1] ?? "";
         const stdout = `host ${host}\nuser someone\nhostname ${ALIASES[host] ?? host}\nport 22\n`;
         return Promise.resolve({ ok: true, stdout });
     });
-}
 
-function setup(url: string, ssh = fakeSsh()) {
-    const git = vi.fn<Exec>((args) =>
+const setup = (
+    url: string,
+    ssh = fakeSsh(),
+): { git: Mock<Exec>; ssh: Mock<Exec>; resolution: Promise<ForgeResolution> } => {
+    const git = vi.fn<Exec>(async (args) =>
         Promise.resolve({
             ok: true,
             stdout: args.includes("get-url") ? `${url}\n` : "origin\nupstream\n",
         }),
     );
     return { git, ssh, resolution: resolveForge({ git, ssh }, DIR) };
-}
+};
 
-function known(forge: string) {
-    return { kind: "known", repository: { forge, owner: "acme", name: "widgets" } };
-}
+const known = (
+    forge: string,
+): {
+    kind: string;
+    repository: { forge: string; owner: string; name: string };
+} => ({ kind: "known", repository: { forge, owner: "acme", name: "widgets" } });
 
-function otherHost(address: string) {
-    return {
-        kind: "unknown",
-        reason: `the \`origin\` remote of the repository scratch is ${address}, and only github.com and bitbucket.org are supported`,
-    };
-}
+const otherHost = (address: string): { kind: string; reason: string } => ({
+    kind: "unknown",
+    reason: `the \`origin\` remote of the repository scratch is ${address}, and only github.com and bitbucket.org are supported`,
+});
 
 describe.each([
     ["github", "github.com", "ssh.github.com"],
@@ -150,7 +153,8 @@ it.each([
     "user:s3cret@git.example.com/acme/widgets",
     "git@-oProxyCommand=s3cret:acme/widgets",
     "ssh://-oProxyCommand=s3cret/acme/widgets",
-    "http://github.com/acme/widgets.git",
+    // Joined, as the lint would make it https.
+    ["http", "//github.com/acme/widgets.git"].join(":"),
     "git://github.com/acme/widgets.git",
     "file:///srv/acme/widgets.git",
     "/srv/acme/widgets.git",
@@ -167,9 +171,9 @@ it.each([
 it.each(["remote", "get-url"])(
     "reports a failed git %s without its credentials",
     async (failing) => {
-        const git = vi.fn<Exec>((args) =>
+        const git = vi.fn<Exec>(async (args) =>
             Promise.resolve(
-                args.at(-1) === "remote" && failing !== "remote"
+                failing !== "remote" && args.at(-1) === "remote"
                     ? { ok: true, stdout: "origin\n" }
                     : { ok: false, error: "git failed: 'https://user:s3cret@example.com/a/b'" },
             ),
@@ -181,24 +185,24 @@ it.each(["remote", "get-url"])(
     },
 );
 
+const temporaryDirectory = (): string => {
+    const directory = mkdtempSync(path.join(tmpdir(), "forge-"));
+    onTestFinished(() => {
+        rmSync(directory, { recursive: true, force: true });
+    });
+    return directory;
+};
+
+const repositoryIn = (root: string, ...remotes: [name: string, url: string][]): string => {
+    const repository = path.join(root, "scratch");
+    gitSync(["init", "-q", repository]);
+    for (const [name, url] of remotes) {
+        gitSync(["-C", repository, "remote", "add", name, url]);
+    }
+    return repository;
+};
+
 describe("with a real git", () => {
-    function temporaryDirectory(): string {
-        const directory = mkdtempSync(join(tmpdir(), "forge-"));
-        onTestFinished(() => {
-            rmSync(directory, { recursive: true, force: true });
-        });
-        return directory;
-    }
-
-    function repositoryIn(root: string, ...remotes: [name: string, url: string][]): string {
-        const repository = join(root, "scratch");
-        gitSync(["init", "-q", repository]);
-        for (const [name, url] of remotes) {
-            gitSync(["-C", repository, "remote", "add", name, url]);
-        }
-        return repository;
-    }
-
     it("gives the same answer from the repository and from a worktree, whatever other remotes say", async () => {
         const root = temporaryDirectory();
         const repository = repositoryIn(
@@ -206,7 +210,7 @@ describe("with a real git", () => {
             ["origin", "git@bitbucket.org:acme/widgets.git"],
             ["upstream", "git@github.com:acme/gadgets.git"],
         );
-        const worktree = join(root, "tree");
+        const worktree = path.join(root, "tree");
         gitSync(["-C", repository, "commit", "-q", "--allow-empty", "-m", "first"]);
         gitSync(["-C", repository, "worktree", "add", "-q", worktree]);
 
@@ -220,8 +224,10 @@ describe("with a real git", () => {
             "upstream",
             "git@github.com:acme/widgets.git",
         ]);
-        for (const name of Object.keys(process.env).filter((key) => key.startsWith("GIT_"))) {
-            vi.stubEnv(name, undefined);
+        for (const name of Object.keys(process.env)) {
+            if (name.startsWith("GIT_")) {
+                vi.stubEnv(name, undefined);
+            }
         }
         onTestFinished(() => {
             vi.unstubAllEnvs();

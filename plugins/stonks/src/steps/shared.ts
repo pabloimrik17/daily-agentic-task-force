@@ -35,10 +35,9 @@ export function openRun(ctx: StepContext): Scoped {
         };
     }
     const loaded = loadConfig(ctx.env);
-    if (!loaded.ok) {
-        return { ok: false, output: stop(loaded.error) };
-    }
-    return { ok: true, scope: { stateDir, run, config: loaded.config } };
+    return loaded.ok
+        ? { ok: true, scope: { stateDir, run, config: loaded.config } }
+        : { ok: false, output: stop(loaded.error) };
 }
 
 export interface Capture {

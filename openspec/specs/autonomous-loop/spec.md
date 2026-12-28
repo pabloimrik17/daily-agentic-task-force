@@ -21,12 +21,22 @@ The plugin SHALL expose `/autonomous:loop`, which runs the step runner with `--l
 
 ### Requirement: An iteration
 
-An iteration SHALL run the steps of a run without a supplied task, in the same order and under the same rules, with the slot limits enforced and with no handoff. It SHALL launch at most one session.
+An iteration SHALL run the steps of a run without a supplied task, in the same order and under the same rules, with the slot limits enforced and with no handoff. With hosts listed, it SHALL also run the `dispatch` step between `select` and `launch`. It SHALL launch at most one session.
 
 #### Scenario: One launch per iteration
 
 - **WHEN** an iteration finds two free slots and three candidates
 - **THEN** it launches one session and the next iteration may launch another
+
+#### Scenario: Several hosts with free capacity
+
+- **WHEN** an iteration finds two free slots, three candidates, and two hosts that can take any of them
+- **THEN** it launches one session, on one host
+
+#### Scenario: Steps with hosts listed
+
+- **WHEN** an iteration of a loop with one host listed runs every step
+- **THEN** `dispatch` runs after `select` and before `launch`, and the first iteration's notices hold its step line there
 
 #### Scenario: Question left by triage
 
@@ -430,7 +440,7 @@ When an iteration's selection is `not-evaluable` and names a task whose prerequi
 
 ### Requirement: Iteration summary line
 
-Every iteration SHALL record exactly one summary line, whatever its outcome, unless a stop ended its wait for the run lock, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
+Every iteration SHALL record exactly one summary line, whatever its outcome, unless a stop ended its wait for the run lock, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task, and the host when it is another one; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
 
 #### Scenario: Launch
 
@@ -462,6 +472,11 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, unl
 - **WHEN** an iteration waits at `select` and its `label-triage` step then runs
 - **THEN** its summary line names `select` and its first reason, or the full slots, and not `label-triage`
 
+#### Scenario: Launch on another host
+
+- **WHEN** an iteration that ends at 10:40 launches `linear:DOT-9` for `implement` on `studio` and the interval is 10 minutes
+- **THEN** its summary line is `10:40 ▶ launched`, the emoji the `implement` stage declares, `implement linear:DOT-9 on studio · next 10:50`
+
 ### Requirement: Stuck count in the summary line
 
 When the iteration's selection found stuck tasks of an accepted scope, the summary line SHALL carry `· <n> need you` before the next iteration's time, counting all of them, told or not. With none, or when selection did not run, it SHALL carry no count.
@@ -483,7 +498,7 @@ When the iteration's selection found stuck tasks of an accepted scope, the summa
 
 ### Requirement: Detail lines
 
-After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line; a host with open dispatched attempts that stopped answering, or that answers again; a dispatched attempt that its host failed to settle in two iterations in a row, because it could not reconcile it or finish its cleanup, told again only after the host has settled it. A line about a dispatched attempt SHALL name its host. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
 
 #### Scenario: Stage completed
 
@@ -520,6 +535,26 @@ After its summary line, an iteration SHALL record one detail line, indented by t
 - **WHEN** an iteration observes a session that needs a person
 - **THEN** no detail line is recorded for it
 
+#### Scenario: Stage completed on another host
+
+- **WHEN** an iteration finalises `linear:DOT-9:implement:1`, which is on `studio`, and the task now carries `verify`
+- **THEN** a detail line says `✔ linear:DOT-9 implement → verify on studio`
+
+#### Scenario: Host that stops answering
+
+- **WHEN** `studio`, which holds two open dispatched attempts, does not answer for the first time
+- **THEN** a detail line starts with `⌂ studio unreachable:` and says that its 2 attempts keep their slots
+
+#### Scenario: Host that keeps failing to settle an attempt
+
+- **WHEN** `studio` answers in three iterations in a row that it cannot reconcile `linear:DOT-9:implement:1`, with the reason `rex: no server`
+- **THEN** the second iteration records the detail line `⚠ cannot reconcile linear:DOT-9:implement:1 on studio: rex: no server · it keeps its slot`, and the first and the third record none about it
+
+#### Scenario: Run lock held between two failures
+
+- **WHEN** `studio` fails to settle an attempt in one iteration, answers the next while another run there holds its run lock, and fails again in the one after
+- **THEN** that third iteration records the detail line
+
 ### Requirement: An iteration's lines are recorded together
 
 The summary line of an iteration and its detail lines SHALL be recorded in one write, the summary line first. A step line SHALL be recorded in its own write, as its step starts, before that iteration's summary line.
@@ -545,7 +580,7 @@ When the loop stops, it SHALL record one line `<time> ■ loop stopped: <reason>
 
 ### Requirement: Notice symbols
 
-Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory and a host that is in it. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory, a host that is in it, and one that stops answering or answers again. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
 
 #### Scenario: No control sequences
 
@@ -571,6 +606,11 @@ Each line SHALL start, after its time when it has one, with the symbol of its ki
 
 - **WHEN** an inventory finds one host in and one out
 - **THEN** its line and the in host's detail line start with `⌂`, and the out host's detail line starts with `⚠`
+
+#### Scenario: Host that stops answering and answers again
+
+- **WHEN** a host with open dispatched attempts stops answering in one iteration and answers again in a later one
+- **THEN** both detail lines start with `⌂`
 
 ### Requirement: Notice times
 
@@ -1130,9 +1170,14 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 - **WHEN** the first iteration of a loop waits at `select`
 - **THEN** its notices hold the step lines of `reconcile`, `capacity`, `quota-gate`, `select` and `label-triage`, in that order, and none of `launch`
 
+#### Scenario: First iteration with hosts listed
+
+- **WHEN** the first iteration of a loop with hosts listed launches a session
+- **THEN** its notices hold the step line of `dispatch` between those of `select` and `launch`
+
 ### Requirement: Facts on the step lines
 
-The `reconcile` step line SHALL end with `· <n> open attempts` (`· 1 open attempt` for one), counting the attempts that hold their task when the step starts. The `launch` step line SHALL add the emoji of the stage selection chose, that stage, and the task as `<source>:<id>`. Every other step line SHALL name only its step.
+The `reconcile` step line SHALL end with `· <n> open attempts` (`· 1 open attempt` for one), counting the attempts that hold their task when the step starts, the open dispatched attempts included. The `launch` step line SHALL add the emoji of the stage selection chose, that stage, and the task as `<source>:<id>`, followed by `on <label>` when dispatch chose another host. Every other step line SHALL name only its step.
 
 #### Scenario: Reconcile
 
@@ -1148,6 +1193,11 @@ The `reconcile` step line SHALL end with `· <n> open attempts` (`· 1 open atte
 
 - **WHEN** the `label-triage` step starts at 10:38
 - **THEN** its step line is `10:38 ⋯ label-triage`
+
+#### Scenario: Launch on another host
+
+- **WHEN** dispatch sent `linear:DOT-227` for `grill-me` to `studio` and the `launch` step starts at 10:43
+- **THEN** its step line is `10:43 ⋯ launch`, the emoji the `grill-me` stage declares, and `grill-me linear:DOT-227 on studio`
 
 ### Requirement: The loop's standard output
 

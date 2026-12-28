@@ -2,16 +2,16 @@ import type { HoldingAttempt } from "../attempts/open-attempt.ts";
 import type { Scope } from "../config.ts";
 import type { Excluded, Exclusion, ReviewBotsWait, SetAsideFailure, WorkTask } from "./types.ts";
 
-const STUCK: readonly Exclusion[] = [
+const STUCK: ReadonlySet<Exclusion> = new Set([
     "repository",
     "repository-prerequisites",
     "prerequisites",
     "unreadable-prerequisites",
-];
+]);
 
 // Spec work-selection, "Stuck tasks": a retained attempt waits for a person, a running one does not.
 export function isStuck(reason: Exclusion, attempt: HoldingAttempt | null): boolean {
-    return STUCK.includes(reason) || (reason === "open-attempt" && attempt?.state === "retained");
+    return STUCK.has(reason) || (reason === "open-attempt" && attempt?.state === "retained");
 }
 
 // The scope of a classified task, which carries exactly one scope label.
@@ -24,6 +24,8 @@ export interface ExclusionVerdict {
     detail?: string;
     attempt?: HoldingAttempt;
     wait?: ReviewBotsWait;
+    host?: string;
+    elsewhere?: true;
     until?: string;
     retry?: true;
     failure?: SetAsideFailure;
@@ -31,7 +33,7 @@ export interface ExclusionVerdict {
 
 export function excludedTask(
     task: WorkTask,
-    { reason, detail, attempt, wait, until, retry, failure }: ExclusionVerdict,
+    { reason, detail, attempt, wait, host, elsewhere, until, retry, failure }: ExclusionVerdict,
 ): Excluded {
     const excluded: Excluded = {
         source: task.source,
@@ -44,9 +46,11 @@ export function excludedTask(
     };
     return {
         ...excluded,
-        ...(wait === undefined ? {} : { wait }),
-        ...(until === undefined ? {} : { until }),
-        ...(retry === undefined ? {} : { retry }),
-        ...(failure === undefined ? {} : { failure }),
+        ...(wait !== undefined && { wait }),
+        ...(host !== undefined && { host }),
+        ...(elsewhere !== undefined && { elsewhere }),
+        ...(until !== undefined && { until }),
+        ...(retry !== undefined && { retry }),
+        ...(failure !== undefined && { failure }),
     };
 }

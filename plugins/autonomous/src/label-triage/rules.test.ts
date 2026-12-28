@@ -8,7 +8,7 @@ import {
     type GroupState,
 } from "../label-contract/detect.ts";
 import type { TrackerTask } from "./trackers/tracker.ts";
-import { type Derivation, deriveByRule, recordsForAutonomy } from "./rules.ts";
+import { deriveByRule, recordsForAutonomy, type Derivation } from "./rules.ts";
 
 const task = (overrides: Partial<TrackerTask> = {}): TrackerTask => ({
     source: "beads",

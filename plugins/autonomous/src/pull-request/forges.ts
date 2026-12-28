@@ -4,7 +4,7 @@
 
 import { tmpdir } from "node:os";
 
-import { CLI_TIMEOUT_MS, type Exec, execCommand } from "../exec.ts";
+import { CLI_TIMEOUT_MS, execCommand, type Exec } from "../exec.ts";
 import type { Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { bitbucketPullRequests } from "./bitbucket.ts";
@@ -12,18 +12,18 @@ import { isOlder, versionFailure, versionIn } from "./cli-version.ts";
 import {
     causeOf,
     createForgeFailures,
-    type ForgeCli,
-    type ForgeFailure,
     GH,
     reasonOf,
     TWG,
+    type ForgeCli,
+    type ForgeFailure,
 } from "./failures.ts";
-import { forgeCalls, type ReadLog } from "./forge-calls.ts";
+import { forgeCalls, type ForgeCalls, type ReadLog } from "./forge-calls.ts";
 import {
+    resolveForge,
     type ForgeName,
     type ForgeRepository,
     type ForgeResolution,
-    resolveForge,
 } from "./forge.ts";
 import { gitHubPullRequests } from "./github.ts";
 import { gitOperations, hookedGit } from "./git-operations.ts";
@@ -72,27 +72,25 @@ const TRAITS: Record<ForgeName, ForgeTraits> = {
     },
 };
 
-function cliExecs(): ForgeExecs {
-    return {
-        git: execCommand("git"),
-        hooked: hookedGit(),
-        ssh: execCommand("ssh"),
-        gh: (directory) => execCommand("gh", CLI_TIMEOUT_MS, { cwd: directory }),
-        twg: (directory) => execCommand("twg", CLI_TIMEOUT_MS, { cwd: directory }),
-    };
-}
+const cliExecs = (): ForgeExecs => ({
+    git: execCommand("git"),
+    hooked: hookedGit(),
+    ssh: execCommand("ssh"),
+    gh: (directory) => execCommand("gh", CLI_TIMEOUT_MS, { cwd: directory }),
+    twg: (directory) => execCommand("twg", CLI_TIMEOUT_MS, { cwd: directory }),
+});
 
 // The version of a CLI that is too old, or null; read once, however often it is asked for. The
 // temporary directory, because that of a failed read may be gone.
-function outdated(cli: ForgeCli, exec: () => Exec): () => Promise<string | null> {
-    const read = async () => {
+const outdated = (cli: ForgeCli, exec: () => Exec): (() => Promise<string | null>) => {
+    const read = async (): Promise<string | null> => {
         const printed = await exec()(["--version"]);
         const found = printed.ok ? versionIn(printed.stdout, cli.version) : null;
         return found !== null && isOlder(found, cli.oldest) ? found : null;
     };
     let version: Promise<string | null> | undefined;
-    return () => (version ??= read());
-}
+    return async () => (version ??= read());
+};
 
 // A directory, and the repository that its origin names. `selecting`: a known failure is final.
 interface Site {
@@ -101,24 +99,24 @@ interface Site {
     selecting: boolean;
 }
 
-export function createForges(execs: ForgeExecs = cliExecs()): Forges {
+export const createForges = (execs: ForgeExecs = cliExecs()): Forges => {
     const failures = createForgeFailures();
     const resolutions = new Map<string, Promise<ForgeResolution>>();
     const outdatedGh = outdated(GH, () => execs.gh(tmpdir()));
     let twgVersion: ReturnType<typeof versionFailure> | undefined;
 
-    const resolve = (directory: string) => {
+    const resolve = async (directory: string): Promise<ForgeResolution> => {
         const resolution = resolutions.get(directory) ?? resolveForge(execs, directory);
         resolutions.set(directory, resolution);
         return resolution;
     };
 
-    const recordedFailure = ({ repository, selecting }: Site) =>
+    const recordedFailure = ({ repository, selecting }: Site): string | null =>
         selecting ? (failures.of(repository)?.reason ?? null) : null;
 
     const gitHubReads = (site: Site): ReadLog => ({
         failure: () => recordedFailure(site),
-        async failed(read, error) {
+        async failed(read, error): Promise<string> {
             const cause = causeOf(GH, read);
             const old = cause === "repository" ? await outdatedGh() : null;
             const failure =
@@ -138,7 +136,7 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
     });
 
     // Outside every checkout, so that there is no repository for `twg` to infer.
-    const twg = (site: Site) => {
+    const twg = (site: Site): ForgeCalls => {
         const { repository } = site;
         const exec = execs.twg(tmpdir());
         return forgeCalls({
@@ -154,11 +152,11 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
             },
             reads: {
                 failure: () => recordedFailure(site),
-                failed(read, error) {
+                failed(read, error): string {
                     const cause = causeOf(TWG, read);
                     const reason = reasonOf(TWG, cause, error);
                     failures.record(repository, { cause, reason });
-                    return Promise.resolve(reason);
+                    return reason;
                 },
             },
         });
@@ -178,14 +176,14 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
     // A fetch talks to the repository's origin, so its failure is one of that repository. With no
     // known forge there is nobody to set aside, and it stays a plain Git command.
     const fetching =
-        (directory: string, selecting: boolean) =>
+        (directory: string, isSelecting: boolean) =>
         async (fetch: () => Promise<Result<void>>): Promise<Result<void>> => {
             const origin = await resolve(directory);
             if (origin.kind !== "known") {
                 return fetch();
             }
             const { repository } = origin;
-            const failure = recordedFailure({ directory, repository, selecting });
+            const failure = recordedFailure({ directory, repository, selecting: isSelecting });
             if (failure !== null) {
                 return { ok: false, error: failure };
             }
@@ -198,7 +196,7 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
 
     const adapterOf = async (
         directory: string,
-        selecting: boolean,
+        isSelecting: boolean,
     ): Promise<Result<ForgePullRequests>> => {
         const origin = await resolve(directory);
         if (origin.kind !== "known") {
@@ -207,16 +205,16 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
         const { repository } = origin;
         return {
             ok: true,
-            value: adapters[repository.forge]({ directory, repository, selecting }),
+            value: adapters[repository.forge]({ directory, repository, selecting: isSelecting }),
         };
     };
 
     const factory =
-        (selecting: boolean): PullRequestsFactory =>
+        (isSelecting: boolean): PullRequestsFactory =>
         (directory) => ({
-            ...gitOperations(execs, directory, fetching(directory, selecting)),
+            ...gitOperations(execs, directory, fetching(directory, isSelecting)),
             ...answeredBy([...CORE_OPERATIONS, ...REVIEW_OPERATIONS], async (name, args) => {
-                const adapter = await adapterOf(directory, selecting);
+                const adapter = await adapterOf(directory, isSelecting);
                 return adapter.ok ? perform(adapter.value, name, args) : adapter;
             }),
         });
@@ -225,11 +223,11 @@ export function createForges(execs: ForgeExecs = cliExecs()): Forges {
         pullRequests: factory(false),
         selecting: factory(true),
         resolve,
-        async failureOf(directory) {
+        async failureOf(directory): Promise<ForgeFailure | null> {
             const origin = await resolve(directory);
             return origin.kind === "known" ? failures.of(origin.repository) : null;
         },
         failures: failures.all,
         traits: (forge) => TRAITS[forge],
     };
-}
+};

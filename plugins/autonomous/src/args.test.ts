@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseArgs, type RunArgs, USAGE } from "./args.ts";
+import { parseArgs, USAGE, type RunArgs } from "./args.ts";
 import { withoutImplementation } from "./stages/test-fixtures.ts";
 
 const DEFAULTS: RunArgs = {
@@ -881,7 +881,7 @@ describe("parseArgs --triage-questions", () => {
 });
 
 describe("parseArgs --triage-push", () => {
-    const REQUIRES_APPLY = "--triage-push requires --apply";
+    const REQUIRE_APPLY = "--triage-push requires --apply";
     const PUSH_ONLY = "--triage-push can only be combined with --apply and --json";
 
     it("reads --apply --triage-push", () => {
@@ -899,7 +899,7 @@ describe("parseArgs --triage-push", () => {
     it.each([[["--triage-push"]], [["--triage-push", "--json"]]])(
         "requires --apply: rejects %j",
         (argv) => {
-            expect(parseArgs(argv)).toEqual({ ok: false, error: REQUIRES_APPLY });
+            expect(parseArgs(argv)).toEqual({ ok: false, error: REQUIRE_APPLY });
         },
     );
 
@@ -1596,7 +1596,7 @@ describe("parseArgs --session-manager", () => {
         for (const line of [...accepting, ...lines.filter((l) => l.includes("--restart-loop"))]) {
             expect(line).toContain("--session-manager <rex|aoe>");
         }
-        expect(lines.filter((l) => l.includes("--update-check")).join()).not.toContain(
+        expect(lines.filter((l) => l.includes("--update-check")).join(",")).not.toContain(
             "--session-manager",
         );
     });
@@ -1715,5 +1715,55 @@ describe("parseArgs --host-status", () => {
 
     it("names the mode in the usage text", () => {
         expect(USAGE).toContain("run.ts --host-status");
+    });
+});
+
+describe("parseArgs --host-request", () => {
+    const REQUEST = '{"schema":"autonomous.host-request.v1","op":"status"}';
+    const ALONE = "--host-request cannot be combined with any other flag";
+
+    it.each([REQUEST, "/tmp/request.json"])("reads %s alone, as given", (value) => {
+        expect(parseArgs(["--host-request", value])).toEqual(accepted({ hostRequest: value }));
+    });
+
+    it.each([[["--host-request"]], [["--host-request", ""]], [["--host-request", "--apply"]]])(
+        "requires a value: %j",
+        (argv) => {
+            expect(parseArgs(argv)).toEqual({
+                ok: false,
+                error: "--host-request requires a JSON request or a path to one",
+            });
+        },
+    );
+
+    it("is given once", () => {
+        expect(parseArgs(["--host-request", REQUEST, "--host-request", REQUEST])).toEqual({
+            ok: false,
+            error: "--host-request given more than once",
+        });
+    });
+
+    it.each([
+        [["--apply"]],
+        [["--json"]],
+        [["--force"]],
+        [["--loop"]],
+        [["--task", "linear:DOT-9"]],
+        [["--session-manager", "rex"]],
+        [["--apply", "--discard", "linear:DOT-9"]],
+        [["--update-check"]],
+    ])("Combined with another flag: rejects it with %j", (others) => {
+        expect(parseArgs(["--host-request", REQUEST, ...others])).toEqual({
+            ok: false,
+            error: ALONE,
+        });
+    });
+
+    it("cannot be combined with --host-status", () => {
+        expect(parseArgs(["--host-request", REQUEST, "--host-status"]).ok).toBe(false);
+    });
+
+    it("names the mode in the usage text", () => {
+        expect(USAGE).toContain("run.ts --host-request <json|path>");
     });
 });

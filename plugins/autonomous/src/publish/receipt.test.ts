@@ -6,12 +6,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
     digestOf,
+    isQuietReceipt,
     PUBLISH_RECEIPT_FILE,
     PUBLISH_RECEIPT_SCHEMA,
-    type PublishReceipt,
-    isQuietReceipt,
     readPublishReceipt,
     writePublishReceipt,
+    type PublishReceipt,
 } from "./receipt.ts";
 
 const RECEIPT: PublishReceipt = {

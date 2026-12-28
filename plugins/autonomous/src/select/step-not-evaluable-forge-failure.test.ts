@@ -7,7 +7,7 @@ import { rmSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, readStuck, UNREAD_FORGE, UNREAD_ONCE } from "../loop/files.ts";
 import { forgeFailureNotices, iterationNotices } from "../loop/notices.ts";
@@ -16,11 +16,11 @@ import type { StepResult } from "../runner.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import {
     forgeWorkspace,
-    type ForgeWorkspace,
     OFFLINE,
     onForges,
     readsForge,
     taskIn,
+    type ForgeWorkspace,
 } from "./forge-fixtures.ts";
 import { selectStep } from "./step.ts";
 import { fakeReader, holdPrerequisites, selectContext } from "./test-fixtures.ts";
@@ -37,9 +37,9 @@ const UNREAD = ["U-1", "U-2", "U-3", "U-4"].map((id) => taskIn("scratch", id));
 
 beforeEach(async () => {
     workspace = forgeWorkspace();
-    state = tempState();
+    state = temporaryState();
     holdPrerequisites();
-    vi.spyOn(grillMeStage, "prerequisites").mockImplementation((env) =>
+    vi.spyOn(grillMeStage, "prerequisites").mockImplementation(async (env) =>
         env.task.id.startsWith("U")
             ? Promise.resolve({ ok: false, reason: LOCAL, unreadable: true })
             : readsForge(env),
@@ -55,7 +55,7 @@ afterEach(async () => {
     await workspace.remove();
 });
 
-async function iterationOffline(tasks: WorkTask[]): Promise<StepResult<SelectData>> {
+const iterationOffline = async (tasks: WorkTask[]): Promise<StepResult<SelectData>> => {
     const calls: string[] = [];
     const base = selectContext({
         calls,
@@ -63,17 +63,17 @@ async function iterationOffline(tasks: WorkTask[]): Promise<StepResult<SelectDat
         config: { ...config(), workspace: { root: workspace.root } },
         state,
         args: { loop: true },
-        git: () => Promise.resolve({ ok: true, stdout: "" }),
+        git: async () => Promise.resolve({ ok: true, stdout: "" }),
     });
     const { forges } = workspace.forges({ gh: () => OFFLINE });
     return selectStep.run(onForges(base, forges));
-}
+};
 
-async function noticesOf(result: StepResult<SelectData>): Promise<string[]> {
+const noticesOf = async (result: StepResult<SelectData>): Promise<string[]> => {
     const ended = report(result.outcome, [result]);
     const { notices } = forgeFailureNotices(ended, await readStuck(state));
     return iterationNotices(ended, notices, { ended: "10:40", next: "10:50" });
-}
+};
 
 it("tells and counts the tasks of a forge that failed while the candidates were found", async () => {
     await writeRecord(

@@ -5,14 +5,14 @@
 // evidence: it follows the autonomy.
 
 import type { Source } from "../config.ts";
-import { type Detection, type Evidence } from "../label-contract/detect.ts";
+import type { Detection, Evidence } from "../label-contract/detect.ts";
 import {
     DECIDED_GROUPS,
-    type DecidedGroup,
-    type Group,
     hasStageLabel,
     isAutonomyLabel,
     isValidDecision,
+    type DecidedGroup,
+    type Group,
 } from "../label-contract/contract.ts";
 
 // `human`: an answer to a question of the handoff, applied in answer mode; no triage

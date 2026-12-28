@@ -33,9 +33,12 @@ it.each([
     expect(versionIn(stdout, TWG.version)).toBe(version);
 });
 
-it.each(["twg/1.6.2 darwin-arm64", "Atlassian twg, release 1.6.2", "\x1b[32m1.6.2\x1b[0m"])(
-    "finds the version of twg in %j, which has no line of its own",
-    (stdout) => {
-        expect(versionIn(stdout, TWG.version)).toBe("1.6.2");
-    },
-);
+const ESCAPE = "\u{1B}";
+
+it.each([
+    "twg/1.6.2 darwin-arm64",
+    "Atlassian twg, release 1.6.2",
+    `${ESCAPE}[32m1.6.2${ESCAPE}[0m`,
+])("finds the version of twg in %j, which has no line of its own", (stdout) => {
+    expect(versionIn(stdout, TWG.version)).toBe("1.6.2");
+});

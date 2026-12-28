@@ -3,23 +3,23 @@
 
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import nodePath from "node:path";
 
 import type { Result } from "../result.ts";
 import {
     array,
-    boolean,
     choice,
-    type Json,
+    isFieldTrue,
     number,
     object,
     optional,
     ParseError,
     string,
+    type Json,
 } from "../validate.ts";
 import { fromBitbucket, toBitbucket } from "./bitbucket-markers.ts";
 import { twgError, wordsOf } from "./failures.ts";
-import { type Answer, answerIn, type ForgeCalls } from "./forge-calls.ts";
+import { answerIn, type Answer, type ForgeCalls } from "./forge-calls.ts";
 import type { ForgeRepository } from "./forge.ts";
 import { answeredBy, REVIEW_OPERATIONS } from "./operations.ts";
 import type {
@@ -50,7 +50,7 @@ const LIFECYCLES: Record<BitbucketState, PullRequestLifecycle> = {
 
 // The data of an answer that is whole. One that says it is partial never counts, however much it
 // holds.
-function dataIn<T>(read: (data: Json) => Answer<T>): (stdout: string) => Answer<T> {
+const dataIn = <T>(read: (data: Json) => Answer<T>): ((stdout: string) => Answer<T>) => {
     const readable = answerIn((json) => {
         const answer = object(json, "output");
         if (answer.ok !== true) {
@@ -65,41 +65,38 @@ function dataIn<T>(read: (data: Json) => Answer<T>): (stdout: string) => Answer<
         const said = twgError(stdout);
         return said === null ? readable(stdout) : { ok: false, error: wordsOf(said), said };
     };
-}
+};
 
-function valueIn<T>(read: (data: Json) => T): (stdout: string) => Answer<T> {
-    return dataIn((data) => ({ ok: true, value: read(data) }));
-}
+const valueIn = <T>(read: (data: Json) => T): ((stdout: string) => Answer<T>) =>
+    dataIn((data) => ({ ok: true, value: read(data) }));
 
-const accepted = valueIn(() => {});
+const accepted: (stdout: string) => Answer<void> = valueIn(() => undefined);
 
-function child(parent: Json, key: string, path: string): Json {
-    return object(parent[key], `${path}.${key}`);
-}
+const child = (parent: Json, key: string, path: string): Json =>
+    object(parent[key], `${path}.${key}`);
 
-function branchOf(end: Json, path: string): string {
-    return string(child(end, "branch", path), "name", `${path}.branch`);
-}
+const branchOf = (end: Json, path: string): string =>
+    string(child(end, "branch", path), "name", `${path}.branch`);
 
-function readPullRequest(json: Json, path: string): PullRequest {
+const readPullRequest = (json: Json, path: string): PullRequest => {
     const html = child(child(json, "links", path), "html", `${path}.links`);
     return {
         number: number(json, "id", path),
         url: string(html, "href", `${path}.links.html`),
         title: string(json, "title", path),
     };
-}
+};
 
-function readSummary(data: Json): PullRequestSummary {
+const readSummary = (data: Json): PullRequestSummary => {
     const path = "output.data";
     const commit = child(child(data, "source", path), "commit", `${path}.source`);
     return {
         state: LIFECYCLES[choice(data, "state", path, STATES)],
-        draft: boolean(data, "draft", path),
+        draft: isFieldTrue(data, "draft", path),
         base: branchOf(child(data, "destination", path), `${path}.destination`),
         head: string(commit, "hash", `${path}.source.commit`),
     };
-}
+};
 
 interface Listing {
     entries: { json: Json; path: string }[];
@@ -108,7 +105,7 @@ interface Listing {
     more: boolean; // it names a next page
 }
 
-function readListing(data: Json): Listing {
+const readListing = (data: Json): Listing => {
     const path = "output.data";
     return {
         entries: array(data.values, `${path}.values`).map((value, index) => {
@@ -119,7 +116,7 @@ function readListing(data: Json): Listing {
         pageLength: optional(data, "pagelen", path, number),
         more: data.next !== undefined && data.next !== null,
     };
-}
+};
 
 interface Lookup {
     fullName: string; // workspace/repository
@@ -129,7 +126,10 @@ interface Lookup {
 
 // Whatever `--source` matched: the branch's exact name, in the repository itself. The repository of a
 // deleted fork is null.
-function isOwn({ json, path }: Listing["entries"][number], { fullName, branch }: Lookup): boolean {
+const isOwn = (
+    { json, path }: Listing["entries"][number],
+    { fullName, branch }: Lookup,
+): boolean => {
     const at = `${path}.source`;
     const source = child(json, "source", path);
     const from =
@@ -137,7 +137,7 @@ function isOwn({ json, path }: Listing["entries"][number], { fullName, branch }:
             ? null
             : string(child(source, "repository", at), "full_name", `${at}.repository`);
     return branchOf(source, at) === branch && from?.toLowerCase() === fullName.toLowerCase();
-}
+};
 
 interface Page {
     ids: number[];
@@ -147,8 +147,9 @@ interface Page {
 
 // One page after those that gave the pull requests `seen`. Every sign that the pages do not add up to
 // the whole listing has to fail here, while the answer is read, to be a failed read.
-function readPage(lookup: Lookup, page: number, seen: ReadonlySet<number>) {
-    return (data: Json): Answer<Page> => {
+const readPage =
+    (lookup: Lookup, page: number, seen: ReadonlySet<number>) =>
+    (data: Json): Answer<Page> => {
         const { entries, size, more } = readListing(data);
         const ids = entries.map(({ json, path }) => {
             choice(json, "state", path, [lookup.state]);
@@ -159,30 +160,38 @@ function readPage(lookup: Lookup, page: number, seen: ReadonlySet<number>) {
             .map(({ json, path }) => readPullRequest(json, path));
         const total = seen.size + ids.length;
         // With no size, a page that names no next one proves nothing: `twg` may leave the name out.
-        const last = !more && (size === undefined ? ids.length === 0 : total >= size);
+        const isLast = !more && (size === undefined ? ids.length === 0 : total >= size);
+        const distinct = new Set([...seen, ...ids]);
         const problems: [boolean, string][] = [
-            [new Set([...seen, ...ids]).size < total, "repeats a pull request already listed"],
-            [!last && ids.length === 0, `is empty after ${total} of ${size ?? "more"}`],
-            [!last && page === MAX_PAGES, "is not the last one yet"],
+            [distinct.size < total, "repeats a pull request already listed"],
+            [!isLast && ids.length === 0, `is empty after ${total} of ${size ?? "more"}`],
+            [!isLast && page === MAX_PAGES, "is not the last one yet"],
         ];
         const problem = problems.find(([holds]) => holds)?.[1];
         return problem === undefined
-            ? { ok: true, value: { ids, own, last } }
+            ? { ok: true, value: { ids, own, last: isLast } }
             : { ok: false, error: `the listing cannot be read whole: page ${page} ${problem}` };
     };
-}
+
+const dateOf = (json: Json, path: string): number => {
+    const at = Date.parse(string(json, "created_on", path));
+    if (Number.isNaN(at)) {
+        throw new ParseError(`${path}.created_on must be a date`);
+    }
+    return at;
+};
 
 // A page of comments cannot be asked for, so the one answer has to show that it is all of them.
-function readComments(data: Json): Answer<string[]> {
-    const { entries, size, pageLength, more } = readListing(data);
+const readComments = (data: Json): Answer<string[]> => {
+    const { entries, size, pageLength = 0, more } = readListing(data);
     const count = entries.length;
-    const whole = !more && (size === undefined ? (pageLength ?? 0) > count : size === count);
-    if (!whole) {
+    const isWhole = !more && (size === undefined ? pageLength > count : size === count);
+    if (!isWhole) {
         const error = `the listing may be cut: it holds ${count} comments and no sign that they are all`;
         return { ok: false, error };
     }
     const general = entries
-        .filter(({ json, path }) => !boolean(json, "deleted", path) && !json.inline)
+        .filter(({ json, path }) => !isFieldTrue(json, "deleted", path) && !json.inline)
         .map(({ json, path }) => ({
             id: number(json, "id", path),
             at: dateOf(json, path),
@@ -190,62 +199,56 @@ function readComments(data: Json): Answer<string[]> {
         }))
         .toSorted((one, other) => one.at - other.at || one.id - other.id);
     return { ok: true, value: general.map(({ text }) => fromBitbucket(text)) };
-}
-
-function dateOf(json: Json, path: string): number {
-    const at = Date.parse(string(json, "created_on", path));
-    if (Number.isNaN(at)) {
-        throw new ParseError(`${path}.created_on must be a date`);
-    }
-    return at;
-}
+};
 
 // Runs `use` on a private file that holds the comment `file` as Bitbucket has to store it.
-async function translated(
+const translated = async (
     file: string,
     use: (translation: string) => Promise<Result<void>>,
-): Promise<Result<void>> {
+): Promise<Result<void>> => {
     let directory: string | undefined;
     try {
         const text = toBitbucket(await readFile(file, "utf8"));
-        directory = await mkdtemp(join(tmpdir(), "autonomous-comment-"));
-        const translation = join(directory, "comment.md");
+        directory = await mkdtemp(nodePath.join(tmpdir(), "autonomous-comment-"));
+        const translation = nodePath.join(directory, "comment.md");
         await writeFile(translation, text, { mode: 0o600 });
         return await use(translation);
     } catch (error) {
         return { ok: false, error: `cannot prepare the comment: ${(error as Error).message}` };
     } finally {
         if (directory !== undefined) {
-            // What is left behind changes nothing of what was posted.
-            await rm(directory, { recursive: true, force: true }).catch(() => {});
+            try {
+                await rm(directory, { recursive: true, force: true });
+            } catch {
+                // What is left behind changes nothing of what was posted.
+            }
         }
     }
-}
+};
 
-const unsupported = answeredBy(REVIEW_OPERATIONS, (name) =>
-    Promise.resolve({
-        ok: false,
-        error: `the operation \`${name}\` is not supported on Bitbucket yet`,
-    }),
-);
+const unsupported = answeredBy(REVIEW_OPERATIONS, (name) => ({
+    ok: false,
+    error: `the operation \`${name}\` is not supported on Bitbucket yet`,
+}));
 
 interface Place {
     directory: string; // where a relative path starts: `twg` runs elsewhere
     repository: ForgeRepository;
 }
 
-export function bitbucketPullRequests(
+const label = (command: string): string => `twg bitbucket ${command}`;
+
+export const bitbucketPullRequests = (
     { read, run }: ForgeCalls,
     { directory, repository }: Place,
-): ForgePullRequests {
+): ForgePullRequests => {
     const { owner, name } = repository;
-    const label = (command: string) => `twg bitbucket ${command}`;
-    const about = (command: string, ...flags: string[]) => {
+    const about = (command: string, ...flags: string[]): string[] => {
         const named = ["bitbucket", ...command.split(" "), ...flags];
         const json = ["-o", "json", "--output-summary", "none"];
         return [...named, "--workspace", owner, "--repo", name, ...json];
     };
-    const path = (file: string) => resolve(directory, file);
+    const path = (file: string): string => nodePath.resolve(directory, file);
 
     const newest = async (
         branch: string,
@@ -265,7 +268,9 @@ export function bitbucketPullRequests(
             if (!listed.ok) {
                 return listed;
             }
-            listed.value.ids.forEach((id) => seen.add(id));
+            for (const id of listed.value.ids) {
+                seen.add(id);
+            }
             own.push(...listed.value.own);
             if (listed.value.last) {
                 const [first = null] = own.toSorted((one, other) => other.number - one.number);
@@ -274,14 +279,14 @@ export function bitbucketPullRequests(
         }
     };
 
-    const update = (pullNumber: number, ...flags: string[]) => {
+    const update = async (pullNumber: number, ...flags: string[]): Promise<Result<void>> => {
         const command = "pull-requests update";
         const args = about(command, "--pull-request", String(pullNumber), ...flags);
         return run(label(`${command} ${pullNumber}`), args, accepted);
     };
 
     const core: CorePullRequests = {
-        defaultBranch: () =>
+        defaultBranch: async () =>
             read(
                 label("repo get"),
                 about("repo get"),
@@ -293,7 +298,7 @@ export function bitbucketPullRequests(
                     ),
                 ),
             ),
-        find: (branch) => newest(branch, "OPEN"),
+        find: async (branch) => newest(branch, "OPEN"),
         async findAny(branch) {
             let found: (PullRequest & { state: PullRequestLifecycle }) | null = null;
             for (const state of STATES) {
@@ -308,11 +313,11 @@ export function bitbucketPullRequests(
             }
             return { ok: true, value: found };
         },
-        summary(pullNumber) {
+        async summary(pullNumber) {
             const command = `pull-requests get ${pullNumber}`;
             return read(label(command), about(command), valueIn(readSummary));
         },
-        open({ base, branch, title, bodyFile }) {
+        async open({ base, branch, title, bodyFile }) {
             const command = "pull-requests create";
             const ends = ["--draft", "--source", branch, "--dest", base];
             const content = ["--title", title, "--description-file", path(bodyFile)];
@@ -322,15 +327,15 @@ export function bitbucketPullRequests(
                 valueIn((data) => readPullRequest(data, "output.data")),
             );
         },
-        edit(pullNumber, { title, bodyFile }) {
+        async edit(pullNumber, { title, bodyFile }) {
             const titled = title === undefined ? [] : ["--title", title];
             return update(pullNumber, ...titled, "--description-file", path(bodyFile));
         },
-        ready: (pullNumber) => update(pullNumber, "--ready"),
-        comment(pullNumber, file) {
+        ready: async (pullNumber) => update(pullNumber, "--ready"),
+        async comment(pullNumber, file) {
             const command = "pull-requests comment create";
             const target = ["--pull-request", String(pullNumber), "--text-file"];
-            return translated(path(file), (translation) =>
+            return translated(path(file), async (translation) =>
                 run(
                     label(`${command} ${pullNumber}`),
                     about(command, ...target, translation),
@@ -338,11 +343,11 @@ export function bitbucketPullRequests(
                 ),
             );
         },
-        comments(pullNumber) {
+        async comments(pullNumber) {
             const command = `pull-requests comment query ${pullNumber}`;
             const args = about(command, "--limit", String(LIMIT));
             return read(label(command), args, dataIn(readComments));
         },
     };
     return { ...core, ...unsupported };
-}
+};

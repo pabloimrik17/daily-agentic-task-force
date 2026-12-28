@@ -8,10 +8,10 @@ import type { StageEnv } from "../stages/stage.ts";
 import { stageEnv } from "../stages/test-fixtures.ts";
 import {
     LAST_DEFINITION_KEY,
-    type LastDefinition,
     obsolescenceContext,
     readObsolescence,
     RETURN_REASON_KEY,
+    type LastDefinition,
     type ReturnReason,
 } from "./definition.ts";
 
@@ -97,7 +97,8 @@ describe("The last definition", () => {
                 ...stageEnv().readers,
                 context: {
                     source: "linear",
-                    read: () => Promise.resolve({ ok: false, error: "linear failed: comments" }),
+                    read: async () =>
+                        Promise.resolve({ ok: false, error: "linear failed: comments" }),
                 },
             },
             obsolescence: { config: { fullJudgementAfterDays: 30 }, now: NOW },
@@ -122,7 +123,7 @@ describe("The last definition", () => {
                 ...stageEnv().readers,
                 context: {
                     source: "linear",
-                    read: () => Promise.resolve({ ok: true, value: read }),
+                    read: async () => Promise.resolve({ ok: true, value: read }),
                 },
             },
             obsolescence: { config: { fullJudgementAfterDays: 30 }, now: NOW },

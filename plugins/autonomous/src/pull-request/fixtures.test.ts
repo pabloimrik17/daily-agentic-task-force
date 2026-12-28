@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Both repositories of public material are public: a recorded answer holds invented names only.
-const ADDED = join(import.meta.dirname, "fixtures", "bitbucket");
+const ADDED = path.join(import.meta.dirname, "fixtures", "bitbucket");
 
 const OWNERS = ["acme", "someone"];
 const REPOSITORIES = ["widgets", "scratch", "gadgets"];
@@ -15,26 +15,28 @@ const OWNER_SEGMENT: Record<string, number> = { "bitbucket.org": 0, "api.bitbuck
 const URL_PATTERN = /\b(?:https?|ssh):\/\/[^\s"'<>()`\\]+/gu;
 const EMAIL_PATTERN = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gu;
 
-const isOneOf = (names: string[], name: string) => names.includes(name.toLowerCase());
+const isOneOf = (names: string[], name: string): boolean => names.includes(name.toLowerCase());
 
-function isInventedRepository(fullName: string): boolean {
+const isInventedRepository = (fullName: string): boolean => {
     const [owner = "", repository = "", ...rest] = fullName.split("/");
     return rest.length === 0 && isOneOf(OWNERS, owner) && isOneOf(REPOSITORIES, repository);
-}
+};
 
-function isInventedUrl(text: string): boolean {
+const isInventedUrl = (text: string): boolean => {
     const { username, password, hostname, pathname } = new URL(text);
     if (username !== "" || password !== "") return false;
     if (EXAMPLE_HOST.test(hostname)) return true;
     const at = OWNER_SEGMENT[hostname];
-    if (at === undefined) return false;
-    return isInventedRepository(
-        pathname
-            .split("/")
-            .slice(1 + at, 3 + at)
-            .join("/"),
+    return (
+        at !== undefined &&
+        isInventedRepository(
+            pathname
+                .split("/")
+                .slice(1 + at, 3 + at)
+                .join("/"),
+        )
     );
-}
+};
 
 // The keys of an answer that name someone or something, each with the names it may hold.
 const NAMED_KEYS: Record<string, (value: string) => boolean> = {
@@ -52,30 +54,31 @@ const NAMED_KEYS: Record<string, (value: string) => boolean> = {
 };
 
 // Whose `name` names no one: a branch, and the protocol of a clone link.
-const FREE_NAMES = ["branch", "mainbranch", "clone"];
+const FREE_NAMES = new Set(["branch", "mainbranch", "clone"]);
 
 // An item of a list goes by the key of the list.
-function namesOutside(value: unknown, key = "", parent = ""): string[] {
+const namesOutside = (value: unknown, key = "", parent = ""): string[] => {
     if (typeof value === "string") {
-        const free = key === "name" && FREE_NAMES.includes(parent);
-        return !free && NAMED_KEYS[key]?.(value) === false ? [`${key}: ${value}`] : [];
+        const isFree = key === "name" && FREE_NAMES.has(parent);
+        return !isFree && NAMED_KEYS[key]?.(value) === false ? [`${key}: ${value}`] : [];
     }
-    if (Array.isArray(value)) return value.flatMap((item) => namesOutside(item, key, parent));
-    return Object.entries(value ?? {}).flatMap(([name, entry]) => namesOutside(entry, name, key));
-}
+    return Array.isArray(value)
+        ? value.flatMap((item) => namesOutside(item, key, parent))
+        : Object.entries(value ?? {}).flatMap(([name, entry]) => namesOutside(entry, name, key));
+};
 
-function offenders(file: string, text: string): string[] {
+const offenders = (file: string, text: string): string[] => {
     const emails = (text.match(EMAIL_PATTERN) ?? []).filter(
         (email) => !EXAMPLE_HOST.test(email.slice(email.indexOf("@") + 1)),
     );
     const urls = (text.match(URL_PATTERN) ?? []).filter((url) => !isInventedUrl(url));
     const names = file.endsWith(".json") ? namesOutside(JSON.parse(text)) : [];
     return [...emails, ...urls, ...names];
-}
+};
 
 const files = readdirSync(ADDED, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name));
+    .map((entry) => path.join(entry.parentPath, entry.name));
 
 describe("the Bitbucket fixtures", () => {
     it("are there", () => {

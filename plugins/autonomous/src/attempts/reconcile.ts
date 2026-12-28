@@ -5,10 +5,19 @@
 import { access, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 
+import type { AutonomousConfig } from "../config.ts";
 import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
-import type { TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts";
+import type { Trackers, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { Exec } from "../exec.ts";
+import {
+    dispatchedName,
+    followDispatched,
+    type Followed,
+    type FollowedHost,
+    type HeldAttempt,
+} from "../dispatch/follow.ts";
+import { readPointers } from "../dispatch/pointers.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { Observed, SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
@@ -17,22 +26,23 @@ import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE, readPublishReceipt } from "../publ
 import { readQaAnnouncement } from "../qa-comment/announce.ts";
 import { answeredLater } from "../merge/deferred.ts";
 import { removeCleanWorkspace } from "../workspace/clean.ts";
+import { hostElsewhere } from "../select/host-checks.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageId } from "../stages/stage.ts";
-import { exists, isCurrentFindings } from "../transition/receipt.ts";
-import { inTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
+import { doesFileExist, isCurrentFindings } from "../transition/receipt.ts";
+import { isInTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
 import {
+    doesHoldTask,
+    isTaskRecord,
+    OPEN_STATES,
+    taskKey,
     type AttemptId,
     type AttemptRecord,
     type AttemptSession,
     type AttemptState,
-    holdsTask,
-    isTaskRecord,
-    OPEN_STATES,
-    taskKey,
 } from "./record.ts";
 import { renderReconcile } from "./reconcile-render.ts";
-import { type MarkerOutcome, readMarker } from "./result.ts";
+import { readMarker, type MarkerOutcome } from "./result.ts";
 import {
     attemptDir,
     capturePath,
@@ -86,13 +96,22 @@ export interface ReconciledAttempt {
 }
 
 export interface ReconcileData {
-    attempts: ReconciledAttempt[]; // every record, sorted by id
+    attempts: HeldAttempt[]; // every record, sorted by id, then those other hosts answered for
     retained: AttemptId[];
     cleanups: AttemptId[]; // ids completed with cleanup still pending
     needsHuman: AttemptId[]; // ids whose session is open and needs a person
-    errors: string[]; // manager/tracker command failures, one per attempt that hit one
+    // Manager/tracker command failures, one per attempt that hit one, and pointers not saved.
+    errors: string[];
     leftOpen?: AttemptId[]; // open attempts this run left to another runner
     named?: AttemptId[]; // named attempts that held their task when read, taken or left open
+    dispatchedHere?: { attempt: AttemptId; loopMachine: string }[]; // the same, launched here for a loop on another machine
+    outsideLoop?: AttemptId[]; // the same, launched by a run without --task
+    // The hosts that held a dispatched attempt when the run began, with what is still open there;
+    // absent when none. No list of ids above holds one of theirs.
+    hosts?: FollowedHost[];
+    // The other machine that is the host of the task this run was given, and why the run launches
+    // nothing there; absent in every other case.
+    taskHost?: { host: string; detail: string };
 }
 
 const EMPTY: ReconcileData = {
@@ -127,10 +146,11 @@ function result(
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
-export const reconcileStep: Step<ReconcileData> = {
+// This machine's own attempts.
+const localStep: Step<ReconcileData> = {
     id: RECONCILE,
     async run(ctx) {
         if (!ctx.config.ok) {
@@ -147,23 +167,32 @@ export const reconcileStep: Step<ReconcileData> = {
         if (taken.length === 0) {
             return result("advance", ["nothing to reconcile"], { ...EMPTY, ...carried });
         }
-        const { config } = ctx.config;
-        const reconciler = {
-            apply: ctx.args.apply,
-            at: ctx.now.toISOString(),
-            state: ctx.io.state,
-            sessions: ctx.io.sessions(config),
-            trackers: ctx.io.trackers(config),
-            git: ctx.io.git,
-        };
+        const reconcileOne = attemptReconciler(ctx, ctx.config.config);
         const done: Reconciled[] = [];
         for (const record of taken) {
-            done.push(await announced(reconciler, await reconcile(reconciler, record)));
+            done.push(await reconcileOne(record));
         }
         return summarise(done, ctx, carried);
     },
     render: renderReconcile,
 };
+
+// What the step does with each attempt it takes. A `status` request of another machine's loop takes
+// the attempts of its launches itself.
+export function attemptReconciler(
+    ctx: RunContext,
+    config: AutonomousConfig,
+): (record: AttemptRecord) => Promise<Reconciled> {
+    const reconciler = {
+        apply: ctx.args.apply,
+        at: ctx.now.toISOString(),
+        state: ctx.io.state,
+        sessions: ctx.io.sessions(config),
+        trackers: ctx.io.trackers(config),
+        git: ctx.io.git,
+    };
+    return async (record) => announced(reconciler, await reconcile(reconciler, record));
+}
 
 // Spec stage-sessions "Which attempts reconcile takes"; design D10 of add-task-loop. An iteration
 // of a task loop takes only its task's attempts; every other run, all but those of a task a live
@@ -174,35 +203,45 @@ async function takenBy(
     records: readonly AttemptRecord[],
 ): Promise<{ taken: AttemptRecord[]; leftOpen: AttemptId[] }> {
     const { task } = ctx.args;
-    let keep: (record: AttemptRecord) => boolean = () => true;
-    if (inTaskLoop(ctx.args) && task !== undefined) {
-        keep = (record) => isTaskRecord(record, task);
+    let shouldKeep: (record: AttemptRecord) => boolean = () => true;
+    if (isInTaskLoop(ctx.args) && task !== undefined) {
+        shouldKeep = (record) => isTaskRecord(record, task);
     } else {
         // An unreadable task loop directory is listed apart and follows nothing.
         const followed = new Set((await liveTaskLoops(ctx.io.state)).live.map((loop) => loop.task));
         if (followed.size > 0) {
-            keep = ({ task: each }) => !followed.has(taskKey(each.source, each.id));
+            shouldKeep = ({ task: each }) => !followed.has(taskKey(each.source, each.id));
         }
     }
-    const taken = records.filter(keep);
-    const left = records.filter((record) => !keep(record));
-    return { taken, leftOpen: left.filter(holdsTask).map(({ id }) => id) };
+    const taken = records.filter(shouldKeep);
+    const left = records.filter((record) => !shouldKeep(record));
+    return { taken, leftOpen: left.filter(doesHoldTask).map(({ id }) => id) };
 }
 
 function carriedIds(
     records: readonly AttemptRecord[],
     leftOpen: readonly AttemptId[],
-): Pick<ReconcileData, "leftOpen" | "named"> {
+): Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere" | "outsideLoop"> {
     const named = records
-        .filter((record) => record.named === true && holdsTask(record))
+        .filter((record) => record.named === true && doesHoldTask(record))
+        .map(({ id }) => id);
+    const dispatchedHere = records.flatMap((record) =>
+        record.dispatch !== undefined && doesHoldTask(record)
+            ? [{ attempt: record.id, loopMachine: record.dispatch.loopMachine }]
+            : [],
+    );
+    const outsideLoop = records
+        .filter((record) => record.outsideLoop === true && doesHoldTask(record))
         .map(({ id }) => id);
     return {
-        ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
-        ...(named.length === 0 ? {} : { named }),
+        ...(leftOpen.length > 0 && { leftOpen: [...leftOpen] }),
+        ...(named.length > 0 && { named }),
+        ...(dispatchedHere.length > 0 && { dispatchedHere }),
+        ...(outsideLoop.length > 0 && { outsideLoop }),
     };
 }
 
-function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
+async function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "pending") {
         return reconcilePending(r, record);
     }
@@ -215,9 +254,11 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "completed" && record.cleanup !== null) {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
-    return Promise.resolve(
-        reported(record, record, { action: "none", detail: retainedReason(record) }),
-    );
+    return leftAsIs(record);
+}
+
+export function leftAsIs(record: AttemptRecord): Reconciled {
+    return reported(record, record, { action: "none", detail: retainedReason(record) });
 }
 
 // A retained record keeps its reason, so a later iteration still reports it.
@@ -245,7 +286,7 @@ function reported(
     return {
         attempt: {
             id: before.id,
-            ...(before.session === null ? {} : { manager: before.session.manager }),
+            ...(before.session !== null && { manager: before.session.manager }),
             before: before.state,
             state: after.state,
             session: null,
@@ -293,10 +334,9 @@ interface RecordedSession {
 
 function recordedSession(r: Reconciler, record: AttemptRecord): RecordedSession | null {
     const { session } = record;
-    if (session === null || session.id === null) {
-        return null;
-    }
-    return { id: session.id, sessions: r.sessions(session.manager) };
+    return session === null || session.id === null
+        ? null
+        : { id: session.id, sessions: r.sessions(session.manager) };
 }
 
 const noSession = (record: AttemptRecord) => `record in state ${record.state} names no session`;
@@ -483,7 +523,7 @@ async function laterFailure(dir: string): Promise<string | null> {
 // Design D11: an ended round needs the persistence receipt and a publish receipt whose digest is
 // the record's; what a transition would wait for, so a finished round never leaves a record unpublished.
 async function receiptsFailure(dir: string): Promise<string | null> {
-    if (!(await exists(receiptPath(dir)))) {
+    if (!(await doesFileExist(receiptPath(dir)))) {
         return `round ended without a persistence receipt (${basename(receiptPath(dir))})`;
     }
     const published = await readPublishReceipt(dir);
@@ -502,8 +542,8 @@ type Decision = "finalise" | "completing" | "retain" | "observe";
 
 // Spec "Finalisation" and "Retained attempts": a busy agent is never finalised,
 // and an observed state never completes an attempt by itself.
-function decide(observed: Observed, holds: boolean): Decision {
-    if (holds) {
+function decide(observed: Observed, isTaskHeld: boolean): Decision {
+    if (isTaskHeld) {
         return observed.busy ? "completing" : "finalise";
     }
     return observed.state === "open" ? "observe" : "retain";
@@ -512,8 +552,8 @@ function decide(observed: Observed, holds: boolean): Decision {
 // Spec "Attempts of unimplemented stages": an attempt of a stage with no
 // implementation here belongs to a build that has one: it is only observed,
 // never retained or finalised, so that build can still finish it.
-function decideFor(record: AttemptRecord, observed: Observed, holds: boolean): Decision {
-    return STAGES.has(record.stage) ? decide(observed, holds) : "observe";
+function decideFor(record: AttemptRecord, observed: Observed, isTaskHeld: boolean): Decision {
+    return STAGES.has(record.stage) ? decide(observed, isTaskHeld) : "observe";
 }
 
 const DRY_ACTIONS: Record<Decision, ReconcileAction> = {
@@ -539,13 +579,12 @@ async function observeRecorded(
         return { ok: false, failure: failed(record, noSession(record)) };
     }
     const seen = await recorded.sessions.observe(recorded.id);
-    if (!seen.ok) {
-        return { ok: false, failure: failed(record, seen.error) };
-    }
-    return { ok: true, ...recorded, observed: seen.value };
+    return seen.ok
+        ? { ok: true, ...recorded, observed: seen.value }
+        : { ok: false, failure: failed(record, seen.error) };
 }
 
-function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
+async function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
     return observed.state === "gone"
         ? Promise.resolve({ ok: true, value: undefined })
         : sessions.remove(id);
@@ -662,7 +701,10 @@ async function finalise(r: Reconciler, target: Target): Promise<Reconciled> {
             detail: joined([...notes, removed.error]),
         });
     }
-    const completed = await save(r, current, { state: "completed" });
+    // Owed until `releaseTaken` settles it: another run can read the record meanwhile, and this one
+    // can die before it does.
+    const cleanup = { pending: true as const, error: "taken not removed yet" };
+    const completed = await save(r, current, { state: "completed", cleanup });
     const after = await releaseTaken(r, completed);
     const action = after.cleanup === null ? "finalised" : "cleanup-pending";
     const kept = await removeMergedWorkspace(r, record, target.outcome);
@@ -693,14 +735,14 @@ async function removeMergedWorkspace(
 
 // Written before the session is removed, so a crash after the removal still
 // leaves the pointer; a gone session reports no id and the earlier one stays.
-function saveConversation(
+async function saveConversation(
     r: Reconciler,
     record: AttemptRecord,
     observed: Observed,
 ): Promise<AttemptRecord> {
     const { session } = record;
     if (session === null) {
-        return Promise.resolve(record);
+        return record;
     }
     const agentSessionId = observed.agentSessionId ?? session.agentSessionId;
     return save(r, record, { session: { ...session, agentSessionId } });
@@ -708,10 +750,13 @@ function saveConversation(
 
 async function releaseTaken(r: Reconciler, record: AttemptRecord): Promise<AttemptRecord> {
     const removed = await removeTaken(r.trackers[record.task.source], record.task.id);
-    if (!removed.ok) {
-        return save(r, record, { cleanup: { pending: true, error: removed.error } });
-    }
-    return save(r, record, { cleanup: null, taken: { ...record.taken, removed: r.at } });
+    return save(
+        r,
+        record,
+        removed.ok
+            ? { cleanup: null, taken: { ...record.taken, removed: r.at } }
+            : { cleanup: { pending: true, error: removed.error } },
+    );
 }
 
 async function reconcileCleanup(
@@ -738,18 +783,22 @@ async function reconcileCleanup(
     }
     const after = await releaseTaken(r, record);
     const kept = await removeOwedWorkspace(r, record, seen.observed);
-    return after.cleanup === null
-        ? reported(record, after, { session, action: "cleanup-cleared", detail: joined(kept) })
-        : reported(record, after, {
-              session,
-              action: "cleanup-pending",
-              detail: joined([after.cleanup.error, ...kept]),
-          });
+    return reported(
+        record,
+        after,
+        after.cleanup === null
+            ? { session, action: "cleanup-cleared", detail: joined(kept) }
+            : {
+                  session,
+                  action: "cleanup-pending",
+                  detail: joined([after.cleanup.error, ...kept]),
+              },
+    );
 }
 
 // A merge whose session removal failed at its finalisation still owes its workspace, removed once
 // this run removes the session. A session already gone was removed by finalise, which went on to
-// the workspace itself.
+// the workspace itself unless its run died first; the workspace is then kept.
 async function removeOwedWorkspace(
     r: Reconciler,
     record: AttemptRecord,
@@ -765,11 +814,11 @@ async function removeOwedWorkspace(
 function summarise(
     done: readonly Reconciled[],
     ctx: RunContext,
-    carried: Pick<ReconcileData, "leftOpen" | "named">,
+    carried: Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere" | "outsideLoop">,
 ): StepResult<ReconcileData> {
     const attempts = done.map((entry) => entry.attempt);
-    const ids = (keep: (entry: Reconciled) => boolean) =>
-        done.filter(keep).map((entry) => entry.attempt.id);
+    const ids = (shouldKeep: (entry: Reconciled) => boolean) =>
+        done.filter(shouldKeep).map((entry) => entry.attempt.id);
     const data: ReconcileData = {
         attempts,
         retained: ids(({ record }) => record.state === "retained"),
@@ -780,10 +829,90 @@ function summarise(
         errors: done.flatMap((entry) => (entry.error === null ? [] : [entry.error])),
         ...carried,
     };
-    if (data.errors.length > 0) {
-        return result("not-evaluable", data.errors, data);
+    return data.errors.length > 0
+        ? result("not-evaluable", data.errors, data)
+        : result("advance", counts(data, ctx.args.apply), data);
+}
+
+export const reconcileStep: Step<ReconcileData> = {
+    ...localStep,
+    async run(ctx) {
+        const local = await localStep.run(ctx);
+        return ctx.config.ok
+            ? withTaskHost(withHosts(local, await followDispatched(ctx), ctx.args.apply), ctx)
+            : local;
+    },
+};
+
+// Told here because without quota `launch`, which says the same, does not run. The records are read
+// again: an attempt adopted in this run may have made this machine the host.
+async function withTaskHost(
+    done: StepResult<ReconcileData>,
+    ctx: RunContext,
+): Promise<StepResult<ReconcileData>> {
+    const { task } = ctx.args;
+    if (task === undefined || done.outcome !== "advance") {
+        return done;
     }
-    return result("advance", counts(data, ctx.args.apply), data);
+    const pointers = await readPointers(ctx.io.state);
+    if (!pointers.ok) {
+        return result("not-evaluable", [pointers.error], done.data);
+    }
+    let records: AttemptRecord[];
+    try {
+        records = await listRecords(ctx.io.state);
+    } catch (error) {
+        return result("not-evaluable", [messageOf(error)], done.data);
+    }
+    const taskHost = hostElsewhere(task, records, pointers.value, ctx.ownHosts);
+    return taskHost === null
+        ? done
+        : result("advance", [...done.reasons, taskHost.detail], { ...done.data, taskHost });
+}
+
+const NONE_FOLLOWED: Followed = { attempts: [], hosts: [], failures: [] };
+
+// What a host could not do or did not answer is told, and never holds the step back; a pointer that
+// cannot be read or saved does.
+function withHosts(
+    local: StepResult<ReconcileData>,
+    followed: Result<Followed>,
+    shouldApply: boolean,
+): StepResult<ReconcileData> {
+    const { attempts, hosts, failures } = followed.ok ? followed.value : NONE_FOLLOWED;
+    const unsettled = followed.ok ? failures : [followed.error];
+    if (hosts.length === 0 && unsettled.length === 0) {
+        return local;
+    }
+    const data: ReconcileData = {
+        ...local.data,
+        attempts: [...local.data.attempts, ...attempts],
+        errors: [...local.data.errors, ...failures],
+        ...(hosts.length > 0 && { hosts }),
+    };
+    const told = hosts.flatMap(hostReasons);
+    if (local.outcome === "advance" && unsettled.length === 0) {
+        return result("advance", [...counts(data, shouldApply), ...told], data);
+    }
+    const own = local.outcome === "advance" ? [] : local.reasons;
+    return result("not-evaluable", [...own, ...unsettled, ...told], data);
+}
+
+const UNANSWERED: Record<NonNullable<FollowedHost["unanswered"]>["kind"], string> = {
+    "not-asked": "was not asked",
+    unreachable: "is unreachable",
+    "other-schema": "cannot be read",
+    failed: "cannot be read",
+};
+
+function hostReasons({ host, unanswered, errors, notes, open }: FollowedHost): string[] {
+    if (unanswered === null) {
+        return [...errors, ...notes];
+    }
+    const names = open.map(dispatchedName).join(", ");
+    return [
+        `${host} ${UNANSWERED[unanswered.kind]}, still open there: ${names} (${unanswered.reason})`,
+    ];
 }
 
 // The third element is what a dry run says instead.
@@ -797,37 +926,43 @@ const COUNTED: readonly [ReconcileAction, (count: number) => string, string][] =
     ["cleanup-cleared", (n) => `${plural(n, "cleanup")} cleared`, "would-clear a cleanup"],
 ];
 
-function counts(data: ReconcileData, apply: boolean): string[] {
+function counts(data: ReconcileData, shouldApply: boolean): string[] {
     const { attempts } = data;
     const observed = attempts.filter((attempt) => attempt.session !== null).length;
     const reasons = observed > 0 ? [`${plural(observed, "attempt")} observed`] : [];
     for (const [action, done, would] of COUNTED) {
         const count = attempts.filter((attempt) => attempt.action === action).length;
         if (count > 0) {
-            reasons.push(apply ? done(count) : `${count} ${would}`);
+            reasons.push(shouldApply ? done(count) : `${count} ${would}`);
         }
     }
     reasons.push(...lists(data));
-    if (attempts.every(unchanged)) {
+    if (attempts.every(isUnchanged)) {
         reasons.push("nothing changed");
     }
     return reasons;
 }
 
 // A cleared cleanup changes the record but not its state.
-function unchanged(attempt: ReconciledAttempt): boolean {
+function isUnchanged(attempt: ReconciledAttempt): boolean {
     return attempt.state === attempt.before && attempt.action !== "cleanup-cleared";
 }
 
 function lists(data: ReconcileData): string[] {
     const reasons: string[] = [];
-    if (data.retained.length > 0) {
-        reasons.push(`${data.retained.length} retained`);
+    const elsewhere = (data.hosts ?? []).flatMap(({ open }) => open);
+    const inState = (state: AttemptState) =>
+        elsewhere.filter((each) => each.state === state).length;
+    const retained = data.retained.length + inState("retained");
+    if (retained > 0) {
+        reasons.push(`${retained} retained`);
     }
-    if (data.cleanups.length > 0) {
-        reasons.push(`${plural(data.cleanups.length, "cleanup")} pending`);
+    const cleanups = data.cleanups.length + inState("completed");
+    if (cleanups > 0) {
+        reasons.push(`${plural(cleanups, "cleanup")} pending`);
     }
-    const waiting = data.needsHuman.length;
+    const waiting =
+        data.needsHuman.length + elsewhere.filter(({ needsHuman }) => needsHuman).length;
     if (waiting > 0) {
         reasons.push(`${plural(waiting, "attempt")} ${waiting === 1 ? "needs" : "need"} a person`);
     }

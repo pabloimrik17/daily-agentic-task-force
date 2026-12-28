@@ -3,11 +3,11 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import path from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
-import { type AttemptId, attemptId } from "./attempts/record.ts";
+import { attemptId, type AttemptId } from "./attempts/record.ts";
 import { RESULT_SCHEMA } from "./attempts/result.ts";
 import {
     attemptDir,
@@ -22,7 +22,7 @@ import {
 import { fakeSessions, fakeWorkspace, resolverOf } from "./attempts/test-fixtures.ts";
 import { emptyContext } from "./context/shared.ts";
 import type { ContextReader } from "./context/types.ts";
-import type { Exec } from "./exec.ts";
+import type { Exec, ExecResult } from "./exec.ts";
 import { config, trackers } from "./label-triage/test-fixtures.ts";
 import type { AuthoredComment } from "./label-triage/trackers/cli-json.ts";
 import type { Tracker } from "./label-triage/trackers/tracker.ts";
@@ -41,10 +41,10 @@ import {
     session,
     weekly,
 } from "./quota-gate/test-fixtures.ts";
-import { main, type MainDeps } from "./run.ts";
+import { main, type MainDeps as MainDependencies } from "./run.ts";
 import { fakeChezmoi, workTask } from "./select/test-fixtures.ts";
-import type { WorkReader } from "./select/types.ts";
-import type { Observed } from "./sessions/manager.ts";
+import type { WorkReader, WorkTask } from "./select/types.ts";
+import type { Observed, SessionManager } from "./sessions/manager.ts";
 import { countTasks } from "./stages/openspec-change.ts";
 import type { StageId } from "./stages/stage.ts";
 import {
@@ -57,7 +57,7 @@ import {
 } from "./stages/test-fixtures.ts";
 
 const directories = temporaryDirectories("bitbucket-task");
-afterEach(() => directories.removeAll());
+afterEach(async () => directories.removeAll());
 
 const ORIGIN = "https://bitbucket.org/acme/scratch.git";
 const ID = "scratch-1";
@@ -67,24 +67,24 @@ const TITLE = "feat: add widgets";
 const CHANGE = "add-widgets";
 const [PROPOSAL = "", TASKS = ""] = changeFiles(CHANGE);
 
-const attemptOf = (stage: StageId, number = 1) =>
+const attemptOf = (stage: StageId, number = 1): AttemptId =>
     attemptId({ source: "beads", id: ID }, stage, number);
 
-function put(file: string, text: string): void {
-    mkdirSync(dirname(file), { recursive: true });
+const put = (file: string, text: string): void => {
+    mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, text);
-}
+};
 
 // A clone whose origin is on Bitbucket. Its fetches and pushes go to a bare repository beside it, by
 // a setting of those commands alone: with it, `git remote get-url` would answer the local path. No
 // other protocol is allowed, so a command that misses it fails before it reaches the network.
-function bitbucketClone(root: string) {
+const bitbucketClone = (root: string): { repository: string; bare: string; git: Exec } => {
     const bare = directories.make("origin");
-    const repository = join(root, "scratch");
+    const repository = path.join(root, "scratch");
     mkdirSync(repository);
     gitSync(["init", "--bare", "-b", "main", bare]);
     gitSync(["init", "-b", "main", repository]);
-    put(join(repository, "openspec", "specs", "base", "spec.md"), "x\n");
+    put(path.join(repository, "openspec", "specs", "base", "spec.md"), "x\n");
     for (const [skill, command] of [
         ["openspec-propose", "propose"],
         ["openspec-apply-change", "apply"],
@@ -100,51 +100,63 @@ function bitbucketClone(root: string) {
 
     const local = ["-c", "protocol.allow=never", "-c", "protocol.file.allow=always"];
     const redirect = ["-c", `url.${bare}.insteadOf=${ORIGIN}`];
-    const git: Exec = (args, input) => {
-        const remote = args.includes("fetch") || args.includes("push");
-        return isolatedGit([...local, ...(remote ? redirect : []), ...args], input);
+    const git: Exec = async (args, input) => {
+        const isRemote = args.includes("fetch") || args.includes("push");
+        return isolatedGit([...local, ...(isRemote ? redirect : []), ...args], input);
     };
     return { repository, bare, git };
-}
+};
 
 // The task as its tracker holds it, whichever reader asks.
-function trackedTask(now: () => Date) {
+const done = async (): Promise<{ ok: true; value: undefined }> =>
+    Promise.resolve({ ok: true as const, value: undefined });
+
+const trackedTask = (
+    now: () => Date,
+): {
+    tracker: Tracker;
+    reader: WorkReader;
+    context: ContextReader;
+    labels: () => string[];
+    description: () => string | null;
+} => {
     const labels = new Set(["personal", "grill-me", "scratch"]);
     const comments: AuthoredComment[] = [];
     let description: string | null = "Add the widgets.";
-    const current = () => workTask("beads", ID, [...labels], { title: "Add widgets", description });
-    const done = () => Promise.resolve({ ok: true as const, value: undefined });
+    const current = (): WorkTask =>
+        workTask("beads", ID, [...labels], { title: "Add widgets", description });
     const tracker: Tracker = {
         ...trackers([], {}).beads,
-        listTasks: () => Promise.resolve({ ok: true, value: [current()] }),
-        readTask: () => Promise.resolve({ ok: true, value: current() }),
-        addLabel: (_id, label) => {
+        listTasks: async () => Promise.resolve({ ok: true, value: [current()] }),
+        readTask: async () => Promise.resolve({ ok: true, value: current() }),
+        addLabel: async (_id, label) => {
             labels.add(label);
             return done();
         },
-        removeLabel: (_id, label) => {
+        removeLabel: async (_id, label) => {
             labels.delete(label);
             return done();
         },
-        updateDescription: (_id, file) => {
+        updateDescription: async (_id, file) => {
             description = readFileSync(file, "utf8");
             return done();
         },
-        addComment: (_id, file) => {
+        addComment: async (_id, file) => {
             const body = readFileSync(file, "utf8");
             comments.push({ author: "someone", body, createdAt: now().toISOString() });
             return done();
         },
-        readComments: () => Promise.resolve({ ok: true, value: comments.map(({ body }) => body) }),
+        readComments: async () =>
+            Promise.resolve({ ok: true, value: comments.map(({ body }) => body) }),
     };
     const reader: WorkReader = {
         source: "beads",
-        list: () => Promise.resolve({ ok: true, value: [current()] }),
-        details: (tasks) => Promise.resolve({ ok: true, value: [...tasks] }),
+        list: async () => Promise.resolve({ ok: true, value: [current()] }),
+        details: async (tasks) => Promise.resolve({ ok: true, value: [...tasks] }),
     };
     const context: ContextReader = {
         source: "beads",
-        read: () =>
+        read: async () =>
             Promise.resolve({
                 ok: true,
                 value: {
@@ -154,11 +166,17 @@ function trackedTask(now: () => Date) {
                 },
             }),
     };
-    return { tracker, reader, context, labels: () => [...labels], description: () => description };
-}
+    return {
+        tracker,
+        reader,
+        context,
+        labels: (): string[] => [...labels],
+        description: (): string | null => description,
+    };
+};
 
 // One session per attempt. Its agent leaves once the result marker is written.
-function sessionsOf(state: string) {
+const sessionsOf = (state: string): SessionManager & { calls: string[] } => {
     const attempts = new Map<string, AttemptId>();
     const observed = (id: string): Observed => {
         const attempt = attempts.get(id);
@@ -172,26 +190,26 @@ function sessionsOf(state: string) {
     };
     let created = 0;
     return fakeSessions({
-        placement: () => Promise.resolve({ ok: true, value: "Lab" }),
-        create: ({ attempt }) => {
+        placement: async () => Promise.resolve({ ok: true, value: "Lab" }),
+        create: async ({ attempt }) => {
             created += 1;
             const id = `session-${created}`;
             attempts.set(id, attempt as AttemptId);
             return Promise.resolve({ ok: true, value: { id, group: "Lab" } });
         },
-        start: () => Promise.resolve({ ok: true, value: undefined }),
-        observe: (id) => Promise.resolve({ ok: true, value: observed(id) }),
-        capture: () => Promise.resolve({ ok: true, value: "the last lines" }),
-        remove: (id) => {
+        start: async () => Promise.resolve({ ok: true, value: undefined }),
+        observe: async (id) => Promise.resolve({ ok: true, value: observed(id) }),
+        capture: async () => Promise.resolve({ ok: true, value: "the last lines" }),
+        remove: async (id) => {
             attempts.delete(id);
             return Promise.resolve({ ok: true, value: undefined });
         },
     });
-}
+};
 
-function homeWithSkills(): string {
+const homeWithSkills = (): string => {
     const home = installHandoff(directories.make("home"), "Write the handoff.");
-    const plugin = join(
+    const plugin = path.join(
         home,
         ".claude",
         "plugins",
@@ -200,13 +218,13 @@ function homeWithSkills(): string {
         "mattpocock-skills",
         "1",
     );
-    put(join(plugin, "skills", "productivity", "grill-with-docs", "SKILL.md"), "Grill.\n");
+    put(path.join(plugin, "skills", "productivity", "grill-with-docs", "SKILL.md"), "Grill.\n");
     return home;
-}
+};
 
-function configIn(root: string): string {
+const configIn = (root: string): string => {
     const base = config();
-    const file = join(directories.make("config"), "config.json");
+    const file = path.join(directories.make("config"), "config.json");
     put(
         file,
         JSON.stringify({
@@ -221,29 +239,48 @@ function configIn(root: string): string {
         }),
     );
     return file;
-}
+};
 
 // `openspec list --json`, counted from the files of the directory it runs in.
 const openspecIn =
     (directory: string): Exec =>
-    () => {
-        const root = join(directory, "openspec", "changes");
+    async () => {
+        const root = path.join(directory, "openspec", "changes");
         const changes = readdirSync(root).map((name) => {
             const { total, unchecked } = countTasks(
-                readFileSync(join(root, name, "tasks.md"), "utf8"),
+                readFileSync(path.join(root, name, "tasks.md"), "utf8"),
             );
             return { name, completedTasks: total - unchecked, totalTasks: total };
         });
         return Promise.resolve({ ok: true, stdout: JSON.stringify({ changes }) });
     };
 
-function scenario() {
+interface Arranged {
+    run: (...argv: string[]) => Promise<{ exit: number }>;
+    commit: (message: string, files: Record<string, string>) => Promise<void>;
+    git: Exec;
+    state: string;
+    repository: string;
+    bare: string;
+    task: ReturnType<typeof trackedTask>;
+    held: HeldRepository;
+    commands: string[][];
+    others: string[];
+    twgDirectories: Set<string>;
+}
+
+const unused: Exec = async () => Promise.resolve({ ok: false, error: "unused" });
+
+const scenario = (): Arranged => {
     // Outside the workspace root, where a worktree would count as one more repository.
     const root = directories.make("root");
     const state = directories.make("state");
-    const worktree = join(directories.make("worktrees"), "scratch");
+    const worktree = path.join(directories.make("worktrees"), "scratch");
     let seconds = 0;
-    const now = () => new Date(NOW.getTime() + ++seconds * 1_000);
+    const now = (): Date => {
+        seconds += 1;
+        return new Date(NOW.getTime() + seconds * 1000);
+    };
     const { repository, bare, git } = bitbucketClone(root);
     const task = trackedTask(now);
     const sessions = sessionsOf(state);
@@ -253,33 +290,35 @@ function scenario() {
     const others: string[] = []; // the commands of `gh` and `ssh`, which this task never needs
     const never =
         (cli: string): Exec =>
-        (args) => {
+        async (args) => {
             others.push([cli, ...args].join(" "));
             return Promise.resolve({ ok: false, error: `${cli} was not expected` });
         };
-    const unused: Exec = () => Promise.resolve({ ok: false, error: "unused" });
     const quota = limits({ claude: provider({ session: session(20), weekly: weekly(30) }) });
     const out: string[] = [];
     const err: string[] = [];
-    const deps: MainDeps = {
+    const dependencies: MainDependencies = {
         now,
         env: { AUTONOMOUS_CONFIG: configIn(root), AUTONOMOUS_STATE: state, HOME: homeWithSkills() },
         quota: openUsageSource(fakeExec(quota)),
         login: fakeLogin(ANA),
         trackers: () => ({ ...trackers([], {}), beads: task.tracker }),
-        judgement: () => Promise.resolve({ ok: false, error: "unused" }),
+        judgement: async () => Promise.resolve({ ok: false, error: "unused" }),
         chezmoi: fakeChezmoi({ machineType: "personal" }, []),
         work: () => [task.reader],
-        selection: () => Promise.resolve({ ok: false, error: "unused" }),
+        selection: async () => Promise.resolve({ ok: false, error: "unused" }),
         sessions: () => resolverOf(sessions),
         workspace: () =>
             fakeWorkspace({
-                prepare: (from, branch) => {
-                    const created = !existsSync(worktree);
-                    if (created) {
+                prepare: async (from, branch) => {
+                    const isCreated = !existsSync(worktree);
+                    if (isCreated) {
                         gitSync(["-C", from, "worktree", "add", "-b", branch, worktree, "main"]);
                     }
-                    return Promise.resolve({ ok: true, value: { path: worktree, created } });
+                    return Promise.resolve({
+                        ok: true,
+                        value: { path: worktree, created: isCreated },
+                    });
                 },
             }),
         naming: unused,
@@ -296,14 +335,21 @@ function scenario() {
                 },
             }),
         context: () => ({ beads: task.context, github: task.context, linear: task.context }),
-        openspec: () => Promise.resolve({ ok: true, stdout: "2.0.0\n" }),
+        openspec: async () => Promise.resolve({ ok: true, stdout: "2.0.0\n" }),
         openspecIn,
         git,
         plannotatorIn: () => unused,
-        stdout: (text) => out.push(text),
-        stderr: (text) => err.push(text),
-        wait: () => Promise.reject(new Error("wait was not expected")),
-        stopSignal: () => new AbortController().signal,
+        stdout: (text) => {
+            out.push(text);
+        },
+        stderr: (text) => {
+            err.push(text);
+        },
+        wait: async () => Promise.reject(new Error("wait was not expected")),
+        stopSignal: () => {
+            const { signal } = new AbortController();
+            return signal;
+        },
         signalLoop: () => {
             throw new Error("no signal was expected");
         },
@@ -312,17 +358,17 @@ function scenario() {
     };
 
     // One command of the runner, with its exit code beside its report.
-    const run = async (...argv: string[]) => {
+    const run = async (...argv: string[]): Promise<{ exit: number }> => {
         out.length = 0;
-        const exit = await main(["--apply", ...argv, "--json"], deps);
+        const exit = await main(["--apply", ...argv, "--json"], dependencies);
         expect(err).toEqual([]);
         expect(out).toHaveLength(1);
-        return { exit, ...(JSON.parse(out[0] as string) as Record<string, unknown>) };
+        return { exit, ...(JSON.parse(out[0]!) as Record<string, unknown>) };
     };
 
-    const commit = async (message: string, files: Record<string, string>) => {
+    const commit = async (message: string, files: Record<string, string>): Promise<void> => {
         for (const [file, text] of Object.entries(files)) {
-            put(join(worktree, file), text);
+            put(path.join(worktree, file), text);
         }
         gitSync(["-C", worktree, "add", ...Object.keys(files)]);
         gitSync(["-C", worktree, "commit", "-m", message]);
@@ -343,15 +389,15 @@ function scenario() {
         others,
         twgDirectories,
     };
-}
+};
 
 type Scenario = ReturnType<typeof scenario>;
 
-const named = (commands: string[][], name: string) =>
+const named = (commands: string[][], name: string): string[][] =>
     commands.filter((args) => args.slice(1).join(" ").startsWith(name));
 
 // The next run finalises the attempt before it and launches the stage the task is in.
-async function launch({ run, state }: Scenario, attempt: AttemptId): Promise<void> {
+const launch = async ({ run, state }: Scenario, attempt: AttemptId): Promise<void> => {
     const report = await run("--task", TASK);
     expect(report).toMatchObject({ exit: 0, outcome: "advance" });
     const { data } = (report as unknown as { steps: { step: string; data: unknown }[] }).steps.find(
@@ -359,31 +405,31 @@ async function launch({ run, state }: Scenario, attempt: AttemptId): Promise<voi
     )!;
     expect(data).toMatchObject({ attempt: { id: attempt, state: "started" }, branch: BRANCH });
     expect(existsSync(promptPath(attemptDir(state, attempt)))).toBe(true);
-}
+};
 
-async function persist({ run, state }: Scenario, attempt: AttemptId): Promise<void> {
+const persist = async ({ run, state }: Scenario, attempt: AttemptId): Promise<void> => {
     writeFileSync(stageSummaryPath(attemptDir(state, attempt)), SUMMARY);
     expect(await run("--persist", attempt)).toMatchObject({ exit: 0, reasons: [] });
-}
+};
 
-async function leave({ run }: Scenario, from: StageId, to: string): Promise<void> {
+const leave = async ({ run }: Scenario, from: StageId, to: string): Promise<void> => {
     expect(await run("--transition", TASK, "--from", from)).toMatchObject({
         exit: 0,
         applied: true,
         reasons: [],
         task: { labels: expect.arrayContaining([to]) as string[] },
     });
-}
+};
 
 // Publishes the entry, twice, and ends the attempt.
-async function close({ run, state, commands }: Scenario, attempt: AttemptId): Promise<void> {
+const close = async ({ run, state, commands }: Scenario, attempt: AttemptId): Promise<void> => {
     const dir = attemptDir(state, attempt);
     const sections = ["What I did", "Decisions", "Assumptions", "Next stage"];
     writeFileSync(
         logbookEntryPath(dir),
         sections.map((name) => `### ${name}\n\nnone\n`).join("\n"),
     );
-    const written = () => named(commands, "pull-requests comment create").length;
+    const written = (): number => named(commands, "pull-requests comment create").length;
     const before = written();
     for (const entry of ["published", "existing"]) {
         expect(await run("--log", attempt)).toMatchObject({
@@ -407,9 +453,9 @@ async function close({ run, state, commands }: Scenario, attempt: AttemptId): Pr
             finishedAt: NOW.toISOString(),
         }),
     );
-}
+};
 
-async function grill(given: Scenario): Promise<void> {
+const grill = async (given: Scenario): Promise<void> => {
     const attempt = attemptOf("grill-me");
     await launch(given, attempt);
     writeFileSync(definitionPath(attemptDir(given.state, attempt)), DEFINITION);
@@ -439,9 +485,9 @@ async function grill(given: Scenario): Promise<void> {
         reasons: [],
     });
     await close(given, attempt);
-}
+};
 
-async function propose(given: Scenario): Promise<void> {
+const propose = async (given: Scenario): Promise<void> => {
     const attempt = attemptOf("proposal");
     await launch(given, attempt);
     await given.commit("docs: propose the widgets", {
@@ -456,9 +502,9 @@ async function propose(given: Scenario): Promise<void> {
     await persist(given, attempt);
     await leave(given, "proposal", "implement");
     await close(given, attempt);
-}
+};
 
-async function discard(given: Scenario, attempt: AttemptId): Promise<void> {
+const discard = async (given: Scenario, attempt: AttemptId): Promise<void> => {
     await launch(given, attempt);
     expect(given.task.labels()).toContain("taken");
     expect(await given.run("--discard", attempt)).toMatchObject({
@@ -468,9 +514,9 @@ async function discard(given: Scenario, attempt: AttemptId): Promise<void> {
         notes: [], // what stopped the entry would be here
     });
     expect(given.task.labels()).not.toContain("taken");
-}
+};
 
-async function implement(given: Scenario): Promise<void> {
+const implement = async (given: Scenario): Promise<void> => {
     const attempt = attemptOf("implement", 2);
     await launch(given, attempt);
     await persist(given, attempt);
@@ -485,15 +531,15 @@ async function implement(given: Scenario): Promise<void> {
     });
     await leave(given, "implement", "verify");
     await close(given, attempt);
-}
+};
 
-async function verify(given: Scenario): Promise<void> {
+const verify = async (given: Scenario): Promise<void> => {
     const attempt = attemptOf("verify");
     await launch(given, attempt);
     await persist(given, attempt);
     await leave(given, "verify", "code-review");
     await close(given, attempt);
-}
+};
 
 it("takes a Bitbucket task from grill-me to the end of verify, with one pull request and no gh command", async () => {
     const given = scenario();
@@ -555,7 +601,8 @@ it("takes a Bitbucket task from grill-me to the end of verify, with one pull req
     expect(given.others).toEqual([]);
 
     // The origin named Bitbucket all along, and every commit reached the repository behind it.
-    const head = (directory: string) => given.git(["-C", directory, "rev-parse", BRANCH]);
+    const head = async (directory: string): Promise<ExecResult> =>
+        given.git(["-C", directory, "rev-parse", BRANCH]);
     expect(await given.git(["-C", given.repository, "remote", "get-url", "origin"])).toEqual({
         ok: true,
         stdout: `${ORIGIN}\n`,

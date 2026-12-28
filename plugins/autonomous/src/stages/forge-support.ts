@@ -4,11 +4,11 @@
 import type { Forges } from "../pull-request/forges.ts";
 import type { RepositoryPrerequisites, StageId } from "./stage.ts";
 
-export async function forgeSupport(
+export const forgeSupport = async (
     forges: Pick<Forges, "resolve" | "traits">,
     stage: StageId,
     repository: string,
-): Promise<RepositoryPrerequisites> {
+): Promise<RepositoryPrerequisites> => {
     if (stage === "test") {
         return { ok: true };
     }
@@ -23,4 +23,4 @@ export async function forgeSupport(
     return supports(stage)
         ? { ok: true }
         : { ok: false, reason: `${stage} is not supported on ${label} yet` };
-}
+};

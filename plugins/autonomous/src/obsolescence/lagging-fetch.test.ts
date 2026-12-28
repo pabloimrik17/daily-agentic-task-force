@@ -28,7 +28,7 @@ async function read(repository: string, ...args: string[]): Promise<string> {
 describe("the lagging stage label with a stale origin ref", () => {
     const directories = temporaryDirectories("lagging-fetch");
 
-    afterEach(() => directories.removeAll());
+    afterEach(async () => directories.removeAll());
 
     it("does not lag a branch that only merged a newer main whose origin ref is stale", async () => {
         const repository = repositoryAdding(
@@ -54,8 +54,8 @@ describe("the lagging stage label with a stale origin ref", () => {
 
         const base = stageEnv();
         const pullRequests = {
-            defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
-            findAny: () => Promise.resolve({ ok: true, value: null }),
+            defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+            findAny: async () => Promise.resolve({ ok: true, value: null }),
             ...gitOperations({ git: isolatedGit, hooked: isolatedGit }, repository),
         } as unknown as PullRequests;
         const env = stageEnv({

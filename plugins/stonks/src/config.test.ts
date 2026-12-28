@@ -108,6 +108,7 @@ describe("parseConfig", () => {
 
     it("rejects a non-https URL", () => {
         const input = valid();
+        // eslint-disable-next-line unicorn/prefer-https -- the test feeds an http URL to check that it is rejected
         input.swsPortfolio = { url: "http://example.com/portfolio/1" };
         failsAt(parse(input), "$.swsPortfolio.url");
     });
@@ -127,11 +128,13 @@ describe("loadConfig", () => {
     it("names the path and the example when the file is missing", () => {
         const result = loadConfig({ STONKS_CONFIG: "/nonexistent/stonks.json" });
         expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.path).toBe("/nonexistent/stonks.json");
-            expect(result.error).toContain("/nonexistent/stonks.json");
-            expect(result.error).toContain(EXAMPLE_PATH);
+        if (result.ok) {
+            return;
         }
+
+        expect(result.path).toBe("/nonexistent/stonks.json");
+        expect(result.error).toContain("/nonexistent/stonks.json");
+        expect(result.error).toContain(EXAMPLE_PATH);
     });
 
     it("loads a valid file through the injected reader", () => {

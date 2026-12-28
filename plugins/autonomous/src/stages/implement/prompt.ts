@@ -8,20 +8,19 @@ import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import {
     array,
-    boolean,
-    type Json,
+    isFieldTrue,
     object,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../../validate.ts";
 import {
+    afkTransition,
     BLOCKED_TITLE,
-    type Blocked,
     blockedSection,
     CHANGE_KEY,
-    type Closing,
     closingSection,
     commitsSection,
     constraintsSection,
@@ -30,24 +29,25 @@ import {
     DEVIATION,
     hitlTransition,
     ON_FAILURE,
-    afkTransition,
-    type Move,
     openspecPrompt,
     orchestrationSection,
-    type Paths,
     promptAutonomy,
     promptPaths,
     requiredPullRequest,
-    type Section,
     summarySection,
     UPDATE_WORKFLOW_KEY,
+    type Blocked,
+    type Closing,
+    type Move,
+    type Paths,
+    type Section,
 } from "../openspec-stage.ts";
 import type { Recommends } from "../recommendation-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 import {
+    TEAMMATES_CONTEXT_KEY,
     type CatalogueRow,
     type ModelCatalogue,
-    TEAMMATES_CONTEXT_KEY,
     type Teammates,
 } from "../teammates.ts";
 
@@ -181,7 +181,7 @@ function teammatesOf(context: StageContext): Teammates | undefined {
         rejectUnknownKeys(codex, ["offered", "reason"], "teammates.codex");
         return {
             codex: {
-                offered: boolean(codex, "offered", "teammates.codex"),
+                offered: isFieldTrue(codex, "offered", "teammates.codex"),
                 reason: string(codex, "reason", "teammates.codex"),
             },
             catalogue: modelCatalogue(root),

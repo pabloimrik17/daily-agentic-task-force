@@ -17,11 +17,11 @@ import { stageFor } from "../stages/registry.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { acquireLockAt } from "./lock.ts";
 import {
-    type AttemptId,
-    type AttemptRecord,
-    holdsTask,
+    doesHoldTask,
     parseAttemptId,
     parseTaskRef,
+    type AttemptId,
+    type AttemptRecord,
     type TaskRef,
 } from "./record.ts";
 import {
@@ -62,6 +62,11 @@ export interface DiscardReport {
     config?: { path?: string; error?: string; defaulted?: string[] };
 }
 
+// A discard asked of another host whose answer was lost says nothing of what was removed.
+export type ToldDiscard = Omit<DiscardReport, "removed"> & {
+    removed: DiscardReport["removed"] | null;
+};
+
 type Resolved =
     | { ok: true; record: AttemptRecord }
     | { ok: false; reason: string; found: AttemptId[] };
@@ -80,7 +85,7 @@ type DiscardStep = (discarding: Discarding) => Promise<string | null>;
 const CAPTURE_LINES = 200;
 const DISCARD_ENTRY_FILE = "logbook-discard.md";
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 const unresolved = (reason: string, found: AttemptId[] = []): Resolved => ({
     ok: false,
@@ -88,7 +93,7 @@ const unresolved = (reason: string, found: AttemptId[] = []): Resolved => ({
     found,
 });
 
-function blank(startedAt: Date): DiscardReport {
+export function blankDiscard(startedAt: Date): DiscardReport {
     return {
         schema: DISCARD_SCHEMA,
         startedAt: startedAt.toISOString(),
@@ -104,11 +109,11 @@ function blank(startedAt: Date): DiscardReport {
 
 export async function discardAttempt(
     args: RunArgs,
-    deps: DiscardDeps,
+    dependencies: DiscardDeps,
     startedAt: Date,
 ): Promise<DiscardReport> {
-    const report = blank(startedAt);
-    const target = await resolve(args.discard ?? "", deps.state);
+    const report = blankDiscard(startedAt);
+    const target = await resolve(args.discard ?? "", dependencies.state);
     if (!target.ok) {
         return { ...report, found: target.found, reasons: [target.reason] };
     }
@@ -117,12 +122,13 @@ export async function discardAttempt(
     report.task = { source: record.task.source, id: record.task.id };
     const discarding = {
         record,
-        deps,
+        deps: dependencies,
         report,
         releaseWorkspace: args.releaseWorkspace,
         conversation: null,
     };
     const steps: DiscardStep[] = [
+        findUnrecordedSession,
         removeSession,
         removeTakenLabel,
         markDiscarded,
@@ -142,10 +148,10 @@ export async function discardAttempt(
 
 // With --json a configuration that fails to load still yields one document.
 export function unconfiguredDiscard(path: string, error: string, startedAt: Date): DiscardReport {
-    return { ...blank(startedAt), reasons: [error], config: { path, error } };
+    return { ...blankDiscard(startedAt), reasons: [error], config: { path, error } };
 }
 
-export function withDefaults(report: DiscardReport, defaulted: string[]): DiscardReport {
+export function withDefaults<T extends ToldDiscard>(report: T, defaulted: string[]): T {
     return defaulted.length === 0 ? report : { ...report, config: { defaulted } };
 }
 
@@ -155,10 +161,9 @@ async function resolve(value: string, state: string): Promise<Resolved> {
         return byAttempt(parsed.id, state);
     }
     const ref = parseTaskRef(value);
-    if (ref !== null) {
-        return byTask(ref, value, state);
-    }
-    return unresolved(`not an attempt or task reference: ${value}`);
+    return ref === null
+        ? unresolved(`not an attempt or task reference: ${value}`)
+        : byTask(ref, value, state);
 }
 
 async function byAttempt(id: AttemptId, state: string): Promise<Resolved> {
@@ -166,13 +171,13 @@ async function byAttempt(id: AttemptId, state: string): Promise<Resolved> {
     try {
         record = await readRecord(recordPath(attemptDir(state, id)));
     } catch (error) {
-        const missing = (error as { cause?: { code?: string } }).cause?.code === "ENOENT";
-        return unresolved(missing ? `attempt ${id} not found` : messageOf(error));
+        const isMissing = (error as { cause?: { code?: string } }).cause?.code === "ENOENT";
+        return unresolved(isMissing ? `attempt ${id} not found` : messageOf(error));
     }
     if (record.state === "discarded") {
         return unresolved(`attempt ${id} is already discarded`);
     }
-    return holdsTask(record)
+    return doesHoldTask(record)
         ? { ok: true, record }
         : unresolved(`attempt ${id} is ${record.state}; nothing to discard`);
 }
@@ -188,7 +193,7 @@ async function byTask(ref: TaskRef, value: string, state: string): Promise<Resol
         (record) => record.task.source === ref.source && record.task.id === ref.id,
     );
     const found = ofTask.map((record) => record.id);
-    const open = ofTask.filter(holdsTask);
+    const open = ofTask.filter(doesHoldTask);
     const [only] = open;
     if (open.length === 1 && only !== undefined) {
         return { ok: true, record: only };
@@ -215,6 +220,38 @@ async function saveCapture(
     } catch (error) {
         report.reasons.push(`saving the capture of session ${id} failed: ${messageOf(error)}`);
     }
+}
+
+// A pending attempt without an id may have a session all the same: the launch can stop between
+// creating it and recording it. The id found goes into the discarded record.
+async function findUnrecordedSession(discarding: Discarding): Promise<string | null> {
+    const { record, deps, report } = discarding;
+    const { session } = record;
+    // `taken` is written before the session is created, so without it there is none to find.
+    if (
+        record.state !== "pending" ||
+        session === null ||
+        session.id !== null ||
+        record.taken.added === null
+    ) {
+        return null;
+    }
+    const query = { path: record.workspace.path, title: session.title, attempt: record.id };
+    const found = await deps.sessions(session.manager).find(query);
+    if (!found.ok) {
+        return `finding the session of ${record.id} failed: ${found.error}; nothing was changed`;
+    }
+    const ids = found.value.map(({ id }) => id);
+    const [first, ...others] = ids;
+    if (first === undefined) {
+        return null;
+    }
+    if (others.length > 0) {
+        return `${ids.length} sessions match the attempt: ${ids.join(", ")}; nothing was changed`;
+    }
+    discarding.record = { ...record, session: { ...session, id: first } };
+    report.reasons.push(`session ${first} found, not recorded by the launch`);
+    return null;
 }
 
 async function removeSession(discarding: Discarding): Promise<string | null> {
@@ -374,13 +411,20 @@ async function commentDiscard(
     return pullRequests.comment(number, file);
 }
 
-export function renderDiscardJson(report: DiscardReport): string {
+export function renderDiscardJson(report: ToldDiscard): string {
     return JSON.stringify(report, null, 2);
 }
 
-export function renderDiscardText(report: DiscardReport): string {
-    const { session, taken, workspace } = report.removed;
-    const yesNo = (done: boolean) => (done ? "yes" : "no");
+function removedLine(removed: ToldDiscard["removed"]): string {
+    if (removed === null) {
+        return "removed: not known";
+    }
+    const { session, taken, workspace } = removed;
+    const yesNo = (isRemoved: boolean) => (isRemoved ? "yes" : "no");
+    return `removed: session ${yesNo(session)}, taken ${yesNo(taken)}, workspace ${yesNo(workspace)}`;
+}
+
+export function renderDiscardText(report: ToldDiscard): string {
     return [
         `autonomous discard — started ${report.startedAt}`,
         `outcome: ${report.outcome}`,
@@ -389,7 +433,7 @@ export function renderDiscardText(report: DiscardReport): string {
             : [`defaults: ${report.config.defaulted.join(", ")}`]),
         ...(report.attempt === null ? [] : [`attempt: ${report.attempt}`]),
         ...(report.task === null ? [] : [`task: ${report.task.source}:${report.task.id}`]),
-        `removed: session ${yesNo(session)}, taken ${yesNo(taken)}, workspace ${yesNo(workspace)}`,
+        removedLine(report.removed),
         ...(report.found.length === 0 ? [] : ["found:", ...report.found.map((id) => `  ${id}`)]),
         "reasons:",
         ...report.reasons.map((reason) => `  ${reason}`),

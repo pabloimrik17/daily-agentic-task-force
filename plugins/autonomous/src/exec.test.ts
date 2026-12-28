@@ -2,7 +2,7 @@ import type { ExecFileException } from "node:child_process";
 
 import { describe, expect, it } from "vitest";
 
-import { type ExecFailure, execCommand, toExecResult } from "./exec.ts";
+import { execCommand, toExecResult, type ExecFailure } from "./exec.ts";
 
 // Shaped like the errors execFile passes its callback (probed under Bun and Node).
 const execError = (message: string, fields: Partial<ExecFileException>): ExecFileException =>
@@ -155,7 +155,7 @@ describe("execCommand", () => {
 
     // The test limit is above the exec limit, so a child left waiting reports the exec timeout.
     it("gives a child end of input when the call sends none", { timeout: 15_000 }, async () => {
-        const exec = execCommand("sh", 5_000);
+        const exec = execCommand("sh", 5000);
         const result = await exec(["-c", 'read line; echo "read exited $?"']);
         expect(result).toEqual({ ok: true, stdout: "read exited 1\n" });
     });

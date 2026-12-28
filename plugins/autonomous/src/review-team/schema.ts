@@ -8,9 +8,8 @@
 import type { Result } from "../result.ts";
 import {
     array,
-    boolean,
     choice,
-    type Json,
+    isFieldTrue,
     number,
     object,
     optional,
@@ -18,32 +17,33 @@ import {
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import { deriveSeverity, SEVERITY_TABLES } from "./severity.ts";
 import {
+    FINDING_SCHEMA,
+    REPORT_SCHEMA,
+    REVIEWER_IDS,
+    SEVERITIES,
+    TIERS,
     type Doubt,
     type DroppedEntry,
     type Engine,
     type Finding,
-    FINDING_SCHEMA,
     type Location,
     type Measure,
     type RawDoubt,
     type RawFinding,
     type RawItem,
     type Report,
-    REPORT_SCHEMA,
     type Reporter,
     type ReviewerFile,
     type ReviewerId,
-    REVIEWER_IDS,
     type ReviewerOutcome,
-    SEVERITIES,
     type SecurityMatch,
     type Subject,
     type Tier,
     type TierChoice,
-    TIERS,
     type WalkthroughGuide,
 } from "./types.ts";
 
@@ -84,7 +84,7 @@ export function integerAtLeast(parent: Json, key: string, path: string, minimum:
     return value;
 }
 
-const UNSAFE_PATH: ReadonlyArray<(value: string) => boolean> = [
+const UNSAFE_PATH: readonly ((value: string) => boolean)[] = [
     (value) => value.startsWith("/") || /^[a-z]:/i.test(value),
     (value) => value.includes("\\"),
     (value) => value.split("/").includes(".."),
@@ -110,8 +110,8 @@ function field<T>(read: Reader<T>): (parent: Json, key: string, path: string) =>
     return (parent, key, path) => read(parent[key], `${path}.${key}`);
 }
 
-function withOptional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
-    return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+function withOptional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+    return (value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
 }
 
 const SCOPES = ["line", "file", "change"] as const;
@@ -349,7 +349,7 @@ export function subject(value: unknown, path: string): Subject {
         baseSource: choice(parent, "baseSource", path, ["given", "pull-request", "default-branch"]),
         mergeBase: nonEmpty(parent, "mergeBase", path),
         head: nonEmpty(parent, "head", path),
-        dirty: boolean(parent, "dirty", path),
+        dirty: isFieldTrue(parent, "dirty", path),
     };
 }
 
@@ -398,7 +398,7 @@ export function security(value: unknown, path: string): Report["security"] {
     const parent = object(value, path);
     rejectUnknownKeys(parent, ["triggered", "matches"], path);
     return {
-        triggered: boolean(parent, "triggered", path),
+        triggered: isFieldTrue(parent, "triggered", path),
         matches: list(parent, "matches", path, securityMatch),
     };
 }
@@ -413,7 +413,7 @@ function reviewerOutcome(value: unknown, path: string): ReviewerOutcome {
     return {
         reviewer: reviewerId(parent, "reviewer", path),
         outcome: choice(parent, "outcome", path, ["reported", "skipped", "failed"]),
-        required: boolean(parent, "required", path),
+        required: isFieldTrue(parent, "required", path),
         ...withOptional("reason", optional(parent, "reason", path, nonEmpty)),
         ...withOptional("engine", optional(parent, "engine", path, field(engine))),
         ...withOptional("durationMs", optional(parent, "durationMs", path, duration)),

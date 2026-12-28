@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type CapacityData, capacityStep } from "./step.ts";
+import { capacityStep, type CapacityData } from "./step.ts";
 import { attempt, capacityContext } from "./test-fixtures.ts";
 
 async function render(options: Parameters<typeof capacityContext>[0]) {
@@ -102,5 +102,16 @@ describe("capacity report", () => {
         expect(data.work.occupied).toBe(1);
         expect(data.work.attempts).toEqual(["linear:DOT-121:implement:1"]);
         expect(data.work.named).toEqual(["linear:DOT-199:qa:1"]);
+    });
+
+    it("Run on the host: lists the dispatched attempt apart, not counted", async () => {
+        const text = await render({
+            attempts: [attempt("linear:DOT-9:implement:1"), attempt("linear:DOT-109:test:1")],
+            dispatchedHere: [{ attempt: "linear:DOT-9:implement:1", loopMachine: "laptop" }],
+        });
+        expect(text).toMatch(/work slots\s+1\/2 {2}limit from file\n/);
+        expect(text).toContain(
+            "    linear:DOT-109:test:1\n    linear:DOT-9:implement:1  dispatched by another machine (laptop), not counted",
+        );
     });
 });

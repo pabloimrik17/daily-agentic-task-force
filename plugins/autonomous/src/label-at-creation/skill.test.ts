@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const SKILL_TEXT = readFileSync(
     new URL("../../skills/labelling-new-tasks/SKILL.md", import.meta.url),
     "utf8",
-).replace(/\s+/g, " ");
+).replaceAll(/\s+/g, " ");
 
 describe("the labelling-new-tasks skill", () => {
     it("leaves the parent's by-autonomous out of a new subtask's labels", () => {

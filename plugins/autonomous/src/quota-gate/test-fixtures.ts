@@ -1,13 +1,13 @@
 import type { RunArgs } from "../args.ts";
 import type { Exec } from "../exec.ts";
 import type { RunContext } from "../runner.ts";
-import { type OpenUsageExec, openUsageSource } from "./openusage.ts";
+import { openUsageSource, type OpenUsageExec } from "./openusage.ts";
 import type { QuotaAccount } from "./source.ts";
 import { forgeIo } from "../pull-request/test-fixtures.ts";
 
 export const NOW = new Date("2026-09-23T12:00:00.000Z");
 
-const HOUR = 3_600;
+const HOUR = 3600;
 const DAY = 86_400;
 
 function isoFromNow(seconds: number): string {
@@ -69,7 +69,7 @@ export function limits(providers: Record<string, unknown>) {
 
 export function fakeExec(output: unknown): OpenUsageExec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         calls.push(args);
         return Promise.resolve({ ok: true as const, stdout: JSON.stringify(output) });
     };
@@ -95,7 +95,7 @@ export function exitExec(
     code = 4,
 ): OpenUsageExec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         calls.push(args);
         return Promise.resolve({
             ok: false as const,
@@ -126,7 +126,7 @@ export function authStatus(email?: string) {
 // A `claude` that answers `auth status` with each email address in turn, keeping the last.
 export function fakeLogin(...emails: string[]): Exec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         calls.push(args);
         const email = emails[Math.min(calls.length, emails.length) - 1];
         return Promise.resolve({ ok: true as const, stdout: JSON.stringify(authStatus(email)) });
@@ -180,28 +180,28 @@ export function context(
             trackers: () => {
                 throw new Error("unused");
             },
-            judgement: () => Promise.resolve({ ok: false, error: "unused" }),
-            chezmoi: () => Promise.resolve({ ok: false, error: "unused" }),
+            judgement: async () => Promise.resolve({ ok: false, error: "unused" }),
+            chezmoi: async () => Promise.resolve({ ok: false, error: "unused" }),
             work: () => {
                 throw new Error("unused");
             },
-            selection: () => Promise.resolve({ ok: false, error: "unused" }),
+            selection: async () => Promise.resolve({ ok: false, error: "unused" }),
             sessions: () => {
                 throw new Error("unused");
             },
             workspace: () => {
                 throw new Error("unused");
             },
-            naming: () => Promise.resolve({ ok: false, error: "unused" }),
-            advice: () => Promise.resolve({ ok: false, error: "unused" }),
+            naming: async () => Promise.resolve({ ok: false, error: "unused" }),
+            advice: async () => Promise.resolve({ ok: false, error: "unused" }),
             context: () => {
                 throw new Error("unused");
             },
             ...forgeIo(() => {
                 throw new Error("unused");
             }),
-            openspec: () => Promise.resolve({ ok: false, error: "unused" }),
-            git: () => Promise.resolve({ ok: false, error: "unused" }),
+            openspec: async () => Promise.resolve({ ok: false, error: "unused" }),
+            git: async () => Promise.resolve({ ok: false, error: "unused" }),
             state: "/unused/state",
             home: "/unused/home",
         },

@@ -3,7 +3,7 @@
 
 import { dirname } from "node:path";
 
-import { type TaskKey, taskKey } from "../../attempts/record.ts";
+import { taskKey, type TaskKey } from "../../attempts/record.ts";
 import {
     definitionPath,
     logbookEntryPath,
@@ -19,9 +19,9 @@ import {
     closingTarget,
     OTHERWISE_FAILED,
     recommendationLines,
-    type Recommends,
     SETTLE_REFUSAL,
     writeRecommendation,
+    type Recommends,
 } from "../recommendation-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 import { HANDOFF_SKILL, SKILLS_PLUGIN } from "../skills.ts";

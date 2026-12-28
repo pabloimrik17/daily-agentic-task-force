@@ -14,7 +14,7 @@ const KEYRING = "Using keyring backend: keyring\n";
 
 const runnerOf =
     (result: Partial<RunnerResult>): Runner =>
-    () =>
+    async () =>
         Promise.resolve({ code: 0, stdout: "", stderr: KEYRING, ...result });
 
 describe("buildRange", () => {
@@ -46,7 +46,7 @@ describe("buildArgs", () => {
 describe("readSheetValues", () => {
     it("passes the argv to the runner", async () => {
         let seen: string[] = [];
-        await readSheetValues(location, (argv) => {
+        await readSheetValues(location, async (argv) => {
             seen = argv;
             return Promise.resolve({ code: 0, stdout: '{"values":[]}', stderr: "" });
         });

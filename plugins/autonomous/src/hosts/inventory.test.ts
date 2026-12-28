@@ -17,13 +17,14 @@ import {
     writeMarketplace,
 } from "../update/fixtures/fake-cache.ts";
 import type { ExecResult } from "../exec.ts";
+import { TELL_COMPUTER } from "./computer.ts";
 import type { CopyResult, HostContract, HostRunResult } from "./contract.ts";
 import {
-    type HostState,
     hostRunner,
+    makeInventory,
+    type HostState,
     type Inventory,
     type InventoryInput,
-    makeInventory,
     type StickyHosts,
 } from "./inventory.ts";
 import { rexHostContract } from "./rex.ts";
@@ -102,7 +103,7 @@ function fakeHosts(hosts: Record<string, Answers>) {
     const limits: number[] = [];
     const queues = queuesOf(hosts);
     let waiting = 0;
-    const answerAfter = (label: string, answer: Answer, limitMs: number) => {
+    const answerAfter = async (label: string, answer: Answer, limitMs: number) => {
         const ms = (answer.delay ?? 0) * 1000;
         if (ms === 0) return Promise.resolve(answer.result);
         waiting += 1;
@@ -118,12 +119,12 @@ function fakeHosts(hosts: Record<string, Answers>) {
         });
     };
     const contract: HostContract = {
-        run: (label, argv, limitMs) => {
-            calls.push(`${label}: ${argv.join(" ")}`);
+        run: async (label, argv, limitMs) => {
+            calls.push(`${label}: ${argv.join(" ").replace(`${TELL_COMPUTER}; `, "")}`);
             limits.push(limitMs);
             return answerAfter(label, nextAnswer(queues, `${label} ${keyOf(argv)}`), limitMs);
         },
-        copyTo: () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
+        copyTo: async () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
         copyFrom: async (label, remote, local, limitMs): Promise<CopyResult> => {
             calls.push(`${label}: copy`);
             limits.push(limitMs);
@@ -151,8 +152,12 @@ function input(
     };
 }
 
+function absoluteCall(label: string, runner: string): string {
+    return `${label}: sh -c exec bun "$1" ${STATUS} sh ${runner}`;
+}
+
 function statusCall(label: string, version = "3.9.0"): string {
-    return `${label}: bun ${copyPath(home, version)}/src/run.ts ${STATUS}`;
+    return absoluteCall(label, `${copyPath(home, version)}/src/run.ts`);
 }
 
 async function atTarget(answer: Answer = status(), delay?: number): Promise<Answers> {
@@ -182,14 +187,14 @@ function stickyOf(inventory: Inventory): StickyHosts {
 
 const realSetTimeout = globalThis.setTimeout;
 
-function realTick(): Promise<void> {
+async function realTick(): Promise<void> {
     return new Promise((resolve) => realSetTimeout(resolve, 2));
 }
 
 // Fake time moves only once every running call waits on a timer, so a file copied back in real
 // time never lets the clock skip ahead of it.
-async function idle(waiting: () => number, settled: () => boolean): Promise<void> {
-    for (let tick = 0; tick < 500 && !settled() && waiting() === 0; tick += 1) {
+async function idle(waiting: () => number, isSettled: () => boolean): Promise<void> {
+    for (let tick = 0; tick < 500 && !isSettled() && waiting() === 0; tick += 1) {
         await realTick();
     }
     await realTick();
@@ -197,14 +202,14 @@ async function idle(waiting: () => number, settled: () => boolean): Promise<void
 
 async function timed<T>(work: Promise<T>, waiting: () => number) {
     const start = Date.now();
-    let settled = false;
+    let isSettled = false;
     const result = work.finally(() => {
-        settled = true;
+        isSettled = true;
     });
-    await idle(waiting, () => settled);
-    while (!settled) {
+    await idle(waiting, () => isSettled);
+    while (!isSettled) {
         await vi.advanceTimersToNextTimerAsync();
-        await idle(waiting, () => settled);
+        await idle(waiting, () => isSettled);
     }
     return { value: await result, seconds: (Date.now() - start) / 1000 };
 }
@@ -426,7 +431,7 @@ describe("The reasons a host is left out", () => {
         "a host Rex cannot reach for its first call is unreachable when the loop %s",
         async (_, runner) => {
             const contract = rexHostContract(
-                () => () => Promise.resolve(HOST_AWAY),
+                () => async () => Promise.resolve(HOST_AWAY),
                 { now: () => 0 },
                 () => "id",
                 "loop-box",
@@ -557,7 +562,11 @@ describe("A host in the inventory", () => {
 
         const inventory = await makeInventory(input(hosts.contract, ["host-a"]));
 
-        expect(inventory).toEqual({ kind: "done", hosts: [hostIn("host-a")], sticky: new Map() });
+        expect(inventory).toEqual({
+            kind: "done",
+            hosts: [{ ...hostIn("host-a"), runner: `${copyPath(home, "3.9.0")}/src/run.ts` }],
+            sticky: new Map(),
+        });
         expect(hosts.calls).toEqual([`host-a: claude ${LIST}`, statusCall("host-a")]);
         expect(hosts.limits).toEqual([30_000, 30_000]);
     });
@@ -596,6 +605,36 @@ describe("A host in the inventory", () => {
     });
 });
 
+describe("The path of a host's runner", () => {
+    it("is kept for every host whose status was read, in or out", async () => {
+        const quota = { outcome: "wait", reason: "weekly window at 100%" };
+        const hosts = fakeHosts({
+            studio: await atTarget(),
+            laptop: await atTarget(status({ quota })),
+        });
+
+        const inventory = await makeInventory(input(hosts.contract, ["studio", "laptop"]));
+
+        const runner = `${copyPath(home, "3.9.0")}/src/run.ts`;
+        expect(inventory).toMatchObject({
+            hosts: [
+                { label: "studio", state: "in", runner },
+                { label: "laptop", state: "out", reason: "no quota", runner },
+            ],
+        });
+    });
+
+    it("is AUTONOMOUS_HOST_RUNNER's as it was given", async () => {
+        const hosts = fakeHosts({ studio: { [STATUS]: status() } });
+
+        const inventory = await makeInventory(
+            input(hosts.contract, ["studio"], { runner: RUNNER }),
+        );
+
+        expect(inventory).toMatchObject({ hosts: [{ label: "studio", runner: RUNNER }] });
+    });
+});
+
 describe("How long a host stays out", () => {
     it("Host back after a reboot", async () => {
         const refused: Answer = { result: { kind: "unreachable", reason: "host-a: refused" } };
@@ -630,7 +669,7 @@ describe("How long a host stays out", () => {
                     reason: "version unreadable",
                     detail: "the host answers with autonomous.host-status.v2, which this loop does not read",
                 },
-                hostIn("host-b"),
+                { ...hostIn("host-b"), runner: `${copyPath(home, "3.9.0")}/src/run.ts` },
             ],
             sticky: new Map([["host-a", "autonomous.host-status.v2"]]),
         });
@@ -740,7 +779,29 @@ describe("Host runner from a checkout, for tests", () => {
 
         await makeInventory(input(hosts.contract, ["host-a"], { runner: join(home, "run.ts") }));
 
-        expect(hosts.calls).toEqual([`host-a: bun ${join(home, "run.ts")} ${STATUS}`]);
+        expect(hosts.calls).toEqual([absoluteCall("host-a", join(home, "run.ts"))]);
+    });
+
+    it("a status command that fails never tells the computer in its reason", async () => {
+        const mark = "autonomous-computer: ID-1 /state\n";
+        const failing = (stderr: string): Answer => ({
+            result: { kind: "failed", code: 1, stdout: "", stderr },
+        });
+        const hosts = fakeHosts({
+            "host-a": { [STATUS]: failing(`${mark}error: broke\n`) },
+            "host-b": { [STATUS]: failing(mark) },
+        });
+
+        const inventory = await makeInventory(
+            input(hosts.contract, ["host-a", "host-b"], { runner: RUNNER }),
+        );
+
+        expect(inventory).toMatchObject({
+            hosts: [
+                { detail: "--host-status failed: error: broke" },
+                { detail: "--host-status failed: exit code 1", computer: { sameAs: "host-a" } },
+            ],
+        });
     });
 
     it("Path missing on a host", async () => {
@@ -803,9 +864,11 @@ describe("Host runner from a checkout, for tests", () => {
 
     it("a call that throws before any answer is unreachable", async () => {
         const contract: HostContract = {
-            run: () => Promise.reject(new Error("the transport broke")),
-            copyTo: () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
-            copyFrom: () => Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
+            run: async () => Promise.reject(new Error("the transport broke")),
+            copyTo: async () =>
+                Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
+            copyFrom: async () =>
+                Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
         };
 
         const inventory = await makeInventory(input(contract, ["host-a"], { runner: RUNNER }));

@@ -67,13 +67,12 @@ function answers(facts: Facts): Record<string, string> {
 
 function fakeGit(facts: Facts, calls: string[]): Exec {
     const answer = answers(facts);
-    return (args) => {
+    return async (args) => {
         const [, directory, command = ""] = args;
         calls.push(`git ${directory} ${args.slice(2).join(" ")}`);
-        if (command === facts.failing) {
-            return Promise.resolve({ ok: false, error: "git failed: fatal: bad object" });
-        }
-        return Promise.resolve(ok(answer[command] ?? ""));
+        return command === facts.failing
+            ? Promise.resolve({ ok: false, error: "git failed: fatal: bad object" })
+            : Promise.resolve(ok(answer[command] ?? ""));
     };
 }
 
@@ -84,22 +83,22 @@ function lookup(facts: Facts): Result<(PullRequest & { state: PullRequestLifecyc
     );
 }
 
-function fakePullRequests(
+const fakePullRequests = (
     facts: Facts,
     calls: string[],
     git: Exec,
     repository = REPOSITORY,
-): PullRequests {
+): PullRequests => {
     const port: Partial<PullRequests> = {
-        defaultBranch: () => {
+        defaultBranch: async () => {
             calls.push("defaultBranch");
             return Promise.resolve(facts.defaultBranch ?? { ok: true, value: "main" });
         },
-        findAny: (branch) => {
+        findAny: async (branch) => {
             calls.push(`findAny ${branch}`);
             return Promise.resolve(lookup(facts));
         },
-        summary: (number) => {
+        summary: async (number) => {
             calls.push(`summary ${number}`);
             const draft = facts.draft ?? true;
             const value = { state: "OPEN" as const, draft, base: "main", head: "0ddba11" };
@@ -108,7 +107,7 @@ function fakePullRequests(
         ...gitOperations({ git, hooked: git }, repository),
     };
     return port as PullRequests;
-}
+};
 
 function check(facts: Facts, stage: "grill-me" | "proposal" = "proposal") {
     const calls: string[] = [];
@@ -372,7 +371,7 @@ describe("A lagging stage label makes the task stuck", () => {
 describe("the lagging stage label on a real repository", () => {
     const directories = temporaryDirectories("lagging");
 
-    afterEach(() => directories.removeAll());
+    afterEach(async () => directories.removeAll());
 
     it("reads a workspace's uncommitted and untracked files through git worktree list", async () => {
         const repository = repositoryAdding(

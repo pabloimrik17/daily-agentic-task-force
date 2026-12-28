@@ -12,9 +12,7 @@ import { reconciled, report } from "../loop/test-fixtures.ts";
 import { refusedByTwg } from "../pull-request/test-fixtures.ts";
 import type { StepResult } from "../runner.ts";
 import {
-    type ForgeAnswers,
     forgeWorkspace,
-    type ForgeWorkspace,
     lostOnceReady,
     NOT_FOUND,
     OFFLINE,
@@ -22,15 +20,18 @@ import {
     ORIGINS,
     readsForge,
     taskIn,
+    type ForgeAnswers,
+    type ForgeWorkspace,
 } from "../select/forge-fixtures.ts";
 import { fakeReader, holdPrerequisites, selectContext } from "../select/test-fixtures.ts";
 import type { SelectData, WorkTask } from "../select/types.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { testStage } from "../stages/test.ts";
-import { type LaunchData, launchStep } from "./launch.ts";
+import { launchStep, type LaunchData } from "./launch.ts";
 import type { AttemptRecord, TaskRef } from "./record.ts";
 import { listRecords, writeRecord } from "./state.ts";
-import { record, tempState } from "./test-fixtures.ts";
+import { record, tempState as temporaryState } from "./test-fixtures.ts";
+import type { ExecResult } from "../exec.ts";
 
 const REF: TaskRef = { source: "beads", id: "X-1" };
 const MANUAL: Partial<RunArgs> = { apply: true, task: REF };
@@ -45,7 +46,7 @@ let state: string;
 
 beforeEach(() => {
     workspace = forgeWorkspace({ ...ORIGINS, unreadable: null });
-    state = tempState();
+    state = temporaryState();
     holdPrerequisites();
     vi.spyOn(grillMeStage, "prerequisites").mockImplementation(readsForge);
 });
@@ -57,7 +58,7 @@ afterEach(async () => {
 });
 
 // The task's last attempt, whose workspace the waits of a task loop read.
-async function attempted(repository: string): Promise<AttemptRecord> {
+const attempted = async (repository: string): Promise<AttemptRecord> => {
     const done = record({
         id: "beads:X-1:verify:1",
         task: { ...REF, title: "Task X-1" },
@@ -73,9 +74,9 @@ async function attempted(repository: string): Promise<AttemptRecord> {
     });
     await writeRecord(state, done);
     return done;
-}
+};
 
-function chosen(): StepResult<Partial<SelectData>> {
+const chosen = (): StepResult<Partial<SelectData>> => {
     const selected = {
         ...REF,
         title: "Task X-1",
@@ -86,7 +87,7 @@ function chosen(): StepResult<Partial<SelectData>> {
     };
     const data = { machineScope: "personal" as const, selected };
     return { step: "select", tier: "code", outcome: "advance", reasons: [], data };
-}
+};
 
 interface Launched {
     outcome: string;
@@ -97,12 +98,12 @@ interface Launched {
     writes: string[]; // of the trackers
 }
 
-async function launch(
+const launch = async (
     task: WorkTask,
     args: Partial<RunArgs>,
     answers: ForgeAnswers = {},
     results: StepResult[] = [],
-): Promise<Launched> {
+): Promise<Launched> => {
     const { forges, gh, twg } = workspace.forges(answers);
     const calls: string[] = [];
     const before = await listRecords(state);
@@ -113,7 +114,7 @@ async function launch(
         state,
         args,
         results,
-        git: () => Promise.resolve({ ok: true, stdout: "" }),
+        git: async () => Promise.resolve({ ok: true, stdout: "" }),
     });
     const launched = await launchStep.run(onForges(base, forges));
     expect(await listRecords(state)).toEqual(before);
@@ -125,9 +126,9 @@ async function launch(
         commands: [...gh, ...twg],
         writes: calls.filter((call) => /^beads:(?:add|remove|close)/.test(call)),
     };
-}
+};
 
-const labels = (stage: string) => ["personal", "AFK", stage];
+const labels = (stage: string): string[] => ["personal", "AFK", stage];
 
 describe("launch: a repository whose forge does not do", () => {
     it.each(LATER_STAGES)(
@@ -227,7 +228,7 @@ describe("launch: a forge failure", () => {
     });
 
     it("Met by the task that selection chose: waits the same way", async () => {
-        const twg = () => refusedByTwg("No credentials.", "AUTH_REQUIRED", 77);
+        const twg = (): ExecResult => refusedByTwg("No credentials.", "AUTH_REQUIRED", 77);
         const done = await launch(taskIn("scratch", "X-1"), { apply: true }, { twg }, [chosen()]);
 
         expect(done.data).toMatchObject({ input: "selected", waited: "forge-failure" });
@@ -263,7 +264,10 @@ describe("launch: a forge failure", () => {
 
     it("Merge of a closed task that cannot be looked up: the task loop goes on, as the task is not finished", async () => {
         await attempted("widgets");
-        const closed = taskIn("widgets", "X-1", labels("ready-to-merge"), { closed: true });
+        const closed = {
+            ...taskIn("widgets", "X-1", labels("ready-to-merge")),
+            closed: true,
+        };
         const failed = await launch(closed, TASK_LOOP, { gh: () => OFFLINE });
         const read = await launch(closed, TASK_LOOP);
 
@@ -276,7 +280,10 @@ describe("launch: a forge failure", () => {
 
     it("Closed task on Bitbucket: no merge is looked up, and the task loop ends with the reason", async () => {
         await attempted("scratch");
-        const closed = taskIn("scratch", "X-1", labels("ready-to-merge"), { closed: true });
+        const closed = {
+            ...taskIn("scratch", "X-1", labels("ready-to-merge")),
+            closed: true,
+        };
         const reason = "ready-to-merge is not supported on Bitbucket yet";
 
         expect(await launch(closed, TASK_LOOP)).toMatchObject({

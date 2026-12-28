@@ -1,5 +1,5 @@
 import type { LaunchData } from "../attempts/launch.ts";
-import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";
+import type { ReconcileData, ReconciledAttempt } from "../attempts/reconcile.ts";
 import type { AttemptId } from "../attempts/record.ts";
 import type { Scope } from "../config.ts";
 import type { RunReport } from "../report.ts";
@@ -26,13 +26,23 @@ export function attempt(overrides: Partial<ReconciledAttempt> = {}): ReconciledA
     };
 }
 
-export function reconciled(attempts: ReconciledAttempt[]): StepResult<ReconcileData> {
+export function reconciled(
+    attempts: ReconcileData["attempts"],
+    hosts?: ReconcileData["hosts"],
+): StepResult<ReconcileData> {
     return {
         step: "reconcile",
         tier: "code",
         outcome: "advance",
         reasons: [],
-        data: { attempts, retained: [], cleanups: [], needsHuman: [], errors: [] },
+        data: {
+            attempts,
+            retained: [],
+            cleanups: [],
+            needsHuman: [],
+            errors: [],
+            ...(hosts !== undefined && { hosts }),
+        },
     };
 }
 
@@ -106,23 +116,21 @@ export const NO_TWG = "`twg` is not installed: install `twg`";
 
 type ToldFailure = NonNullable<SelectData["forgeFailures"]>[number];
 
-export function forgeFailure(overrides: Partial<ToldFailure> = {}): ToldFailure {
-    return {
-        forge: "bitbucket",
-        repository: null,
-        cause: "cli-missing",
-        reason: NO_TWG,
-        count: 0,
-        ...overrides,
-    };
-}
+export const forgeFailure = (overrides: Partial<ToldFailure> = {}): ToldFailure => ({
+    forge: "bitbucket",
+    repository: null,
+    cause: "cli-missing",
+    reason: NO_TWG,
+    count: 0,
+    ...overrides,
+});
 
 // The tasks `failure` sets aside; the first is the one whose read met it.
-export function setAsideBy(
+export const setAsideBy = (
     failure: ToldFailure,
     count: number,
     scope: Scope = "personal",
-): Excluded[] {
+): Excluded[] => {
     const { forge, repository, cause, reason } = failure;
     return Array.from({ length: count }, (_, n) =>
         stuckTask(`${scope}-${forge}-${n}`, {
@@ -133,13 +141,13 @@ export function setAsideBy(
             failure: { forge, repository, cause, read: n === 0 },
         }),
     );
-}
+};
 
 // A select step that met `failures`, each counted as the step counts it: in every scope.
-export function selectedWithFailures(
+export const selectedWithFailures = (
     failures: readonly ToldFailure[],
     excluded: Excluded[],
-): StepResult<SelectData> {
+): StepResult<SelectData> => {
     const step = selected(excluded);
     const forgeFailures = failures.map((failure) => ({
         ...failure,
@@ -150,14 +158,12 @@ export function selectedWithFailures(
         ).length,
     }));
     return { ...step, data: { ...step.data, forgeFailures } };
-}
+};
 
 // Every loop's notices open with its start line, at whatever time the test's clock gives; the
 // lines after it are what an iteration test reads.
-const STARTED = / ▷ loop started · first iteration running$/;
-
 export function afterStart(lines: readonly string[]): string[] {
-    if (!STARTED.test(lines[0] ?? "")) {
+    if (!(lines[0] ?? "").endsWith(" ▷ loop started · first iteration running")) {
         throw new Error(`the notices do not open with the start line: ${lines[0]}`);
     }
     return lines.slice(1);
@@ -189,16 +195,16 @@ export function updateResult(
 ): UpdateCheck {
     const running = { version: RUNNING, directory: `${COPIES}/${RUNNING}` };
     const copy = { version: installed, directory: `${COPIES}/${installed}` };
-    const read = outcome !== "skipped" && outcome !== "failed" && outcome !== "off";
+    const didRead = outcome !== "skipped" && outcome !== "failed" && outcome !== "off";
     return {
         schema: UPDATE_SCHEMA,
         outcome,
         running,
-        installed: read ? copy : null,
+        installed: didRead ? copy : null,
         offered: outcome === "available" ? installed : null,
         holds: outcome === "held" ? [QA_HOLD] : [],
         line: outcomeLine(outcome, installed),
-        root: read && installed !== RUNNING ? copy.directory : running.directory,
+        root: didRead && installed !== RUNNING ? copy.directory : running.directory,
         ...overrides,
     };
 }

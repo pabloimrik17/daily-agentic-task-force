@@ -4,10 +4,10 @@ import type { PullRequests } from "../pull-request/port.ts";
 import { readExternalReview, readWrapUp } from "./read.ts";
 import {
     ALL_PASSED,
+    comment,
     COMMITTED_AT,
     CONFIG,
     HEAD,
-    comment,
     minutesAfter,
     prState,
     review,
@@ -18,23 +18,23 @@ type Reads = Pick<PullRequests, "state" | "checkRuns" | "checkSuites" | "threads
 
 function fakePullRequests(reads: Partial<Reads>, calls: string[]): PullRequests {
     const port: Reads = {
-        state: (number) => {
+        state: async (number) => {
             calls.push(`state ${number}`);
             return reads.state?.(number) ?? Promise.resolve({ ok: true, value: prState() });
         },
-        checkRuns: (sha) => {
+        checkRuns: async (sha) => {
             calls.push(`checkRuns ${sha}`);
             return reads.checkRuns?.(sha) ?? Promise.resolve({ ok: true, value: ALL_PASSED });
         },
-        checkSuites: (sha) => {
+        checkSuites: async (sha) => {
             calls.push(`checkSuites ${sha}`);
             return reads.checkSuites?.(sha) ?? Promise.resolve({ ok: true, value: [] });
         },
-        threads: (number) => {
+        threads: async (number) => {
             calls.push(`threads ${number}`);
             return reads.threads?.(number) ?? Promise.resolve({ ok: true, value: [] });
         },
-        reviews: (number) => {
+        reviews: async (number) => {
             calls.push(`reviews ${number}`);
             return reads.reviews?.(number) ?? Promise.resolve({ ok: true, value: [] });
         },
@@ -51,8 +51,8 @@ describe("readExternalReview", () => {
         const open = thread([comment("coderabbitai", "Major: a bug")]);
         const port = fakePullRequests(
             {
-                threads: () => Promise.resolve({ ok: true, value: [open] }),
-                reviews: () =>
+                threads: async () => Promise.resolve({ ok: true, value: [open] }),
+                reviews: async () =>
                     Promise.resolve({
                         ok: true,
                         value: [review("coderabbitai[bot]", "Actionable: 1")],
@@ -91,7 +91,7 @@ describe("readExternalReview", () => {
 
     it("reports a draft as not settled", async () => {
         const port = fakePullRequests(
-            { state: () => Promise.resolve({ ok: true, value: prState({ draft: true }) }) },
+            { state: async () => Promise.resolve({ ok: true, value: prState({ draft: true }) }) },
             [],
         );
         const read = await readExternalReview(port, 7, CONFIG, NOW);
@@ -104,7 +104,7 @@ describe("readExternalReview", () => {
     it("fails naming the read that failed, and reads nothing after a failed state", async () => {
         const calls: string[] = [];
         const noState = fakePullRequests(
-            { state: () => Promise.resolve({ ok: false, error: "gh: not found" }) },
+            { state: async () => Promise.resolve({ ok: false, error: "gh: not found" }) },
             calls,
         );
         expect(await readExternalReview(noState, 7, CONFIG, NOW)).toEqual({
@@ -113,7 +113,7 @@ describe("readExternalReview", () => {
         });
         expect(calls).toEqual(["state 7"]);
         const noRuns = fakePullRequests(
-            { checkRuns: () => Promise.resolve({ ok: false, error: "rate limit" }) },
+            { checkRuns: async () => Promise.resolve({ ok: false, error: "rate limit" }) },
             [],
         );
         expect(await readExternalReview(noRuns, 7, CONFIG, NOW)).toEqual({
@@ -127,7 +127,10 @@ describe("readExternalReview", () => {
 
     async function greptileWith(checkSuites: Reads["checkSuites"]) {
         const port = fakePullRequests(
-            { checkRuns: () => Promise.resolve({ ok: true, value: withoutGreptile }), checkSuites },
+            {
+                checkRuns: async () => Promise.resolve({ ok: true, value: withoutGreptile }),
+                checkSuites,
+            },
             [],
         );
         const read = await readExternalReview(port, 7, CONFIG, NOW);
@@ -139,21 +142,25 @@ describe("readExternalReview", () => {
             { createdAt: minutesAfter(COMMITTED_AT, 36).toISOString() },
             { createdAt: minutesAfter(COMMITTED_AT, 35).toISOString() },
         ];
-        expect(await greptileWith(() => Promise.resolve({ ok: true, value: suites }))).toEqual({
+        expect(
+            await greptileWith(async () => Promise.resolve({ ok: true, value: suites })),
+        ).toEqual({
             kind: "waiting",
             minutesLeft: 25,
         });
     });
 
     it("takes the committer time for the push time of a commit with no check suite", async () => {
-        expect(await greptileWith(() => Promise.resolve({ ok: true, value: [] }))).toEqual({
+        expect(await greptileWith(async () => Promise.resolve({ ok: true, value: [] }))).toEqual({
             kind: "not-reviewing",
             reason: "no check run in 30 minutes",
         });
     });
 
     it("Check suites unreadable: fails naming the check suites", async () => {
-        const error = await greptileWith(() => Promise.resolve({ ok: false, error: "rate limit" }));
+        const error = await greptileWith(async () =>
+            Promise.resolve({ ok: false, error: "rate limit" }),
+        );
         expect(error).toEqual({
             ok: false,
             error: "cannot read the check suites of pull request #7: rate limit",
@@ -167,9 +174,9 @@ describe("readWrapUp", () => {
         const stranger = thread([comment("mallory", "Hi.", COMMITTED_AT, "NONE")]);
         const port = fakePullRequests(
             {
-                state: () =>
+                state: async () =>
                     Promise.resolve({ ok: true, value: prState({ mergeStateStatus: "DIRTY" }) }),
-                threads: () => Promise.resolve({ ok: true, value: [stranger] }),
+                threads: async () => Promise.resolve({ ok: true, value: [stranger] }),
             },
             calls,
         );

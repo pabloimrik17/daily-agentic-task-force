@@ -4,7 +4,7 @@
 
 ### Requirement: A task loop keeps waiting
 
-An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL NOT end the task loop. Such reasons include an exhausted quota, an unreachable tracker, a forge failure, an open attempt of the task that is not retained, the review bots' wait, the waits for decision-thread replies and a person's review, an open blocker, and a merge answered `Later`. When the task has an open blocker, `launch` SHALL wait with a reason that names each open blocker, so each summary line names them.
+An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL NOT end the task loop. Such reasons include an exhausted quota, an unreachable tracker, a forge failure, an open attempt of the task that is not retained, the review bots' wait, the waits for decision-thread replies and a person's review, an open blocker, and a merge answered `Later`. When the task has an open blocker, `launch` SHALL wait with a reason that names each open blocker, so the summary line of each iteration names them. Its scenarios are of a task whose host is this machine, or that has no host.
 
 #### Scenario: Quota exhausted
 

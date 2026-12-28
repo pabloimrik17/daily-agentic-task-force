@@ -2,7 +2,7 @@
 // caller supplies its own command name and gets back an `Exec` that names that
 // command in every error message.
 
-import { type ExecFileException, execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { existsSync } from "node:fs";
 
 import { withoutUserInfo } from "./pull-request/redact.ts";
@@ -36,14 +36,13 @@ export const CLI_TIMEOUT_MS = 120_000;
 
 // How long after its own timeout execFile gets to report the kill before the watchdog
 // settles the call without it.
-const WATCHDOG_GRACE_MS = 5_000;
+const WATCHDOG_GRACE_MS = 5000;
 
 const MAX_BUFFER = 64 * 1024 * 1024;
 
 // A working directory that is gone gives ENOENT too, and says nothing of the CLI.
-function missingKind(cwd: string | undefined): "missing" | "other" {
-    return cwd === undefined || existsSync(cwd) ? "missing" : "other";
-}
+const missingKind = (cwd: string | undefined): "missing" | "other" =>
+    cwd === undefined || existsSync(cwd) ? "missing" : "other";
 
 export function toExecResult(
     command: string,
@@ -90,7 +89,7 @@ export function execCommand(
     timeoutMs = CLI_TIMEOUT_MS,
     options: ExecOptions = {},
 ): Exec {
-    return (args, input) =>
+    return async (args, input) =>
         new Promise((resolve) => {
             // Bun can lose a child's exit notification (oven-sh/bun#41024, #34069). execFile then
             // never calls back, and its own timeout cannot help: it only signals the child and

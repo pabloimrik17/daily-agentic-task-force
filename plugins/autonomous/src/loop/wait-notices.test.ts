@@ -3,10 +3,10 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { taskLoopDir } from "./task-loops.ts";
 import { DEAD, NOW } from "./test-fixtures.ts";
-import { NOTICES_POLL_MS, type NoticesIo, waitForNotices } from "./wait-notices.ts";
+import { NOTICES_POLL_MS, waitForNotices, type NoticesIo } from "./wait-notices.ts";
 
 const STATES: string[] = [];
 afterAll(() => {
@@ -16,7 +16,7 @@ afterAll(() => {
 });
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     return dir;
 }
@@ -31,8 +31,9 @@ function loopLock(dir: string, pid: number, startedAt: Date = LONG_AGO): void {
     );
 }
 
-const notice = (dir: string, line: string) =>
+const notice = (dir: string, line: string) => {
     appendFileSync(join(dir, "loop.notices"), `${line}\n`);
+};
 
 // `onWait` runs on each poll, as the loop would between two reads.
 function harness(
@@ -45,7 +46,7 @@ function harness(
     const io: NoticesIo = {
         state: dir,
         now: () => NOW,
-        wait: (ms) => {
+        wait: async (ms) => {
             waits.push(ms);
             onWait(waits.length);
             return Promise.resolve();
@@ -115,7 +116,9 @@ describe("waitForNotices with a live loop", () => {
         for (const line of ["a", "b", "c"]) {
             notice(dir, line);
         }
-        const h = harness(dir, () => loopLock(dir, DEAD));
+        const h = harness(dir, () => {
+            loopLock(dir, DEAD);
+        });
         expect(await waitForNotices(3, h.io)).toBe(2);
         expect(h.waits).toEqual([NOTICES_POLL_MS]);
         expect(h.out).toEqual(["loop stopped: not running"]);
@@ -185,7 +188,7 @@ describe("waitForNotices before a loop is alive", () => {
     });
 
     it("takes the grace period it is given", async () => {
-        const h = harness(state(), () => undefined, { graceMs: 4_000 });
+        const h = harness(state(), () => undefined, { graceMs: 4000 });
         expect(await waitForNotices(0, h.io)).toBe(2);
         expect(h.waits).toEqual([NOTICES_POLL_MS, NOTICES_POLL_MS]);
     });

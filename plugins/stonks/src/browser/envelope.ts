@@ -21,7 +21,7 @@ const LOGIN_PATH = String.raw`/\/(login|signin|sign-in|welcome)(\/|$)/i`;
  * Viva's sits at `/login` and asks for an access code, with no password
  * field.
  */
-const LOGIN_WALL = String.raw`(function () {
+const LOGIN_WALL = `(function () {
     if (${LOGIN_PATH}.test(location.pathname)) {
         return true;
     }

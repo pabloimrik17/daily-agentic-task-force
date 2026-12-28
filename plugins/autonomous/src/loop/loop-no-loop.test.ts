@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { selectStep } from "../select/step.ts";
 import { excludedTask } from "../select/excluded.ts";
@@ -11,11 +11,11 @@ import {
     locatedReader,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import type { SelectData } from "../select/types.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
 import { iterationNotices, noLoopNotice } from "./notices.ts";
 import { afterStart, NOW, report, RUNNING, selected, stuckTask } from "./test-fixtures.ts";
 
@@ -62,7 +62,7 @@ const otherScope = async (): Promise<RunReport> => {
 const capacity = (): RunReport => report("wait", []);
 
 async function notices(...reports: RunReport[]): Promise<string[]> {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
     let count = 0;
@@ -70,14 +70,14 @@ async function notices(...reports: RunReport[]): Promise<string[]> {
         state: dir,
         json: false,
         now: () => NOW,
-        wait: () => {
+        wait: async () => {
             if (count >= reports.length) {
                 controller.abort("received SIGTERM");
             }
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
-        iterate: () => Promise.resolve(reports[count++] ?? report("wait", [])),
+        iterate: async () => Promise.resolve(reports[count++] ?? report("wait", [])),
         render: () => "",
         intervalMs: () => 600_000,
         formatTime: (date) => date.toISOString().slice(11, 16),
@@ -86,8 +86,8 @@ async function notices(...reports: RunReport[]): Promise<string[]> {
         args: [],
         version: RUNNING,
         updateMinutes: () => 0,
-        updateCheck: () => Promise.reject(new Error("no update check is expected")),
-        orphanedAt: () => Promise.resolve(null),
+        updateCheck: async () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: async () => Promise.resolve(null),
     };
     await runLoop(io);
     return afterStart(readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean));

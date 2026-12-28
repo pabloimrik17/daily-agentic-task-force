@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AttemptRecord } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
-import type { Exec } from "../exec.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import type { Exec, ExecResult } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, readStuck, UNREAD_ONCE } from "../loop/files.ts";
 import { stuckNotices } from "../loop/notices.ts";
@@ -18,9 +18,7 @@ import type { StepResult } from "../runner.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import {
     EMPTY_LIST,
-    type ForgeAnswers,
     forgeWorkspace,
-    type ForgeWorkspace,
     ghFailed,
     lostOnceReady,
     NOT_FOUND,
@@ -29,6 +27,8 @@ import {
     ORIGINS,
     readsForge,
     taskIn,
+    type ForgeAnswers,
+    type ForgeWorkspace,
 } from "./forge-fixtures.ts";
 import { selectStep } from "./step.ts";
 import { fakeReader, fakeSelection, holdPrerequisites, selectContext } from "./test-fixtures.ts";
@@ -43,7 +43,7 @@ let state: string;
 
 beforeEach(() => {
     workspace = forgeWorkspace({ ...ORIGINS, ...LOST });
-    state = tempState();
+    state = temporaryState();
     holdPrerequisites();
     vi.spyOn(grillMeStage, "prerequisites").mockImplementation(readsForge);
 });
@@ -54,7 +54,7 @@ afterEach(async () => {
     await workspace.remove();
 });
 
-const NO_LOGIN = () =>
+const NO_LOGIN = (): ExecResult =>
     refusedByTwg("No Bitbucket credentials are configured.", "AUTH_REQUIRED", 77);
 
 interface Run {
@@ -66,11 +66,11 @@ interface Run {
 }
 
 // One run, with forges of its own. The comparison takes the first candidate it is given.
-async function run(
+const run = async (
     tasks: WorkTask[],
-    answers: ForgeAnswers = {},
+    answers: ForgeAnswers,
     args: Parameters<typeof selectContext>[0]["args"] = {},
-): Promise<Run> {
+): Promise<Run> => {
     const { forges, gh, twg } = workspace.forges(answers);
     const calls: string[] = [];
     const selection = fakeSelection(({ candidates }) => ({
@@ -84,24 +84,26 @@ async function run(
         selection,
         state,
         args,
-        git: () => Promise.resolve({ ok: true, stdout: "" }),
+        git: async () => Promise.resolve({ ok: true, stdout: "" }),
     });
     const result = await selectStep.run(onForges(base, forges));
-    const compared = selection.requests.map((r) => r.candidates.map(({ task }) => task.id));
+    const compared = selection.requests.map(({ candidates }) =>
+        candidates.map(({ task }) => task.id),
+    );
     return { result, gh, twg, calls, compared };
-}
+};
 
-const reasons = ({ result }: Run) =>
+const reasons = ({ result }: Run): [string, string][] =>
     result.data.excluded.map(({ id, reason }): [string, string] => [id, reason]);
 
-const ids = (count: number, prefix: string) =>
+const ids = (count: number, prefix: string): string[] =>
     Array.from({ length: count }, (_, index) => `${prefix}-${index + 1}`);
 
 const LOGIN_REASON = /^twg bitbucket pull-requests query .*run `twg setup bitbucket`$/;
 
 describe("select: a forge failure met by the chosen task", () => {
     it("Empty lookup in a mixed selection: the grill on Bitbucket is selected and nothing is excluded", async () => {
-        const done = await run([taskIn("scratch", "B-1"), taskIn("widgets", "G-1")]);
+        const done = await run([taskIn("scratch", "B-1"), taskIn("widgets", "G-1")], {});
 
         expect(done.result.outcome).toBe("advance");
         expect(done.result.data.selected).toMatchObject({ id: "B-1", stage: "grill-me" });
@@ -189,7 +191,7 @@ describe("select: a forge failure met by the chosen task", () => {
         );
         const good = [taskIn("widgets", "G-1"), taskIn("widgets", "G-2")];
         const done = await run([...lost, ...good], {
-            gh: (repository) => (repository in LOST ? NOT_FOUND : EMPTY_LIST),
+            gh: (repository) => (Object.hasOwn(LOST, repository) ? NOT_FOUND : EMPTY_LIST),
         });
 
         expect(done.compared).toHaveLength(6);
@@ -205,7 +207,7 @@ describe("select: a forge failure met by the chosen task", () => {
 
     it("still makes at most four choices that fail their prerequisites", async () => {
         const missing = ids(5, "M").map((id) => taskIn("widgets", id));
-        vi.spyOn(grillMeStage, "prerequisites").mockImplementation((env) =>
+        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(async (env) =>
             env.task.id.startsWith("M")
                 ? Promise.resolve({ ok: false, reason: "no skill" })
                 : readsForge(env),
@@ -268,7 +270,7 @@ describe("select: a forge failure met by the chosen task", () => {
 
     it("A failed fetch from origin is a failure of that repository", async () => {
         // The branch of the task exists, so its lagging label check fetches the default branch.
-        const git: Exec = (args) =>
+        const git: Exec = async (args) =>
             Promise.resolve(
                 args[2] === "fetch"
                     ? { ok: false, error: "git failed: no access" }
@@ -305,7 +307,11 @@ describe("select: a forge failure met while the candidates are found", () => {
     const BRANCH = "feature/x";
 
     // The task's last attempt, which names the repository and the branch a wait reads.
-    const attempted = (id: string, repository: string, stage: AttemptRecord["stage"]) =>
+    const attempted = async (
+        id: string,
+        repository: string,
+        stage: AttemptRecord["stage"],
+    ): Promise<void> =>
         writeRecord(
             state,
             record({
@@ -411,7 +417,7 @@ describe("select: a forge failure met while the candidates are found", () => {
 
     it("No open pull request: keeps the wait for review bots, as nothing failed", async () => {
         await attempted("E-1", "widgets", "qa");
-        const done = await run([taskIn("widgets", "E-1", EXTERNAL)]);
+        const done = await run([taskIn("widgets", "E-1", EXTERNAL)], {});
 
         expect(reasons(done)).toEqual([["E-1", "waiting-for-review-bots"]]);
         expect(done.result.data).not.toHaveProperty("forgeFailures");
@@ -444,7 +450,7 @@ describe("select: a forge failure met while the candidates are found", () => {
 
     it("Closed task whose lookup fails: left out, and the next run looks again", async () => {
         await attempted("M-1", "widgets", "ready-to-merge");
-        const closed = taskIn("widgets", "M-1", MERGING, { closed: true });
+        const closed = { ...taskIn("widgets", "M-1", MERGING), closed: true };
         const tasks = [closed, taskIn("scratch", "B-1")];
 
         for (const _ of [1, 2]) {
@@ -462,8 +468,8 @@ describe("select: a forge failure met while the candidates are found", () => {
         "Closed task of a repository %s: left out with no lookup, and it does not end the step",
         async (_, repository) => {
             await attempted("M-1", repository, "ready-to-merge");
-            const closed = taskIn(repository, "M-1", MERGING, { closed: true });
-            const done = await run([closed, taskIn("widgets", "G-1")]);
+            const closed = { ...taskIn(repository, "M-1", MERGING), closed: true };
+            const done = await run([closed, taskIn("widgets", "G-1")], {});
 
             expect(done.twg).toEqual([]);
             expect(done.gh).toEqual(["widgets: pr list"]);
@@ -491,12 +497,12 @@ describe("select: a forge failure met while the candidates are found", () => {
 
 describe("select: the other failed reads beside a forge failure", () => {
     const LOCAL = "cannot read the plugin registry";
-    const remember = (id: string, exclusion: string) =>
+    const remember = async (id: string, exclusion: string): Promise<void> =>
         appendStuck(state, { task: `beads:${id}`, exclusion, detail: LOCAL });
 
     // The tasks named U-n cannot read a local file; the others read the forge.
     beforeEach(() => {
-        vi.spyOn(grillMeStage, "prerequisites").mockImplementation((env) =>
+        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(async (env) =>
             env.task.id.startsWith("U")
                 ? Promise.resolve({ ok: false, reason: LOCAL, unreadable: true })
                 : readsForge(env),
@@ -567,7 +573,7 @@ describe("select: the other failed reads beside a forge failure", () => {
     });
 
     it("A prerequisite read and found missing stays prerequisites, though its forge fails", async () => {
-        vi.spyOn(grillMeStage, "prerequisites").mockImplementation((env) =>
+        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(async (env) =>
             env.task.id === "M-1"
                 ? Promise.resolve({ ok: false, reason: "no skill" })
                 : readsForge(env),
@@ -597,7 +603,7 @@ describe("select: a forge failure earlier in the loop", () => {
     ];
 
     // One iteration, after which the loop writes its memory.
-    async function iteration(answers: ForgeAnswers): Promise<Run> {
+    const iteration = async (answers: ForgeAnswers): Promise<Run> => {
         const done = await run(TASKS, answers, { loop: true });
         const told = stuckNotices(report("wait", [done.result]), await readStuck(state));
         expect(told.notices).toEqual([]);
@@ -605,11 +611,16 @@ describe("select: a forge failure earlier in the loop", () => {
             await appendStuck(state, entry);
         }
         return done;
-    }
+    };
 
     it("Still failing: one read, no comparison given its tasks, and one entry however its text varies", async () => {
         let request = 0;
-        const answers = { twg: () => refusedByTwg(`HTTP 502 (request ${++request})`) };
+        const answers = {
+            twg: (): ExecResult => {
+                request += 1;
+                return refusedByTwg(`HTTP 502 (request ${request})`);
+            },
+        };
         const first = await iteration(answers);
         const second = await iteration(answers);
         const third = await iteration(answers);

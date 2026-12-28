@@ -12,28 +12,29 @@ const DEFINITION = /^( {0,3})\[\/\/\]: # \((autonomous:[^()\\]*)\)(\s*)$/u;
 const ENCODED: Record<string, string> = { "%": "%25", "(": "%28", ")": "%29", "\\": "%5C" };
 const DECODED = Object.fromEntries(Object.entries(ENCODED).map(([plain, code]) => [code, plain]));
 
-const encode = (text: string) => text.replace(/[%()\\]/g, (plain) => ENCODED[plain] ?? plain);
-const decode = (text: string) => text.replace(/%(?:25|28|29|5C)/g, (code) => DECODED[code] ?? code);
+const encode = (text: string): string =>
+    text.replaceAll(/[%()\\]/g, (plain) => ENCODED[plain] ?? plain);
+const decode = (text: string): string =>
+    text.replaceAll(/%(?:25|28|29|5C)/g, (code) => DECODED[code] ?? code);
 
-export function toBitbucket(text: string): string {
-    return text
+export const toBitbucket = (text: string): string =>
+    text
         .split("\n")
         .flatMap((line) => {
             const match = MARKER.exec(line);
             if (match === null) {
-                return [line];
+                return line;
             }
             const [, before = "", marker = "", after = ""] = match;
             const empty = line.endsWith("\r") ? "\r" : "";
             return [empty, `${before}[//]: # (${encode(marker)})${after}`, empty];
         })
         .join("\n");
-}
 
-const isEmpty = (line: string | undefined) => line === "" || line === "\r";
+const isEmpty = (line: string | undefined): boolean => line === "" || line === "\r";
 
 /** The text that `toBitbucket` was given, also when Bitbucket trimmed the ends of the comment. */
-export function fromBitbucket(raw: string): string {
+export const fromBitbucket = (raw: string): string => {
     const lines = raw.split("\n");
     const kept: string[] = [];
     let start = 0; // the first line that no marker has taken yet
@@ -44,9 +45,11 @@ export function fromBitbucket(raw: string): string {
         }
         const [, before = "", marker = "", after = ""] = match;
         const above = lines.slice(start, index);
-        kept.push(...(isEmpty(above.at(-1)) ? above.slice(0, -1) : above));
-        kept.push(`${before}<!-- ${decode(marker)} -->${after}`);
-        start = isEmpty(lines[index + 1]) ? index + 2 : index + 1;
+        kept.push(
+            ...(isEmpty(above.at(-1)) ? above.slice(0, -1) : above),
+            `${before}<!-- ${decode(marker)} -->${after}`,
+        );
+        start = index + 1 + (isEmpty(lines[index + 1]) ? 1 : 0);
     }
     return [...kept, ...lines.slice(start)].join("\n");
-}
+};

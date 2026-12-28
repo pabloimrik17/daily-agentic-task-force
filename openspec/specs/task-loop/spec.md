@@ -127,7 +127,7 @@ For itself, a task loop SHALL follow what the loop's requirements say of the int
 
 ### Requirement: A task loop ends when its task cannot advance
 
-A task loop SHALL end after an iteration whose report shows any of these: it was merged by hand and finishing it did not fail; its next stage has no implementation; an attempt of it is retained; it is stuck; it carries `triage-me`; it is excluded as split; or, while no attempt of it is open in the state directory, its task is not open, lacks a label group or carries `taken`. The task loop SHALL then record its stop line, release its lock and exit with code 0.
+A task loop SHALL end after an iteration whose report shows any of these: it was merged by hand and finishing it did not fail; its next stage has no implementation; an attempt of it, here or on another host, is retained; it is stuck; it carries `triage-me`; it is excluded as split; its host is another machine and no attempt of it is open there, since only the loop launches on that host and it leaves a followed task alone; or, while no attempt of it is open, here or on another host, its task is not open, lacks a label group or carries `taken`. The task loop SHALL then record its stop line, release its lock and exit with code 0.
 
 #### Scenario: Task merged
 
@@ -176,12 +176,22 @@ A task loop SHALL end after an iteration whose report shows any of these: it was
 
 #### Scenario: Taken by someone else
 
-- **WHEN** the task carries `taken` and no attempt of the task is open in the state directory
+- **WHEN** the task carries `taken` and no attempt of the task is open, here or on another host
 - **THEN** the task loop ends with a stop line that says someone else holds the task
+
+#### Scenario: Attempt retained on another host
+
+- **WHEN** an iteration of a task loop finds `linear:DOT-120:implement:1`, which the loop launched on `studio`, retained there
+- **THEN** the task loop ends with a stop line that names that attempt and `studio`
+
+#### Scenario: Task whose host is another machine
+
+- **WHEN** the host of `linear:DOT-120` is `studio`, no attempt of the task is open there and it has no open blocker
+- **THEN** the task loop ends with a stop line that names `studio`, having launched nothing, and the loop can then launch the task's next stage there, unless the task carries `no-loop`
 
 ### Requirement: A task loop keeps waiting
 
-An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL NOT end the task loop. Such reasons include an exhausted quota, an unreachable tracker, an open attempt of the task that is not retained, the review bots' wait, the waits for decision-thread replies and a person's review, an open blocker, and a merge answered `Later`. When the task has an open blocker, `launch` SHALL wait with a reason that names each open blocker, so the summary line of each iteration names them.
+An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL NOT end the task loop. Such reasons include an exhausted quota, an unreachable tracker, an open attempt of the task that is not retained, the review bots' wait, the waits for decision-thread replies and a person's review, an open blocker, and a merge answered `Later`. When the task has an open blocker, `launch` SHALL wait with a reason that names each open blocker, so the summary line of each iteration names them. Its scenarios are of a task whose host is this machine, or that has no host.
 
 #### Scenario: Quota exhausted
 

@@ -96,63 +96,63 @@ export interface PullRequestSummary {
 
 // Shared by every forge (git-operations.ts).
 export interface GitOperations {
-    ahead(base: string): Promise<Result<number>>; // commits on HEAD that origin/<base> lacks, after fetching it
-    commitsSince(base: string, since: string): Promise<Result<string[]>>; // short ids on HEAD, not on origin/<base>, without the empty commit of pull-request mode
-    emptyCommit(message: string): Promise<Result<void>>;
-    push(branch: string): Promise<Result<void>>; // never forced; hooks run
-    fetchBase(base: string): Promise<Result<void>>; // `git fetch origin <base>`: a branch, or a refspec to choose the ref it updates
+    ahead: (base: string) => Promise<Result<number>>; // commits on HEAD that origin/<base> lacks, after fetching it
+    commitsSince: (base: string, since: string) => Promise<Result<string[]>>; // short ids on HEAD, not on origin/<base>, without the empty commit of pull-request mode
+    emptyCommit: (message: string) => Promise<Result<void>>;
+    push: (branch: string) => Promise<Result<void>>; // never forced; hooks run
+    fetchBase: (base: string) => Promise<Result<void>>; // `git fetch origin <base>`: a branch, or a refspec to choose the ref it updates
 }
 
 // What every forge offers.
 export interface CorePullRequests {
-    defaultBranch(): Promise<Result<string>>;
-    find(branch: string): Promise<Result<PullRequest | null>>; // the open one; merged and closed ones never count
+    defaultBranch: () => Promise<Result<string>>;
+    find: (branch: string) => Promise<Result<PullRequest | null>>; // the open one; merged and closed ones never count
     // The newest pull request of the branch in any state; `find` stays the open one.
-    findAny(
+    findAny: (
         branch: string,
-    ): Promise<Result<(PullRequest & { state: PullRequestLifecycle }) | null>>;
-    summary(number: number): Promise<Result<PullRequestSummary>>;
-    open(request: OpenRequest): Promise<Result<PullRequest>>; // always a draft
-    edit(number: number, change: { title?: string; bodyFile: string }): Promise<Result<void>>;
-    ready(number: number): Promise<Result<void>>; // marks a draft ready for review
-    comment(number: number, file: string): Promise<Result<void>>;
-    comments(number: number): Promise<Result<string[]>>; // bodies, oldest first
+    ) => Promise<Result<(PullRequest & { state: PullRequestLifecycle }) | null>>;
+    summary: (number: number) => Promise<Result<PullRequestSummary>>;
+    open: (request: OpenRequest) => Promise<Result<PullRequest>>; // always a draft
+    edit: (number: number, change: { title?: string; bodyFile: string }) => Promise<Result<void>>;
+    ready: (number: number) => Promise<Result<void>>; // marks a draft ready for review
+    comment: (number: number, file: string) => Promise<Result<void>>;
+    comments: (number: number) => Promise<Result<string[]>>; // bodies, oldest first
 }
 
 // What only GitHub offers.
 export interface ReviewAndMerge {
     // Fails when a label does not exist in the repository; gh creates none.
-    addLabels(number: number, labels: readonly string[]): Promise<Result<void>>;
+    addLabels: (number: number, labels: readonly string[]) => Promise<Result<void>>;
     // One `gh pr comment --body-file <file> --attach <a> ...`: the comment and its files in one command.
     // Each attachment is `<path>` or `<path>#<alt text>`, as gh reads it; a body reference must use the same path.
-    commentAttached(
+    commentAttached: (
         number: number,
         file: string,
         attachments: readonly string[],
-    ): Promise<Result<void>>;
-    checkAttach(): Promise<Result<void>>; // an error naming the gh version found and MINIMUM_GH_VERSION when it is older
-    commentRecords(number: number): Promise<Result<PullRequestComment[]>>; // oldest first, with their URLs
-    ownerPlan(): Promise<Result<OwnerPlan>>; // the repository owner's login and plan; plan is null when unreadable
-    threads(number: number): Promise<Result<ReviewThread[]>>; // every review thread, any author
-    pendingReview(number: number): Promise<Result<string | null>>; // the url of this account's pending review
+    ) => Promise<Result<void>>;
+    checkAttach: () => Promise<Result<void>>; // an error naming the gh version found and MINIMUM_GH_VERSION when it is older
+    commentRecords: (number: number) => Promise<Result<PullRequestComment[]>>; // oldest first, with their URLs
+    ownerPlan: () => Promise<Result<OwnerPlan>>; // the repository owner's login and plan; plan is null when unreadable
+    threads: (number: number) => Promise<Result<ReviewThread[]>>; // every review thread, any author
+    pendingReview: (number: number) => Promise<Result<string | null>>; // the url of this account's pending review
     // One review with the event COMMENT: a pending review, one thread per entry, then submitted.
-    review(
+    review: (
         number: number,
         body: string,
         threads: readonly NewThread[],
-    ): Promise<Result<PostedReview>>;
-    reply(thread: string, body: string): Promise<Result<void>>;
-    resolve(thread: string): Promise<Result<void>>;
-    unresolve(thread: string): Promise<Result<void>>;
+    ) => Promise<Result<PostedReview>>;
+    reply: (thread: string, body: string) => Promise<Result<void>>;
+    resolve: (thread: string) => Promise<Result<void>>;
+    unresolve: (thread: string) => Promise<Result<void>>;
     // `settleMergeState`: retry UNKNOWN of an open pull request (only the merge guards ask);
     // without it the merge state is returned as read, at once.
-    state(number: number, options?: StateOptions): Promise<Result<PullRequestState>>;
+    state: (number: number, options?: StateOptions) => Promise<Result<PullRequestState>>;
     // Never `--delete-branch`, `--auto` or `--admin`.
-    merge(number: number, request: MergeRequest): Promise<Result<void>>;
-    checkRuns(sha: string): Promise<Result<CheckRun[]>>; // every check run of the commit, every page
-    checkSuites(sha: string): Promise<Result<CheckSuite[]>>; // every check suite of the commit, every page
-    reviews(number: number): Promise<Result<Review[]>>; // oldest first
-    dismiss(number: number, review: string, message: string): Promise<Result<void>>; // the node id names the review; the number is not sent
+    merge: (number: number, request: MergeRequest) => Promise<Result<void>>;
+    checkRuns: (sha: string) => Promise<Result<CheckRun[]>>; // every check run of the commit, every page
+    checkSuites: (sha: string) => Promise<Result<CheckSuite[]>>; // every check suite of the commit, every page
+    reviews: (number: number) => Promise<Result<Review[]>>; // oldest first
+    dismiss: (number: number, review: string, message: string) => Promise<Result<void>>; // the node id names the review; the number is not sent
 }
 
 // What the adapter of one forge provides.

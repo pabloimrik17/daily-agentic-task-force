@@ -35,6 +35,7 @@ export default {
         "plugins/stonks/mod/types/claude-code.d.ts",
         // Written by Claude Code beside a plugin manifest on every load; git-ignored.
         "plugins/*/.claude-plugin/types/",
+        "eslint-suppressions.json",
     ],
     tabWidth: 4,
     useTabs: false,

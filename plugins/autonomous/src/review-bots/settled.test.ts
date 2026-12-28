@@ -4,9 +4,9 @@ import { botStates, pullRequestChecks } from "./classify.ts";
 import { settledOf } from "./settled.ts";
 import {
     ALL_PASSED,
+    comment,
     COMMITTED_AT,
     CONFIG,
-    comment,
     externalReply,
     minutesAfter,
     prState,

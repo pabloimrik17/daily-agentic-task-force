@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { CheckId, Finding } from "../domain.ts";
-import { type CheckInputs, runChecks } from "./index.ts";
+import { runChecks, type CheckInputs } from "./index.ts";
 
 const read = (name: string): unknown =>
     JSON.parse(readFileSync(new URL(`./fixtures/golden/${name}`, import.meta.url), "utf8"));

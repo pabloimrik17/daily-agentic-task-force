@@ -82,11 +82,19 @@ export interface AttemptRecord {
     workspace: AttemptWorkspace;
     session: AttemptSession | null;
     observed: AttemptObservation | null;
-    cleanup: { pending: true; error: string } | null; // completed, session still to remove
+    cleanup: { pending: true; error: string } | null; // completed, session or taken still to remove
     retained: { at: string; reason: string } | null;
     agentArgs: string[] | null; // null in records written before the field existed
     named: boolean | null; // kept in launch.json, not record.json; null for older attempts
     advice: AttemptAdvice | null; // kept in advice.json, not record.json; null when none was made
+    dispatch?: Dispatch; // kept in dispatch.json, not record.json; absent unless another machine's loop asked
+    outsideLoop?: true; // kept in outside-loop.json, not record.json; a run without --task launched it, not the loop
+}
+
+// What another machine's loop said when it asked for the launch.
+export interface Dispatch {
+    launch: string; // the launch's identifier, made by that loop
+    loopMachine: string;
 }
 
 // The session advice the launch settled and what its judgement was given (design D7).
@@ -96,9 +104,17 @@ export function isTaskRecord(record: AttemptRecord, ref: TaskRef): boolean {
     return record.task.source === ref.source && record.task.id === ref.id;
 }
 
+// Whatever its state: a launch asked for again is answered with its attempt even once it ended.
+export function attemptOfLaunch(
+    records: readonly AttemptRecord[],
+    launch: string,
+): AttemptRecord | null {
+    return records.find((record) => record.dispatch?.launch === launch) ?? null;
+}
+
 // Open, or completed with a cleanup still owed (spec "Open attempts"); a stale
 // cleanup on a discarded or aborted record (legacy data) never holds the task.
-export function holdsTask(record: AttemptRecord): boolean {
+export function doesHoldTask(record: AttemptRecord): boolean {
     return (
         OPEN_STATES.includes(record.state) ||
         (record.state === "completed" && record.cleanup !== null)
@@ -126,10 +142,7 @@ export function parseTaskRef(value: string): TaskRef | null {
     }
     const source = value.slice(0, colon);
     const id = value.slice(colon + 1);
-    if (!isSource(source) || id === "") {
-        return null;
-    }
-    return { source, id };
+    return !isSource(source) || id === "" ? null : { source, id };
 }
 
 // `<source>:<task>:<stage>:<n>`; null when the value is a task reference or malformed.
@@ -145,6 +158,6 @@ export function parseAttemptId(
         return null;
     }
     const task = { source, id };
-    const attempt = Number(n);
-    return { id: attemptId(task, stage, attempt), task, stage, attempt };
+    // The id is kept as given: `Number` does not give back the digits of a very long one.
+    return { id: value as AttemptId, task, stage, attempt: Number(n) };
 }

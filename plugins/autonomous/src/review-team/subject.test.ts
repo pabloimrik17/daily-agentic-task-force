@@ -21,7 +21,7 @@ const directories = temporaryDirectories("review-subject");
 let clone: string;
 let calls: string[];
 
-const git: Exec = (args, input) => isolatedGit(["-C", clone, ...args], input);
+const git: Exec = async (args, input) => isolatedGit(["-C", clone, ...args], input);
 
 function run(...args: string[]): void {
     gitSync(["-C", clone, ...args]);
@@ -43,7 +43,7 @@ async function revParse(ref: string): Promise<string> {
 
 // A `gh` that answers `pr view` with `answer`, logging each call.
 function fakeGh(answer: { baseRefName: string; state: string } | null): Exec {
-    return (args) => {
+    return async (args) => {
         calls.push(`gh ${args.join(" ")}`);
         return Promise.resolve(
             answer === null
@@ -60,7 +60,7 @@ const BITBUCKET = "https://bitbucket.org/acme/widgets.git";
 const forgesAt = (url: string): Forges =>
     createForges(fakeForgeExecs({ origins: { [clone]: url } }));
 
-const deps = (gh: Exec, forges: Forges = forgesAt(GITHUB)) => ({
+const dependencies = (gh: Exec, forges: Forges = forgesAt(GITHUB)) => ({
     git,
     pullRequestBase: pullRequestBaseOn({ forges, gh, directory: clone }),
     repoRoot: clone,
@@ -69,9 +69,9 @@ const deps = (gh: Exec, forges: Forges = forgesAt(GITHUB)) => ({
 type Found = Result<{ base: string; state: "OPEN" | "MERGED" } | null>;
 
 // A Bitbucket repository whose lookup and summary answer as given, logging each call.
-function onBitbucket(found: Found, summaryError?: string): Forges {
+const onBitbucket = (found: Found, summaryError?: string): Forges => {
     const port: Pick<PullRequests, "find" | "summary"> = {
-        find: (branch) => {
+        find: async (branch) => {
             calls.push(`find ${branch}`);
             if (!found.ok) {
                 return Promise.resolve(found);
@@ -79,7 +79,7 @@ function onBitbucket(found: Found, summaryError?: string): Forges {
             const value = found.value === null ? null : { number: 4, url: "", title: "" };
             return Promise.resolve({ ok: true, value });
         },
-        summary: (number) => {
+        summary: async (number) => {
             calls.push(`summary ${number}`);
             if (summaryError !== undefined || !found.ok || found.value === null) {
                 return Promise.resolve({ ok: false, error: summaryError ?? "none" });
@@ -89,7 +89,7 @@ function onBitbucket(found: Found, summaryError?: string): Forges {
         },
     };
     return { ...forgesAt(BITBUCKET), pullRequests: () => port as PullRequests };
-}
+};
 
 const AGAINST_DEVELOP: Found = { ok: true, value: { base: "develop", state: "OPEN" } };
 
@@ -120,7 +120,7 @@ afterEach(async () => {
 describe("resolveSubject", () => {
     it("Branch with an open pull request: the merge base with the pull request's base", async () => {
         const subject = await resolveSubject(
-            deps(fakeGh({ baseRefName: "develop", state: "OPEN" })),
+            dependencies(fakeGh({ baseRefName: "develop", state: "OPEN" })),
         );
 
         expect(subject).toEqual({
@@ -139,7 +139,7 @@ describe("resolveSubject", () => {
     });
 
     it("Branch with no pull request: the merge base with the default branch", async () => {
-        const subject = await resolveSubject(deps(fakeGh(null)));
+        const subject = await resolveSubject(dependencies(fakeGh(null)));
 
         expect(subject.ok && subject.value).toMatchObject({
             base: "main",
@@ -150,7 +150,7 @@ describe("resolveSubject", () => {
 
     it("a pull request that is no longer open falls through to the default branch", async () => {
         const subject = await resolveSubject(
-            deps(fakeGh({ baseRefName: "develop", state: "MERGED" })),
+            dependencies(fakeGh({ baseRefName: "develop", state: "MERGED" })),
         );
 
         expect(subject.ok && subject.value).toMatchObject({
@@ -161,7 +161,7 @@ describe("resolveSubject", () => {
 
     it("a given base wins over the pull request's, and gh is not asked", async () => {
         const subject = await resolveSubject(
-            deps(fakeGh({ baseRefName: "develop", state: "OPEN" })),
+            dependencies(fakeGh({ baseRefName: "develop", state: "OPEN" })),
             "main",
         );
 
@@ -177,7 +177,7 @@ describe("resolveSubject", () => {
         run("branch", "local-base", "HEAD~1");
         commitFile("more.md");
 
-        const subject = await resolveSubject(deps(fakeGh(null)), "local-base");
+        const subject = await resolveSubject(dependencies(fakeGh(null)), "local-base");
 
         expect(subject.ok && subject.value).toMatchObject({
             base: "local-base",
@@ -188,7 +188,7 @@ describe("resolveSubject", () => {
     it("records a dirty tree, whose changes stay out of the subject", async () => {
         writeFileSync(join(clone, "work.md"), "changed\n");
 
-        const subject = await resolveSubject(deps(fakeGh(null)));
+        const subject = await resolveSubject(dependencies(fakeGh(null)));
 
         expect(subject.ok && subject.value).toMatchObject({
             dirty: true,
@@ -200,7 +200,7 @@ describe("resolveSubject", () => {
         run("config", "status.showUntrackedFiles", "no");
         writeFileSync(join(clone, "new.md"), "new\n");
 
-        const subject = await resolveSubject(deps(fakeGh(null)));
+        const subject = await resolveSubject(dependencies(fakeGh(null)));
 
         expect(subject.ok && subject.value.dirty).toBe(true);
     });
@@ -208,7 +208,7 @@ describe("resolveSubject", () => {
     it("reads HEAD once and takes the merge base from that commit", async () => {
         const heads = ["1".repeat(40), "2".repeat(40)];
         const asked: string[] = [];
-        const moving: Exec = (args) => {
+        const moving: Exec = async (args) => {
             asked.push(args.join(" "));
             const answers: Record<string, () => string> = {
                 "rev-parse --abbrev-ref HEAD": () => "feature/work",
@@ -220,7 +220,10 @@ describe("resolveSubject", () => {
             return Promise.resolve({ ok: true, stdout: `${answer}\n` });
         };
 
-        const subject = await resolveSubject({ ...deps(fakeGh(null)), git: moving }, "main");
+        const subject = await resolveSubject(
+            { ...dependencies(fakeGh(null)), git: moving },
+            "main",
+        );
 
         expect(subject.ok && subject.value).toMatchObject({
             head: "1".repeat(40),
@@ -235,7 +238,7 @@ describe("resolveSubject", () => {
     it("fails, naming why, when no base can be resolved", async () => {
         run("remote", "set-head", "origin", "--delete");
 
-        const subject = await resolveSubject(deps(fakeGh(null)));
+        const subject = await resolveSubject(dependencies(fakeGh(null)));
 
         expect(subject.ok).toBe(false);
         expect(!subject.ok && subject.error).toMatch(
@@ -246,7 +249,9 @@ describe("resolveSubject", () => {
 
 describe("resolveSubject: the forge of the repository", () => {
     it("Review team on Bitbucket: the base is the open pull request's, and no gh runs", async () => {
-        const subject = await resolveSubject(deps(fakeGh(null), onBitbucket(AGAINST_DEVELOP)));
+        const subject = await resolveSubject(
+            dependencies(fakeGh(null), onBitbucket(AGAINST_DEVELOP)),
+        );
 
         expect(subject.ok && subject.value).toMatchObject({
             base: "develop",
@@ -263,7 +268,7 @@ describe("resolveSubject: the forge of the repository", () => {
         ["one merged since the lookup", { ok: true, value: { base: "develop", state: "MERGED" } }],
         ["an empty base", { ok: true, value: { base: "", state: "OPEN" } }],
     ])("on Bitbucket, %s falls through to the default branch", async (_, found, error) => {
-        const subject = await resolveSubject(deps(fakeGh(null), onBitbucket(found, error)));
+        const subject = await resolveSubject(dependencies(fakeGh(null), onBitbucket(found, error)));
 
         expect(subject.ok && subject.value).toMatchObject({
             base: "main",
@@ -278,7 +283,7 @@ describe("resolveSubject: the forge of the repository", () => {
     ])("%s falls through to the default branch, with no gh command", async (_, url) => {
         const gh = fakeGh({ baseRefName: "develop", state: "OPEN" });
 
-        const subject = await resolveSubject(deps(gh, forgesAt(url)));
+        const subject = await resolveSubject(dependencies(gh, forgesAt(url)));
 
         expect(subject.ok && subject.value).toMatchObject({
             base: "main",
@@ -290,7 +295,7 @@ describe("resolveSubject: the forge of the repository", () => {
     it("a failed read of the remotes falls through to the default branch", async () => {
         const gh = fakeGh({ baseRefName: "develop", state: "OPEN" });
 
-        const subject = await resolveSubject(deps(gh, createForges(fakeForgeExecs({}))));
+        const subject = await resolveSubject(dependencies(gh, createForges(fakeForgeExecs({}))));
 
         expect(subject.ok && subject.value.baseSource).toBe("default-branch");
         expect(calls).toEqual([]);
@@ -370,7 +375,7 @@ describe("treeFingerprint", () => {
     it("writes nothing: it only reads git's diff and file list", async () => {
         writeFileSync(join(clone, "new.md"), "new\n");
         const asked: string[] = [];
-        const recording: Exec = (args, input) => {
+        const recording: Exec = async (args, input) => {
             asked.push(args[0] ?? "");
             return git(args, input);
         };
@@ -431,7 +436,7 @@ describe("treeFingerprint", () => {
     );
 
     it("fails when a git call fails", async () => {
-        const failing: Exec = () => Promise.resolve({ ok: false, error: "git failed: boom" });
+        const failing: Exec = async () => Promise.resolve({ ok: false, error: "git failed: boom" });
 
         expect(await treeFingerprint(failing, clone)).toEqual({
             ok: false,
@@ -463,10 +468,10 @@ describe("resolveSubject: a report directory in the repository", () => {
         writeFileSync(join(clone, "review-out", "plan.json"), "{}\n");
 
         const left = await resolveSubject(
-            { ...deps(fakeGh(null)), leaveOut: "review-out" },
+            { ...dependencies(fakeGh(null)), leaveOut: "review-out" },
             "main",
         );
-        const counted = await resolveSubject(deps(fakeGh(null)), "main");
+        const counted = await resolveSubject(dependencies(fakeGh(null)), "main");
 
         expect(left.ok && left.value.dirty).toBe(false);
         expect(counted.ok && counted.value.dirty).toBe(true);

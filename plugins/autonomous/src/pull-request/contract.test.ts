@@ -2,16 +2,16 @@ import { readFileSync } from "node:fs";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import {
+    describeContract,
     type Breakage,
     type ContractHarness,
-    describeContract,
     type HeldPullRequest,
     type HeldRepository,
 } from "./contract.ts";
 import { fakeForgeExecs, fakeTwg, refusedByTwg } from "./test-fixtures.ts";
 import { createForges } from "./forges.ts";
 
-const gitHubUrl = (number: number) => `https://github.com/acme/widgets/pull/${number}`;
+const gitHubUrl = (number: number): string => `https://github.com/acme/widgets/pull/${number}`;
 
 const BROKEN: Record<Breakage, ExecResult> = {
     "failed command": {
@@ -23,13 +23,13 @@ const BROKEN: Record<Breakage, ExecResult> = {
     "missing data": { ok: true, stdout: "{}" },
 };
 
-const flag = (args: string[], name: string) => {
+const flag = (args: string[], name: string): string | undefined => {
     const at = args.indexOf(name);
     return at === -1 ? undefined : args[at + 1];
 };
 
 // Every field that the adapter asks for; it reads the ones it named in `--json`.
-const inJson = (held: HeldPullRequest) => ({
+const inJson = (held: HeldPullRequest): object => ({
     number: held.number,
     url: gitHubUrl(held.number),
     title: held.title,
@@ -46,6 +46,12 @@ const STATES: Record<string, readonly string[]> = {
     all: ["OPEN", "MERGED", "CLOSED"],
 };
 
+const numbered = (held: HeldRepository, args: string[]): HeldPullRequest => {
+    const found = held.pullRequests.find(({ number }) => String(number) === args[2]);
+    if (found === undefined) throw new Error(`no pull request in: gh ${args.join(" ")}`);
+    return found;
+};
+
 // `gh pr …` on `held`, by its subcommand; what it returns is printed.
 const PR_COMMANDS: Record<string, (held: HeldRepository, args: string[]) => unknown> = {
     // As `gh` does it: the exact name of the branch, in forks too, up to the limit.
@@ -54,7 +60,7 @@ const PR_COMMANDS: Record<string, (held: HeldRepository, args: string[]) => unkn
             .filter(({ branch }) => branch === flag(args, "--head"))
             .filter(({ state }) => STATES[flag(args, "--state") ?? ""]?.includes(state))
             .slice(0, Number(flag(args, "--limit") ?? 30))
-            .map(inJson),
+            .map((found) => inJson(found)),
     view: (held, args) => inJson(numbered(held, args)),
     create(held, args) {
         held.pullRequests.unshift({
@@ -85,14 +91,9 @@ const PR_COMMANDS: Record<string, (held: HeldRepository, args: string[]) => unkn
     },
 };
 
-function numbered(held: HeldRepository, args: string[]): HeldPullRequest {
-    const found = held.pullRequests.find(({ number }) => String(number) === args[2]);
-    if (found === undefined) throw new Error(`no pull request in: gh ${args.join(" ")}`);
-    return found;
-}
-
-function gh(held: HeldRepository, broken?: Breakage): Exec {
-    return (args) => {
+const gh =
+    (held: HeldRepository, broken?: Breakage): Exec =>
+    async (args) => {
         const [topic, command = ""] = args;
         if (topic === "--version") {
             return Promise.resolve({ ok: true, stdout: "gh version 2.99.0 (2026-12-01)\n" });
@@ -107,7 +108,6 @@ function gh(held: HeldRepository, broken?: Breakage): Exec {
         const stdout = typeof answer === "string" ? `${answer}\n` : (JSON.stringify(answer) ?? "");
         return Promise.resolve({ ok: true, stdout });
     };
-}
 
 const gitHub: ContractHarness = {
     url: gitHubUrl,
@@ -134,7 +134,7 @@ const bitbucket: ContractHarness = {
     url: (number) => `https://bitbucket.org/acme/widgets/pull-requests/${number}`,
     adapter(repository, broken) {
         const working = fakeTwg({ "acme/widgets": repository }, { pageLimit: 50 }).twg();
-        const twg: Exec = (args) =>
+        const twg: Exec = async (args) =>
             broken === undefined || args[0] === "--version"
                 ? working(args)
                 : Promise.resolve(BROKEN_TWG[broken]);

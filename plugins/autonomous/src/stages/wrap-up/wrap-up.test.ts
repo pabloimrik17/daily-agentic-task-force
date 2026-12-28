@@ -17,10 +17,10 @@ import {
     writeRecord,
 } from "../../attempts/state.ts";
 import {
-    fakeSessions,
     record as attemptRecord,
+    fakeSessions,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import { task, trackers, triageContext } from "../../label-triage/test-fixtures.ts";
@@ -39,14 +39,14 @@ import {
     changeFiles,
     expectClaudeOnlyOrchestration,
     gitSync,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
     PERSIST_FAILED,
-    promptSection as section,
     recommendationCases,
     recommendationStep,
     repositoryAdding,
+    promptSection as section,
     selectedLaunch,
     temporaryDirectories,
     withOfferedCodex,
@@ -74,10 +74,10 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "wrap-up"], {
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("wrap-up-stage");
+const directories = temporaryDirectories("wrap-up-stage");
 
 afterEach(async () => {
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
 const REPORTED: BotStatus[] = [
@@ -200,7 +200,8 @@ const prompt = (options: PromptOptions = {}) => wrapUpStage.prompt(promptInput(o
 const QUIET: PromptOptions = { report: QUIET_REPORT, change: ARCHIVED };
 const HITL: PromptOptions = { autonomy: "HITL" };
 
-const tracked = (labels: string[], closed = false) => task("linear", "DOT-121", labels, { closed });
+const tracked = (labels: string[], isClosed = false) =>
+    task("linear", "DOT-121", labels, { closed: isClosed });
 
 describe("The wrap-up stage", () => {
     it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
@@ -221,14 +222,15 @@ describe("The wrap-up stage", () => {
     });
 
     it("Selected wrap-up unit: launches the attempt with opus at high effort, titled with 🎁", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repositoryAdding({ directory: repo, origin: dirs.make("origin"), branch: BRANCH }, [
-            ...changeFiles(CHANGE),
-        ]);
-        gitSync(["-C", repo, "push", "origin", BRANCH]);
-        const state = dirs.track(tempState());
+        const root = directories.make("root");
+        const repository = join(root, "dotfiles");
+        mkdirSync(repository);
+        repositoryAdding(
+            { directory: repository, origin: directories.make("origin"), branch: BRANCH },
+            [...changeFiles(CHANGE)],
+        );
+        gitSync(["-C", repository, "push", "origin", BRANCH]);
+        const state = directories.track(temporaryState());
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const base = loggingReaders(calls, PULL_REQUEST, undefined, {
@@ -238,7 +240,7 @@ describe("The wrap-up stage", () => {
             ...base,
             pullRequests: {
                 ...base.pullRequests,
-                commentRecords: () => Promise.resolve({ ok: true as const, value: [] }),
+                commentRecords: async () => Promise.resolve({ ok: true as const, value: [] }),
             },
         };
         const ctx = selectedLaunch({
@@ -248,8 +250,8 @@ describe("The wrap-up stage", () => {
             autonomy: "AFK",
             root,
             state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
+            home: installHandoff(directories.make("home"), HANDOFF_BODY),
+            worktree: directories.make("worktree"),
             readers,
             specs,
         });
@@ -321,7 +323,7 @@ describe("The wrap-up prompt", () => {
         const text = prompt();
 
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "### 1. Context",
                 "### 2. Wrap-up",
                 "### 3. The report",
@@ -406,7 +408,7 @@ describe("An attempt runs one review round", () => {
         const review = section(prompt(), "The adversarial review");
 
         expect(
-            inOrder(review, [
+            isInOrder(review, [
                 '- Report: the findings listed in the section "The report", with no reporter of your own',
                 "- Subject: the pull request's diff from its merge base",
                 `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${CHANGE}/proposal.md\`.`,
@@ -806,7 +808,7 @@ describe("A round that acted ends without a transition", () => {
         const closing = section(prompt(), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "Run every check the repository defines, locally",
                 "in a single push",
                 `/autonomous:run --apply --publish ${ATTEMPT}`,
@@ -830,7 +832,7 @@ describe("The quiet round ends the stage", () => {
 
         expect(section(text, "Wrap-up")).toContain("This round is the quiet round");
         expect(
-            inOrder(section(text, "Closing"), [
+            isInOrder(section(text, "Closing"), [
                 'In the quiet round, first add `"quiet": true` to the record.',
                 `/autonomous:run --apply --publish ${ATTEMPT}`,
                 "resolves the threads a round answered",
@@ -889,7 +891,7 @@ describe("A blocked wrap-up is announced", () => {
         const blocked = section(prompt({ pushed: 3 }), "If you are blocked");
 
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "a finding that survives past the round limit",
                 "Commit and push the fixes their fix checks accepted",
                 `/autonomous:run --apply --publish ${ATTEMPT}\` once`,
@@ -1016,7 +1018,7 @@ describe("The stage never merges and never marks ready", () => {
 
 describe("An ended wrap-up round completes its attempt", () => {
     it("Wrap-up round that opened decision threads: finalised, its slot freed, and the task keeps wrap-up", async () => {
-        const state = dirs.track(tempState());
+        const state = directories.track(temporaryState());
         const round: AttemptId = "linear:DOT-121:wrap-up:2";
         await writeRecord(state, record(round, 2));
         const dir = attemptDir(state, round);
@@ -1048,7 +1050,7 @@ describe("An ended wrap-up round completes its attempt", () => {
         });
         const sessions = fakeSessions({
             calls,
-            observe: () =>
+            observe: async () =>
                 Promise.resolve({
                     ok: true,
                     value: {
@@ -1059,8 +1061,8 @@ describe("An ended wrap-up round completes its attempt", () => {
                         agentSessionId: null,
                     },
                 }),
-            capture: () => Promise.resolve({ ok: true, value: "pane" }),
-            remove: () => Promise.resolve({ ok: true, value: undefined }),
+            capture: async () => Promise.resolve({ ok: true, value: "pane" }),
+            remove: async () => Promise.resolve({ ok: true, value: undefined }),
         });
 
         const result = await reconcileStep.run({
@@ -1099,13 +1101,13 @@ describe("The session recommendation of the wrap-up prompt", () => {
             const blocked = section(text, "If you are blocked");
 
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     ...recommendationStep(target, ATTEMPT),
                     PERSIST_FAILED[autonomy],
                 ]),
             ).toBe(true);
             expect(
-                inOrder(blocked, recommendationStep("a new attempt of `wrap-up`", ATTEMPT)),
+                isInOrder(blocked, recommendationStep("a new attempt of `wrap-up`", ATTEMPT)),
             ).toBe(true);
         },
     );

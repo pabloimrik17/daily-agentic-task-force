@@ -3,7 +3,7 @@
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadComment } from "../pull-request/port.ts";
-import { type Marker, parseMarkers } from "../publish/markers.ts";
+import { parseMarkers, type Marker } from "../publish/markers.ts";
 import { isTrustedAuthor } from "../trust.ts";
 import { roundReply } from "./identify.ts";
 
@@ -40,7 +40,7 @@ function latestRound(threads: readonly ReviewThread[]): number | null {
 }
 
 // GitHub's association is absent for an author it gives none, who is not trusted.
-export function trustedComment(
+export function isTrustedComment(
     { author, association }: Pick<ThreadComment, "author" | "association">,
     isBot: IsBot,
 ): boolean {
@@ -52,13 +52,13 @@ export function isReply(comment: ThreadComment, isBot: IsBot): boolean {
     return (
         parseMarkers(comment.body).length === 0 &&
         !isBot(comment.author) &&
-        trustedComment(comment, isBot)
+        isTrustedComment(comment, isBot)
     );
 }
 
-function unreplied({ comments }: ReviewThread, round: number, isBot: IsBot): boolean {
+function isUnreplied({ comments }: ReviewThread, round: number, isBot: IsBot): boolean {
     const asked = comments.findLastIndex((comment) => askedIn(comment) === round);
-    return asked !== -1 && !comments.slice(asked + 1).some((comment) => isReply(comment, isBot));
+    return asked !== -1 && comments.slice(asked + 1).every((comment) => !isReply(comment, isBot));
 }
 
 export function threadsWithoutReply(
@@ -68,7 +68,7 @@ export function threadsWithoutReply(
     const round = latestRound(threads);
     return round === null
         ? []
-        : threads.filter((thread) => !thread.resolved && unreplied(thread, round, isBot));
+        : threads.filter((thread) => !thread.resolved && isUnreplied(thread, round, isBot));
 }
 
 export interface Decided {
@@ -104,10 +104,14 @@ const ADOPT = "adopt";
 // The trusted reply that adopted an untrusted author's thread, picking `adopt` among a decision's
 // options: the thread stays adopted after a round answers it.
 export function adoptedIn({ comments }: ReviewThread, isBot: IsBot): ThreadComment | null {
-    let offered = false;
+    let isOffered = false;
     for (const comment of comments) {
-        offered ||= decisionMarker(comment)?.marker.options?.includes(ADOPT) === true;
-        if (offered && isReply(comment, isBot) && optionOf(comment.body, [ADOPT]).option !== null) {
+        isOffered ||= decisionMarker(comment)?.marker.options?.includes(ADOPT) === true;
+        if (
+            isOffered &&
+            isReply(comment, isBot) &&
+            optionOf(comment.body, [ADOPT]).option !== null
+        ) {
             return comment;
         }
     }

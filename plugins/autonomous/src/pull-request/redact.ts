@@ -14,9 +14,8 @@ const USER_INFO_WITH_SLASH =
 const SCP_USER = /(?<![^\s'"`(<])[^\s/'"`(<]+@([\w.-]+:(?=[\w~./]| Permission denied \())/g;
 
 /** `text` with the user name, password and token of every URL in it removed; host and path stay. */
-export function withoutUserInfo(text: string): string {
-    return text
-        .replace(USER_INFO, "://")
-        .replace(USER_INFO_WITH_SLASH, "://")
-        .replace(SCP_USER, "$1");
-}
+export const withoutUserInfo = (text: string): string =>
+    text
+        .replaceAll(USER_INFO, "://")
+        .replaceAll(USER_INFO_WITH_SLASH, "://")
+        .replaceAll(SCP_USER, "$1");

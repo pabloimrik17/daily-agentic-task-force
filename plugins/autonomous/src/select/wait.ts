@@ -11,15 +11,15 @@ import type { Forges } from "../pull-request/forges.ts";
 import { pullRequestChecks } from "../review-bots/classify.ts";
 import { threadsWithoutReply } from "../review-bots/decisions.ts";
 import { botOf } from "../review-bots/identify.ts";
-import { type ExternalReviewRead, readExternalReview } from "../review-bots/read.ts";
+import { readExternalReview, type ExternalReviewRead } from "../review-bots/read.ts";
 import type { ExternalReviewConfig, ReviewBot } from "../review-bots/types.ts";
 import { workspaceOf } from "../transition/guards.ts";
 import type { ExclusionVerdict } from "./excluded.ts";
 import { failedRead } from "./forge-failures.ts";
-import { openBesides, requestingPersons } from "./person-review.ts";
+import { hasOpenBesidesRequests, requestingPersons } from "./person-review.ts";
 import type { ReviewBotsWait, StageName, WorkTask } from "./types.ts";
 
-interface WaitDeps {
+interface WaitDependencies {
     config: ExternalReviewConfig;
     state: string; // the state directory, whose attempt records name the workspace
     pullRequests: PullRequestsFactory;
@@ -46,20 +46,20 @@ type Lookup =
 
 async function pullRequestOf(
     task: WorkTask,
-    deps: Pick<WaitDeps, "state" | "pullRequests" | "failureOf">,
+    dependencies: Pick<WaitDependencies, "state" | "pullRequests" | "failureOf">,
 ): Promise<Lookup> {
-    const workspace = await workspaceOf(deps.state, { source: task.source, id: task.id });
+    const workspace = await workspaceOf(dependencies.state, { source: task.source, id: task.id });
     if (!workspace.ok) {
         return workspace;
     }
     const { path, branch } = workspace.value;
-    const port = deps.pullRequests(path);
+    const port = dependencies.pullRequests(path);
     const found = await port.find(branch);
     if (!found.ok) {
         return {
             ok: false,
             error: `cannot find the pull request of the branch ${branch}: ${found.error}`,
-            setAside: await failedRead(deps.failureOf, path),
+            setAside: await failedRead(dependencies.failureOf, path),
         };
     }
     return found.value === null
@@ -76,19 +76,18 @@ const waiting = (wait: ReviewBotsWait): ExclusionVerdict => ({
     wait,
 });
 
-function unreadable(
+const unreadable = (
     pullRequest: PullRequest | null,
     error: string,
     draft: ReviewBotsWait["draft"] = null,
-): ExclusionVerdict {
-    return waiting({
+): ExclusionVerdict =>
+    waiting({
         pullRequest: pullRequest === null ? null : link(pullRequest),
         draft,
         bots: [],
         running: [],
         reasons: [error],
     });
-}
 
 function waitOf(
     pullRequest: PullRequest,
@@ -105,7 +104,10 @@ function waitOf(
 }
 
 // The next run finds no draft, so only this report can say that the pull request was marked.
-function markedThenFailed(pullRequest: PullRequest, failure: ExclusionVerdict): ExclusionVerdict {
+const markedThenFailed = (
+    pullRequest: PullRequest,
+    failure: ExclusionVerdict,
+): ExclusionVerdict => {
     const marked = `pull request #${pullRequest.number} was marked ready for review`;
     return {
         ...failure,
@@ -118,18 +120,18 @@ function markedThenFailed(pullRequest: PullRequest, failure: ExclusionVerdict): 
             reasons: [],
         },
     };
-}
+};
 
 // Either way the task waits this run: marking it ready starts the review bots' wait (design D4).
 // A pull request in wrap-up was converted to a draft by a person, so it stays one.
 async function draftWait(
     found: Found,
     read: ExternalReviewRead,
-    deps: WaitDeps,
+    dependencies: WaitDependencies,
     stage: StageName | undefined,
 ): Promise<ExclusionVerdict> {
     const { path, port, pullRequest } = found;
-    if (!deps.apply || stage === "wrap-up") {
+    if (!dependencies.apply || stage === "wrap-up") {
         return waiting(waitOf(pullRequest, read, "left-draft"));
     }
     const marked = await port.ready(pullRequest.number);
@@ -138,29 +140,42 @@ async function draftWait(
         const reason = `cannot mark pull request #${pullRequest.number} ready: ${marked.error}`;
         return waiting({ ...wait, reasons: [reason, ...wait.reasons] });
     }
-    const again = await readExternalReview(port, pullRequest.number, deps.config, deps.now);
+    const again = await readExternalReview(
+        port,
+        pullRequest.number,
+        dependencies.config,
+        dependencies.now,
+    );
     if (again.ok) {
         return waiting(waitOf(pullRequest, again.value, "marked-ready"));
     }
-    const failure = await failedRead(deps.failureOf, path);
+    const failure = await failedRead(dependencies.failureOf, path);
     return failure === null
         ? unreadable(pullRequest, again.error, "marked-ready")
         : markedThenFailed(pullRequest, failure);
 }
 
-export function reviewBotsCheck(deps: WaitDeps): ReviewBotsCheck {
+export function reviewBotsCheck(dependencies: WaitDependencies): ReviewBotsCheck {
     return async (task, stage) => {
-        const found = await pullRequestOf(task, deps);
+        const found = await pullRequestOf(task, dependencies);
         if (!found.ok) {
             return found.setAside ?? unreadable(null, found.error);
         }
         const { path, port, pullRequest } = found.value;
-        const read = await readExternalReview(port, pullRequest.number, deps.config, deps.now);
+        const read = await readExternalReview(
+            port,
+            pullRequest.number,
+            dependencies.config,
+            dependencies.now,
+        );
         if (!read.ok) {
-            return (await failedRead(deps.failureOf, path)) ?? unreadable(pullRequest, read.error);
+            return (
+                (await failedRead(dependencies.failureOf, path)) ??
+                unreadable(pullRequest, read.error)
+            );
         }
         if (read.value.draft) {
-            return draftWait(found.value, read.value, deps, stage);
+            return draftWait(found.value, read.value, dependencies, stage);
         }
         return read.value.settled.settled ? null : waiting(waitOf(pullRequest, read.value, null));
     };
@@ -169,7 +184,7 @@ export function reviewBotsCheck(deps: WaitDeps): ReviewBotsCheck {
 // The waits of a task in wrap-up on a person. Null when nothing is waited for.
 export type WrapUpCheck = (task: WorkTask) => Promise<ExclusionVerdict | null>;
 
-type WrapUpDeps = Pick<WaitDeps, "state" | "pullRequests" | "failureOf"> & {
+type WrapUpDependencies = Pick<WaitDependencies, "state" | "pullRequests" | "failureOf"> & {
     bots: readonly ReviewBot[];
 };
 
@@ -208,7 +223,7 @@ async function personReview(
     if (!runs.ok) {
         return cannotRead("check runs", runs.error);
     }
-    const open = openBesides({
+    const isAnythingElseOpen = hasOpenBesidesRequests({
         head: state.value.head.sha,
         threads,
         reviews: reviews.value,
@@ -216,7 +231,7 @@ async function personReview(
         bots,
         mergeState: state.value.mergeStateStatus,
     });
-    return open
+    return isAnythingElseOpen
         ? null
         : {
               reason: "waiting-for-review",
@@ -224,7 +239,7 @@ async function personReview(
           };
 }
 
-async function wrapUpWait(reading: Reading): Promise<ExclusionVerdict | null> {
+const wrapUpWait = async (reading: Reading): Promise<ExclusionVerdict | null> => {
     const { port, number, bots, cannotRead } = reading;
     const threads = await port.threads(number);
     if (!threads.ok) {
@@ -234,11 +249,11 @@ async function wrapUpWait(reading: Reading): Promise<ExclusionVerdict | null> {
     return bare.length > 0
         ? forReplies(`waiting for your replies in ${plural(bare.length, "decision thread")}`)
         : personReview(reading, threads.value);
-}
+};
 
-export function wrapUpCheck(deps: WrapUpDeps): WrapUpCheck {
+export function wrapUpCheck(dependencies: WrapUpDependencies): WrapUpCheck {
     return async (task) => {
-        const found = await pullRequestOf(task, deps);
+        const found = await pullRequestOf(task, dependencies);
         if (!found.ok) {
             return found.setAside ?? forReplies(`waiting for your replies: ${found.error}`);
         }
@@ -247,9 +262,9 @@ export function wrapUpCheck(deps: WrapUpDeps): WrapUpCheck {
         return wrapUpWait({
             port,
             number,
-            bots: deps.bots,
+            bots: dependencies.bots,
             cannotRead: async (what, error) =>
-                (await failedRead(deps.failureOf, path)) ??
+                (await failedRead(dependencies.failureOf, path)) ??
                 forReplies(
                     `waiting for your replies: cannot read the ${what} of pull request #${number}: ${error}`,
                 ),

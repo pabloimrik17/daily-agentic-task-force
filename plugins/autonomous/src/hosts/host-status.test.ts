@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { openUsageSource } from "../quota-gate/openusage.ts";
 import {
@@ -17,7 +17,7 @@ import {
     session,
     weekly,
 } from "../quota-gate/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { fakeChezmoi } from "../select/test-fixtures.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
 import { HOST_STATUS_SCHEMA, parseHostStatus } from "./host-status.ts";
@@ -34,7 +34,7 @@ function directory(): string {
 }
 
 function state(): string {
-    const made = tempState();
+    const made = temporaryState();
     DIRECTORIES.push(made);
     return made;
 }
@@ -42,7 +42,7 @@ function state(): string {
 const CAPACITY = limits({ claude: provider({ session: session(20), weekly: weekly(30) }) });
 const EXHAUSTED = limits({ claude: provider({ session: session(100), weekly: weekly(30) }) });
 
-const unused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const unused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
 interface Machine {
     version?: string;
@@ -61,12 +61,12 @@ async function machine({ version = "3.8.0", ...ports }: Machine = {}) {
     const err: string[] = [];
     const claude: string[][] = [];
     const copyDir = await writeCopy(directory(), version);
-    const deps: MainDeps = {
+    const dependencies: MainDependencies = {
         now: () => NOW,
         env: { AUTONOMOUS_STATE: state(), ...ports.env },
         quota: openUsageSource(ports.quota ?? fakeExec(CAPACITY)),
         login: ports.login ?? fakeLogin(ANA),
-        advice: () => Promise.resolve({ ok: false, error: "unused" }),
+        advice: async () => Promise.resolve({ ok: false, error: "unused" }),
         trackers: () => {
             throw new Error("a tracker was read");
         },
@@ -95,18 +95,18 @@ async function machine({ version = "3.8.0", ...ports }: Machine = {}) {
         plannotatorIn: () => unused,
         stdout: (text) => out.push(text),
         stderr: (text) => err.push(text),
-        wait: () => Promise.reject(new Error("wait was not expected")),
+        wait: async () => Promise.reject(new Error("wait was not expected")),
         stopSignal: () => new AbortController().signal,
         signalLoop: () => {
             throw new Error("no signal was expected");
         },
-        claude: (args) => {
+        claude: async (args) => {
             claude.push(args);
             return unused();
         },
         copyDir,
     };
-    return { deps, out, err, claude, state: deps.env.AUTONOMOUS_STATE as string };
+    return { deps: dependencies, out, err, claude, state: dependencies.env.AUTONOMOUS_STATE! };
 }
 
 describe("--host-status", () => {
@@ -116,7 +116,7 @@ describe("--host-status", () => {
         expect(await main(["--host-status"], deps)).toBe(0);
 
         expect(out).toHaveLength(1);
-        const printed = JSON.parse(out[0] as string) as Record<string, unknown>;
+        const printed = JSON.parse(out[0]!) as Record<string, unknown>;
         expect(printed).toMatchObject({
             schema: "autonomous.host-status.v1",
             version: "3.8.0",
@@ -129,7 +129,7 @@ describe("--host-status", () => {
             reason: expect.stringMatching(/^session window has capacity: /) as string,
         });
         expect(err).toEqual([]);
-        expect(parseHostStatus(out[0] as string)).toEqual({ kind: "status", status: printed });
+        expect(parseHostStatus(out[0]!)).toEqual({ kind: "status", status: printed });
     });
 
     it("reports a quota that waits and a personal scope, exiting 0", async () => {
@@ -140,7 +140,7 @@ describe("--host-status", () => {
 
         expect(await main(["--host-status"], deps)).toBe(0);
 
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             scope: { ok: true, scope: "personal" },
             quota: {
                 outcome: "wait",
@@ -157,7 +157,7 @@ describe("--host-status", () => {
 
         expect(await main(["--host-status"], deps)).toBe(0);
 
-        expect(JSON.parse(out[0] as string)).toMatchObject({ login: { ok: true, email: ANA } });
+        expect(JSON.parse(out[0]!)).toMatchObject({ login: { ok: true, email: ANA } });
         expect(err).toEqual([]);
         expect(readdirSync(held)).toEqual(["run.lock"]);
         expect(readFileSync(join(held, "run.lock"), "utf8")).toBe(lock);
@@ -168,7 +168,7 @@ describe("--host-status", () => {
 
         expect(await main(["--host-status"], deps)).toBe(0);
 
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: HOST_STATUS_SCHEMA,
             version: "3.8.0",
             login: {
@@ -191,7 +191,7 @@ describe("--host-status", () => {
 
         expect(await main(["--host-status"], deps)).toBe(0);
 
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             login: { ok: true, email: ANA },
             scope: { ok: false, reason: "chezmoi data: chezmoi: not found" },
             quota: { outcome: "not-evaluable" },
@@ -285,7 +285,7 @@ describe("parseHostStatus", () => {
     it.each<[string, string]>([
         ["not JSON", "bun: command not found"],
         ["empty output", ""],
-        ["truncated JSON", `${JSON.stringify(READY).slice(0, 40)}`],
+        ["truncated JSON", JSON.stringify(READY).slice(0, 40)],
         ["two objects", `${JSON.stringify(READY)}\n${JSON.stringify(READY)}`],
         ["null", "null"],
         ["an array", "[]"],

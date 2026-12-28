@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { writeLoopArgs } from "./files.ts";
 import { NOW } from "./test-fixtures.ts";
 import { liveTaskLoops, taskLoopDir } from "./task-loops.ts";
@@ -32,7 +32,12 @@ async function liveLoop(state: string): Promise<string> {
 // A loop.lock that exists but cannot be read: a directory (EISDIR) or a file without
 // permissions (EACCES).
 const BROKEN: [string, (lock: string) => void][] = [
-    ["a directory", (lock) => mkdirSync(lock)],
+    [
+        "a directory",
+        (lock) => {
+            mkdirSync(lock);
+        },
+    ],
     [
         "a file that cannot be read",
         (lock) => {
@@ -44,7 +49,7 @@ const BROKEN: [string, (lock: string) => void][] = [
 
 describe("liveTaskLoops with a loop lock that cannot be read", () => {
     it.each(BROKEN)("lists the directory whose loop.lock is %s as unreadable", async (_n, make) => {
-        const state = tempState();
+        const state = temporaryState();
         STATES.push(state);
         const healthy = await liveLoop(state);
         const broken = taskLoopDir(state, DOT);
@@ -52,7 +57,7 @@ describe("liveTaskLoops with a loop lock that cannot be read", () => {
         await writeLoopArgs(broken, ["--loop", "--apply", "--task", "linear:DOT-120"]);
         make(join(broken, "loop.lock"));
         const found = await liveTaskLoops(state).catch((error: unknown) => ({
-            threw: error instanceof Error ? error.message : String(error),
+            threw: Error.isError(error) ? error.message : String(error),
         }));
         expect(found).not.toHaveProperty("threw");
         expect(found).toMatchObject({

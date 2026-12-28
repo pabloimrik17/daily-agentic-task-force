@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AttemptId } from "../attempts/record.ts";
 import { hasEntry, logbookMarker } from "../logbook/marker.ts";
-import { type Marker, parseMarkers, renderMarker } from "../publish/markers.ts";
+import { parseMarkers, renderMarker, type Marker } from "../publish/markers.ts";
 import { statusOf } from "../publish/plan.ts";
 import { parseQaMarker, renderQaMarker } from "../qa-comment/marker.ts";
 import { fromBitbucket, toBitbucket } from "./bitbucket-markers.ts";
@@ -14,9 +14,9 @@ const SHOWN = /^\[\/\/\]: # \([^()\\]*\)$/;
 
 // What Bitbucket may do to a comment that it stores.
 const STORED: [string, (text: string) => string][] = [
-    ["as it was sent", (text) => text],
-    ["with its ends trimmed", (text) => text.trim()],
-    ["with CRLF", (text) => text.replaceAll("\n", "\r\n")],
+    ["as it was sent", (text): string => text],
+    ["with its ends trimmed", (text): string => text.trim()],
+    ["with CRLF", (text): string => text.replaceAll("\n", "\r\n")],
 ];
 
 const markersOf = (attempt: string): Marker[] => [
@@ -85,7 +85,7 @@ describe("what is read back", () => {
 });
 
 describe.each(STORED)("a comment stored %s", (_how, store) => {
-    const readBack = (text: string) => fromBitbucket(store(toBitbucket(text)));
+    const readBack = (text: string): string => fromBitbucket(store(toBitbucket(text)));
 
     it.each(ATTEMPTS)("gives the logbook marker of %s", (attempt) => {
         const body = readBack(`${logbookMarker(attempt)}\n### Proposal\n\nText.\n`);

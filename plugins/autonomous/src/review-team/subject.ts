@@ -14,7 +14,7 @@ import type { Forges } from "../pull-request/forges.ts";
 import type { Result } from "../result.ts";
 import type { Subject } from "./types.ts";
 
-interface SubjectDeps {
+interface SubjectDependencies {
     git: Exec;
     // The base of the branch's open pull request; undefined for none and for any failure.
     pullRequestBase: (branch: string) => Promise<string | undefined>;
@@ -55,10 +55,10 @@ const gitHubBase: BaseReader = async ({ gh }) => {
     return view.ok ? openBase(view.stdout) : undefined;
 };
 
-async function bitbucketOpenBase(
+const bitbucketOpenBase = async (
     { forges, directory }: BaseSources,
     branch: string,
-): Promise<Result<string | undefined>> {
+): Promise<Result<string | undefined>> => {
     const port = forges.pullRequests(directory);
     const found = await port.find(branch);
     if (!found.ok) {
@@ -71,9 +71,9 @@ async function bitbucketOpenBase(
     if (!summary.ok) {
         return summary;
     }
-    const open = summary.value.state === "OPEN" && summary.value.base !== "";
-    return { ok: true, value: open ? summary.value.base : undefined };
-}
+    const isOpen = summary.value.state === "OPEN" && summary.value.base !== "";
+    return { ok: true, value: isOpen ? summary.value.base : undefined };
+};
 
 const bitbucketBase: BaseReader = async (sources, branch) => {
     const base = await bitbucketOpenBase(sources, branch);
@@ -81,7 +81,7 @@ const bitbucketBase: BaseReader = async (sources, branch) => {
         return base.value;
     }
     // One line, whatever `twg` printed.
-    const reason = base.error.trim().replace(/\s*\n\s*/g, " ");
+    const reason = base.error.trim().replaceAll(/\s*\n\s*/g, " ");
     sources.note?.(
         `could not look up the branch's open pull request on Bitbucket, falling back to the default branch: ${reason}`,
     );
@@ -92,36 +92,35 @@ const BASE_ON: Record<ForgeName, BaseReader> = { github: gitHubBase, bitbucket: 
 
 // Any failure, no known forge, no pull request, or one that is not open falls through to the
 // default branch; a failed read on Bitbucket is told to `note` first.
-export function pullRequestBaseOn(sources: BaseSources): SubjectDeps["pullRequestBase"] {
-    return async (branch) => {
+export const pullRequestBaseOn =
+    (sources: BaseSources): SubjectDependencies["pullRequestBase"] =>
+    async (branch) => {
         const origin = await sources.forges.resolve(sources.directory);
         return origin.kind === "known"
             ? BASE_ON[origin.repository.forge](sources, branch)
             : undefined;
     };
-}
 
 async function defaultBranch(git: Exec): Promise<Result<string>> {
     const head = await stdoutOf(git, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
-    if (!head.ok) {
-        return { ok: false, error: `no base given, no open pull request, and ${head.error}` };
-    }
-    return { ok: true, value: head.value.replace(/^refs\/remotes\/origin\//, "") };
+    return head.ok
+        ? { ok: true, value: head.value.replace(/^refs\/remotes\/origin\//, "") }
+        : { ok: false, error: `no base given, no open pull request, and ${head.error}` };
 }
 
 async function resolveBase(
-    deps: SubjectDeps,
+    dependencies: SubjectDependencies,
     branch: string,
     given?: string,
 ): Promise<Result<Base>> {
     if (given !== undefined) {
         return { ok: true, value: { base: given, baseSource: "given" } };
     }
-    const fromPullRequest = await deps.pullRequestBase(branch);
+    const fromPullRequest = await dependencies.pullRequestBase(branch);
     if (fromPullRequest !== undefined) {
         return { ok: true, value: { base: fromPullRequest, baseSource: "pull-request" } };
     }
-    const fallback = await defaultBranch(deps.git);
+    const fallback = await defaultBranch(dependencies.git);
     return fallback.ok
         ? { ok: true, value: { base: fallback.value, baseSource: "default-branch" } }
         : fallback;
@@ -140,8 +139,8 @@ async function mergeBaseWith(git: Exec, base: string, head: string): Promise<Res
 // The path of `dir` from the repository root, when `dir` is inside the repository.
 export function insideRepository(root: string, dir: string): string | undefined {
     const path = relative(root, dir);
-    const outside = path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
-    return path === "" || outside ? undefined : path;
+    const isOutside = path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+    return path === "" || isOutside ? undefined : path;
 }
 
 // `literal`, so a directory name holding `*`, `?` or `[` is not read as a glob.
@@ -173,6 +172,7 @@ function entryDigest(root: string, name: string): string {
         return `link\0${name}\0${readlinkSync(path)}`;
     }
     if (stat.isFile()) {
+        // eslint-disable-next-line no-bitwise -- file permission bits are a bit mask
         const mode = (stat.mode & 0o111) === 0 ? "-" : "x";
         const contents = createHash("sha256").update(readFileSync(path)).digest("hex");
         return `file\0${name}\0${mode}\0${contents}`;
@@ -256,24 +256,27 @@ async function headState(
     };
 }
 
-export async function resolveSubject(deps: SubjectDeps, base?: string): Promise<Result<Subject>> {
+export async function resolveSubject(
+    dependencies: SubjectDependencies,
+    base?: string,
+): Promise<Result<Subject>> {
     // One observation of HEAD: the merge base is derived from that commit.
-    const state = await headState(deps.git, deps.leaveOut);
+    const state = await headState(dependencies.git, dependencies.leaveOut);
     if (!state.ok) {
         return state;
     }
-    const resolved = await resolveBase(deps, state.value.branch, base);
+    const resolved = await resolveBase(dependencies, state.value.branch, base);
     if (!resolved.ok) {
         return resolved;
     }
-    const mergeBase = await mergeBaseWith(deps.git, resolved.value.base, state.value.head);
+    const mergeBase = await mergeBaseWith(dependencies.git, resolved.value.base, state.value.head);
     if (!mergeBase.ok) {
         return mergeBase;
     }
     return {
         ok: true,
         value: {
-            repo: basename(deps.repoRoot),
+            repo: basename(dependencies.repoRoot),
             branch: state.value.branch,
             ...resolved.value,
             mergeBase: mergeBase.value,

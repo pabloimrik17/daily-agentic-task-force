@@ -26,5 +26,5 @@ export function gateOverLogins(...emails: string[]) {
     const openUsage = fakeExec(limits({ [ACCOUNT]: capacity(ANA), [WORK]: capacity(LUIS) }));
     const login = fakeLogin(...emails);
     const ctx = context(openUsage, {}, login);
-    return { login, run: () => quotaGateStep.run(ctx) };
+    return { login, run: async () => quotaGateStep.run(ctx) };
 }

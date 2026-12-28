@@ -10,7 +10,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import type { Step } from "../runner.ts";
 import { applyAnswers, fakeClaude, writeCopy } from "../update/fixtures/fake-cache.ts";
 import { NOW } from "./test-fixtures.ts";
@@ -24,7 +24,7 @@ afterAll(() => {
     }
 });
 
-function temp(prefix: string): string {
+function temporary(prefix: string): string {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     DIRS.push(dir);
     return dir;
@@ -33,12 +33,14 @@ function temp(prefix: string): string {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
-function checkDeps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copyDir" | "env">) {
+function checkDependencies(
+    overrides: Partial<MainDependencies> & Pick<MainDependencies, "claude" | "copyDir" | "env">,
+) {
     const out: string[] = [];
     const err: string[] = [];
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         quota: { read: refused },
         login: refused,
@@ -59,7 +61,7 @@ function checkDeps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "cop
         plannotatorIn: () => refused,
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stopSignal: () => new AbortController().signal,
         signalLoop: () => {},
         ...overrides,
@@ -71,14 +73,14 @@ describe("a loop started from a copy with a pending hold", () => {
     it("runs no iteration before a person answers Use", async () => {
         // The session loaded 2.8.0 after a reboot; it is the user-scope install and declares the
         // unaccepted `qa-stage`. The start's update check timed out, so the command starts this copy.
-        const home = temp("autonomous-loop-start-hold-cache-");
+        const home = temporary("autonomous-loop-start-hold-cache-");
         const copy = await writeCopy(home, "2.8.0", [QA]);
         const claude = fakeClaude(await applyAnswers(home, "2.8.0", "2.8.0"));
-        const stateDir = temp("autonomous-loop-start-hold-state-");
+        const stateDir = temporary("autonomous-loop-start-hold-state-");
         const ran: string[] = [];
         const launch: Step = {
             id: "launch",
-            run: () => {
+            run: async () => {
                 ran.push("launch");
                 return Promise.resolve({
                     step: "launch",
@@ -91,7 +93,7 @@ describe("a loop started from a copy with a pending hold", () => {
             render: () => "[launch]",
         };
         const controller = new AbortController();
-        const { d } = checkDeps({
+        const { d } = checkDependencies({
             claude: claude.exec,
             copyDir: copy,
             steps: [launch],
@@ -100,7 +102,7 @@ describe("a loop started from a copy with a pending hold", () => {
                 AUTONOMOUS_STATE: stateDir,
                 HOME: join(stateDir, "absent-home"),
             },
-            wait: () => {
+            wait: async () => {
                 controller.abort("received SIGTERM");
                 return Promise.resolve();
             },

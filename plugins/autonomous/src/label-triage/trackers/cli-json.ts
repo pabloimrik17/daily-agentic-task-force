@@ -5,14 +5,13 @@
 // them through `runJson`/`run` instead).
 
 import type { Exec } from "../../exec.ts";
-import { type Json, object, ParseError, string } from "../../validate.ts";
+import { object, ParseError, string, type Json } from "../../validate.ts";
 import type { TrackerResult } from "./tracker.ts";
 
 export function parseError(command: string, error: unknown): string {
-    if (error instanceof ParseError) {
-        return `${command}: output does not match the expected shape: ${error.message}`;
-    }
-    return `${command}: output is not valid JSON: ${(error as Error).message}`;
+    return error instanceof ParseError
+        ? `${command}: output does not match the expected shape: ${error.message}`
+        : `${command}: output is not valid JSON: ${(error as Error).message}`;
 }
 
 export function parseJson(
@@ -101,8 +100,7 @@ export async function run(
     mapError: MapExecError = defaultMapError,
 ): Promise<TrackerResult<void>> {
     const result = await exec(args);
-    if (!result.ok) {
-        return { ok: false, error: mapError(command, result.error) };
-    }
-    return { ok: true, value: undefined };
+    return result.ok
+        ? { ok: true, value: undefined }
+        : { ok: false, error: mapError(command, result.error) };
 }

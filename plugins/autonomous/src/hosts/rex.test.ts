@@ -54,6 +54,12 @@ const CLOSE_NOT_FOUND: ExecResult = {
     error: `rex failed: Error: stream response "control-3" failed: block not found: ${BLOCK} (status=404 code=not_found)`,
 };
 
+// What `wait` answers for a block that closes while it is attached. Rex itself prints the id cut
+// to an ellipsis and its last six characters.
+function waitClosed(block: string): ExecResult {
+    return { ok: false, error: `rex failed: Error: block …${block.slice(-6)} closed` };
+}
+
 // The text of a kill of a session already gone was not observed: assumed.
 const KILL_NOT_FOUND: ExecResult = {
     ok: false,
@@ -165,13 +171,13 @@ function server(host: Host = {}) {
         const command = commands[words(args)[0] ?? ""];
         return command === undefined ? OK : command(args);
     }
-    const exec = (timeoutMs: number): Exec => {
-        return (args) => {
+    const exec =
+        (timeoutMs: number): Exec =>
+        async (args) => {
             calls.push(args);
             timeouts.push(timeoutMs);
             return answer(args);
         };
-    };
     return { exec, calls, timeouts };
 }
 
@@ -438,7 +444,7 @@ describe("rexHostContract", () => {
         });
 
         it("returns a JSON line longer than the terminal's width whole", async () => {
-            const line = JSON.stringify({ plugins: [{ name: "x".repeat(3_000) }] });
+            const line = JSON.stringify({ plugins: [{ name: "x".repeat(3000) }] });
             const host = server({ files: { out: `${line}\n`, err: "", code: "0\n" } });
 
             const result = await contract(host).run(LABEL, PROBE, 60_000);
@@ -502,6 +508,64 @@ describe("rexHostContract", () => {
             expect(scripts(host.calls)[1]).toBe(`d="$HOME/${DIR}"; rm -rf "$d"`);
             const waits = host.calls.filter((args) => words(args)[0] === "wait");
             expect(waits.map((args) => args.at(-3))).toEqual([BLOCK, RM_BLOCK]);
+        });
+
+        it("creates the command's block interactive, and the cleanup's block not", async () => {
+            const host = server({ files: { out: "", err: "", code: "0\n" } });
+
+            await contract(host).run(LABEL, PROBE, 60_000);
+
+            const interactive = host.calls
+                .filter((args) => method(args) === "api call session.new_block")
+                .map((args) => (payload(args) as { options: object }).options)
+                .map((options) => "interactive" in options && options.interactive);
+            expect(interactive).toEqual([true, false]);
+        });
+
+        it.each([
+            ["0\n", { kind: "succeeded", stdout: "ok\n", stderr: "" }],
+            ["7\n", { kind: "failed", code: 7, stdout: "ok\n", stderr: "" }],
+        ])(
+            "keeps the answer when the cleanup's wait says closed, exit %j",
+            async (code, answer) => {
+                const host = server({
+                    files: { out: "ok\n", err: "", code },
+                    wait: (block) => (block === BLOCK ? WAIT_NOT_FOUND : waitClosed(block)),
+                });
+
+                const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+                expect(result).toEqual(answer);
+            },
+        );
+
+        it("replaces the answer when the cleanup's wait fails for another reason", async () => {
+            const host = server({
+                files: { out: "ok\n", err: "", code: "0\n" },
+                wait: (block) =>
+                    block === BLOCK
+                        ? WAIT_NOT_FOUND
+                        : { ok: false, error: "rex failed: Error: connection closed" },
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result).toEqual({
+                kind: "error",
+                reason: "host-a: run claude: rex wait: connection closed",
+            });
+        });
+
+        it("fails when the command's block closed before its answer was copied", async () => {
+            const host = server({
+                wait: waitClosed,
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result.kind).toBe("error");
+            expect(reasonOf(result)).toContain("the exit code file is missing");
+            expect(reasonOf(result)).toContain(`rex wait: block …${BLOCK.slice(-6)} closed`);
         });
 
         it("counts a session already gone as removed", async () => {
@@ -706,8 +770,8 @@ describe("rexHostContract", () => {
             const host = server({ files: { out: "", err: "", code: "0\n" } });
             const exec = (timeoutMs: number): Exec => {
                 const inner = host.exec(timeoutMs);
-                return (args) => {
-                    time.advance(5_000);
+                return async (args) => {
+                    time.advance(5000);
                     return inner(args);
                 };
             };
@@ -717,10 +781,10 @@ describe("rexHostContract", () => {
             const wait = host.calls.findIndex((args) => words(args)[0] === "wait");
             expect(wait).toBeGreaterThan(1);
             for (let index = 0; index < wait; index += 1) {
-                expect(host.timeouts[index]).toBe(60_000 - 5_000 * index);
+                expect(host.timeouts[index]).toBe(60_000 - 5000 * index);
             }
-            const spent = 5_000 * wait;
-            expect(host.timeouts[wait]).toBe(60_000 - spent + 5_000);
+            const spent = 5000 * wait;
+            expect(host.timeouts[wait]).toBe(60_000 - spent + 5000);
             expect(host.calls[wait]!.slice(-2)).toEqual(["--for", `${(60_000 - spent) / 1000}s`]);
         });
 
@@ -764,6 +828,29 @@ describe("rexHostContract", () => {
             expect(host.calls).toHaveLength(1);
         });
 
+        it("says that the command never started only when it was not sent", async () => {
+            const time = clock();
+            const late = server({
+                get create() {
+                    time.advance(60_000);
+                    return undefined;
+                },
+            });
+            const cases = [
+                [server({ create: UNREACHABLE }), clock()],
+                [late, time],
+                [server({ block: () => UNREACHABLE }), clock()],
+                [server({ wait: () => UNREACHABLE }), clock()],
+            ] as const;
+            const told = await Promise.all(
+                cases.map(async ([host, at]) => {
+                    const result = await contract(host, at).run(LABEL, PROBE, 60_000);
+                    return "started" in result ? result.started : undefined;
+                }),
+            );
+            expect(told).toEqual([false, false, undefined, undefined]);
+        });
+
         it("reports a known host whose network is gone as unreachable", async () => {
             const host = server({ create: HOST_AWAY });
 
@@ -801,6 +888,7 @@ describe("rexHostContract", () => {
             expect(result).toEqual({
                 kind: "error",
                 reason: "host-a: run claude: rex api call session.create: 500 internal",
+                started: false,
             });
             expect(host.calls).toHaveLength(1);
         });

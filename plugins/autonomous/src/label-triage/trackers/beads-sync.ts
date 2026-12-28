@@ -7,7 +7,7 @@
 import { existsSync } from "node:fs";
 
 import type { BeadsConfig } from "../../config.ts";
-import { CLI_TIMEOUT_MS, type Exec, execCommand } from "../../exec.ts";
+import { CLI_TIMEOUT_MS, execCommand, type Exec } from "../../exec.ts";
 import { array, number, object } from "../../validate.ts";
 import { parseError, parseJson } from "./cli-json.ts";
 import type { TrackerResult } from "./tracker.ts";
@@ -50,11 +50,11 @@ export type PushResult =
 
 export interface BeadsSync {
     // Whether the database has a remote at all.
-    remotes(): Promise<TrackerResult<boolean>>;
+    remotes: () => Promise<TrackerResult<boolean>>;
     // Pull, then check for unresolved conflicts. The pull's time limit is the CLI's unless given.
-    pull(timeoutMs?: number): Promise<PullResult>;
+    pull: (timeoutMs?: number) => Promise<PullResult>;
     // Push with no remote adoption; it never pulls and never retries.
-    push(): Promise<PushResult>;
+    push: () => Promise<PushResult>;
 }
 
 export type BeadsSyncFactory = (config: BeadsConfig) => BeadsSync;

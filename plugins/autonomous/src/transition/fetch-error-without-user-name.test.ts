@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 
 import type { TaskRef } from "../attempts/record.ts";
-import { type Exec, toExecResult } from "../exec.ts";
+import { toExecResult, type Exec } from "../exec.ts";
 import { pushed } from "../publish/prepare.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import { originGit, readBranchChange } from "../stages/openspec-change.ts";
@@ -29,12 +29,12 @@ const SSH_STDERR = `someone@${HOST}: Permission denied (publickey).\nfatal: Coul
 
 const fetchFailingWith =
     (stderr: string): Exec =>
-    (args, input) =>
+    async (args, input) =>
         args.includes("fetch")
             ? Promise.resolve(
                   toExecResult(
                       "git",
-                      1_000,
+                      1000,
                       Object.assign(new Error("Command failed"), { code: 128, cmd: "git fetch" }),
                       "",
                       stderr,
@@ -44,25 +44,25 @@ const fetchFailingWith =
 
 const failingFetch = fetchFailingWith(STDERR);
 
-function expectNoUserName(text: string): void {
+const expectNoUsername = (text: string): void => {
     expect(text).toContain(HOST);
     expect(text).not.toContain("someone");
-}
+};
 
 it("leaving a stage reports a failed fetch without the user name of the remote URL", async () => {
     const { state, workspace } = await stateWithWorkspace(TASK);
     kept.push(state, workspace);
     const tools = { ...workTools(), git: failingFetch };
 
-    expectNoUserName((await guardsOnLeaving("implement", TASK, state, tools)).join("\n"));
+    expectNoUsername((await guardsOnLeaving("implement", TASK, state, tools)).join("\n"));
 });
 
 it("the check of the pushed commits reports a fetch that ssh refused without the user name of the remote URL", async () => {
-    expectNoUserName((await pushed("/work/tree", BRANCH, fetchFailingWith(SSH_STDERR))) ?? "");
+    expectNoUsername((await pushed("/work/tree", BRANCH, fetchFailingWith(SSH_STDERR))) ?? "");
 });
 
 it("the check of the pushed commits reports a failed fetch without the user name of the remote URL", async () => {
-    expectNoUserName((await pushed("/work/tree", BRANCH, failingFetch)) ?? "");
+    expectNoUsername((await pushed("/work/tree", BRANCH, failingFetch)) ?? "");
 });
 
 it.each([
@@ -72,7 +72,7 @@ it.each([
     "reading the change of a branch reports a failed fetch of %s without the user name of the remote URL",
     async (_case, fetchedBase) => {
         const pullRequests = {
-            fetchBase: () => Promise.resolve(fetchedBase),
+            fetchBase: async () => Promise.resolve(fetchedBase),
         } as unknown as PullRequests;
         const read = await readBranchChange(originGit({ git: failingFetch, pullRequests }), {
             directory: "/work/tree",
@@ -80,6 +80,6 @@ it.each([
             ref: BRANCH,
         });
 
-        expectNoUserName(read.ok ? "" : read.error);
+        expectNoUsername(read.ok ? "" : read.error);
     },
 );

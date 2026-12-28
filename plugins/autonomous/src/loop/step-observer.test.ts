@@ -1,28 +1,31 @@
 import { rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { attemptDir, listRecords, recordPath, writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { AttemptRecord, AttemptState } from "../attempts/record.ts";
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { RunArgs } from "../args.ts";
-import { type RunContext, runSteps, type Step, type StepOutcome } from "../runner.ts";
+import { dispatched } from "../dispatch/test-fixtures.ts";
+import { updatePointer } from "../dispatch/pointers.ts";
+import { runSteps, type RunContext, type Step, type StepOutcome } from "../runner.ts";
 import type { SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
 import {
-    type ObservedOutcome,
     observeSteps,
+    stepFact,
+    type ObservedOutcome,
     type StepFact,
     type StepObserver,
-    stepFact,
 } from "./step-observer.ts";
 
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -78,11 +81,11 @@ type Event =
 
 function recorder(events: unknown[]): StepObserver {
     return {
-        started(step, fact) {
+        async started(step, fact) {
             events.push({ at: "started", step, fact } satisfies Event);
             return Promise.resolve();
         },
-        ended(step, outcome, ms) {
+        async ended(step, outcome, ms) {
             events.push({ at: "ended", step, outcome, ms } satisfies Event);
             return Promise.resolve();
         },
@@ -101,7 +104,7 @@ describe("observeSteps", () => {
         const time = clock();
         const step: Step = {
             id: "capacity",
-            run() {
+            async run() {
                 events.push("ran");
                 time.advance(7400);
                 return Promise.resolve(stepResult("capacity", "wait"));
@@ -118,10 +121,10 @@ describe("observeSteps", () => {
     });
 
     it("keeps the id, the render and the other fields of the step", () => {
-        const answer = () => Promise.resolve([]);
+        const answer = async () => Promise.resolve([]);
         const step: Step = {
             id: "label-triage",
-            run: () => Promise.resolve(stepResult("label-triage")),
+            run: async () => Promise.resolve(stepResult("label-triage")),
             render: () => "rendered",
             answer,
             runsDespite: ["select", "launch"],
@@ -139,7 +142,7 @@ describe("observeSteps", () => {
         const failure = new Error("boom");
         const step: Step = {
             id: "quota-gate",
-            run() {
+            async run() {
                 time.advance(300);
                 return Promise.reject(failure);
             },
@@ -157,7 +160,7 @@ describe("observeSteps", () => {
         const events: unknown[] = [];
         const make = (id: string, outcome: StepOutcome): Step => ({
             id,
-            run: () => Promise.resolve(stepResult(id, outcome)),
+            run: async () => Promise.resolve(stepResult(id, outcome)),
             render: () => id,
         });
         const steps = [make("one", "advance"), make("two", "wait"), make("three", "advance")];
@@ -175,7 +178,7 @@ describe("observeSteps", () => {
         await given("DOT-1", ["started"]);
         const step: Step = {
             id: "reconcile",
-            run: () => Promise.resolve(stepResult("reconcile")),
+            run: async () => Promise.resolve(stepResult("reconcile")),
             render: () => "",
         };
         const [observed] = observeSteps([step], recorder(events), clock().now);
@@ -208,7 +211,7 @@ describe("stepFact", () => {
         await given("DOT-1", ["pending", "created"]);
         expect((await stepFact("reconcile", contextOf()))?.text).toBe("2 open attempts");
         rmSync(state, { recursive: true, force: true });
-        state = tempState();
+        state = temporaryState();
         expect((await stepFact("reconcile", contextOf()))?.text).toBe("0 open attempts");
     });
 
@@ -240,6 +243,15 @@ describe("stepFact", () => {
         });
     });
 
+    it.each([
+        ["Launch on another host", { kind: "host", label: "studio" }, " on studio"],
+        ["a launch that dispatch keeps on this machine", { kind: "local" }, ""],
+    ])("%s", async (_name, host, there) => {
+        const dispatch = { ...stepResult("dispatch"), data: { task: "linear:DOT-227", host } };
+        const fact = await stepFact("launch", contextOf({}, [selectResult(unit()), dispatch]));
+        expect(fact?.text).toBe(`${stageFor("grill-me")?.emoji} grill-me linear:DOT-227${there}`);
+    });
+
     it("leaves out the emoji of a stage that declares none", async () => {
         const ctx = contextOf({}, [selectResult(unit({ stage: "no-such-stage" as never }))]);
         expect(await stepFact("launch", ctx)).toEqual({
@@ -265,5 +277,33 @@ describe("stepFact", () => {
         for (const step of ["capacity", "quota-gate", "label-triage", "select"]) {
             expect(await stepFact(step, contextOf())).toBeUndefined();
         }
+    });
+});
+
+describe("The open dispatched attempts in the reconcile fact", () => {
+    it("counts the open pointers with the open attempts of this machine", async () => {
+        await given("DOT-1", ["started", "completed"]);
+        await dispatched(state);
+        await dispatched(state, { launch: "launch-2", attempt: null });
+        await dispatched(state, { launch: "launch-3" });
+        await updatePointer(state, "launch-3", { open: false });
+        expect(await stepFact("reconcile", contextOf())).toEqual({
+            text: "3 open attempts",
+            separator: " · ",
+        });
+    });
+
+    it("counts only those of its task in a task loop", async () => {
+        await dispatched(state);
+        const other = contextOf({ loop: true, task: { source: "linear", id: "DOT-1" } });
+        expect((await stepFact("reconcile", other))?.text).toBe("0 open attempts");
+        const own = contextOf({ loop: true, task: { source: "linear", id: "DOT-9" } });
+        expect((await stepFact("reconcile", own))?.text).toBe("1 open attempt");
+    });
+
+    it("carries no count when a pointer cannot be read", async () => {
+        await dispatched(state);
+        await writeFile(join(state, "dispatched", "launch-2.json"), "{ not json");
+        expect(await stepFact("reconcile", contextOf())).toBeUndefined();
     });
 });

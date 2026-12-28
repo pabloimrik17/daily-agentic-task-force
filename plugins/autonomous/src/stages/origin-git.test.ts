@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ExecResult } from "../exec.ts";
 import { forgeWorkspace, type ForgeWorkspace } from "../select/forge-fixtures.ts";
-import { originGit, readBranchChange } from "./openspec-change.ts";
+import { originGit, readBranchChange, type BranchChange } from "./openspec-change.ts";
+import type { ReadResult } from "./stage.ts";
+import type { Forges } from "../pull-request/forges.ts";
 
 let workspace: ForgeWorkspace;
 
@@ -12,14 +14,16 @@ beforeEach(() => {
     workspace = forgeWorkspace();
 });
 
-afterEach(() => workspace.remove());
+afterEach(async () => workspace.remove());
 
 const DENIED: ExecResult = { ok: false, error: "git failed: Permission denied (publickey)" };
 
-async function readChange(answer: (command: string) => ExecResult) {
+const readChange = async (
+    answer: (command: string) => ExecResult,
+): Promise<{ read: ReadResult<BranchChange | null>; fetches: string[]; forges: Forges }> => {
     const directory = workspace.path("widgets");
     const commands: string[] = [];
-    const git = (args: string[]) => {
+    const git = async (args: string[]): Promise<ExecResult> => {
         const command = args.slice(2).join(" ");
         commands.push(command);
         return Promise.resolve(answer(command));
@@ -31,8 +35,8 @@ async function readChange(answer: (command: string) => ExecResult) {
         base: "main",
         ref: "feature/x",
     });
-    return { read, fetches: commands.filter((c) => c.startsWith("fetch")), forges };
-}
+    return { read, fetches: commands.filter((command) => command.startsWith("fetch")), forges };
+};
 
 describe("originGit", () => {
     it("fetches once when the fetch succeeds", async () => {

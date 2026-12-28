@@ -20,7 +20,7 @@ interface Installation {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 function isAbsent(error: unknown): boolean {
@@ -159,10 +159,9 @@ async function loadSkill(skillsDir: string, name: string): Promise<ReadResult<st
             unreadable: true,
         };
     }
-    if (text === null) {
-        return { ok: false, error: `the skill ${name} is not found under ${skillsDir}` };
-    }
-    return { ok: true, value: stripFrontmatter(text) };
+    return text === null
+        ? { ok: false, error: `the skill ${name} is not found under ${skillsDir}` }
+        : { ok: true, value: stripFrontmatter(text) };
 }
 
 // The first failure, in `names` order, is the error.

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { STAGE_ORDER } from "../label-contract/contract.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
-import { ALL_PASSED, CONFIG, comment, thread } from "../review-bots/test-fixtures.ts";
+import { ALL_PASSED, comment, CONFIG, thread } from "../review-bots/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { selectCandidates } from "./candidates.ts";
 import { isSupported, nextStage, splitByStage, splitForChoice } from "./stage.ts";
@@ -258,11 +258,11 @@ describe("the most advanced stage among the candidates", () => {
         try {
             const found = await selectCandidates([wrapping, implement], {
                 config: config(),
-                details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
+                details: async (listed) => Promise.resolve({ ok: true, value: [...listed] }),
                 wrapUp: wrapUpCheck({
                     bots: CONFIG.bots,
                     state: made.state,
-                    failureOf: () => Promise.resolve(null),
+                    failureOf: async () => Promise.resolve(null),
                     pullRequests: fakePullRequests([], { checkRuns: ALL_PASSED, threads: [asked] }),
                 }),
             });

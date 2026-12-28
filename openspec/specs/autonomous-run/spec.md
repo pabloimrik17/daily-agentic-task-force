@@ -22,7 +22,7 @@ The `autonomous` plugin SHALL expose four commands: `/autonomous:run`, which adv
 
 ### Requirement: Ordered steps stop at the first non-advance
 
-The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quota-gate`, `select`, `launch`, `label-triage`. Each step SHALL produce an outcome of `advance`, `wait` or `not-evaluable`, a list of human-checkable reasons, and step-specific data. The run SHALL stop at the first step whose outcome is not `advance`, except that `label-triage` SHALL still run when that step is `select` or `launch`. The run outcome SHALL be the outcome of the first step that did not advance, or `advance` when every step advanced.
+The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quota-gate`, `select`, `launch`, `label-triage`. An iteration of a loop with hosts listed SHALL also run `dispatch`, between `select` and `launch`. Each step SHALL produce an outcome of `advance`, `wait` or `not-evaluable`, a list of human-checkable reasons, and step-specific data. The run SHALL stop at the first step whose outcome is not `advance`, except that `label-triage` SHALL still run when that step is `select` or `launch`. In an iteration with hosts listed, it SHALL also still run when that step is `dispatch`. The run outcome SHALL be the outcome of the first step that did not advance, or `advance` when every step advanced.
 
 #### Scenario: Gate does not advance
 
@@ -78,6 +78,16 @@ The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quot
 
 - **WHEN** a run with `--apply` and without `--no-handoff` launches a session and `label-triage` leaves a question for the human
 - **THEN** the report carries the launch and a `handoff` with that question
+
+#### Scenario: Iteration with hosts listed
+
+- **WHEN** an iteration of a loop with one host listed runs and every step advances
+- **THEN** `dispatch` runs after `select` and before `launch`
+
+#### Scenario: Dispatch does not advance
+
+- **WHEN** an iteration of a loop with hosts listed selects a task and `dispatch` returns `wait`
+- **THEN** `launch` does not run, `label-triage` runs, and the run outcome is `wait`
 
 ### Requirement: Run report
 

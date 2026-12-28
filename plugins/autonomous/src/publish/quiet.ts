@@ -6,7 +6,7 @@
 import type { PullRequests, Review, ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { trustedComment } from "../review-bots/decisions.ts";
+import { isTrustedComment } from "../review-bots/decisions.ts";
 import { botOf, roundReply } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { parseMarkers } from "./markers.ts";
@@ -38,8 +38,6 @@ interface Read {
 // created task. Blocked, asked and a proposed deferral keep the thread open.
 const ACCOUNTED = /^(?:fixed in |not published \((?:refuted|dismissed|settled)\)|deferred to )/u;
 
-const FIXED = /^fixed in /u;
-
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? "";
 
 function answered(thread: ReviewThread): string | null {
@@ -50,7 +48,7 @@ function answered(thread: ReviewThread): string | null {
 function lastComment(thread: ReviewThread, round: QuietRound): string {
     const counted = round.trustedOnly
         ? thread.comments.filter((comment) =>
-              trustedComment(comment, (login) => botOf(login, round.bots) !== null),
+              isTrustedComment(comment, (login) => botOf(login, round.bots) !== null),
           )
         : thread.comments;
     return counted.at(-1)?.body ?? "";
@@ -64,7 +62,7 @@ function lastAnswer(body: string): string | null {
 
 // A human reviewer's thread: its first comment is neither a review bot's nor marked by the runner.
 // The person who opened it closes it, unless its finding was fixed.
-function humanThread(thread: ReviewThread, bots: readonly ReviewBot[]): boolean {
+function isHumanThread(thread: ReviewThread, bots: readonly ReviewBot[]): boolean {
     const first = thread.comments[0];
     return (
         first !== undefined &&
@@ -73,12 +71,11 @@ function humanThread(thread: ReviewThread, bots: readonly ReviewBot[]): boolean 
     );
 }
 
-function resolvable(thread: ReviewThread, round: QuietRound): boolean {
+function isResolvable(thread: ReviewThread, round: QuietRound): boolean {
     const status = lastAnswer(lastComment(thread, round));
-    if (thread.resolved || status === null || !ACCOUNTED.test(status)) {
-        return false;
-    }
-    return FIXED.test(status) || !humanThread(thread, round.bots);
+    return thread.resolved || status === null || !ACCOUNTED.test(status)
+        ? false
+        : status.startsWith("fixed in ") || !isHumanThread(thread, round.bots);
 }
 
 function findingOf(body: string): string {
@@ -91,7 +88,7 @@ async function resolveAnswered(
     threads: readonly ReviewThread[],
 ): Promise<Result<string[]>> {
     const resolved: string[] = [];
-    for (const thread of threads.filter((item) => resolvable(item, round))) {
+    for (const thread of threads.filter((item) => isResolvable(item, round))) {
         const done = await round.port.resolve(thread.id);
         if (!done.ok) {
             return done;
@@ -111,7 +108,7 @@ function threadsOf(bot: ReviewBot, threads: readonly ReviewThread[]): ReviewThre
 
 function addressed(threads: readonly ReviewThread[]): string {
     const statuses = threads.flatMap((thread) => answered(thread) ?? []);
-    const fixed = statuses.filter((status) => FIXED.test(status)).length;
+    const fixed = statuses.filter((status) => status.startsWith("fixed in ")).length;
     return `Addressed: ${fixed} fixed, ${statuses.length - fixed} answered`;
 }
 
@@ -189,7 +186,7 @@ async function readBack(round: QuietRound, changed: Changed): Promise<string | n
         return null;
     }
     const back = await readUntil(
-        () => readBoth(round),
+        async () => readBoth(round),
         (read) => wrong(changed, read).length === 0,
         round.wait,
     );
@@ -216,8 +213,7 @@ export async function settleQuietRound(
         resolved.value.includes(thread.id) ? { ...thread, resolved: true } : thread,
     );
     const dismissed = await dismissRequests(round, after);
-    if (!dismissed.ok) {
-        return dismissed.error;
-    }
-    return readBack(round, { resolved: resolved.value, dismissed: dismissed.value });
+    return dismissed.ok
+        ? readBack(round, { resolved: resolved.value, dismissed: dismissed.value })
+        : dismissed.error;
 }

@@ -1,13 +1,14 @@
-import { basename } from "node:path";
+import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import { READ_BACK_DELAYS_MS } from "../read-back.ts";
-import { createForges } from "./forges.ts";
+import { createForges, type Forges } from "./forges.ts";
 import unknownState from "./fixtures/pr-state-unknown.json";
-import { CORE_OPERATIONS, REVIEW_OPERATIONS, perform } from "./operations.ts";
+import { CORE_OPERATIONS, perform, REVIEW_OPERATIONS } from "./operations.ts";
 import { fakeForgeExecs } from "./test-fixtures.ts";
+import type { PullRequests } from "./port.ts";
 
 const REPOSITORY = "/work/widgets";
 const WORKTREE = "/work/widgets-feature-x";
@@ -37,26 +38,35 @@ const EMPTY: ExecResult = { ok: true, stdout: "[]" };
 const FORGE_OPERATIONS = [...CORE_OPERATIONS, ...REVIEW_OPERATIONS];
 
 // `answer` gives what `gh` answers in a directory. Every command that ran is in `gh` and `git`.
-function setup(
-    answer: (directory: string, args: string[]) => ExecResult = () => EMPTY,
+const setup = (
+    answer: (directory: string, args: string[]) => ExecResult,
     options: { version?: string; git?: ExecResult } = {},
-) {
+): {
+    forges: Forges;
+    gh: string[];
+    git: Mock<Exec>;
+    remotes: Mock<Exec>;
+    versions: string[];
+    wait: Mock<() => Promise<void>>;
+} => {
     const { version = "gh version 2.99.0 (2026-12-01)", git: fetched = EMPTY } = options;
     const gh: string[] = [];
     const versions: string[] = [];
     const git = vi.fn<Exec>().mockResolvedValue(fetched);
-    const wait = vi.fn(() => Promise.resolve());
+    const wait = vi.fn(async () => Promise.resolve());
     const execs = fakeForgeExecs({
         origins: ORIGINS,
         git,
-        gh: (directory) => (args) => {
-            if (args[0] === "--version") {
-                versions.push(directory);
-                return Promise.resolve({ ok: true, stdout: version });
-            }
-            gh.push(`${basename(directory)}: ${args.slice(0, 2).join(" ")}`);
-            return Promise.resolve(answer(directory, args));
-        },
+        gh:
+            (directory) =>
+            async (args): Promise<ExecResult> => {
+                if (args[0] === "--version") {
+                    versions.push(directory);
+                    return Promise.resolve({ ok: true, stdout: version });
+                }
+                gh.push(`${path.basename(directory)}: ${args.slice(0, 2).join(" ")}`);
+                return Promise.resolve(answer(directory, args));
+            },
     });
     const remotes = vi.fn(execs.git);
     return {
@@ -67,7 +77,10 @@ function setup(
         versions,
         wait,
     };
-}
+};
+
+// A lookup whose answer the test does not read.
+const lookUp = async (port: PullRequests): Promise<unknown> => port.find("feature/x");
 
 describe("a failed read", () => {
     it("is recorded for the repository, with the command in its reason", async () => {
@@ -173,7 +186,7 @@ describe("what is no failed read", () => {
     });
 
     it("an operation that the forge does not support", async () => {
-        const { forges } = setup();
+        const { forges } = setup(() => EMPTY);
         await forges.pullRequests(BITBUCKET).state(7);
         expect(forges.failures()).toEqual([]);
     });
@@ -192,14 +205,14 @@ describe("the version of gh", () => {
     const OLD = { version: "gh version 2.40.1 (2023-12-13)" };
 
     it("is not read without a failure", async () => {
-        const { forges, versions } = setup();
-        await forges.pullRequests(REPOSITORY).find("feature/x");
+        const { forges, versions } = setup(() => EMPTY);
+        await lookUp(forges.pullRequests(REPOSITORY));
         expect(versions).toEqual([]);
     });
 
     it("is not read for a failure that another sign explains", async () => {
         const { forges, versions } = setup(() => OFFLINE, OLD);
-        await forges.pullRequests(REPOSITORY).find("feature/x");
+        await lookUp(forges.pullRequests(REPOSITORY));
         expect(versions).toEqual([]);
         expect(forges.failures()).toEqual([expect.objectContaining({ cause: "network" })]);
     });
@@ -258,7 +271,7 @@ describe("a selection", () => {
 
     it("goes on reading the other repositories of the forge", async () => {
         const { forges } = setup((directory) => (directory === OTHER ? EMPTY : NOT_FOUND));
-        await forges.selecting(REPOSITORY).find("feature/x");
+        await lookUp(forges.selecting(REPOSITORY));
         expect(await forges.selecting(OTHER).find("feature/x")).toEqual({ ok: true, value: null });
     });
 
@@ -272,7 +285,7 @@ describe("a selection", () => {
     it("still writes, and runs the local Git commands", async () => {
         const { forges, gh, git } = setup(() => OFFLINE);
         const port = forges.selecting(REPOSITORY);
-        await port.find("feature/x");
+        await lookUp(port);
         await port.comment(7, "/b.md");
         await port.push("feature/x");
         await port.commitsSince("main", "2026-01-01T00:00:00Z");
@@ -282,8 +295,8 @@ describe("a selection", () => {
 
     it("alone is cut short: elsewhere every read runs", async () => {
         const { forges, gh, git } = setup(() => OFFLINE);
-        await forges.selecting(REPOSITORY).find("feature/x");
-        await forges.pullRequests(REPOSITORY).find("feature/x");
+        await lookUp(forges.selecting(REPOSITORY));
+        await lookUp(forges.pullRequests(REPOSITORY));
         await forges.pullRequests(REPOSITORY).fetchBase("main");
         expect(gh).toHaveLength(2);
         expect(git).toHaveBeenCalledOnce();
@@ -300,7 +313,7 @@ describe("a fetch from origin", () => {
     it.each(["fetchBase", "ahead"] as const)(
         "that fails in %s is a failure of the repository alone, with no gh command",
         async (name) => {
-            const { forges, gh, versions } = setup(undefined, { git: REFUSED });
+            const { forges, gh, versions } = setup(() => EMPTY, { git: REFUSED });
             const reason =
                 "git fetch origin main: git failed: github.com:acme/widgets.git: HTTP 503";
             expect(await forges.pullRequests(REPOSITORY)[name]("main")).toEqual({
@@ -320,13 +333,13 @@ describe("a fetch from origin", () => {
     );
 
     it("is recorded for a Bitbucket repository too", async () => {
-        const { forges } = setup(undefined, { git: REFUSED });
+        const { forges } = setup(() => EMPTY, { git: REFUSED });
         await forges.pullRequests(BITBUCKET).fetchBase("main");
         expect(forges.failures()).toEqual([expect.objectContaining({ forge: "bitbucket" })]);
     });
 
     it("leaves a failure of a local Git command out", async () => {
-        const { forges } = setup(undefined, { git: REFUSED });
+        const { forges } = setup(() => EMPTY, { git: REFUSED });
         await forges.pullRequests(REPOSITORY).commitsSince("main", "2026-01-01T00:00:00Z");
         await forges.pullRequests(REPOSITORY).push("feature/x");
         expect(forges.failures()).toEqual([]);
@@ -338,7 +351,7 @@ describe("a directory with no known forge", () => {
         [ELSEWHERE, "only github.com and bitbucket.org are supported"],
         [NOWHERE, "not a git repository"],
     ])("fails every forge operation of %s with the reason, and no command", async (at, reason) => {
-        const { forges, gh, versions } = setup();
+        const { forges, gh, versions } = setup(() => EMPTY);
         for (const name of FORGE_OPERATIONS) {
             const result = await perform(forges.pullRequests(at), name, []);
             expect(result, name).toEqual({
@@ -351,7 +364,7 @@ describe("a directory with no known forge", () => {
     });
 
     it("runs the Git operations", async () => {
-        const { forges, git } = setup(undefined, { git: { ok: true, stdout: "2\n" } });
+        const { forges, git } = setup(() => EMPTY, { git: { ok: true, stdout: "2\n" } });
         const port = forges.selecting(ELSEWHERE);
         expect(await port.ahead("main")).toEqual({ ok: true, value: 2 });
         expect(await port.push("feature/x")).toEqual({ ok: true, value: undefined });
@@ -360,14 +373,14 @@ describe("a directory with no known forge", () => {
 });
 
 it("runs each gh command in the directory of its port", async () => {
-    const { forges, gh } = setup();
-    await forges.pullRequests(REPOSITORY).find("feature/x");
-    await forges.pullRequests(WORKTREE).find("feature/x");
+    const { forges, gh } = setup(() => EMPTY);
+    await lookUp(forges.pullRequests(REPOSITORY));
+    await lookUp(forges.pullRequests(WORKTREE));
     expect(gh).toEqual(["widgets: pr list", "widgets-feature-x: pr list"]);
 });
 
 it("reads the origin of a directory once, however many reads ask for it", async () => {
-    const { forges, remotes } = setup();
+    const { forges, remotes } = setup(() => EMPTY);
     await Promise.all([
         forges.pullRequests(REPOSITORY).find("feature/x"),
         forges.selecting(REPOSITORY).findAny("feature/x"),
@@ -381,7 +394,7 @@ it("reads the origin of a directory once, however many reads ask for it", async 
 });
 
 it("fails each review and merge operation on Bitbucket, with no command", async () => {
-    const { forges, gh, git } = setup();
+    const { forges, gh, git } = setup(() => EMPTY);
     for (const name of REVIEW_OPERATIONS) {
         const result = await perform(forges.pullRequests(BITBUCKET), name, []);
         expect(result, name).toEqual({
@@ -394,7 +407,7 @@ it("fails each review and merge operation on Bitbucket, with no command", async 
 });
 
 it("knows what each forge supports", () => {
-    const { traits } = setup().forges;
+    const { traits } = setup(() => EMPTY).forges;
     const stages = ["grill-me", "proposal", "implement", "verify", "code-review", "ready-to-merge"];
     expect(traits("github")).toMatchObject({ label: "GitHub", labels: true });
     expect(stages.filter((stage) => traits("github").supports(stage))).toEqual(stages);

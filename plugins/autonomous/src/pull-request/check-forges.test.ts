@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import {
@@ -9,11 +9,12 @@ import {
     repositoryAdding,
     temporaryDirectories,
 } from "../stages/test-fixtures.ts";
-import { type CheckDeps, main } from "./check-forges.ts";
+import { main, type CheckDependencies } from "./check-forges.ts";
 import type { HeldRepository } from "./contract.ts";
 import { createForges } from "./forges.ts";
-import type { PullRequests } from "./port.ts";
+import type { PullRequests, PullRequestSummary } from "./port.ts";
 import { fakeForgeExecs, fakeTwg, refusedByTwg } from "./test-fixtures.ts";
+import type { Result } from "../result.ts";
 
 const WIDGETS = "/work/widgets";
 const GADGETS = "/work/gadgets";
@@ -46,10 +47,10 @@ const missing = (command: string): ExecResult => ({
 
 const answering =
     (result: ExecResult): Exec =>
-    () =>
+    async () =>
         Promise.resolve(result);
 
-const workingGh: Exec = ([topic]) =>
+const workingGh: Exec = async ([topic]) =>
     Promise.resolve({
         ok: true,
         stdout: topic === "repo" ? '{"defaultBranchRef":{"name":"main"}}' : "[]",
@@ -64,18 +65,28 @@ interface Given {
     change?: (port: PullRequests) => Partial<PullRequests>;
 }
 
-function setup(given: Given = {}) {
+interface Check {
+    run: (...argv: string[]) => Promise<number>;
+    held: HeldRepository;
+    commands: string[][];
+    git: Mock<Exec>;
+    hooked: Mock<Exec>;
+    out: string[];
+    errors: string[];
+}
+
+const setup = (given: Given = {}): Check => {
     const held: HeldRepository = { defaultBranch: "main", pullRequests: [] };
     const fake = fakeTwg({ "acme/scratch": held });
-    const { origins = ORIGINS, gh = () => workingGh, twg = fake.twg(), change } = given;
+    const { origins = ORIGINS, gh = (): Exec => workingGh, twg = fake.twg(), change } = given;
     const git = vi.fn<Exec>(given.git ?? isolatedGit);
     const hooked = vi.fn<Exec>(given.hooked ?? given.git ?? isolatedGit);
     const out: string[] = [];
     const errors: string[] = [];
-    const deps: CheckDeps = {
+    const dependencies: CheckDependencies = {
         forges() {
             const forges = createForges(fakeForgeExecs({ origins, gh, twg: () => twg, git }));
-            const pullRequests = (directory: string) => {
+            const pullRequests = (directory: string): PullRequests => {
                 const port = forges.pullRequests(directory);
                 return { ...port, ...change?.(port) };
             };
@@ -84,12 +95,16 @@ function setup(given: Given = {}) {
         git,
         hooked,
         now: () => NOW,
-        wait: () => Promise.resolve(),
-        stdout: (line) => out.push(line),
-        stderr: (line) => errors.push(line),
+        wait: async () => Promise.resolve(),
+        stdout: (line) => {
+            out.push(line);
+        },
+        stderr: (line) => {
+            errors.push(line);
+        },
     };
     return {
-        run: (...argv: string[]) => main(argv, deps),
+        run: async (...argv: string[]): Promise<number> => main(argv, dependencies),
         held,
         commands: fake.commands,
         git,
@@ -97,7 +112,7 @@ function setup(given: Given = {}) {
         out,
         errors,
     };
-}
+};
 
 describe("the read-only check", () => {
     it("passes on both forges and writes nothing", async () => {
@@ -136,7 +151,7 @@ describe("the read-only check", () => {
         ],
         [
             "has no login",
-            (args) =>
+            async (args): Promise<ExecResult> =>
                 Promise.resolve(
                     args[0] === "--version"
                         ? { ok: true, stdout: "twg version 1.6.2" }
@@ -177,15 +192,20 @@ describe("the read-only check", () => {
     it("fails when the branch that does not exist has a pull request", async () => {
         const pullRequest = { number: 7, url: "u", title: "t", state: "OPEN" as const };
         const { run, out } = setup({
-            change: () => ({ findAny: () => Promise.resolve({ ok: true, value: pullRequest }) }),
+            change: () => ({
+                findAny: async (): Promise<{
+                    ok: true;
+                    value: { number: number; url: string; title: string; state: "OPEN" };
+                }> => Promise.resolve({ ok: true, value: pullRequest }),
+            }),
         });
         expect(await run(WIDGETS)).toBe(1);
         expect(out).toContainEqual(expect.stringContaining("it answers pull request #7"));
     });
 
     it("fails a forge when one of its directories fails, each for its own reason", async () => {
-        const gh = (directory: string) =>
-            directory === WIDGETS ? answering(failed("not logged in", 4)) : answering(failed("x"));
+        const gh = (directory: string): Exec =>
+            answering(directory === WIDGETS ? failed("not logged in", 4) : failed("x"));
         const { run, out } = setup({ gh });
         expect(await run(WIDGETS, GADGETS)).toBe(1);
         expect(out[1]).toMatch(/^ {2}not run: /);
@@ -226,29 +246,29 @@ describe("wrong usage", () => {
 
 describe("the check of the writes", () => {
     const directories = temporaryDirectories("autonomous-check-forges");
-    afterEach(() => directories.removeAll());
+    afterEach(async () => directories.removeAll());
 
     const NAMED = ["--writes", "acme/scratch"];
 
     // A real clone; the fake Git tells the forge's URL as its origin.
-    function clone(given: Given = {}) {
+    const clone = (given: Given = {}): Check & { directory: string; origin: string } => {
         const origin = directories.make("origin");
         const directory = repositoryAdding(
             { directory: directories.make("scratch"), origin, branch: "feature/x" },
             changeFiles("add-x"),
         );
-        const origins = { [directory]: ORIGINS[SCRATCH] ?? "" };
+        const origins = { [directory]: ORIGINS[SCRATCH] };
         return { directory, origin, ...setup({ origins, ...given }) };
-    }
+    };
 
-    const reads = (directory: string, ...args: string[]) =>
-        isolatedGit(["-C", directory, ...args]).then((result) =>
-            result.ok ? result.stdout.trim() : result.error,
-        );
+    const reads = async (directory: string, ...args: string[]): Promise<string> => {
+        const result = await isolatedGit(["-C", directory, ...args]);
+        return result.ok ? result.stdout.trim() : result.error;
+    };
 
     it("runs each write, reads it back and leaves the pull request open", async () => {
         const { run, directory, origin, held, out } = clone();
-        const state = () =>
+        const state = async (): Promise<[string, string, string]> =>
             Promise.all([
                 reads(directory, "status", "--porcelain", "--branch"),
                 reads(directory, "rev-parse", "HEAD"),
@@ -301,7 +321,7 @@ describe("the check of the writes", () => {
     });
 
     it("writes nothing when the forge has no login", async () => {
-        const twg: Exec = (args) =>
+        const twg: Exec = async (args) =>
             Promise.resolve(
                 args[0] === "--version"
                     ? { ok: true, stdout: "twg version 1.6.2" }
@@ -313,20 +333,25 @@ describe("the check of the writes", () => {
         expect(hooked).not.toHaveBeenCalled();
     });
 
-    const none = () => Promise.resolve({ ok: true as const, value: null });
+    const none = async (): Promise<{ ok: true; value: null }> =>
+        Promise.resolve({ ok: true as const, value: null });
 
     it.each<[string, string, (port: PullRequests) => Partial<PullRequests>]>([
         [
             "the lookup of the open one misses it",
             "the lookup of the open one",
-            () => ({ find: none }),
+            (): Partial<PullRequests> => ({ find: none }),
         ],
-        ["the lookup in any state misses it", "the lookup in any state", () => ({ findAny: none })],
+        [
+            "the lookup in any state misses it",
+            "the lookup in any state",
+            (): Partial<PullRequests> => ({ findAny: none }),
+        ],
         [
             "it was not opened as a draft",
             "it is not a draft",
-            (port) => ({
-                async summary(number) {
+            (port): Partial<PullRequests> => ({
+                async summary(number): Promise<Result<PullRequestSummary>> {
                     const read = await port.summary(number);
                     return read.ok ? { ok: true, value: { ...read.value, draft: false } } : read;
                 },
@@ -335,22 +360,34 @@ describe("the check of the writes", () => {
         [
             "the title stays",
             "does not give the new title",
-            () => ({ edit: () => Promise.resolve({ ok: true, value: undefined }) }),
+            (): Partial<PullRequests> => ({
+                edit: async (): Promise<{ ok: true; value: undefined }> =>
+                    Promise.resolve({ ok: true, value: undefined }),
+            }),
         ],
         [
             "the marker is lost",
             "no comment starts with the marker",
-            () => ({ comments: () => Promise.resolve({ ok: true, value: ["### Forge check"] }) }),
+            (): Partial<PullRequests> => ({
+                comments: async (): Promise<{ ok: true; value: string[] }> =>
+                    Promise.resolve({ ok: true, value: ["### Forge check"] }),
+            }),
         ],
         [
             "it stays a draft",
             "it is still a draft",
-            () => ({ ready: () => Promise.resolve({ ok: true, value: undefined }) }),
+            (): Partial<PullRequests> => ({
+                ready: async (): Promise<{ ok: true; value: undefined }> =>
+                    Promise.resolve({ ok: true, value: undefined }),
+            }),
         ],
         [
             "a write fails",
             "comment with a marker: no login",
-            () => ({ comment: () => Promise.resolve({ ok: false, error: "no login" }) }),
+            (): Partial<PullRequests> => ({
+                comment: async (): Promise<{ ok: false; error: string }> =>
+                    Promise.resolve({ ok: false, error: "no login" }),
+            }),
         ],
     ])("fails when %s, and says what is left", async (_case, reason, change) => {
         const { run, directory, held, out } = clone({ change });
@@ -367,7 +404,7 @@ describe("the check of the writes", () => {
     it("fails, and is not called not run, when the login is lost after the push", async () => {
         const held: HeldRepository = { defaultBranch: "main", pullRequests: [] };
         const working = fakeTwg({ "acme/scratch": held }).twg();
-        const twg: Exec = (args) =>
+        const twg: Exec = async (args) =>
             args.includes("query")
                 ? Promise.resolve(refusedByTwg("no login", "AUTH_REQUIRED", 77))
                 : working(args);
@@ -391,7 +428,7 @@ describe("the check of the writes", () => {
 });
 
 it("starts nothing when it is imported", () => {
-    const script = new URL("check-forges.ts", import.meta.url).pathname;
+    const { pathname: script } = new URL("check-forges.ts", import.meta.url);
     const code = `await import(${JSON.stringify(script)}); console.log("imported")`;
     expect(execFileSync("bun", ["-e", code], { encoding: "utf8" })).toBe("imported\n");
 });

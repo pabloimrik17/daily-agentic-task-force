@@ -4,13 +4,13 @@ import type { ExecFailure } from "../exec.ts";
 import {
     causeOf,
     createForgeFailures,
-    type ForgeCause,
-    type ForgeCli,
     GH,
     reasonOf,
     TWG,
     twgError,
     wordsOf,
+    type ForgeCause,
+    type ForgeCli,
 } from "./failures.ts";
 import authRequired from "./fixtures/bitbucket/error-auth-required.json";
 import notFound from "./fixtures/bitbucket/error-not-found.json";
@@ -25,7 +25,7 @@ const exit = (code: number, stderr: string, stdout = ""): ExecFailure => ({
     stderr,
 });
 
-const causeOfCommand = (cli: ForgeCli, failure: ExecFailure) =>
+const causeOfCommand = (cli: ForgeCli, failure: ExecFailure): ForgeCause =>
     causeOf(cli, { failure, said: cli.said(failure) });
 
 describe("the cause of a failed gh command", () => {
@@ -89,7 +89,7 @@ describe("the cause of a failed gh command", () => {
 });
 
 describe("the cause of a failed twg command", () => {
-    const answer = (value: unknown, code = 1) => exit(code, "", JSON.stringify(value));
+    const answer = (value: unknown): ExecFailure => exit(1, "", JSON.stringify(value));
 
     it.each<[ForgeCause, string, ExecFailure]>([
         ["cli-missing", "no twg on PATH", { kind: "missing", stdout: "", stderr: "" }],

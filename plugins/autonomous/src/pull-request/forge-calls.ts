@@ -4,7 +4,7 @@
 import type { Exec, ExecResult } from "../exec.ts";
 import type { Result } from "../result.ts";
 import { ParseError } from "../validate.ts";
-import { type FailedRead, type ForgeCli, type ForgeError, wordsOf } from "./failures.ts";
+import { wordsOf, type FailedRead, type ForgeCli, type ForgeError } from "./failures.ts";
 import { withoutUserInfo } from "./redact.ts";
 
 /** What an adapter made of an answer; `said` is the error that the forge gave instead of data. */
@@ -25,12 +25,13 @@ export interface ForgeCalls {
 /** What a read asks before it runs, and tells when it fails. */
 export interface ReadLog {
     failure: () => string | null; // a reason to fail at once, with no command
-    failed: (read: FailedRead, error: string) => Promise<string>; // `error` with what to do, when known
+    failed: (read: FailedRead, error: string) => string | Promise<string>; // `error` with what to do, when known
 }
 
 /** An answer in JSON; one that is not, or that `read` refuses with a ParseError, is unparseable. */
-export function answerIn<T>(read: (json: unknown) => Answer<T>): (stdout: string) => Answer<T> {
-    return (stdout) => {
+export const answerIn =
+    <T>(read: (json: unknown) => Answer<T>): ((stdout: string) => Answer<T>) =>
+    (stdout) => {
         try {
             return read(JSON.parse(stdout));
         } catch (error) {
@@ -38,11 +39,9 @@ export function answerIn<T>(read: (json: unknown) => Answer<T>): (stdout: string
             return { ok: false, error: `unparseable output: ${reason}` };
         }
     };
-}
 
-export function valueIn<T>(read: (json: unknown) => T): (stdout: string) => Answer<T> {
-    return answerIn((json) => ({ ok: true, value: read(json) }));
-}
+export const valueIn = <T>(read: (json: unknown) => T): ((stdout: string) => Answer<T>) =>
+    answerIn((json) => ({ ok: true, value: read(json) }));
 
 /** For a command whose output says nothing. */
 export const nothing = (): Answer<void> => ({ ok: true, value: undefined });
@@ -51,27 +50,27 @@ export const printed = (stdout: string): Answer<string> => ({ ok: true, value: s
 
 type Failed = FailedRead & { error: string };
 
-function failedCommand(cli: ForgeCli, result: ExecResult & { ok: false }): Failed {
+const failedCommand = (cli: ForgeCli, result: ExecResult & { ok: false }): Failed => {
     const { error, failure } = result;
     const said = failure === undefined ? null : cli.said(failure);
     // Only an error given as data has a code, and the text of the exec does not show it.
     return said?.code === undefined
         ? { error, failure, said }
         : { error: `${cli.command} failed: ${wordsOf(said)}`, failure, said };
-}
+};
 
-async function ask<T>(
+const ask = async <T>(
     { cli, exec }: ForgeAccess,
     args: string[],
     read: (stdout: string) => Answer<T>,
-): Promise<{ ok: true; value: T } | ({ ok: false } & Failed)> {
+): Promise<{ ok: true; value: T } | ({ ok: false } & Failed)> => {
     const result = await exec(args);
     if (!result.ok) {
         return { ok: false, ...failedCommand(cli, result) };
     }
     const answer = read(result.stdout);
     return answer.ok ? answer : { ok: false, error: answer.error, said: answer.said ?? null };
-}
+};
 
 interface ForgeAccess {
     cli: ForgeCli;
@@ -80,7 +79,7 @@ interface ForgeAccess {
     unusable?: () => Promise<string | null>; // asked before each command: a reason to run none at all
 }
 
-export function forgeCalls(access: ForgeAccess): ForgeCalls {
+export const forgeCalls = (access: ForgeAccess): ForgeCalls => {
     const { reads } = access;
     const call =
         (failed?: ReadLog["failed"]): ForgeCall =>
@@ -97,13 +96,11 @@ export function forgeCalls(access: ForgeAccess): ForgeCalls {
             return { ok: false, error: (await failed?.(asked, error)) ?? error };
         };
     const recorded = call(reads?.failed);
-    return {
-        read: (label, args, read) => {
-            const known = reads?.failure() ?? null;
-            return known === null
-                ? recorded(label, args, read)
-                : Promise.resolve({ ok: false, error: known });
-        },
-        run: call(),
+    const unlessFailed: ForgeCall = async (label, args, read) => {
+        const known = reads?.failure() ?? null;
+        return known === null
+            ? recorded(label, args, read)
+            : Promise.resolve({ ok: false, error: known });
     };
-}
+    return { read: unlessFailed, run: call() };
+};

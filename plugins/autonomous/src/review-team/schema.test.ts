@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { parseReport, parseReviewerFile } from "./schema.ts";
 
-type Obj = Record<string, unknown>;
+type Object_ = Record<string, unknown>;
 
-const line = (extra: Obj = {}): Obj => ({
+const line = (extra: Object_ = {}): Object_ => ({
     scope: "line",
     file: "src/a.ts",
     startLine: 10,
@@ -13,7 +13,7 @@ const line = (extra: Obj = {}): Obj => ({
     ...extra,
 });
 
-const finding = (extra: Obj = {}): Obj => ({
+const finding = (extra: Object_ = {}): Object_ => ({
     kind: "finding",
     title: "Missing await on save",
     statement: "The save is not awaited, so the caller continues before it ends.",
@@ -24,7 +24,7 @@ const finding = (extra: Obj = {}): Obj => ({
     ...extra,
 });
 
-const doubt = (extra: Obj = {}): Obj => ({
+const doubt = (extra: Object_ = {}): Object_ => ({
     kind: "doubt",
     title: "Was removing the flag intended?",
     statement: "The flag is deleted with no replacement and no mention of it.",
@@ -33,7 +33,7 @@ const doubt = (extra: Obj = {}): Obj => ({
     ...extra,
 });
 
-const file = (items: unknown[], extra: Obj = {}): Obj => ({
+const file = (items: unknown[], extra: Object_ = {}): Object_ => ({
     schema: "autonomous.finding.v1",
     reviewer: "code-review",
     outcome: "reported",
@@ -336,7 +336,7 @@ describe("parseReviewerFile, errors name their path", () => {
 
 const engine = { tool: "codex", version: "0.99.0", model: "gpt-5.5", effort: "high" };
 
-const reportedFinding = (extra: Obj = {}): Obj => ({
+const reportedFinding = (extra: Object_ = {}): Object_ => ({
     ...finding({ nativeSeverity: "P1" }),
     id: "codex-1",
     reviewer: "codex",
@@ -347,7 +347,7 @@ const reportedFinding = (extra: Obj = {}): Obj => ({
     ...extra,
 });
 
-const reportedDoubt = (extra: Obj = {}): Obj => ({
+const reportedDoubt = (extra: Object_ = {}): Object_ => ({
     ...doubt(),
     id: "walkthrough-1",
     reviewer: "walkthrough",
@@ -355,7 +355,7 @@ const reportedDoubt = (extra: Obj = {}): Obj => ({
     ...extra,
 });
 
-const report = (extra: Obj = {}): Obj => ({
+const report = (extra: Object_ = {}): Object_ => ({
     schema: "autonomous.review-report.v1",
     subject: {
         repo: "demo",
@@ -528,7 +528,7 @@ describe("parseReport", () => {
         ],
         [
             "a non-boolean dirty",
-            { subject: { ...(report().subject as Obj), dirty: "no" } },
+            { subject: { ...(report().subject as Object_), dirty: "no" } },
             "$.subject.dirty must be a boolean",
         ],
         [
@@ -576,7 +576,7 @@ describe("parseReport", () => {
         expect(error(parseReport(report(extra)))).toContain(message);
     });
 
-    it.each<[string, Obj]>([
+    it.each<[string, Object_]>([
         ["a raised tier with a reason", { measured: "S", used: "M", reason: "touches the loop" }],
         ["the measured tier, with no reason", { measured: "M", used: "M" }],
     ])("accepts %s", (_name, tier) => {

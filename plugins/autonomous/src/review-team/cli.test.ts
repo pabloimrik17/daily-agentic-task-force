@@ -8,12 +8,12 @@ import type { Exec, ExecResult } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import type { Result } from "../result.ts";
 import { temporaryDirectories } from "../stages/test-fixtures.ts";
-import { type CliDeps, main, USAGE } from "./cli.ts";
+import { main, USAGE, type CliDeps as CliDependencies } from "./cli.ts";
 import type { RunContext, Runner } from "./runners/shared.ts";
 import {
     FINDING_SCHEMA,
-    type Plan,
     REPORT_SCHEMA,
+    type Plan,
     type Report,
     type ReviewerFile,
 } from "./types.ts";
@@ -24,7 +24,7 @@ const HEAD = "2222222222222222222222222222222222222222";
 const BRIEFS_DIR = fileURLToPath(new URL("../../skills/review-team/reviewers", import.meta.url));
 
 const directories = temporaryDirectories("review-cli");
-let tmp: string;
+let temporary: string;
 
 interface Call {
     command: string;
@@ -35,12 +35,12 @@ interface Call {
 }
 
 // The answers of a fake git in a repository whose branch is `numstat` ahead of `origin/main`.
-function gitAnswers(
+const gitAnswers = (
     numstat: string,
     failing?: string,
     head = HEAD,
     origin = "https://github.com/acme/widgets.git",
-): [string, ExecResult][] {
+): [string, ExecResult][] => {
     const ok = (stdout: string): ExecResult => ({ ok: true, stdout });
     const answers: [string, ExecResult][] = [
         ["rev-parse --show-toplevel", ok(`${ROOT}\n`)],
@@ -63,7 +63,7 @@ function gitAnswers(
             ? [prefix, { ok: false, error: `git failed: ${prefix}` }]
             : [prefix, answer],
     );
-}
+};
 
 const TOOLS: Record<string, ExecResult> = {
     gh: { ok: false, error: "gh failed: no pull requests found" },
@@ -78,7 +78,7 @@ const SMALL = "10\t0\tsrc/a.ts\0";
 const MEDIUM = "200\t0\tsrc/a.ts\0";
 
 interface Harness {
-    deps: CliDeps;
+    deps: CliDependencies;
     calls: Call[];
     stdout: string[];
     stderr: string[];
@@ -144,14 +144,14 @@ function harness(options: Options = {}): Harness {
         options.head,
         options.origin,
     );
-    const runner: Runner = (ctx) => {
+    const runner: Runner = async (ctx) => {
         contexts.push(ctx);
         return Promise.resolve(options.file ?? reported);
     };
-    const deps: CliDeps = {
+    const dependencies: CliDependencies = {
         exec:
             (command, timeoutMs, { cwd, keepOutputOnExit }) =>
-            (args) => {
+            async (args) => {
                 calls.push({ command, args, timeoutMs, cwd, keepOutputOnExit });
                 const answer =
                     command === "git"
@@ -165,20 +165,20 @@ function harness(options: Options = {}): Harness {
         readConfig: options.readConfig ?? missingFile,
         cwd: options.cwd ?? `${ROOT}/src`,
         home: "/home/me",
-        tmpdir: tmp,
+        tmpdir: temporary,
         now: () => new Date("2026-11-22T19:55:01Z"),
         exists: (path) => path === `${ROOT}/package.json`,
-        fallowPlugin: () => Promise.resolve(true),
+        fallowPlugin: async () => Promise.resolve(true),
         briefsDir: BRIEFS_DIR,
-        collect: (dir, collectDeps) => {
-            collected.push({ dir, ...collectDeps });
+        collect: async (dir, collectDependencies) => {
+            collected.push({ dir, ...collectDependencies });
             return Promise.resolve(options.collected ?? { ok: true, value: report() });
         },
         runners: { coderabbit: runner },
         stdout: (text) => stdout.push(text),
         stderr: (text) => stderr.push(text),
     };
-    return { deps, calls, stdout, stderr, collected, contexts };
+    return { deps: dependencies, calls, stdout, stderr, collected, contexts };
 }
 
 async function invoke(argv: string[], h = harness()) {
@@ -188,14 +188,14 @@ async function invoke(argv: string[], h = harness()) {
 
 // A plan written by `plan` itself, at tier M, so the CodeRabbit CLI is in its team.
 async function plannedDir(): Promise<string> {
-    const dir = join(tmp, "review");
+    const dir = join(temporary, "review");
     const planned = await invoke(["plan", "--dir", dir], harness({ numstat: MEDIUM }));
     expect(planned.code).toBe(0);
     return dir;
 }
 
 beforeEach(() => {
-    tmp = directories.make("tmp");
+    temporary = directories.make("tmp");
 });
 
 afterEach(async () => {
@@ -210,7 +210,7 @@ describe("review-team CLI", () => {
             expect(result.code).toBe(0);
             expect(result.stderr).toEqual([]);
             expect(result.stdout).toEqual([
-                join(tmp, "review-team", "my-repo-2222222-20261122T195501Z"),
+                join(temporary, "review-team", "my-repo-2222222-20261122T195501Z"),
             ]);
             const plan = JSON.parse(
                 readFileSync(join(result.stdout[0]!, "plan.json"), "utf8"),
@@ -239,11 +239,11 @@ describe("review-team CLI", () => {
         });
 
         it("honours --dir, relative to the working directory", async () => {
-            const result = await invoke(["plan", "--dir", "review"], harness({ cwd: tmp }));
+            const result = await invoke(["plan", "--dir", "review"], harness({ cwd: temporary }));
 
             expect(result.code).toBe(0);
-            expect(result.stdout).toEqual([join(tmp, "review")]);
-            expect(existsSync(join(tmp, "review", "plan.json"))).toBe(true);
+            expect(result.stdout).toEqual([join(temporary, "review")]);
+            expect(existsSync(join(temporary, "review", "plan.json"))).toBe(true);
         });
 
         it("passes --base, and records a raise with its reason", async () => {
@@ -281,7 +281,7 @@ describe("review-team CLI", () => {
             expect(result.stderr).toEqual([
                 "tier S is below the measured tier M: a tier can be raised, never lowered",
             ]);
-            expect(readdirSync(tmp)).toEqual([]);
+            expect(readdirSync(temporary)).toEqual([]);
             expect(result.calls.every((call) => ["git", "gh"].includes(call.command))).toBe(true);
         });
 
@@ -290,7 +290,7 @@ describe("review-team CLI", () => {
 
             expect(result.code).toBe(2);
             expect(result.stderr).toEqual(["raising the tier from S to L needs a reason"]);
-            expect(readdirSync(tmp)).toEqual([]);
+            expect(readdirSync(temporary)).toEqual([]);
         });
 
         it("Invalid threshold: exits 1 naming the path, before any command runs", async () => {
@@ -307,7 +307,7 @@ describe("review-team CLI", () => {
             expect(result.code).toBe(1);
             expect(result.stderr[0]).toContain("$.review.tiers.S.maxLines");
             expect(result.calls).toEqual([]);
-            expect(readdirSync(tmp)).toEqual([]);
+            expect(readdirSync(temporary)).toEqual([]);
         });
 
         it("says that the lookup of the open pull request failed, and keeps the default branch", async () => {
@@ -439,7 +439,7 @@ describe("review-team CLI", () => {
         });
 
         it("exits 1 when the directory holds no plan", async () => {
-            const result = await invoke(["run", "coderabbit", "--dir", tmp]);
+            const result = await invoke(["run", "coderabbit", "--dir", temporary]);
 
             expect(result.code).toBe(1);
             expect(result.stderr[0]).toMatch(/^reading plan\.json: /);
@@ -448,7 +448,7 @@ describe("review-team CLI", () => {
 
     describe("collect", () => {
         it("prints only the report's path, with git and plannotator at the repository root", async () => {
-            const dir = join(tmp, "review");
+            const dir = join(temporary, "review");
             mkdirSync(dir);
             const h = harness();
 
@@ -470,18 +470,18 @@ describe("review-team CLI", () => {
             const errors = ["walkthrough is required and ended without writing its output"];
 
             const result = await invoke(
-                ["collect", "--dir", tmp],
+                ["collect", "--dir", temporary],
                 harness({ collected: { ok: true, value: report(errors) } }),
             );
 
             expect(result.code).toBe(1);
-            expect(result.stdout).toEqual([join(tmp, "report.md")]);
+            expect(result.stdout).toEqual([join(temporary, "report.md")]);
             expect(result.stderr).toEqual(errors);
         });
 
         it("exits 1 when no report could be written", async () => {
             const result = await invoke(
-                ["collect", "--dir", tmp],
+                ["collect", "--dir", temporary],
                 harness({ collected: { ok: false, error: "reading plan.json: missing" } }),
             );
 

@@ -250,6 +250,7 @@ describe("isContractLabel", () => {
         expect(isContractLabel("external_review")).toBe(false);
         expect(isContractLabel("externalreview")).toBe(false);
     });
+
     it.each(["qa", "external-review", "wrap-up", "ready-to-merge"])(
         "accepts the declared stage label %s",
         (label) => {

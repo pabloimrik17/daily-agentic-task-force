@@ -9,13 +9,13 @@ import { join, resolve } from "node:path";
 
 import type { Result } from "../result.ts";
 import {
+    SEVERITIES,
     type Doubt,
     type Engine,
     type Finding,
     type Location,
     type Report,
     type ReviewerOutcome,
-    SEVERITIES,
     type Severity,
 } from "./types.ts";
 
@@ -32,8 +32,8 @@ function realOrSame(path: string): string {
 // since a temp path such as `/private/tmp/claude-501/-Users-name-...` carries the user's name.
 function machineRoots(): Map<string, string> {
     const home = homedir();
-    const temp = [tmpdir(), realOrSame(tmpdir()), "/tmp", "/private/tmp"];
-    const roots = new Map<string, string>(temp.map((root) => [root, "$TMPDIR"]));
+    const temporary = [tmpdir(), realOrSame(tmpdir()), "/tmp", "/private/tmp"];
+    const roots = new Map<string, string>(temporary.map((root) => [root, "$TMPDIR"]));
     if (home.length > 1) {
         roots.set(home, "~");
     }
@@ -42,7 +42,7 @@ function machineRoots(): Map<string, string> {
 
 const byLength = (a: string, b: string): number => b.length - a.length;
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (text: string): string => RegExp.escape(text);
 
 // Names the home directory as `~` and the temp directory as `$TMPDIR`, wherever a root starts a
 // path (never inside one, so `/home/x/tmp` is left alone). A path outside home, temp, the
@@ -54,7 +54,7 @@ export function hideMachinePaths(text: string): string {
         return text;
     }
     const pattern = new RegExp(
-        `(?<![\\w.~/-])(${longestFirst.map(escapeRegExp).join("|")})(?![\\w.-])`,
+        String.raw`(?<![\w.~/-])(${longestFirst.map(escapeRegExp).join("|")})(?![\w.-])`,
         "g",
     );
     return text.replace(pattern, (root) => roots.get(root) ?? root);
@@ -70,15 +70,13 @@ function scrubOutcome(
 ): (outcome: ReviewerOutcome) => ReviewerOutcome {
     return (outcome) => ({
         ...outcome,
-        ...(outcome.reason === undefined ? {} : { reason: scrub(outcome.reason) }),
-        ...(outcome.dropped === undefined
-            ? {}
-            : {
-                  dropped: outcome.dropped.map((dropped) => ({
-                      entry: scrub(dropped.entry),
-                      reason: scrub(dropped.reason),
-                  })),
-              }),
+        ...(outcome.reason !== undefined && { reason: scrub(outcome.reason) }),
+        ...(outcome.dropped !== undefined && {
+            dropped: outcome.dropped.map((dropped) => ({
+                entry: scrub(dropped.entry),
+                reason: scrub(dropped.reason),
+            })),
+        }),
     });
 }
 
@@ -88,10 +86,9 @@ function scrubItem<T extends Finding | Doubt>(scrub: (text: string) => string, i
         ...item,
         title: scrub(item.title),
         statement: scrub(item.statement),
-        ...(item.evidence === undefined ? {} : { evidence: scrub(item.evidence) }),
-        ...(item.kind === "finding" && item.suggestedFix !== undefined
-            ? { suggestedFix: scrub(item.suggestedFix) }
-            : {}),
+        ...(item.evidence !== undefined && { evidence: scrub(item.evidence) }),
+        ...(item.kind === "finding" &&
+            item.suggestedFix !== undefined && { suggestedFix: scrub(item.suggestedFix) }),
     };
 }
 
@@ -123,7 +120,7 @@ export function writeReport(dir: string, report: Report): Result<Report> {
     }
 }
 
-const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+const oneLine = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
 
 function lineRange(location: Extract<Location, { scope: "line" }>): string {
     const lines =

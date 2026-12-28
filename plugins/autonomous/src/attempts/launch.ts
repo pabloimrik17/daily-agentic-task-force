@@ -8,11 +8,15 @@ import { basename } from "node:path";
 import type { AdvisedStage, AutonomousConfig, Scope, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor } from "../label-triage/write.ts";
+import { launchElsewhere } from "../dispatch/launch-elsewhere.ts";
+import { readPointers } from "../dispatch/pointers.ts";
+import { dispatchedTo, doesDispatch, ONLY_WITH_APPLY } from "../dispatch/step.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
-import { inTaskLoop } from "../loop/task-loops.ts";
+import { isInTaskLoop } from "../loop/task-loops.ts";
 import { selectCandidates } from "../select/candidates.ts";
-import { excludedTask, type ExclusionVerdict, scopeOf } from "../select/excluded.ts";
+import { excludedTask, scopeOf, type ExclusionVerdict } from "../select/excluded.ts";
+import { hostChecks, type HostChecks } from "../select/host-checks.ts";
 import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
 import { nextStage } from "../select/stage.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
@@ -26,15 +30,15 @@ import type {
 } from "../select/types.ts";
 import {
     ADVICE_TIMEOUT_MS,
-    type AdviceInputs,
     adviceArgs,
     adviseSession,
     isAdvisedStage,
+    type AdviceInputs,
 } from "../sessions/advice.ts";
 import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
-import { type Naming, nameSession } from "../sessions/naming.ts";
+import { nameSession, type Naming } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
 import { BY_AUTONOMOUS_LABEL, type StageLabel } from "../label-contract/contract.ts";
 import { forgeSupport } from "../stages/forge-support.ts";
@@ -53,19 +57,21 @@ import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
     findRecommendation,
     keptRecommendation,
-    type KeptRecommendation,
-    type Lookup,
     NO_RECOMMENDATION,
     receivedFile,
+    type KeptRecommendation,
+    type Lookup,
     type ReceivedRecommendation,
 } from "./received.ts";
 import {
     ATTEMPT_SCHEMA,
+    attemptId,
     type AttemptAdvice,
     type AttemptId,
     type AttemptRecord,
     type AttemptState,
-    attemptId,
+    type Dispatch,
+    type TaskRef,
 } from "./record.ts";
 import { branchOf, stageEnv } from "./stage-env.ts";
 import {
@@ -103,6 +109,9 @@ export interface LaunchData {
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
     waited?: LaunchWait; // set when a check below stopped the step with `wait`
+    // The host dispatch chose; absent when it is this machine. That host reads the recommendation and
+    // makes the advice, so both are null here.
+    host?: string;
 }
 
 // Design D3 of add-task-loop: which check stopped `launch` with `wait`, read by a task loop's end.
@@ -115,6 +124,7 @@ type LaunchWait =
     | "unreadable-prerequisites" // they could not be read
     | "forge-failure" // a read of the forge failed; the step's reason says why
     | "taken" // the task carries taken
+    | "stage-moved" // the task is no longer in the stage another machine's loop asked for
     | "open-attempt" // an attempt of the task holds it
     | "no-time-left"; // a run started by hand that waited for the run lock; never in a loop
 
@@ -141,7 +151,7 @@ type Stop =
     | { ok: false; outcome: "wait"; reason: string; waited: LaunchWait }
     | { ok: false; outcome: "not-evaluable"; reason: string };
 
-type Gate<T> = { ok: true; value: T } | Stop;
+type Gate<T> = Stop | { ok: true; value: T };
 
 const wait = (reason: string, waited: LaunchWait): Stop => ({
     ok: false,
@@ -155,13 +165,20 @@ const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable",
 const pass = <T>(value: T): Gate<T> => ({ ok: true, value });
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 interface Unit {
     source: Source;
     id: string;
     input: "selected" | "supplied";
+    asked?: StageLabel; // the stage another machine's loop selected it for
+}
+
+// The unit another machine's loop selected: neither named nor chosen by a step of this run.
+interface AskedUnit {
+    task: TaskRef;
+    stage: StageLabel;
 }
 
 interface Plan {
@@ -203,51 +220,119 @@ function stopped(stop: Stop, data: LaunchData): StepResult<LaunchData> {
     return result(stop.outcome, [stop.reason], { ...data, ...waited });
 }
 
-export const launchStep: Step<LaunchData> = {
-    id: LAUNCH,
-    async run(ctx) {
-        if (!ctx.config.ok) {
-            return result("not-evaluable", [ctx.config.error], EMPTY);
-        }
-        const unit = unitOf(ctx);
-        if (unit === null) {
-            return result("wait", ["nothing selected"], EMPTY);
-        }
-        const data: LaunchData = { ...EMPTY, input: unit.input };
-        const planned = await plan(ctx, ctx.config.config, unit, data);
-        if (!planned.ok) {
-            return stopped(planned, data);
-        }
-        if (!ctx.args.apply) {
-            return result("advance", dryRun(planned.value), data);
-        }
-        const late = noTimeLeft(ctx.limit);
-        if (late !== null) {
-            return stopped(late, data);
-        }
-        const launched = await launch(ctx, ctx.config.config, planned.value, data);
-        return launched.ok ? result("advance", launched.value, data) : stopped(launched, data);
-    },
-    render: renderLaunch,
-};
+export const launchStep: Step<LaunchData> = launchStepFor(null);
+
+// With `dispatch`, the attempt keeps which launch of another machine's loop it is. `asked` is the
+// unit to launch, whatever the arguments and the earlier steps say.
+export function launchStepFor(dispatch: Dispatch | null, asked?: AskedUnit): Step<LaunchData> {
+    return {
+        id: LAUNCH,
+        run: async (ctx) => runLaunch(ctx, dispatch, asked),
+        render: renderLaunch,
+    };
+}
+
+const HERE = { kind: "local" } as const;
+const UNASKED = { kind: "unasked" } as const; // a dry iteration's plan, with no other host asked
+
+async function runLaunch(
+    ctx: RunContext,
+    dispatch: Dispatch | null,
+    asked: AskedUnit | undefined,
+): Promise<StepResult<LaunchData>> {
+    if (!ctx.config.ok) {
+        return result("not-evaluable", [ctx.config.error], EMPTY);
+    }
+    const unit = asked === undefined ? unitOf(ctx) : askedUnit(asked);
+    if (unit === null) {
+        return result("wait", ["nothing selected"], EMPTY);
+    }
+    const data: LaunchData = { ...EMPTY, input: unit.input };
+    const host = placeOf(ctx, unit);
+    if (host === null) {
+        return result("wait", ["the dispatch step chose no host for the task"], data);
+    }
+    if (host.kind === "host") {
+        return launchThere(ctx, host.label, data);
+    }
+    const here = await launchHere(ctx, ctx.config.config, unit, data, dispatch);
+    return host.kind === "unasked"
+        ? { ...here, reasons: [...here.reasons, `for this machine: ${ONLY_WITH_APPLY}`] }
+        : here;
+}
+
+// Null when dispatch, which has to choose, did not.
+function placeOf(ctx: RunContext, unit: Unit): ReturnType<typeof dispatchedTo> | typeof UNASKED {
+    if (unit.asked !== undefined || !doesDispatch(ctx)) {
+        return HERE;
+    }
+    return ctx.args.apply ? dispatchedTo(ctx.results, unit) : UNASKED;
+}
+
+async function launchHere(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    unit: Unit,
+    data: LaunchData,
+    dispatch: Dispatch | null,
+): Promise<StepResult<LaunchData>> {
+    const planned = await plan(ctx, config, unit, data, dispatch);
+    if (!planned.ok) {
+        return stopped(planned, data);
+    }
+    if (!ctx.args.apply) {
+        return result("advance", dryRun(planned.value), data);
+    }
+    const late = noTimeLeft(ctx.limit);
+    if (late !== null) {
+        return stopped(late, data);
+    }
+    const launched = await launch(ctx, config, planned.value, data, dispatch);
+    return launched.ok ? result("advance", launched.value, data) : stopped(launched, data);
+}
+
+// Nothing of the task is read or prepared here: its host does it all.
+async function launchThere(
+    ctx: RunContext,
+    host: string,
+    data: LaunchData,
+): Promise<StepResult<LaunchData>> {
+    const { source, id, title, stage } = selectedOf(ctx)!; // what dispatch placed
+    const task = { source, id, title };
+    const placed = { ...data, task, stage, host };
+    const late = noTimeLeft(ctx.limit);
+    if (late !== null) {
+        return stopped(late, placed);
+    }
+    const launched = await launchElsewhere(ctx, host, { task, stage });
+    const { outcome, reasons, attempt = null, waited } = launched;
+    return result(outcome, reasons, {
+        ...placed,
+        attempt,
+        ...(waited !== undefined && { waited }),
+    });
+}
+
+function askedUnit({ task, stage }: AskedUnit): Unit {
+    return { ...task, input: "selected", asked: stage };
+}
 
 const LAUNCH_MIN_MS = 2 * 60_000;
 
 // Checked once, before the first write: a launch sequence that has started is never cut (design D9
 // of bulk-detail-reads-and-run-lock-wait).
 function noTimeLeft(limit: RunContext["limit"]): Stop | null {
-    if (limit === undefined || limit.deadline.getTime() - limit.now().getTime() >= LAUNCH_MIN_MS) {
-        return null;
-    }
-    return wait(
-        `too little time left to launch: the run waited ${minutesAndSeconds(limit.waitedMs)} for the run lock; run it again`,
-        "no-time-left",
-    );
+    return limit === undefined || limit.deadline.getTime() - limit.now().getTime() >= LAUNCH_MIN_MS
+        ? null
+        : wait(
+              `too little time left to launch: the run waited ${minutesAndSeconds(limit.waitedMs)} for the run lock; run it again`,
+              "no-time-left",
+          );
 }
 
 // `4 min 50 s`, without the part that is zero.
 function minutesAndSeconds(ms: number): string {
-    const total = Math.round(ms / 1_000);
+    const total = Math.round(ms / 1000);
     const minutes = Math.floor(total / 60);
     const rest = total % 60;
     if (minutes === 0) {
@@ -261,11 +346,15 @@ function unitOf(ctx: RunContext): Unit | null {
     if (ctx.args.task !== undefined) {
         return { ...ctx.args.task, input: "supplied" };
     }
-    const select = ctx.results.find((r) => r.step === "select");
-    const selected = (select?.data as SelectData | undefined)?.selected ?? null;
+    const selected = selectedOf(ctx);
     return selected === null
         ? null
         : { source: selected.source, id: selected.id, input: "selected" };
+}
+
+function selectedOf(ctx: RunContext): SelectData["selected"] {
+    const select = ctx.results.find((r) => r.step === "select");
+    return (select?.data as SelectData | undefined)?.selected ?? null;
 }
 
 async function plan(
@@ -273,6 +362,7 @@ async function plan(
     config: AutonomousConfig,
     unit: Unit,
     data: LaunchData,
+    dispatch: Dispatch | null,
 ): Promise<Gate<Plan>> {
     const read = await readUnit(ctx, config, unit, data);
     if (!read.ok) {
@@ -291,7 +381,7 @@ async function plan(
     const branch = branchOf(records, task);
     // Design D1: the advice runs beside the naming, so a launch waits for the slower of the two.
     const [naming, advised] = await Promise.all([
-        nameSession(ctx.io.naming, config.naming, task, stage),
+        nameSession(ctx.io.naming, config.naming, task, stage, dispatch !== null),
         adviceFor(ctx, config, { ...checked.value, branch }),
     ]);
     Object.assign(data, {
@@ -337,7 +427,7 @@ async function readGiven(
                     repository: repository.path,
                     branch,
                     change: context[CHANGE_KEY] ?? null,
-                    defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                    defaultBranch: async () => ctx.io.pullRequests(repository.path).defaultBranch(),
                     git: ctx.io.git,
                 }),
                 ADVICE_INPUTS_MS,
@@ -397,7 +487,7 @@ async function adviceFor(
     const stageId = stage.id;
     // Neither a disabled nor a pinned advice asks the judgement, so neither reads what it weighs.
     const { model, effort, pin } = config.advice.stages[stageId];
-    const settled = !config.advice.enabled || pin;
+    const isSettled = !config.advice.enabled || pin;
     let given: Given = { inputs: NO_INPUTS, received: null };
     // The advice never blocks a launch: a read or a call that throws, or the advice running past
     // its time limit, falls back as a failed judgement does, and keeps what was read.
@@ -407,7 +497,7 @@ async function adviceFor(
         agentArgs: adviceArgs({ model, effort }),
     });
     const advise = async (): Promise<Advised> => {
-        if (!settled) {
+        if (!isSettled) {
             const read = await readGiven(ctx, planned, stageId);
             given = read.given;
             if (read.failed !== null) {
@@ -438,7 +528,7 @@ async function adviceFor(
 // The reads get a small share of it, so one that stalls is judged as unknown (D6) with time left.
 const ADVICE_INPUTS_MS = 15_000;
 
-const seconds = (ms: number): number => ms / 1_000;
+const seconds = (ms: number): number => ms / 1000;
 
 // `work`'s outcome, or `late()` once `ms` pass. Work that loses the race is not cancelled: its
 // child process runs on to its own limit.
@@ -495,60 +585,30 @@ type StageWaits = Pick<
     "wait" | "wrapUp" | "merge" | "records"
 >;
 
-// The task read again from its tracker and passed through select's exclusions,
-// so a task taken since selection, or a supplied task select would exclude,
-// waits with the exclusion's name.
-async function readUnit(
-    ctx: RunContext,
-    config: AutonomousConfig,
-    unit: Unit,
-    data: LaunchData,
-): Promise<Gate<Read>> {
-    const read = await readTask(ctx.io.work(config), unit, inTaskLoop(ctx.args));
-    if (!read.ok) {
-        return read;
+async function inferFor(
+    root: string,
+    task: WorkTask,
+): Promise<Gate<{ path: string; inferredFrom: string }>> {
+    let repositories: string[];
+    try {
+        repositories = await listRepositories(root);
+    } catch (error) {
+        return broken(messageOf(error));
     }
-    const { task, reader } = read.value;
-    data.task = { source: task.source, id: task.id, title: task.title };
-    const records = await readRecords(ctx.io.state);
-    if (!records.ok) {
-        return records;
-    }
-    const retained = retainedFirst(unit, task, records.value);
-    if (retained !== null) {
-        return retained;
-    }
-    const waits = stageWaits(ctx, config, task, records.value);
-    const checked = await selectCandidates([task], {
-        config,
-        details: (listed) => reader.details(listed),
-        stage: ctx.args.stage,
-        named: ctx.args.task !== undefined,
-        support: (found) => unsupportedForge(ctx, config, found),
-        ...slots(ctx),
-        ...waits,
-    });
-    if (!checked.ok) {
-        return broken(`${unit.source}: ${checked.error}`);
-    }
-    const admission = admitted(ctx, task, checked.value, data);
-    if (!admission.ok) {
-        return admission;
-    }
-    const machineScope = await unitScope(ctx, unit);
-    return machineScope.ok
-        ? pass({ ...admission.value, records: records.value, machineScope: machineScope.value })
-        : machineScope;
+    const inferred = inferRepository(task, repositories);
+    return inferred.ok
+        ? pass({ path: inferred.repository, inferredFrom: inferred.inferredFrom })
+        : wait(inferred.reason, "repository");
 }
 
 // Before the stage's waits, which read the forge: an operation it lacks would read as a wait that
 // never ends (design D3 of choose-forge-per-repository). A repository that is not inferred is left
 // to the preconditions.
-async function unsupportedForge(
+const unsupportedForge = async (
     ctx: RunContext,
     config: AutonomousConfig,
     { task, stage }: Candidate,
-): Promise<ExclusionVerdict | null> {
+): Promise<ExclusionVerdict | null> => {
     const repository = await inferFor(config.workspace.root, task);
     if (!repository.ok) {
         return null;
@@ -560,25 +620,129 @@ async function unsupportedForge(
     }
     const reason = held.unreadable ? "unreadable-prerequisites" : "repository-prerequisites";
     return { reason, detail: held.reason };
+};
+
+// The task read again from its tracker and passed through select's exclusions,
+// so a task taken since selection, or a supplied task select would exclude,
+// waits with the exclusion's name.
+async function readUnit(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    unit: Unit,
+    data: LaunchData,
+): Promise<Gate<Read>> {
+    const read = await readTask(ctx.io.work(config), unit, isInTaskLoop(ctx.args));
+    if (!read.ok) {
+        return read;
+    }
+    const { task, reader } = read.value;
+    data.task = { source: task.source, id: task.id, title: task.title };
+    const records = await readRecords(ctx.io.state);
+    if (!records.ok) {
+        return records;
+    }
+    const hosts = await otherHosts(ctx, unit, records.value);
+    if (!hosts.ok) {
+        return hosts;
+    }
+    const early = stageMoved(unit, task) ?? retainedFirst(unit, task, records.value, hosts.value);
+    if (early !== null) {
+        return early;
+    }
+    const waits = stageWaits(ctx, config, task, records.value);
+    const checked = await selectCandidates([task], {
+        config,
+        details: async (listed) => reader.details(listed),
+        stage: ctx.args.stage,
+        named: ctx.args.task !== undefined,
+        support: async (found) => unsupportedForge(ctx, config, found),
+        ...slots(ctx),
+        ...waits,
+        hosts: hosts.value,
+    });
+    if (!checked.ok) {
+        return broken(`${unit.source}: ${checked.error}`);
+    }
+    const admission = admitted(ctx, task, checked.value, data);
+    if (!admission.ok) {
+        return admission;
+    }
+    const machineScope = await unitScope(ctx, unit, admission.value.task, data);
+    return machineScope.ok
+        ? pass({ ...admission.value, records: records.value, machineScope: machineScope.value })
+        : machineScope;
+}
+
+// A launch here leaves alone a task whose attempts are on another host. One that another machine's
+// loop asked for passes: that loop knows where the task is, and this machine's pointers are its own
+// loop's.
+async function otherHosts(
+    ctx: RunContext,
+    unit: Unit,
+    records: readonly AttemptRecord[],
+): Promise<Gate<HostChecks | undefined>> {
+    if (unit.asked !== undefined) {
+        return pass(undefined);
+    }
+    const pointers = await readPointers(ctx.io.state);
+    return pointers.ok
+        ? pass(hostChecks(records, pointers.value, null, ctx.ownHosts))
+        : broken(pointers.error);
+}
+
+// Before the exclusions, which judge the stage the task is in now.
+function stageMoved({ asked }: Unit, task: WorkTask): Stop | null {
+    const stage = nextStage(task.labels);
+    if (asked === undefined || stage === asked) {
+        return null;
+    }
+    const now = stage === null ? "it has no single stage" : `it is in ${stage}`;
+    return wait(`${task.source}:${task.id} is no longer in ${asked}: ${now}`, "stage-moved");
 }
 
 // Check admission first so a manual merge can finish even when chezmoi is unavailable.
-async function unitScope(ctx: RunContext, unit: Unit): Promise<Gate<Scope>> {
+async function unitScope(
+    ctx: RunContext,
+    unit: Unit,
+    task: WorkTask,
+    data: LaunchData,
+): Promise<Gate<Scope>> {
     const select = ctx.results.find((r) => r.step === "select")?.data as SelectData | undefined;
     const known = unit.input === "selected" ? (select?.machineScope ?? null) : null;
     if (known !== null) {
         return pass(known);
     }
     const read = await readMachineScope(ctx.io.chezmoi);
-    return read.ok ? pass(read.scope) : broken(read.error);
+    if (!read.ok) {
+        return broken(read.error);
+    }
+    // Before the repository, unlike a task supplied here: the loop that asked must hear of the scope.
+    return unit.asked === undefined || doesAcceptScope(read.scope, task)
+        ? pass(read.scope)
+        : scopeWait(task, data);
 }
 
 // A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
 // reason (spec task-loop, "The reason to end comes from the pass"), so a run given the task and a
 // task loop report the same. A running attempt keeps `taken` as the exclusion.
-function retainedFirst(unit: Unit, task: WorkTask, records: readonly AttemptRecord[]): Stop | null {
-    const open = unit.input === "supplied" ? holdingAttempt(records, task) : null;
-    return open?.state === "retained" ? wait(holdingReason(open), "open-attempt") : null;
+function retainedFirst(
+    unit: Unit,
+    task: WorkTask,
+    records: readonly AttemptRecord[],
+    hosts: HostChecks | undefined,
+): Stop | null {
+    if (unit.input !== "supplied") {
+        return null;
+    }
+    const here = holdingAttempt(records, task);
+    if (here !== null) {
+        return here.state === "retained" ? wait(holdingReason(here), "open-attempt") : null;
+    }
+    // The verdict on an attempt of another host names it.
+    const there = hosts?.openAttempt(task);
+    return there?.attempt?.state === "retained"
+        ? wait(there.detail ?? holdingReason(there.attempt), "open-attempt")
+        : null;
 }
 
 // A task loop's launch waits for the review bots, for replies in decision threads and for a person's
@@ -590,7 +754,7 @@ function stageWaits(
     task: WorkTask,
     records: AttemptRecord[],
 ): StageWaits {
-    if (!inTaskLoop(ctx.args)) {
+    if (!isInTaskLoop(ctx.args)) {
         return {};
     }
     const checks = stageWaitChecks(ctx, config, records, ctx.io.pullRequests);
@@ -602,6 +766,15 @@ const FAILED_PREREQUISITES: Partial<Record<Exclusion, LaunchWait>> = {
     "repository-prerequisites": "prerequisites",
     "unreadable-prerequisites": "unreadable-prerequisites",
     "forge-failure": "forge-failure",
+};
+
+const refusal = (excluded: Excluded, stage: LaunchStage | null, data: LaunchData): Stop => {
+    const waited = FAILED_PREREQUISITES[excluded.reason];
+    if (waited === undefined || excluded.detail === null) {
+        return excludedWait(excluded, data);
+    }
+    data.stage = stage;
+    return wait(excluded.detail, waited);
 };
 
 // A closed task that is not finished as merged leaves no candidate and no exclusion, but it is not
@@ -624,15 +797,6 @@ function admitted(
     return pass({ task: candidate.task, stage: data.stage });
 }
 
-function refusal(excluded: Excluded, stage: LaunchStage | null, data: LaunchData): Stop {
-    const waited = FAILED_PREREQUISITES[excluded.reason];
-    if (waited === undefined || excluded.detail === null) {
-        return excludedWait(excluded, data);
-    }
-    data.stage = stage;
-    return wait(excluded.detail, waited);
-}
-
 function excludedWait(excluded: Excluded, data: LaunchData): Stop {
     data.excluded = excluded;
     return wait(
@@ -641,10 +805,15 @@ function excludedWait(excluded: Excluded, data: LaunchData): Stop {
     );
 }
 
-const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
+const TOLD_BY_DETAIL: ReadonlySet<Exclusion> = new Set([
+    "waiting-for-replies",
+    "waiting-for-review",
+    "open-attempt",
+    "host-out",
+]);
 
-// A blocked task names its open blockers; a task waiting for a person gives its wait detail as the
-// whole reason.
+// A blocked task names its open blockers; a task that waits for a person, or whose attempts are on
+// another host, gives its detail as the whole reason.
 function exclusionText(excluded: Excluded): string {
     const name = exclusionName(excluded);
     if (excluded.detail === null) {
@@ -653,23 +822,22 @@ function exclusionText(excluded: Excluded): string {
     if (excluded.reason === "blocked") {
         return `${name} by ${excluded.detail}`;
     }
-    return PERSON_WAITS.includes(excluded.reason) ? excluded.detail : name;
+    return TOLD_BY_DETAIL.has(excluded.reason) ? excluded.detail : name;
 }
 
 // In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand
 // rule, so a merge by hand is finished (design D7 of add-task-loop); any other is not open.
-function isOpenFor(task: WorkTask, unit: Unit, taskLoop: boolean): boolean {
-    if (task.id !== unit.id) {
-        return false;
-    }
-    return !task.closed || (taskLoop && task.labels.includes(READY_TO_MERGE));
+function isOpenFor(task: WorkTask, unit: Unit, isTaskLoop: boolean): boolean {
+    return task.id === unit.id
+        ? !task.closed || (isTaskLoop && task.labels.includes(READY_TO_MERGE))
+        : false;
 }
 
 // A source with no reader is not enabled, so it has no open task.
 async function readTask(
     readers: readonly WorkReader[],
     unit: Unit,
-    taskLoop: boolean,
+    isTaskLoop: boolean,
 ): Promise<Gate<{ task: WorkTask; reader: WorkReader }>> {
     const reader = readers.find((candidate) => candidate.source === unit.source);
     if (reader === undefined) {
@@ -679,7 +847,7 @@ async function readTask(
     if (!listed.ok) {
         return broken(`${unit.source}: ${listed.error}`);
     }
-    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, taskLoop));
+    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, isTaskLoop));
     return task === undefined
         ? wait(`${unit.source}:${unit.id} is not an open task`, "not-open")
         : pass({ task, reader });
@@ -735,20 +903,26 @@ async function scopeRefusal(
     repository: string,
     data: LaunchData,
 ): Promise<Stop | null> {
-    if (acceptedScopes(machineScope).includes(scopeOf(task))) {
+    if (doesAcceptScope(machineScope, task)) {
         return null;
     }
     const held = await stage.repositoryPrerequisites?.(repository);
-    return held?.ok === false
-        ? unmet(ctx, repository, held)
-        : excludedWait(excludedTask(task, { reason: "scope-not-accepted" }), data);
+    return held?.ok === false ? unmet(ctx, repository, held) : scopeWait(task, data);
 }
 
-async function unmet(
+function doesAcceptScope(machine: Scope, task: WorkTask): boolean {
+    return acceptedScopes(machine).includes(scopeOf(task));
+}
+
+function scopeWait(task: WorkTask, data: LaunchData): Stop {
+    return excludedWait(excludedTask(task, { reason: "scope-not-accepted" }), data);
+}
+
+const unmet = async (
     ctx: RunContext,
     repository: string,
     failed: Extract<StagePrerequisites, { ok: false }>,
-): Promise<Stop> {
+): Promise<Stop> => {
     if (failed.unreadable !== true) {
         return wait(failed.reason, "prerequisites");
     }
@@ -756,7 +930,7 @@ async function unmet(
     return failure === null
         ? wait(failed.reason, "unreadable-prerequisites")
         : wait(failure.reason, "forge-failure");
-}
+};
 
 async function readRecords(state: string): Promise<Gate<AttemptRecord[]>> {
     try {
@@ -764,22 +938,6 @@ async function readRecords(state: string): Promise<Gate<AttemptRecord[]>> {
     } catch (error) {
         return broken(messageOf(error));
     }
-}
-
-async function inferFor(
-    root: string,
-    task: WorkTask,
-): Promise<Gate<{ path: string; inferredFrom: string }>> {
-    let repositories: string[];
-    try {
-        repositories = await listRepositories(root);
-    } catch (error) {
-        return broken(messageOf(error));
-    }
-    const inferred = inferRepository(task, repositories);
-    return inferred.ok
-        ? pass({ path: inferred.repository, inferredFrom: inferred.inferredFrom })
-        : wait(inferred.reason, "repository");
 }
 
 function dryRun({ task, stage, repository, branch, naming, advice, agentArgs }: Plan): string[] {
@@ -812,7 +970,7 @@ interface Launching {
 type Action = (launching: Launching) => Promise<Result<void>>;
 
 const SEQUENCE: [name: string, action: Action][] = [
-    ["write the pending record", (l) => save(l, l.record)],
+    ["write the pending record", async (l) => save(l, l.record)],
     ["add taken", takeTask],
     ["write the prompt", writePrompt],
     ["create the session", createSession],
@@ -824,13 +982,14 @@ async function launch(
     config: AutonomousConfig,
     plan: Plan,
     data: LaunchData,
+    dispatch: Dispatch | null,
 ): Promise<Gate<string[]>> {
     const prepared = await ctx.io.workspace(config).prepare(plan.repository.path, plan.branch);
     if (!prepared.ok) {
         return broken(prepared.error);
     }
     data.workspace = prepared.value;
-    const launching = begin(ctx, config, plan, prepared.value.path);
+    const launching = begin(ctx, config, plan, prepared.value.path, dispatch);
     for (const [name, action] of SEQUENCE) {
         const done = await perform(name, action, launching);
         progress(data, launching.written);
@@ -854,7 +1013,7 @@ async function markTask({ plan, tracker }: Launching): Promise<string | null> {
     if (error === null) {
         return null;
     }
-    const hint = (await lacksMark(tracker, id))
+    const hint = (await isMissingMark(tracker, id))
         ? "; run /autonomous:run --bootstrap-labels to create it"
         : "";
     return `warning: ${BY_AUTONOMOUS_LABEL}: ${error}${hint}`;
@@ -869,7 +1028,7 @@ async function markError(tracker: Tracker, id: string): Promise<string | null> {
     }
 }
 
-async function lacksMark(tracker: Tracker, id: string): Promise<boolean> {
+async function isMissingMark(tracker: Tracker, id: string): Promise<boolean> {
     try {
         const check = await labelCheckFor(tracker);
         return check.ok && !check.value(BY_AUTONOMOUS_LABEL, id);
@@ -888,17 +1047,21 @@ async function perform(name: string, action: Action, launching: Launching): Prom
 
 // The report follows the record on disk: its state, and the group the session landed in.
 function progress(data: LaunchData, written: AttemptRecord | null): void {
-    data.attempt = summary(written);
+    data.attempt = written === null ? null : launchedAttempt(written);
     data.group = written?.session?.group ?? data.group;
 }
 
-function summary(record: AttemptRecord | null): LaunchData["attempt"] {
-    return record === null
-        ? null
-        : { id: record.id, state: record.state, session: record.session?.id ?? null };
+export function launchedAttempt(record: AttemptRecord): NonNullable<LaunchData["attempt"]> {
+    return { id: record.id, state: record.state, session: record.session?.id ?? null };
 }
 
-function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: string): Launching {
+function begin(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    plan: Plan,
+    path: string,
+    dispatch: Dispatch | null,
+): Launching {
     const { task, stage, records, repository, branch, manager, group, naming } = plan;
     const n = nextAttempt(records, task, stage.id);
     const id = attemptId(task, stage.id, n);
@@ -935,6 +1098,10 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
         agentArgs: plan.agentArgs,
         named: ctx.args.task !== undefined,
         advice: plan.advice,
+        ...(dispatch !== null && { dispatch }),
+        ...(dispatch === null &&
+            !ctx.args.loop &&
+            ctx.args.task === undefined && { outsideLoop: true }),
     };
     const tracker = ctx.io.trackers(config)[task.source];
     return {
@@ -963,10 +1130,9 @@ function moved(record: AttemptRecord, state: AttemptState, at: string): AttemptR
 async function takeTask(launching: Launching): Promise<Result<void>> {
     const { record, tracker, at } = launching;
     const taken = await addTaken(tracker, record.task.id);
-    if (!taken.ok) {
-        return { ok: false, error: `taken: ${taken.error}` };
-    }
-    return save(launching, { ...record, taken: { ...record.taken, added: at } });
+    return taken.ok
+        ? save(launching, { ...record, taken: { ...record.taken, added: at } })
+        : { ok: false, error: `taken: ${taken.error}` };
 }
 
 // The prompt is text beside the record, never in the workspace.

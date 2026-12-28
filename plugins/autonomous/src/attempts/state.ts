@@ -14,20 +14,23 @@ import { SESSION_MANAGER_NAMES } from "../sessions/names.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
     array,
-    boolean,
     choice,
-    type Json,
+    isFieldTrue,
     number,
     object,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import {
     ATTEMPT_NUMBER,
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
+    attemptId,
+    isSource,
+    parseAttemptId,
     type AttemptAdvice,
     type AttemptId,
     type AttemptObservation,
@@ -36,9 +39,7 @@ import {
     type AttemptState,
     type AttemptTask,
     type AttemptWorkspace,
-    attemptId,
-    isSource,
-    parseAttemptId,
+    type Dispatch,
     type TaskRef,
 } from "./record.ts";
 
@@ -47,6 +48,10 @@ const LAUNCH_FILE = "launch.json";
 export const LAUNCH_SCHEMA = "autonomous.launch.v1";
 const ADVICE_FILE = "advice.json";
 export const ADVICE_SCHEMA = "autonomous.advice.v1";
+const DISPATCH_FILE = "dispatch.json";
+export const DISPATCH_SCHEMA = "autonomous.dispatch.v1";
+const OUTSIDE_LOOP_FILE = "outside-loop.json";
+export const OUTSIDE_LOOP_SCHEMA = "autonomous.outside-loop.v1";
 
 export function resolveStateDir(env: Record<string, string | undefined>): string {
     const override = env.AUTONOMOUS_STATE;
@@ -81,6 +86,14 @@ export function launchPath(dir: string): string {
 
 export function advicePath(dir: string): string {
     return join(dir, ADVICE_FILE);
+}
+
+export function dispatchPath(dir: string): string {
+    return join(dir, DISPATCH_FILE);
+}
+
+export function outsideLoopPath(dir: string): string {
+    return join(dir, OUTSIDE_LOOP_FILE);
 }
 
 export function promptPath(dir: string): string {
@@ -152,16 +165,27 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
 }
 
 // Kept out of record.json, whose strict parser in earlier builds rejects unknown keys.
-// Written before the record, so no record lacks its launch kind or its advice.
+// Written before the record, so no record lacks what they say.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
     const dir = attemptDir(state, record.id);
-    const { named, advice, ...rest } = record;
+    const { named, advice, dispatch, outsideLoop, ...rest } = record;
     const pendingAt = record.history[0]?.at;
     if (named !== null && pendingAt !== undefined) {
         await writeJsonAtomic(launchPath(dir), { schema: LAUNCH_SCHEMA, named, pendingAt });
     }
     if (advice !== null && pendingAt !== undefined) {
         await writeJsonAtomic(advicePath(dir), { schema: ADVICE_SCHEMA, pendingAt, ...advice });
+    }
+    if (dispatch !== undefined && pendingAt !== undefined) {
+        await writeJsonAtomic(dispatchPath(dir), {
+            schema: DISPATCH_SCHEMA,
+            launch: dispatch.launch,
+            loopMachine: dispatch.loopMachine,
+            pendingAt,
+        });
+    }
+    if (outsideLoop === true && pendingAt !== undefined) {
+        await writeJsonAtomic(outsideLoopPath(dir), { schema: OUTSIDE_LOOP_SCHEMA, pendingAt });
     }
     await writeJsonAtomic(recordPath(dir), rest);
 }
@@ -184,7 +208,7 @@ function attemptState(parent: Json, key: string, path: string): AttemptState {
     return choice(parent, key, path, ATTEMPT_STATES);
 }
 
-function parseTask(task: Json, path: string): AttemptTask {
+export function parseTask(task: Json, path: string): AttemptTask {
     rejectUnknownKeys(task, ["source", "id", "title"], path);
     return {
         source: choice(task, "source", path, ["linear", "beads", "github"]),
@@ -227,7 +251,7 @@ function parseObservation(observed: Json, path: string): AttemptObservation {
     return {
         status: string(observed, "status", path),
         state: choice(observed, "state", path, ["open", "exited", "gone"]),
-        needsHuman: boolean(observed, "needsHuman", path),
+        needsHuman: isFieldTrue(observed, "needsHuman", path),
         at: string(observed, "at", path),
     };
 }
@@ -242,7 +266,7 @@ function parseTaken(taken: Json, path: string): AttemptRecord["taken"] {
 
 function parseCleanup(cleanup: Json, path: string): { pending: true; error: string } {
     rejectUnknownKeys(cleanup, ["pending", "error"], path);
-    if (!boolean(cleanup, "pending", path)) {
+    if (!isFieldTrue(cleanup, "pending", path)) {
         throw new ParseError(`${path}.pending must be true`);
     }
     return { pending: true, error: string(cleanup, "error", path) };
@@ -334,7 +358,7 @@ export function parseRecord(input: unknown): AttemptRecord {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 // Reading a pipe nobody writes to never ends, and keeps the process alive after any time limit, so
@@ -376,13 +400,27 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
     }
     const launch = await readLaunch(launchPath(dirname(file)));
     const advice = await readAdvice(advicePath(dirname(file)));
-    // A launch or advice file left by an interrupted launch can sit beside a later record.
+    const dispatch = await readDispatch(dispatchPath(dirname(file)));
+    const outsideLoop = await readOutsideLoop(outsideLoopPath(dirname(file)));
+    // A file left beside no record by an interrupted launch can sit beside a later one.
     const pendingAt = record.history[0]?.at;
     return {
         ...record,
         named: launch !== null && launch.pendingAt === pendingAt ? launch.named : null,
         advice: advice !== null && advice.pendingAt === pendingAt ? advice.advice : null,
+        ...(dispatch !== null &&
+            dispatch.pendingAt === pendingAt && { dispatch: dispatch.dispatch }),
+        ...(outsideLoop !== null && outsideLoop.pendingAt === pendingAt && { outsideLoop: true }),
     };
+}
+
+// The time of the record's first state, which binds a file beside it to that record.
+function pendingTime(root: Json): string {
+    const pendingAt = string(root, "pendingAt", "$");
+    if (Number.isNaN(Date.parse(pendingAt))) {
+        throw new ParseError("$.pendingAt must be a time");
+    }
+    return pendingAt;
 }
 
 interface Launch {
@@ -396,14 +434,17 @@ function parseLaunch(input: unknown): Launch {
     if (string(root, "schema", "$") !== LAUNCH_SCHEMA) {
         throw new ParseError(`$.schema must be ${LAUNCH_SCHEMA}`);
     }
-    const pendingAt = string(root, "pendingAt", "$");
-    if (Number.isNaN(Date.parse(pendingAt))) {
-        throw new ParseError("$.pendingAt must be a time");
-    }
-    return { named: boolean(root, "named", "$"), pendingAt };
+    const pendingAt = pendingTime(root);
+    return { named: isFieldTrue(root, "named", "$"), pendingAt };
 }
 
-async function readLaunch(file: string): Promise<Launch | null> {
+// Null when there is no such file; an Error naming the file when it cannot be read or parsed.
+async function readBeside<T>(
+    file: string,
+    kind: string,
+    schema: string,
+    parse: (input: unknown) => T,
+): Promise<T | null> {
     let text: string;
     try {
         text = await readFile(file, "utf8");
@@ -411,19 +452,18 @@ async function readLaunch(file: string): Promise<Launch | null> {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return null;
         }
-        throw new Error(`cannot read launch file ${file}: ${messageOf(error)}`, { cause: error });
+        throw new Error(`cannot read ${kind} file ${file}: ${messageOf(error)}`, { cause: error });
     }
     try {
-        return parseLaunch(JSON.parse(text));
+        return parse(JSON.parse(text));
     } catch (error) {
-        throw new Error(
-            `launch file ${file} does not match ${LAUNCH_SCHEMA}: ${messageOf(error)}`,
-            {
-                cause: error,
-            },
-        );
+        throw new Error(`${kind} file ${file} does not match ${schema}: ${messageOf(error)}`, {
+            cause: error,
+        });
     }
 }
+
+const readLaunch = async (file: string) => readBeside(file, "launch", LAUNCH_SCHEMA, parseLaunch);
 
 const ADVICE_KEYS = [
     "schema",
@@ -457,10 +497,7 @@ function parseAdvice(input: unknown): { advice: AttemptAdvice; pendingAt: string
     if (string(root, "schema", "$") !== ADVICE_SCHEMA) {
         throw new ParseError(`$.schema must be ${ADVICE_SCHEMA}`);
     }
-    const pendingAt = string(root, "pendingAt", "$");
-    if (Number.isNaN(Date.parse(pendingAt))) {
-        throw new ParseError("$.pendingAt must be a time");
-    }
+    const pendingAt = pendingTime(root);
     const advice: AttemptAdvice = {
         model: string(root, "model", "$"),
         effort: string(root, "effort", "$"),
@@ -472,27 +509,35 @@ function parseAdvice(input: unknown): { advice: AttemptAdvice; pendingAt: string
     return { advice, pendingAt };
 }
 
-async function readAdvice(
-    file: string,
-): Promise<{ advice: AttemptAdvice; pendingAt: string } | null> {
-    let text: string;
-    try {
-        text = await readFile(file, "utf8");
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return null;
-        }
-        throw new Error(`cannot read advice file ${file}: ${messageOf(error)}`, { cause: error });
+const readAdvice = async (file: string) => readBeside(file, "advice", ADVICE_SCHEMA, parseAdvice);
+
+function parseDispatch(input: unknown): { dispatch: Dispatch; pendingAt: string } {
+    const root = object(input, "$");
+    rejectUnknownKeys(root, ["schema", "launch", "loopMachine", "pendingAt"], "$");
+    if (string(root, "schema", "$") !== DISPATCH_SCHEMA) {
+        throw new ParseError(`$.schema must be ${DISPATCH_SCHEMA}`);
     }
-    try {
-        return parseAdvice(JSON.parse(text));
-    } catch (error) {
-        throw new Error(
-            `advice file ${file} does not match ${ADVICE_SCHEMA}: ${messageOf(error)}`,
-            { cause: error },
-        );
-    }
+    const dispatch = {
+        launch: string(root, "launch", "$"),
+        loopMachine: string(root, "loopMachine", "$"),
+    };
+    return { dispatch, pendingAt: pendingTime(root) };
 }
+
+const readDispatch = async (file: string) =>
+    readBeside(file, "dispatch", DISPATCH_SCHEMA, parseDispatch);
+
+function parseOutsideLoop(input: unknown): { pendingAt: string } {
+    const root = object(input, "$");
+    rejectUnknownKeys(root, ["schema", "pendingAt"], "$");
+    if (string(root, "schema", "$") !== OUTSIDE_LOOP_SCHEMA) {
+        throw new ParseError(`$.schema must be ${OUTSIDE_LOOP_SCHEMA}`);
+    }
+    return { pendingAt: pendingTime(root) };
+}
+
+const readOutsideLoop = async (file: string) =>
+    readBeside(file, "outside-loop", OUTSIDE_LOOP_SCHEMA, parseOutsideLoop);
 
 // The directory levels a source's task id takes under `<state>/attempts/<source>`; a GitHub id
 // (`owner/name#12`) nests one deeper. A directory of any other name is not scanned.
@@ -516,32 +561,32 @@ async function subdirectories(dir: string): Promise<string[]> {
     return entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
 }
 
-async function below(dirs: readonly string[]): Promise<string[]> {
-    return (await Promise.all(dirs.map(subdirectories))).flat();
+async function below(directories: readonly string[]): Promise<string[]> {
+    return (await Promise.all(directories.map(subdirectories))).flat();
 }
 
 // `<source>/<task id>/<stage>/<n>` of one source, with the stage named anything.
-async function attemptDirsOf(source: string, idLevels: number): Promise<string[]> {
-    let dirs = [source];
+async function attemptDirectoriesOf(source: string, idLevels: number): Promise<string[]> {
+    let directories = [source];
     for (let level = 0; level < idLevels + 1; level++) {
-        dirs = await below(dirs);
+        directories = await below(directories);
     }
-    return (await below(dirs)).filter((dir) => ATTEMPT_NUMBER.test(basename(dir)));
+    return (await below(directories)).filter((dir) => ATTEMPT_NUMBER.test(basename(dir)));
 }
 
-async function attemptDirs(root: string): Promise<string[]> {
+async function attemptDirectories(root: string): Promise<string[]> {
     const found = (await subdirectories(root)).map(async (dir) => {
         const source = basename(dir);
-        return isSource(source) ? attemptDirsOf(dir, TASK_ID_LEVELS[source]) : [];
+        return isSource(source) ? attemptDirectoriesOf(dir, TASK_ID_LEVELS[source]) : [];
     });
     return (await Promise.all(found)).flat();
 }
 
 // Only the entry at the top of an attempt's directory, whatever its file type; nothing below.
 async function recordFiles(root: string): Promise<string[]> {
-    const dirs = await attemptDirs(root);
+    const directories = await attemptDirectories(root);
     const listed = await Promise.all(
-        dirs.map(async (dir) =>
+        directories.map(async (dir) =>
             (await entriesOf(dir)).some(isRecordEntry) ? [recordPath(dir)] : [],
         ),
     );

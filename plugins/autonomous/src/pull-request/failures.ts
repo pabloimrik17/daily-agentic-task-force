@@ -31,25 +31,26 @@ export interface ForgeFailures {
 }
 
 // Both forges read an owner and a repository name without regard to case.
-const keyOf = ({ forge, owner, name }: ForgeRepository) =>
+const keyOf = ({ forge, owner, name }: ForgeRepository): string =>
     `${forge}:${owner}/${name}`.toLowerCase();
 
-export function createForgeFailures(): ForgeFailures {
+export const createForgeFailures = (): ForgeFailures => {
     const kept = new Map<string, ForgeFailure>();
     return {
-        record(repository, { cause, reason }) {
+        record(repository, { cause, reason }): void {
             const { forge, owner, name } = repository;
             const reach = cause === "repository" ? { owner, name } : null;
             const key = reach === null ? forge : keyOf(repository);
-            if (!kept.has(key)) {
-                const line = reason.trim().replace(/\s*\n\s*/g, " ");
-                kept.set(key, { forge, repository: reach, cause, reason: line });
+            if (kept.has(key)) {
+                return;
             }
+            const line = reason.trim().replaceAll(/\s*\n\s*/g, " ");
+            kept.set(key, { forge, repository: reach, cause, reason: line });
         },
         of: (repository) => kept.get(repository.forge) ?? kept.get(keyOf(repository)) ?? null,
-        all: () => [...kept.values()],
+        all: () => kept.values().toArray(),
     };
-}
+};
 
 /** An error as the forge or its CLI gave it, without the words of the runner around it. */
 export interface ForgeError {
@@ -66,10 +67,10 @@ export interface FailedRead {
 }
 
 /** `said` as a reason shows it. */
-export function wordsOf({ code, message }: ForgeError): string {
+export const wordsOf = ({ code, message }: ForgeError): string => {
     const words = message.trim() || "it gives no reason";
     return code ? `${words} (${code})` : words;
-}
+};
 
 /** Where the CLI of one forge differs from the other's. */
 export interface ForgeCli {
@@ -78,7 +79,7 @@ export interface ForgeCli {
     oldest: string; // the oldest version supported
     login: { exit: number; code?: RegExp };
     remedies: Partial<Record<ForgeCause, string>>;
-    said(failure: ExecFailure): ForgeError;
+    said: (failure: ExecFailure) => ForgeError;
 }
 
 export const GH: ForgeCli = {
@@ -94,15 +95,16 @@ export const GH: ForgeCli = {
     said: ({ stderr }) => ({ message: stderr }),
 };
 
-const text = (value: unknown) => (typeof value === "string" ? value : "");
-const statusIn = (value: unknown) => (typeof value === "number" ? { status: value } : {});
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const statusIn = (value: unknown): Pick<ForgeError, "status"> =>
+    typeof value === "number" ? { status: value } : {};
 
 /** The error in an answer of `twg` with `ok: false`, or null when `printed` holds none. */
-export function twgError(printed: string): ForgeError | null {
+export const twgError = (printed: string): ForgeError | null => {
     try {
         const { ok, error } = JSON.parse(printed) as {
             ok?: unknown;
-            error?: { code?: unknown; message?: unknown; statusCode?: unknown };
+            error?: { code?: unknown; message?: unknown; statusCode?: unknown } | null;
         };
         if (ok !== false) {
             return null;
@@ -112,7 +114,7 @@ export function twgError(printed: string): ForgeError | null {
     } catch {
         return null;
     }
-}
+};
 
 export const TWG: ForgeCli = {
     command: "twg",
@@ -149,53 +151,55 @@ const NETWORK_CODE =
     /\bE(?:CONN(?:REFUSED|RESET|ABORTED)|NOTFOUND|TIMEDOUT|AI_AGAIN|(?:HOST|NET)UNREACH)\b/;
 
 const RATE_LIMIT = /rate limit|too many requests/i;
-const RATE_LIMIT_CODE = /RATE_LIMIT/;
+
+const UNAUTHORIZED = 401;
+const TOO_MANY_REQUESTS = 429;
+const SERVER_ERROR = 500; // the first one of them
 
 // The first row that matches. A version that is too old has none: `twg` is asked for it before any
 // other command, and `gh` only once no row explains a failure.
 const CAUSES: readonly [ForgeCause, (signs: Signs, cli: ForgeCli) => boolean][] = [
-    ["cli-missing", ({ kind }) => kind === "missing"],
+    ["cli-missing", ({ kind }): boolean => kind === "missing"],
     [
         "login",
-        ({ exit, status, code }, { login }) =>
-            exit === login.exit || status === 401 || login.code?.test(code) === true,
+        ({ exit, status, code }, { login }): boolean =>
+            exit === login.exit || status === UNAUTHORIZED || login.code?.test(code) === true,
     ],
-    ["timeout", ({ kind }) => kind === "timeout"],
+    ["timeout", ({ kind }): boolean => kind === "timeout"],
     [
         "network",
-        ({ code, message }) => NETWORK.test(message) || NETWORK_CODE.test(`${code} ${message}`),
+        ({ code, message }): boolean =>
+            NETWORK.test(message) || NETWORK_CODE.test(`${code} ${message}`),
     ],
     [
         "rate-limit",
-        ({ status, code, message }) =>
-            status === 429 || RATE_LIMIT.test(message) || RATE_LIMIT_CODE.test(code),
+        ({ status, code, message }): boolean =>
+            status === TOO_MANY_REQUESTS || RATE_LIMIT.test(message) || code.includes("RATE_LIMIT"),
     ],
-    ["server", ({ status }) => status !== null && status >= 500],
+    ["server", ({ status }): boolean => status !== null && status >= SERVER_ERROR],
 ];
 
-function statusOf({ status, message }: ForgeError): number | null {
+const statusOf = ({ status, message }: ForgeError): number | null => {
     const told = HTTP_STATUS.exec(message)?.[1];
     return status ?? (told === undefined ? null : Number(told));
-}
+};
 
-function signsOf({ failure, said }: FailedRead): Signs {
-    return {
-        kind: failure?.kind,
-        exit: failure?.code,
-        status: said && statusOf(said),
-        code: said?.code ?? "",
-        message: said?.message ?? "",
-    };
-}
+const signsOf = ({ failure, said }: FailedRead): Signs => ({
+    kind: failure?.kind,
+    exit: failure?.code,
+    status: said && statusOf(said),
+    code: said?.code ?? "",
+    message: said?.message ?? "",
+});
 
 /** The cause of a failed read; "repository", the narrow reach, for whatever no sign explains. */
-export function causeOf(cli: ForgeCli, failed: FailedRead): ForgeCause {
+export const causeOf = (cli: ForgeCli, failed: FailedRead): ForgeCause => {
     const signs = signsOf(failed);
     return CAUSES.find(([, matches]) => matches(signs, cli))?.[0] ?? "repository";
-}
+};
 
 /** `error` with what to do about `cause`, when the runner knows it. */
-export function reasonOf(cli: ForgeCli, cause: ForgeCause, error: string): string {
+export const reasonOf = (cli: ForgeCli, cause: ForgeCause, error: string): string => {
     const remedy = cli.remedies[cause];
     return remedy === undefined ? error : `${error.trimEnd()}; ${remedy}`;
-}
+};

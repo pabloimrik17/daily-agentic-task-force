@@ -74,7 +74,7 @@ describe("buildSelectionPrompt", () => {
 
     it("serializes all candidate fields, including blocks, as JSON", () => {
         const prompt = buildSelectionPrompt(request());
-        const json = prompt.split("Candidates:\n\n")[1]!;
+        const json = prompt.split("Candidates:\n\n", 2)[1]!;
 
         expect(JSON.parse(json)).toEqual([
             {
@@ -120,7 +120,7 @@ describe("buildSelectionPrompt", () => {
                 }),
             ],
         });
-        const shown = JSON.parse(prompt.split("Candidates:\n\n")[1]!) as { labels: string[] }[];
+        const shown = JSON.parse(prompt.split("Candidates:\n\n", 2)[1]!) as { labels: string[] }[];
 
         expect(shown.flatMap((entry) => entry.labels)).not.toContain("bug");
     });
@@ -132,7 +132,7 @@ describe("buildSelectionPrompt", () => {
             machineScope: "personal",
             candidates: [candidate({ task: workTask("linear", "TEST-6", labels) })],
         });
-        const shown = JSON.parse(prompt.split("Candidates:\n\n")[1]!) as { labels: string[] }[];
+        const shown = JSON.parse(prompt.split("Candidates:\n\n", 2)[1]!) as { labels: string[] }[];
 
         expect(shown.map((entry) => entry.labels)).toEqual([["personal", "AFK", "proposal"]]);
     });
@@ -145,13 +145,13 @@ describe("buildSelectionPrompt", () => {
             ],
             {
                 config: config(),
-                details: (tasks) => Promise.resolve({ ok: true, value: [...tasks] }),
+                details: async (tasks) => Promise.resolve({ ok: true, value: [...tasks] }),
             },
         );
         if (!selected.ok) throw new Error(selected.error);
         const { candidates, excluded } = selected.value;
         const prompt = buildSelectionPrompt({ ...SETTINGS, machineScope: "personal", candidates });
-        const shown = JSON.parse(prompt.split("Candidates:\n\n")[1]!) as { labels: string[] }[];
+        const shown = JSON.parse(prompt.split("Candidates:\n\n", 2)[1]!) as { labels: string[] }[];
 
         expect(excluded).toEqual([]);
         expect(shown.map((entry) => entry.labels)).toEqual([

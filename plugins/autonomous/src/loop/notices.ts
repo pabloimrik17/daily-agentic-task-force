@@ -3,13 +3,14 @@
 // line for each thing that happened. A session waiting for a person has no detail line. Symbols:
 // ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
 // ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ⌂ the host
-// inventory and a host that is in it, ▷ the loop started, ⋯ a step of the running iteration
-// (design D4) or its wait for the run lock.
+// inventory, a host that is in it, and one that stopped answering or answers again, ▷ the loop
+// started, ⋯ a step of the running iteration (design D4) or its wait for the run lock.
 
 import { plural } from "../label-triage/render.ts";
-import { parseAttemptId } from "../attempts/record.ts";
+import { parseAttemptId, taskKey } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
-import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";
+import type { ReconcileData } from "../attempts/reconcile.ts";
+import type { Scope } from "../config.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { RunReport } from "../report.ts";
@@ -20,41 +21,58 @@ import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { HostState } from "../hosts/inventory.ts";
-import { type StuckEntry, TOLD_FORGE, UNREAD_FORGE, UNREAD_ONCE } from "./files.ts";
+import { TOLD_FORGE, UNREAD_FORGE, UNREAD_ONCE, type StuckEntry } from "./files.ts";
 import type { ObservedOutcome, StepFact } from "./step-observer.ts";
 import type { FormatTime } from "./time.ts";
 
 const MARKS_NAMED = 5;
-const DETAIL = "  ";
+export const DETAIL = "  ";
 
 export interface NoticeTimes {
     ended: string; // already formatted, in the user's locale and zone
     next: string;
 }
 
+type ReportedAttempt = ReconcileData["attempts"][number];
+
+const onHost = (host: string | undefined) => (host === undefined ? "" : ` on ${host}`);
+
 // A QA attempt's announcement ends its line, so the loop tells it once, with the attempt.
-function withQa(line: string, { qa }: ReconciledAttempt): string {
+function withQa(line: string, { qa }: ReportedAttempt): string {
     return qa === undefined ? line : `${line} · ${qa}`;
 }
 
-function finalised(attempt: ReconciledAttempt): string[] {
-    const { id, before, state, stageNow } = attempt;
+// Another host names the task's new stage only for an attempt it finalised in this very call, not
+// for one that a run of a person there finalised before.
+function reached({ action, host, stageNow }: ReportedAttempt): string {
+    return stageNow === null && host !== undefined && action !== "finalised"
+        ? "completed"
+        : `→ ${stageNow ?? "no single stage label"}`;
+}
+
+function finalised(attempt: ReportedAttempt): string[] {
+    const { id, before, state, host } = attempt;
     const parsed = parseAttemptId(id);
     if (before !== "started" || state !== "completed" || parsed === null) {
         return [];
     }
     const { task, stage } = parsed;
-    const line = `${DETAIL}✔ ${task.source}:${task.id} ${stage} → ${stageNow ?? "no single stage label"}`;
+    const line = `${DETAIL}✔ ${task.source}:${task.id} ${stage} ${reached(attempt)}${onHost(host)}`;
     return [withQa(line, attempt)];
 }
 
 // Told once: only by the iteration that moves the attempt to retained.
-function retained(attempt: ReconciledAttempt): string[] {
-    const { id, before, state, detail } = attempt;
+function retained(attempt: ReportedAttempt): string[] {
+    const { id, before, state, detail, host } = attempt;
     if (before === "retained" || state !== "retained") {
         return [];
     }
-    return [withQa(`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`, attempt)];
+    return [
+        withQa(
+            `${DETAIL}⚠ retained ${id}${onHost(host)}: ${detail ?? "no reason recorded"}`,
+            attempt,
+        ),
+    ];
 }
 
 // A proposed or failed mark changed nothing, and a task that already carried the label is
@@ -76,9 +94,9 @@ function newlyMarked(report: RunReport): string[] {
 // A reason can quote an error of several lines or with escape sequences; a notice is one plain line.
 function oneLine(line: string): string {
     return line
-        .replace(/\s*[\r\n]\s*/g, " ")
-        .replace(/\t/g, " ")
-        .replace(/\p{Cc}/gu, "")
+        .replaceAll(/\s*[\r\n]\s*/g, " ")
+        .replaceAll("\t", " ")
+        .replaceAll(/\p{Cc}/gu, "")
         .trimEnd();
 }
 
@@ -95,12 +113,13 @@ function launchData(report: Pick<RunReport, "steps">): Partial<LaunchData> | nul
 }
 
 export function launchedLine(report: Pick<RunReport, "steps">): string | null {
-    const { task, stage, attempt } = launchData(report) ?? {};
+    const { task, stage, attempt, host } = launchData(report) ?? {};
     if (!attempt || !task || !stage) {
         return null;
     }
     const emoji = isStageId(stage) ? stageFor(stage)?.emoji : undefined;
-    return ["▶ launched", emoji, stage, `${task.source}:${task.id}`].filter(Boolean).join(" ");
+    const unit = `${task.source}:${task.id}${onHost(host)}`;
+    return ["▶ launched", emoji, stage, unit].filter(Boolean).join(" ");
 }
 
 // A step with no reason is named alone. A launch that advanced without an attempt (a dry run)
@@ -109,10 +128,9 @@ function notLaunched(report: RunReport): string {
     const step =
         report.steps.find((result) => result.outcome !== "advance") ??
         report.steps.find((result) => result.step === "launch");
-    if (step === undefined) {
-        return withoutStep(report);
-    }
-    return slotsFullLine(report, step) ?? stepLine(step);
+    return step === undefined
+        ? withoutStep(report)
+        : (slotsFullLine(report, step) ?? stepLine(step));
 }
 
 const KINDS = ["grill", "work", "merge"] as const;
@@ -144,32 +162,50 @@ function stepLine({ step, outcome, reasons }: StepResult): string {
 }
 
 function whatHappened(report: RunReport): string {
-    if (report.lock !== undefined) {
-        return `✖ not evaluable: ${report.lock.error}`;
-    }
-    return launchedLine(report) ?? notLaunched(report);
+    return report.lock === undefined
+        ? (launchedLine(report) ?? notLaunched(report))
+        : `✖ not evaluable: ${report.lock.error}`;
 }
 
-function ofAcceptedScope({ scope }: Excluded, data: SelectData | undefined): boolean {
-    const machine = data?.machineScope ?? null;
-    return scope !== null && machine !== null && acceptedScopes(machine).includes(scope);
+function scopesOf({ acceptedScopes: accepted, machineScope }: SelectData): readonly Scope[] {
+    return accepted ?? (machineScope === null ? [] : acceptedScopes(machineScope));
+}
+
+// The stuck tasks the person is told of. One retained on another host stays among them while that
+// host is out, when its scope may not be accepted.
+function forPerson(report: RunReport): (task: Excluded) => boolean {
+    const data = stepData<SelectData | null>(report, "select");
+    const accepted = data ? scopesOf(data) : [];
+    const hosts = stepData<ReconcileData | null>(report, "reconcile")?.hosts ?? [];
+    const held = new Set(
+        hosts
+            .flatMap(({ open }) => open)
+            .filter(({ state }) => state === "retained")
+            .map(({ task }) => task),
+    );
+    return ({ source, id, scope, stuck }) =>
+        stuck && ((scope !== null && accepted.includes(scope)) || held.has(taskKey(source, id)));
 }
 
 const counted = (count: number, what: string) => (count === 0 ? "" : ` · ${count} ${what}`);
 
-function needYou(data: SelectData | undefined): string {
-    const stuck = (data?.excluded ?? []).filter(
-        (task) => task.stuck && ofAcceptedScope(task, data),
-    );
+function needYou(report: RunReport): string {
+    const excluded = stepData<SelectData>(report, "select")?.excluded ?? [];
+    const stuck = excluded.filter(forPerson(report));
     return counted(stuck.length, "need you");
 }
 
 // The tasks a forge failure set aside, of an accepted scope only.
-function setAsideByForge(data: SelectData | undefined): Excluded[] {
-    return (data?.excluded ?? []).filter(
-        (task) => task.reason === "forge-failure" && ofAcceptedScope(task, data),
+const setAsideByForge = (data: SelectData | undefined): Excluded[] => {
+    if (!data) {
+        return [];
+    }
+    const accepted = scopesOf(data);
+    return data.excluded.filter(
+        ({ reason, scope }) =>
+            reason === "forge-failure" && scope !== null && accepted.includes(scope),
     );
-}
+};
 
 function scopeCounts(data: SelectData | undefined): string {
     const excluded = (data?.excluded ?? []).filter(({ reason }) => reason === "scope-not-accepted");
@@ -180,7 +216,7 @@ function scopeCounts(data: SelectData | undefined): string {
 function summaryLine(report: RunReport, { ended, next }: NoticeTimes): string {
     const data = stepData<SelectData>(report, "select");
     const forge = counted(setAsideByForge(data).length, "forge failure");
-    return `${ended} ${whatHappened(report)}${scopeCounts(data)}${forge}${needYou(data)} · next ${next}`;
+    return `${ended} ${whatHappened(report)}${scopeCounts(data)}${forge}${needYou(report)} · next ${next}`;
 }
 
 // `null` when the select step did not read the tasks, so the loop keeps waiting to tell them.
@@ -217,7 +253,7 @@ export function iterationNotices(
 }
 
 // A changed exclusion, reason or scope is a new entry, so it is told again.
-const sameEntry = (a: StuckEntry, b: StuckEntry) =>
+const isSameEntry = (a: StuckEntry, b: StuckEntry) =>
     a.task === b.task &&
     a.exclusion === b.exclusion &&
     a.detail === b.detail &&
@@ -230,13 +266,16 @@ function entryOf({ source, id, reason, detail, scope }: Excluded): StuckEntry {
 export interface StuckTold {
     notices: string[];
     entries: StuckEntry[]; // what the iteration adds to `loop.stuck`, told or only remembered
+    // The recorded ones not told, for a scope no host that was in accepts; only with other hosts,
+    // since the scope of this machine alone does not change while a loop runs.
+    withheld?: StuckEntry[];
 }
 
 function unrecorded(excluded: Excluded[], recorded: readonly StuckEntry[]): Excluded[] {
     const known = [...recorded];
     return excluded.filter((task) => {
         const entry = entryOf(task);
-        const isNew = !known.some((other) => sameEntry(other, entry));
+        const isNew = known.every((other) => !isSameEntry(other, entry));
         known.push(entry);
         return isNew;
     });
@@ -263,25 +302,29 @@ function unreadOnce(data: SelectData | undefined, recorded: readonly StuckEntry[
     }
     const { source, id, reason } = unreadable;
     const entry = { task: `${source}:${id}`, exclusion: UNREAD_ONCE, detail: reason };
-    return recorded.some((other) => sameEntry(other, entry)) ? [] : [entry];
+    return recorded.some((other) => isSameEntry(other, entry)) ? [] : [entry];
 }
 
 // For each forge failure, the first task whose own read met it: select checks it before the next
 // comparison. The entry leaves out the reason, whose text can change on every read.
-function unreadForge(data: SelectData | undefined, recorded: readonly StuckEntry[]): StuckEntry[] {
+const unreadForge = (
+    data: SelectData | undefined,
+    recorded: readonly StuckEntry[],
+): StuckEntry[] => {
     const entries: StuckEntry[] = [];
-    for (const { source, id, failure } of data?.excluded ?? []) {
+    const excluded = data?.excluded ?? [];
+    for (const { source, id, failure } of excluded) {
         if (failure?.read !== true) {
             continue;
         }
         const { forge, repository, cause } = failure;
         const detail = [forge, repository, cause].filter((part) => part !== null).join(" ");
-        if (!entries.some((entry) => entry.detail === detail)) {
+        if (entries.every((entry) => entry.detail !== detail)) {
             entries.push({ task: `${source}:${id}`, exclusion: UNREAD_FORGE, detail });
         }
     }
-    return entries.filter((entry) => !recorded.some((other) => sameEntry(other, entry)));
-}
+    return entries.filter((entry) => recorded.every((other) => !isSameEntry(other, entry)));
+};
 
 function stuckLines(told: StuckEntry[]): string[] {
     const lines = told
@@ -294,39 +337,52 @@ function stuckLines(told: StuckEntry[]): string[] {
 }
 
 // Record every scope because selection reuses prerequisite failures across scopes.
-export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[]): StuckTold {
-    const select = report.steps.find((result) => result.step === "select");
-    const data = select?.data as SelectData | undefined;
-    const fresh = unrecorded(
-        (data?.excluded ?? []).filter(({ stuck }) => stuck),
-        recorded,
+export function stuckNotices(
+    report: RunReport,
+    recorded: readonly StuckEntry[],
+    withheld: readonly StuckEntry[] = [],
+): StuckTold {
+    const data = stepData<SelectData>(report, "select");
+    const stuck = (data?.excluded ?? []).filter((task) => task.stuck);
+    const fresh = unrecorded(stuck, recorded);
+    const wasWithheld = (task: Excluded) =>
+        withheld.some((entry) => isSameEntry(entry, entryOf(task)));
+    const told = stuck
+        .filter((task) => fresh.includes(task) || wasWithheld(task))
+        .filter(forPerson(report));
+    const kept = [...withheld, ...fresh.map(entryOf)].filter((entry) =>
+        told.every((task) => !isSameEntry(entry, entryOf(task))),
     );
-    const accepted = fresh.filter((task) => ofAcceptedScope(task, data));
     return {
-        notices: stuckLines(byUrgency(accepted).map(entryOf)),
+        notices: stuckLines(byUrgency(told).map(entryOf)),
         entries: [
             ...fresh.map(entryOf),
             ...unreadOnce(data, recorded),
             ...unreadForge(data, recorded),
         ],
+        ...(data?.acceptedScopes !== undefined && { withheld: kept }),
     };
 }
 
 // One line per failure, never one per task. The reason's text can change on every call, so the entry
 // holds the cause instead. A failure that reaches no task of an accepted scope is not recorded, so
 // it is told once it reaches one.
-export function forgeFailureNotices(report: RunReport, recorded: readonly StuckEntry[]): StuckTold {
+export const forgeFailureNotices = (
+    report: RunReport,
+    recorded: readonly StuckEntry[],
+): StuckTold => {
     const data = stepData<SelectData>(report, "select");
-    const setAside = setAsideByForge(data);
+    const asideTasks = setAsideByForge(data);
     const told: StuckTold = { notices: [], entries: [] };
-    for (const { forge, repository, cause, reason } of data?.forgeFailures ?? []) {
-        const count = setAside.filter(
+    const failures = data?.forgeFailures ?? [];
+    for (const { forge, repository, cause, reason } of failures) {
+        const count = asideTasks.filter(
             ({ failure }) => failure?.forge === forge && failure.repository === repository,
         ).length;
         const reach = repository === null ? forge : `${forge} ${repository}`;
         // Both forges read a repository's name without regard to case.
         const entry = { task: reach.toLowerCase(), exclusion: TOLD_FORGE, detail: cause };
-        if (count === 0 || recorded.some((other) => sameEntry(other, entry))) {
+        if (count === 0 || recorded.some((other) => isSameEntry(other, entry))) {
             continue;
         }
         told.notices.push(
@@ -335,14 +391,14 @@ export function forgeFailureNotices(report: RunReport, recorded: readonly StuckE
         told.entries.push(entry);
     }
     return told;
-}
+};
 
 export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
 }
 
-export function startNotice(time: string, hosts = false): string {
-    const running = hosts ? "host inventory running" : "first iteration running";
+export function startNotice(time: string, hasHosts = false): string {
+    const running = hasHosts ? "host inventory running" : "first iteration running";
     return oneLine(`${time} ▷ loop started · ${running}`);
 }
 
@@ -366,14 +422,14 @@ export function waitingNotice(time: string, wait: LockWait, formatTime: FormatTi
 // The log forms: ISO 8601 UTC to the second, as text or one JSON object per line.
 const utc = (at: Date) => at.toISOString().replace(/\.\d{3}Z$/, "Z");
 
-export function startLogLine(at: Date, json: boolean): string {
-    return json
+export function startLogLine(at: Date, isJson: boolean): string {
+    return isJson
         ? JSON.stringify({ at: utc(at), event: "loop-started" })
         : oneLine(`${utc(at)} ▷ loop started`);
 }
 
-export function waitingLogLine(at: Date, wait: LockWait, json: boolean): string {
-    if (json) {
+export function waitingLogLine(at: Date, wait: LockWait, isJson: boolean): string {
+    if (isJson) {
         const { holder, since, until } = wait;
         return JSON.stringify({
             at: utc(at),
@@ -396,7 +452,7 @@ function inventoryHeader(hosts: readonly HostState[], runner: string | null): st
 // notice keeps its start, and the JSON log entry keeps it whole.
 const DETAIL_CHARS = 160;
 
-function shortDetail(detail: string): string {
+export function shortDetail(detail: string): string {
     return detail.length <= DETAIL_CHARS
         ? detail
         : `${detail.slice(0, DETAIL_CHARS - 1).trimEnd()}…`;
@@ -420,21 +476,20 @@ export function inventoryLogEntry(
     at: Date,
     hosts: readonly HostState[],
     runner: string | null,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    if (json) {
-        return JSON.stringify({ at: utc(at), event: "host-inventory", runner, hosts });
-    }
-    return inventoryNotices(utc(at), hosts, runner).join("\n");
+    return isJson
+        ? JSON.stringify({ at: utc(at), event: "host-inventory", runner, hosts })
+        : inventoryNotices(utc(at), hosts, runner).join("\n");
 }
 
 export function stepStartedLogLine(
     at: Date,
     step: string,
     fact: StepFact | undefined,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    if (json) {
+    if (isJson) {
         return JSON.stringify({ at: utc(at), event: "step-started", step, fact: fact?.text });
     }
     const told = fact === undefined ? "" : `${fact.separator}${fact.text}`;
@@ -446,12 +501,11 @@ export function stepEndedLogLine(
     step: string,
     outcome: ObservedOutcome,
     ms: number,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    if (json) {
-        return JSON.stringify({ at: utc(at), event: "step-ended", step, outcome, ms });
-    }
-    return oneLine(`${utc(at)} ⋯ ${step} ended: ${outcome} in ${(ms / 1000).toFixed(1)}s`);
+    return isJson
+        ? JSON.stringify({ at: utc(at), event: "step-ended", step, outcome, ms })
+        : oneLine(`${utc(at)} ⋯ ${step} ended: ${outcome} in ${(ms / 1000).toFixed(1)}s`);
 }
 
 // The update lines (design D7): the restart and held lines stand on their own after the
@@ -476,10 +530,9 @@ export function updateSkippedDetail(line: string): string {
 
 // The stop before Claude Code removes the loop's directory (design D11). Without a mark the date
 // is only the loop's first sighting of another version, so the reason does not state it as fact.
-export function replacedReason(version: string | null, marked: boolean): string {
+export function replacedReason(version: string | null, hasReplacedMark: boolean): string {
     const copy = version === null ? "autonomous" : `autonomous ${version}`;
-    if (!marked) {
-        return `${copy} may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply`;
-    }
-    return `${copy} was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`;
+    return hasReplacedMark
+        ? `${copy} was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`
+        : `${copy} may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply`;
 }

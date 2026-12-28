@@ -4,7 +4,7 @@
 // `ask-login`; a result from another run is rejected naming it.
 
 import type { CollectorEnvelope } from "../domain.ts";
-import { ParseError, type Json, boolean, object, string } from "../validate.ts";
+import { isFieldTrue, object, ParseError, string, type Json } from "../validate.ts";
 
 export type ReadError = { kind: "login-wall" } | { kind: "unreadable"; message: string };
 
@@ -79,7 +79,7 @@ export function validateEnvelope(
             );
         }
         const url = string(root, "url", collector);
-        if (boolean(root, "loginWall", collector)) {
+        if (isFieldTrue(root, "loginWall", collector)) {
             return { ok: false, error: { kind: "login-wall" } };
         }
         const data = object(root.data, `${collector}.data`);

@@ -20,7 +20,7 @@ const UNREADABLE = "chezmoi: not found";
 
 async function mergedByHand(task: Partial<WorkTask>, machine: Parameters<typeof fakeChezmoi>[0]) {
     const state = await readyToMergeState(REF);
-    onTestFinished(() => rm(state, { recursive: true, force: true }));
+    onTestFinished(async () => rm(state, { recursive: true, force: true }));
     const calls: string[] = [];
     const ctx = selectContext({
         calls,

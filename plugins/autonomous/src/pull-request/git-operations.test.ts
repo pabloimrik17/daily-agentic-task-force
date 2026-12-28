@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import type { Exec } from "../exec.ts";
 import {
@@ -9,14 +9,21 @@ import {
     temporaryDirectories,
 } from "../stages/test-fixtures.ts";
 import { gitOperations } from "./git-operations.ts";
+import type { GitOperations } from "./port.ts";
 
 const DIR = "/work/tree";
 
-function setup(result: Awaited<ReturnType<Exec>>) {
+const setup = (
+    result: Awaited<ReturnType<Exec>>,
+): {
+    git: Mock<Exec>;
+    hooked: Mock<Exec>;
+    operations: GitOperations;
+} => {
     const git = vi.fn<Exec>().mockResolvedValue(result);
     const hooked = vi.fn<Exec>().mockResolvedValue(result);
     return { git, hooked, operations: gitOperations({ git, hooked }, DIR) };
-}
+};
 
 describe("fetchBase", () => {
     it("fetches the base from origin, on the exec that runs no hooks", async () => {
@@ -50,7 +57,7 @@ it("shows no user information of a URL that a failed command quotes", async () =
 describe("the Git operations on a real repository", () => {
     const directories = temporaryDirectories("git-operations");
 
-    afterEach(() => directories.removeAll());
+    afterEach(async () => directories.removeAll());
 
     it("counts, lists and pushes the commits of the branch", async () => {
         const branch = "feature/x";

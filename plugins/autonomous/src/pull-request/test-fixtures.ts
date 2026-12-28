@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
+import nodePath from "node:path";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import type { Wait } from "../read-back.ts";
@@ -13,22 +13,33 @@ import { gitOperations } from "./git-operations.ts";
 import { gitHubPullRequests } from "./github.ts";
 import type { PullRequests, PullRequestsFactory } from "./port.ts";
 
-const refused: Exec = () => Promise.resolve({ ok: false, error: "no command was expected" });
+const refused: Exec = async () => Promise.resolve({ ok: false, error: "no command was expected" });
 
 /** The execs of `createForges`: `git` answers the origin of each directory, and nothing else runs. */
-export function fakeForgeExecs(given: {
+export const fakeForgeExecs = (given: {
     origins?: Record<string, string>; // the URL by directory
     gh?: (directory: string) => Exec;
     twg?: (directory: string) => Exec;
     git?: Exec; // the commands that do not read the remotes
-}) {
-    const { origins = {}, gh = () => refused, twg = () => refused, git = refused } = given;
-    const reading: Exec = (args) => {
+}): {
+    git: Exec;
+    hooked: Exec;
+    ssh: Exec;
+    gh: (directory: string) => Exec;
+    twg: (directory: string) => Exec;
+} => {
+    const {
+        origins = {},
+        gh = (): Exec => refused,
+        twg = (): Exec => refused,
+        git = refused,
+    } = given;
+    const reading: Exec = async (args) => {
         const [, directory = "", command] = args;
-        const url = origins[directory];
         if (command !== "remote") {
             return git(args);
         }
+        const url = origins[directory];
         const stdout = args.includes("get-url") ? `${url}\n` : "origin\n";
         return Promise.resolve(
             url === undefined
@@ -37,30 +48,30 @@ export function fakeForgeExecs(given: {
         );
     };
     return { git: reading, hooked: git, ssh: refused, gh, twg };
-}
+};
 
-const flag = (args: string[], name: string) => {
+const flag = (args: string[], name: string): string | undefined => {
     const at = args.indexOf(name);
     return at === -1 ? undefined : args[at + 1];
 };
 
-function required(args: string[], name: string): string {
+const required = (args: string[], name: string): string => {
     const value = flag(args, name);
     if (value === undefined) throw new Error(`missing ${name}`);
     return value;
-}
+};
 
-function textIn(args: string[], name: string): string {
+const textIn = (args: string[], name: string): string => {
     const path = required(args, name);
-    if (!isAbsolute(path)) throw new Error(`${name} is relative`);
+    if (!nodePath.isAbsolute(path)) throw new Error(`${name} is relative`);
     return readFileSync(path, "utf8");
-}
+};
 
-function pullRequestIn(held: HeldRepository, id: string | undefined): HeldPullRequest {
+const pullRequestIn = (held: HeldRepository, id: string | undefined): HeldPullRequest => {
     const found = held.pullRequests.find(({ number }) => String(number) === id);
     if (found === undefined) throw new Error(`HTTP 404: no pull request ${id}`);
     return found;
-}
+};
 
 interface FakeTwgOptions {
     version?: string; // what `--version` prints
@@ -76,19 +87,22 @@ interface TwgCall {
     options: FakeTwgOptions;
 }
 
-function listingOf(values: unknown[], { args, options }: TwgCall, page = 1) {
+const listingOf = (values: unknown[], { args, options }: TwgCall, page = 1): object => {
     const length = Math.min(Number(required(args, "--limit")), options.pageLimit ?? 100);
     const shown = { values: values.slice((page - 1) * length, page * length), page };
     if (options.unmarked === true) return shown;
     const next = "https://api.bitbucket.org/2.0/next";
-    const more = page * length < values.length;
-    return { ...shown, pagelen: length, size: values.length, ...(more ? { next } : {}) };
-}
+    const isMore = page * length < values.length;
+    return { ...shown, pagelen: length, size: values.length, ...(isMore && { next }) };
+};
 
 // The fixtures of `fixtures/bitbucket` have the same shape.
-function pullRequestJson(pullRequest: HeldPullRequest, fullName: string) {
+const pullRequestJson = (
+    pullRequest: HeldPullRequest,
+    fullName: string,
+): Record<string, unknown> => {
     const { number, title, state, draft, branch, fork, base, head } = pullRequest;
-    const from = fork ? `someone/${basename(fullName)}` : fullName;
+    const from = fork ? `someone/${nodePath.basename(fullName)}` : fullName;
     const href = `https://bitbucket.org/${fullName}/pull-requests/${number}`;
     return {
         id: number,
@@ -104,10 +118,10 @@ function pullRequestJson(pullRequest: HeldPullRequest, fullName: string) {
         links: { html: { href } },
         reviewers: [],
     };
-}
+};
 
 // The newest first, unlike what the port gives.
-const commentsJson = ({ comments }: HeldPullRequest) =>
+const commentsJson = ({ comments }: HeldPullRequest): object[] =>
     comments
         .map((raw, index) => ({
             id: 101 + index,
@@ -154,7 +168,7 @@ const TWG_COMMANDS: Record<string, (call: TwgCall) => unknown> = {
         if (args.includes("--description-file")) {
             updated.description = textIn(args, "--description-file");
         }
-        updated.draft = updated.draft && !args.includes("--ready");
+        updated.draft &&= !args.includes("--ready");
         return pullRequestJson(updated, fullName);
     },
     "pull-requests comment create"({ held, args }) {
@@ -168,11 +182,11 @@ const TWG_COMMANDS: Record<string, (call: TwgCall) => unknown> = {
     },
 };
 
-function answerOfTwg(
+const answerOfTwg = (
     repositories: Record<string, HeldRepository>,
     args: string[],
     options: FakeTwgOptions,
-): unknown {
+): unknown => {
     const words = args.slice(
         1,
         args.findIndex((arg) => arg.startsWith("-")),
@@ -185,25 +199,29 @@ function answerOfTwg(
     const held = repositories[fullName];
     if (held === undefined) throw new Error(`HTTP 404: no repository ${fullName}`);
     return command({ held, fullName, args, operand, options });
-}
+};
 
 /** A failed `twg` that gives its error as data. */
-export function refusedByTwg(message: string, code = "TWG_COMMAND_FAILED", exit = 1): ExecResult {
+export const refusedByTwg = (
+    message: string,
+    code = "TWG_COMMAND_FAILED",
+    exit = 1,
+): ExecResult => {
     const stdout = JSON.stringify({ ok: false, error: { code, message } });
     const failure = { kind: "exit" as const, code: exit, stdout, stderr: "" };
     return { ok: false, error: "twg failed: Command failed", failure };
-}
+};
 
 /**
  * A `twg` over `repositories`, by `workspace/repository`: its writes change what they hold, and a
  * comment is kept as it was sent. Every command that ran is in `commands`.
  */
-export function fakeTwg(
+export const fakeTwg = (
     repositories: Record<string, HeldRepository>,
     options: FakeTwgOptions = {},
-): { twg: () => Exec; commands: string[][] } {
+): { twg: () => Exec; commands: string[][] } => {
     const commands: string[][] = [];
-    const exec: Exec = (args) => {
+    const exec: Exec = async (args) => {
         commands.push(args);
         if (args[0] === "--version") {
             const stdout = options.version ?? "twg version 1.6.2\n";
@@ -211,45 +229,44 @@ export function fakeTwg(
         }
         try {
             const data = answerOfTwg(repositories, args, options);
-            return Promise.resolve({ ok: true, stdout: JSON.stringify({ ok: true, data }) });
+            return await Promise.resolve({ ok: true, stdout: JSON.stringify({ ok: true, data }) });
         } catch (error) {
             return Promise.resolve(refusedByTwg((error as Error).message));
         }
     };
     return { twg: () => exec, commands };
-}
+};
 
 /** `pullRequests` for every directory, each one a GitHub repository of acme with no failed read. */
-export function fakeForges(pullRequests: PullRequestsFactory): Forges {
+export const fakeForges = (pullRequests: PullRequestsFactory): Forges => {
     const { traits } = createForges(fakeForgeExecs({}));
     return {
         pullRequests,
         selecting: pullRequests,
-        resolve: (directory): Promise<ForgeResolution> =>
+        resolve: async (directory): Promise<ForgeResolution> =>
             Promise.resolve({
                 kind: "known",
-                repository: { forge: "github", owner: "acme", name: basename(directory) },
+                repository: { forge: "github", owner: "acme", name: nodePath.basename(directory) },
             }),
-        failureOf: () => Promise.resolve(null),
+        failureOf: async () => Promise.resolve(null),
         failures: () => [],
         traits,
     };
-}
+};
 
 /** The two entries of a run's context that reach pull requests, on one factory. */
-export function forgeIo(
+export const forgeIo = (
     pullRequests: PullRequestsFactory,
-): Pick<RunContext["io"], "pullRequests" | "forges"> {
-    return { pullRequests, forges: fakeForges(pullRequests) };
-}
+): Pick<RunContext["io"], "pullRequests" | "forges"> => ({
+    pullRequests,
+    forges: fakeForges(pullRequests),
+});
 
 /** The GitHub adapter and the Git operations on fake execs, with no failure recorded. */
-export function gitHubPort(
+export const gitHubPort = (
     execs: { gh: Exec; git: Exec; hooked: Exec; wait?: Wait },
     directory: string,
-): PullRequests {
-    return {
-        ...gitOperations(execs, directory),
-        ...gitHubPullRequests(forgeCalls({ cli: GH, exec: execs.gh }), execs.wait),
-    };
-}
+): PullRequests => ({
+    ...gitOperations(execs, directory),
+    ...gitHubPullRequests(forgeCalls({ cli: GH, exec: execs.gh }), execs.wait),
+});

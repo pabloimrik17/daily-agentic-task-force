@@ -31,10 +31,10 @@ const MERGED = {
 
 const kept: string[] = [];
 afterEach(async () => {
-    await Promise.all(kept.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+    await Promise.all(kept.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })));
 });
 
-const offline = () => Promise.resolve({ ok: false as const, error: "linear: offline" });
+const offline = async () => Promise.resolve({ ok: false as const, error: "linear: offline" });
 
 // One task loop iteration's launch over a state holding the task's completed ready-to-merge
 // attempt, whose branch has a merged pull request; `broken` makes one tracker write fail.

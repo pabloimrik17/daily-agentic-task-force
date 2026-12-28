@@ -11,11 +11,11 @@ import { CLI_TIMEOUT_MS, type Exec } from "../exec.ts";
 import { createForges, type Forges } from "../pull-request/forges.ts";
 import type { Result } from "../result.ts";
 import {
-    type Availability,
-    type AvailabilityDeps,
     checkAvailability,
     engineVersion,
     guideAvailability,
+    type Availability,
+    type AvailabilityDeps as AvailabilityDependencies,
 } from "./availability.ts";
 import { chooseTier, measureDiff, tierOf } from "./measure.ts";
 import { readPlan } from "./plan-file.ts";
@@ -30,10 +30,10 @@ import {
 } from "./subject.ts";
 import { resolveTeam } from "./team.ts";
 import {
+    PLAN_SCHEMA,
     type Engine,
     type Measure,
     type Plan,
-    PLAN_SCHEMA,
     type PlannedReviewer,
     type Refusable,
     type ReviewConfig,
@@ -102,36 +102,41 @@ async function treeState(
 }
 
 // The forges of the reviewed repository, asked with the review's own execs.
-function forgesOf(deps: PlanDeps): Forges {
-    const bound = (command: string) => deps.exec(command, CLI_TIMEOUT_MS);
+const forgesOf = (dependencies: PlanDeps): Forges => {
+    const bound = (command: string): Exec => dependencies.exec(command, CLI_TIMEOUT_MS);
     return createForges({
         git: bound("git"),
         hooked: bound("git"),
         ssh: bound("ssh"),
         gh: () => bound("gh"),
-        twg: (directory) => deps.exec("twg", CLI_TIMEOUT_MS, directory),
+        twg: (directory) => dependencies.exec("twg", CLI_TIMEOUT_MS, directory),
     });
-}
+};
 
-async function measured(request: PlanRequest, deps: PlanDeps): Promise<Refusable<Measured>> {
-    const git = deps.exec("git", CLI_TIMEOUT_MS);
+async function measured(
+    request: PlanRequest,
+    dependencies: PlanDeps,
+): Promise<Refusable<Measured>> {
+    const git = dependencies.exec("git", CLI_TIMEOUT_MS);
     // Only a directory the caller names can be in the repository.
     const leaveOut =
-        request.dir === undefined ? undefined : insideRepository(deps.repoRoot, request.dir);
+        request.dir === undefined
+            ? undefined
+            : insideRepository(dependencies.repoRoot, request.dir);
     const pullRequestBase = pullRequestBaseOn({
-        forges: forgesOf(deps),
-        gh: deps.exec("gh", CLI_TIMEOUT_MS),
-        directory: deps.repoRoot,
-        note: deps.note,
+        forges: forgesOf(dependencies),
+        gh: dependencies.exec("gh", CLI_TIMEOUT_MS),
+        directory: dependencies.repoRoot,
+        note: dependencies.note,
     });
     const subject = await resolveSubject(
-        { git, pullRequestBase, repoRoot: deps.repoRoot, leaveOut },
+        { git, pullRequestBase, repoRoot: dependencies.repoRoot, leaveOut },
         request.base,
     );
     if (!subject.ok) {
         return subject;
     }
-    const tree = await treeState(git, deps.repoRoot, leaveOut);
+    const tree = await treeState(git, dependencies.repoRoot, leaveOut);
     if (!tree.ok) {
         return tree;
     }
@@ -141,7 +146,7 @@ async function measured(request: PlanRequest, deps: PlanDeps): Promise<Refusable
     }
     const requested =
         request.tier === undefined ? undefined : { tier: request.tier, reason: request.reason };
-    const tier = chooseTier(tierOf(measure.value, deps.review.tiers), requested);
+    const tier = chooseTier(tierOf(measure.value, dependencies.review.tiers), requested);
     return tier.ok
         ? {
               ok: true,
@@ -155,20 +160,20 @@ async function measured(request: PlanRequest, deps: PlanDeps): Promise<Refusable
         : tier;
 }
 
-function availabilityDeps(deps: PlanDeps): AvailabilityDeps {
+function availabilityDependencies(dependencies: PlanDeps): AvailabilityDependencies {
     return {
-        exec: (command) => deps.exec(command, CHECK_TIMEOUT_MS),
-        exists: deps.exists,
-        home: deps.home,
-        repoRoot: deps.repoRoot,
-        fallowPlugin: deps.fallowPlugin,
+        exec: (command) => dependencies.exec(command, CHECK_TIMEOUT_MS),
+        exists: dependencies.exists,
+        home: dependencies.home,
+        repoRoot: dependencies.repoRoot,
+        fallowPlugin: dependencies.fallowPlugin,
     };
 }
 
 // One version call per tool: the five teammates share Claude Code's.
-function versions(checks: AvailabilityDeps): (tool: string) => Promise<string> {
+function versions(checks: AvailabilityDependencies): (tool: string) => Promise<string> {
     const seen = new Map<string, Promise<string>>();
-    return (tool) => {
+    return async (tool) => {
         const version = seen.get(tool) ?? engineVersion(tool, checks);
         seen.set(tool, version);
         return version;
@@ -180,9 +185,9 @@ function engineOf(row: TeamRow, tool: string, version: string): Engine {
     return {
         tool,
         version,
-        ...(model === undefined ? {} : { model }),
-        ...(effort === undefined ? {} : { effort }),
-        ...(level === undefined ? {} : { level }),
+        ...(model !== undefined && { model }),
+        ...(effort !== undefined && { effort }),
+        ...(level !== undefined && { level }),
     };
 }
 
@@ -204,7 +209,7 @@ async function planned(
 
 // The built-in /security-review takes no base and always diffs against origin/HEAD, so with
 // another base it would review a different diff.
-async function onDefaultBranch(git: Exec, subject: Subject): Promise<boolean> {
+async function isOnDefaultBranch(git: Exec, subject: Subject): Promise<boolean> {
     const head = await git(["symbolic-ref", "refs/remotes/origin/HEAD"]);
     return head.ok
         ? head.stdout.trim().replace(/^refs\/remotes\/origin\//, "") === subject.base
@@ -216,10 +221,10 @@ async function securityApplies(
     git: Exec,
     subject: Subject,
 ): Promise<Availability> {
-    if (!rows.some((row) => row.reviewer === "security-review")) {
+    if (rows.every((row) => row.reviewer !== "security-review")) {
         return { available: true };
     }
-    return (await onDefaultBranch(git, subject))
+    return (await isOnDefaultBranch(git, subject))
         ? { available: true }
         : {
               available: false,
@@ -229,7 +234,7 @@ async function securityApplies(
 
 async function composeTeam(
     rows: TeamRow[],
-    checks: AvailabilityDeps,
+    checks: AvailabilityDependencies,
     security: Availability,
 ): Promise<Composed> {
     const checked = await Promise.all(
@@ -258,15 +263,20 @@ async function composeTeam(
 function stamp(date: Date): string {
     return date
         .toISOString()
-        .replace(/[-:]/g, "")
+        .replaceAll(/[-:]/g, "")
         .replace(/\.\d+Z$/, "Z");
 }
 
-function reportDir(request: PlanRequest, deps: PlanDeps, subject: Subject, now: Date): string {
+function reportDir(
+    request: PlanRequest,
+    dependencies: PlanDeps,
+    subject: Subject,
+    now: Date,
+): string {
     return (
         request.dir ??
         join(
-            deps.tmpdir,
+            dependencies.tmpdir,
             "review-team",
             `${subject.repo}-${subject.head.slice(0, 7)}-${stamp(now)}`,
         )
@@ -289,7 +299,7 @@ function placeholders(dir: string, subject: Subject, row: TeamRow): Record<strin
 // An unknown placeholder would reach the teammate as literal text, so it is an error.
 function fill(brief: string, values: Record<string, string>, name: string): Result<string> {
     const unknown = new Set<string>();
-    const filled = brief.replace(/\{\{([^{}]*)\}\}/g, (match, key: string) => {
+    const filled = brief.replaceAll(/\{\{([^{}]*)\}\}/g, (match, key: string) => {
         if (Object.hasOwn(values, key)) {
             return values[key]!;
         }
@@ -375,14 +385,14 @@ function clearEarlierReview(dir: string): Result<void> {
 }
 
 // A directory of our own naming must be new; one the caller names may already exist.
-function writeDirectory(dir: string, owned: boolean, files: Map<string, string>): Result<void> {
+function writeDirectory(dir: string, isOwned: boolean, files: Map<string, string>): Result<void> {
     try {
-        const cleared = owned ? { ok: true as const, value: undefined } : clearEarlierReview(dir);
+        const cleared = isOwned ? { ok: true as const, value: undefined } : clearEarlierReview(dir);
         if (!cleared.ok) {
             return cleared;
         }
         mkdirSync(dirname(dir), { recursive: true });
-        mkdirSync(dir, { recursive: !owned });
+        mkdirSync(dir, { recursive: !isOwned });
         for (const sub of ["briefs", "reviewers", "raw"]) {
             mkdirSync(join(dir, sub), { recursive: true });
         }
@@ -400,35 +410,35 @@ function writeDirectory(dir: string, owned: boolean, files: Map<string, string>)
 
 export async function buildPlan(
     request: PlanRequest,
-    deps: PlanDeps,
+    dependencies: PlanDeps,
 ): Promise<Refusable<{ dir: string; plan: Plan }>> {
-    const base = await measured(request, deps);
+    const base = await measured(request, dependencies);
     if (!base.ok) {
         return base;
     }
     const { subject } = base.value;
-    const git = deps.exec("git", CLI_TIMEOUT_MS);
+    const git = dependencies.exec("git", CLI_TIMEOUT_MS);
     const security = await securityMatches(
         git,
         subject.mergeBase,
         subject.head,
-        deps.review.security,
+        dependencies.review.security,
     );
     if (!security.ok) {
         return security;
     }
-    const triggered = security.value.length > 0;
-    const checks = availabilityDeps(deps);
+    const isSecurityTriggered = security.value.length > 0;
+    const checks = availabilityDependencies(dependencies);
     const rows = resolveTeam(
         base.value.tier.used,
-        deps.review.team,
-        deps.review.security,
-        triggered,
+        dependencies.review.team,
+        dependencies.review.security,
+        isSecurityTriggered,
     );
     const composed = await composeTeam(rows, checks, await securityApplies(rows, git, subject));
-    const now = deps.now();
-    const dir = reportDir(request, deps, subject, now);
-    const briefs = fillBriefs(composed.rows, deps.briefsDir, dir, subject);
+    const now = dependencies.now();
+    const dir = reportDir(request, dependencies, subject, now);
+    const briefs = fillBriefs(composed.rows, dependencies.briefsDir, dir, subject);
     if (!briefs.ok) {
         return briefs;
     }
@@ -436,7 +446,7 @@ export async function buildPlan(
         schema: PLAN_SCHEMA,
         createdAt: now.toISOString(),
         ...base.value,
-        security: { triggered, matches: security.value },
+        security: { triggered: isSecurityTriggered, matches: security.value },
         team: composed.team,
         skipped: composed.skipped,
         guide: await guideAvailability(checks),

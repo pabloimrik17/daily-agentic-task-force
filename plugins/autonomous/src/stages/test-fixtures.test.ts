@@ -13,7 +13,8 @@ describe("the isolated git environment", () => {
             gitSync(["init", "-q", "-b", "main", repository]);
             gitSync(["-C", repository, "commit", "-q", "--allow-empty", "-m", "first"]);
 
-            const read = (key: string) => isolatedGit(["-C", repository, "config", "--get", key]);
+            const read = async (key: string) =>
+                isolatedGit(["-C", repository, "config", "--get", key]);
             expect(await read("maintenance.auto")).toMatchObject({ ok: true, stdout: "false\n" });
             expect(await read("gc.auto")).toMatchObject({ ok: true, stdout: "0\n" });
         } finally {

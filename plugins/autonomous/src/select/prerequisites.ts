@@ -1,13 +1,14 @@
 import { stageEnv } from "../attempts/stage-env.ts";
-import { type AttemptRecord, taskKey } from "../attempts/record.ts";
+import { taskKey, type AttemptRecord } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
-import { type StuckEntry, UNREAD_FORGE, UNREAD_ONCE } from "../loop/files.ts";
+import { UNREAD_FORGE, UNREAD_ONCE, type StuckEntry } from "../loop/files.ts";
 import type { RunContext } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
 import { isStageId, type Stage, type StagePrerequisites } from "../stages/stage.ts";
 import { inferRepository } from "../workspace/infer.ts";
 import { excludedTask } from "./excluded.ts";
-import { type Kept, setAsideReached } from "./forge-failures.ts";
+import { setAsideReached, type Kept } from "./forge-failures.ts";
+import type { HostChecks } from "./host-checks.ts";
 import type { Candidate, Excluded, Exclusion, Unreadable } from "./types.ts";
 
 // The task keys `loop.stuck` holds: those excluded for their prerequisites, those whose
@@ -38,9 +39,10 @@ export interface PrerequisiteEnv {
     records: readonly AttemptRecord[];
     repositories: readonly string[];
     remembered: Remembered; // empty outside an iteration of the loop
+    hosts: Pick<HostChecks, "leaves">;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 type Checked =
     | { kind: "hold" }
@@ -54,30 +56,13 @@ function verdict(ready: StagePrerequisites): Checked {
     return { kind: ready.unreadable === true ? "unreadable" : "failed", reason: ready.reason };
 }
 
-// A candidate passed the stage and repository checks, so a stage or repository missing here means
-// there is nothing to check. Any read that failed in a repository with a forge failure counts as
-// that failure, since each of its forge reads would fail too.
-async function check(env: PrerequisiteEnv, candidate: Candidate): Promise<Checked> {
-    const { task, stage } = candidate;
-    const found = isStageId(stage) ? STAGES.get(stage) : undefined;
-    const inferred = inferRepository(task, env.repositories);
-    if (found === undefined || !inferred.ok) {
-        return { kind: "hold" };
-    }
-    const { repository } = inferred;
-    const checked = await read(env, found, candidate, repository);
-    return checked.kind === "unreadable" && (await env.io.forges.failureOf(repository)) !== null
-        ? { kind: "forge" }
-        : checked;
-}
-
 // A check that throws could not read what it needs.
-async function read(
+const read = async (
     { io, now, config, records }: PrerequisiteEnv,
     found: Stage,
     { task, stage }: Candidate,
     repository: string,
-): Promise<Checked> {
+): Promise<Checked> => {
     try {
         return verdict(
             await found.prerequisites(stageEnv({ io, now }, config, task, repository, records)),
@@ -88,11 +73,32 @@ async function read(
             reason: `the ${stage} prerequisites of ${task.source}:${task.id} cannot be read: ${messageOf(error)}`,
         };
     }
-}
+};
+
+// A candidate passed the stage and repository checks, so a stage or repository missing here means
+// there is nothing to check. The host that a task goes to checks them there. Any read that failed in
+// a repository with a forge failure counts as that failure, since each of its forge reads would fail
+// too.
+const check = async (env: PrerequisiteEnv, candidate: Candidate): Promise<Checked> => {
+    const { task, stage } = candidate;
+    if (env.hosts.leaves({ task, stage })) {
+        return { kind: "hold" };
+    }
+    const found = isStageId(stage) ? STAGES.get(stage) : undefined;
+    const inferred = inferRepository(task, env.repositories);
+    if (found === undefined || !inferred.ok) {
+        return { kind: "hold" };
+    }
+    const { repository } = inferred;
+    const checked = await read(env, found, candidate, repository);
+    return checked.kind === "unreadable" && (await env.io.forges.failureOf(repository)) !== null
+        ? { kind: "forge" }
+        : checked;
+};
 
 // Design D9: while a read of the whole machine fails, every task would be excluded in turn; past
-// this many at once the step is not evaluable instead.
-const MAX_UNREADABLE = 3;
+// this many at once the step is not evaluable instead. The loop has the same limit for each host.
+export const MAX_UNREADABLE = 3;
 
 const UNREADABLE: Exclusion = "unreadable-prerequisites";
 
@@ -126,19 +132,19 @@ export async function judgePrerequisites(
             excluded: excludedTask(task, { reason: "prerequisites", detail }),
         };
     }
-    const remembered = env.remembered.unreadable.has(taskKey(task.source, task.id));
-    return remembered && unreadableCount(excluded) < MAX_UNREADABLE
+    const isRemembered = env.remembered.unreadable.has(taskKey(task.source, task.id));
+    return isRemembered && unreadableCount(excluded) < MAX_UNREADABLE
         ? { kind: "excluded", excluded: excludedTask(task, { reason: UNREADABLE, detail }) }
         : { kind: "unreadable", unreadable: { source: task.source, id: task.id, reason: detail } };
 }
 
 /** What is left once `judged` excludes `found`, or a forge failure every task it reaches. */
-export async function afterJudged(
+export const afterJudged = async (
     { io, repositories }: PrerequisiteEnv,
     kept: Kept,
     found: Candidate,
     judged: Exclude<Judged, { kind: "unreadable" }>,
-): Promise<Kept> {
+): Promise<Kept> => {
     if (judged.kind === "hold") {
         return kept;
     }
@@ -151,7 +157,7 @@ export async function afterJudged(
     const reach = { forges: io.forges, repositories };
     const { candidates, excluded } = await setAsideReached(kept.candidates, reach, found);
     return { candidates, excluded: [...kept.excluded, ...excluded] };
-}
+};
 
 // A read that ends the step keeps what was excluded before it.
 type Dropped =

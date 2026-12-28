@@ -150,7 +150,7 @@ A task in `wrap-up` SHALL be excluded as **waiting for your replies** while a de
 
 ### Requirement: The chosen task's prerequisites are checked
 
-After a choice, the step SHALL check the prerequisites of the chosen task's stage, as `launch` does. When they fail, the task SHALL be excluded as **prerequisites** with the prerequisite's reason, and the step SHALL choose again among the remaining candidates, applying the most-advanced-stage rule again. The step SHALL check at most 4 chosen tasks in a run, leaving out those that met a forge failure. An unreadable prerequisite SHALL make the step `not-evaluable`; a forge failure is not one.
+After a choice, the step SHALL check the prerequisites of the chosen task's stage, as `launch` does, unless dispatch will send the task to another host: that host then checks them when it is asked to launch. When they fail, the task SHALL be excluded as **prerequisites** with the prerequisite's reason, and the step SHALL choose again among the remaining candidates, applying the most-advanced-stage rule again. The step SHALL check at most 4 chosen tasks in a run, leaving out those that met a forge failure. A prerequisite that cannot be read SHALL make the step `not-evaluable`; a forge failure is not one. The checks that "Prerequisites that failed earlier in the loop" and "Prerequisites that could not be read earlier in the loop" make before the comparison SHALL likewise not be made for a task that dispatch will send to another host.
 
 #### Scenario: Second choice launches
 
@@ -171,6 +171,16 @@ After a choice, the step SHALL check the prerequisites of the chosen task's stag
 
 - **WHEN** the chosen task's prerequisites fail as unreadable
 - **THEN** the step is `not-evaluable` with that reason, the task is not excluded, and no other task is chosen
+
+#### Scenario: Task that goes to another host
+
+- **WHEN** an iteration chooses a task that dispatch will send to `studio`
+- **THEN** its prerequisites are not checked on the loop's machine, and `studio` checks them before it launches anything
+
+#### Scenario: Remembered task that goes to another host
+
+- **WHEN** an earlier iteration excluded a task as prerequisites on the loop's machine, and dispatch will now send it to `studio`
+- **THEN** its prerequisites are not checked on the loop's machine and the task is a candidate
 
 #### Scenario: Supplied stage
 

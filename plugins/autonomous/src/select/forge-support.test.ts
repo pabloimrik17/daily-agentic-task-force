@@ -1,17 +1,18 @@
 // Spec stage-sessions, "Repository prerequisites of a stage", as selection checks them.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import { config } from "../label-triage/test-fixtures.ts";
-import { selectCandidates, repositoryChecks } from "./candidates.ts";
+import { repositoryChecks, selectCandidates } from "./candidates.ts";
 import {
     forgeWorkspace,
-    type ForgeWorkspace,
     NO_ORIGIN,
     ORIGINS,
     taskIn,
+    type ForgeWorkspace,
 } from "./forge-fixtures.ts";
 import type { WorkTask } from "./types.ts";
+import type { ForgeResolution } from "../pull-request/forge.ts";
 
 const LATER_STAGES = ["code-review", "qa", "external-review", "wrap-up", "ready-to-merge"];
 
@@ -26,25 +27,32 @@ beforeEach(() => {
     });
 });
 
-afterEach(() => workspace.remove());
+afterEach(async () => workspace.remove());
 
-function evaluate(tasks: WorkTask[]) {
+const evaluate = async (
+    tasks: WorkTask[],
+): Promise<{
+    result: Awaited<ReturnType<typeof selectCandidates>>;
+    commands: string[];
+    read: Mock<() => Promise<never>>;
+    resolve: Mock<(directory: string) => Promise<ForgeResolution>>;
+}> => {
     const { forges, gh, twg } = workspace.forges();
-    const repositories = [...Object.keys(ORIGINS), "broken", "missing", "unreadable"].map(
-        workspace.path,
+    const repositories = [...Object.keys(ORIGINS), "broken", "missing", "unreadable"].map((name) =>
+        workspace.path(name),
     );
     const resolve = vi.spyOn(forges, "resolve");
-    const read = vi.fn(() => Promise.reject(new Error("the forge must not be read")));
-    const found = selectCandidates(tasks, {
+    const read = vi.fn(async () => Promise.reject(new Error("the forge must not be read")));
+    const result = await selectCandidates(tasks, {
         config: config(),
-        details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
+        details: async (listed) => Promise.resolve({ ok: true, value: [...listed] }),
         workspace: repositoryChecks(repositories, forges),
         wait: read,
         wrapUp: read,
         merge: read,
     });
-    return found.then((result) => ({ result, commands: [...gh, ...twg], read, resolve }));
-}
+    return { result, commands: [...gh, ...twg], read, resolve };
+};
 
 describe("selectCandidates: the forge of the task's repository", () => {
     it.each([

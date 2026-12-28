@@ -5,11 +5,11 @@ import { rmSync } from "node:fs";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
-import { forgeWorkspace, type ForgeWorkspace, onForges, readsForge } from "./forge-fixtures.ts";
+import { forgeWorkspace, onForges, readsForge, type ForgeWorkspace } from "./forge-fixtures.ts";
 import { githubWorkReader } from "./readers/github.ts";
 import { selectStep } from "./step.ts";
 import { selectContext } from "./test-fixtures.ts";
@@ -21,7 +21,7 @@ let state: string;
 
 beforeEach(() => {
     workspace = forgeWorkspace();
-    state = tempState();
+    state = temporaryState();
     vi.spyOn(grillMeStage, "prerequisites").mockImplementation(readsForge);
 });
 
@@ -44,14 +44,14 @@ const ISSUE = {
 
 it("reads a GitHub issue with gh and the pull request of its Bitbucket repository with twg", async () => {
     const tracker: string[] = [];
-    const gh: Exec = (args) => {
+    const gh: Exec = async (args) => {
         tracker.push(args.slice(0, 2).join(" "));
-        const closed = args.includes("closed");
-        const answer = args[1] === "view" ? { subIssues: { nodes: [] } } : closed ? [] : [ISSUE];
+        const listed = args.includes("closed") ? [] : [ISSUE];
+        const answer = args[1] === "view" ? { subIssues: { nodes: [] } } : listed;
         return Promise.resolve({ ok: true, stdout: JSON.stringify(answer) });
     };
     // The task has its branch, which changes nothing.
-    const git: Exec = (args) =>
+    const git: Exec = async (args) =>
         Promise.resolve({
             ok: true,
             stdout: args.includes("for-each-ref") ? `${args.at(-1)}\n` : "",

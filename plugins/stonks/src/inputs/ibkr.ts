@@ -95,7 +95,7 @@ function readRoot<T>(
 export function parsePositions(text: string): IbkrResult<Position[]> {
     return readRoot(text, "IBKR positions", "positions", (rows) => {
         const positions: Position[] = [];
-        rows.forEach((raw, index) => {
+        for (const [index, raw] of rows.entries()) {
             const path = `positions[${index}]`;
             const row = object(raw, path);
             const description = string(row, "contract_description", path);
@@ -109,7 +109,7 @@ export function parsePositions(text: string): IbkrResult<Position[]> {
             if (quantity !== 0) {
                 positions.push({ ticker: normaliseTicker(description), quantity });
             }
-        });
+        }
         return positions;
     });
 }
@@ -161,12 +161,12 @@ function readOrder(raw: unknown, index: number): ActiveOrder | null {
 export function parseOrders(text: string): IbkrResult<ActiveOrder[]> {
     return readRoot(text, "IBKR orders", "orders", (rows) => {
         const orders: ActiveOrder[] = [];
-        rows.forEach((raw, index) => {
+        for (const [index, raw] of rows.entries()) {
             const order = readOrder(raw, index);
             if (order !== null) {
                 orders.push(order);
             }
-        });
+        }
         return orders;
     });
 }

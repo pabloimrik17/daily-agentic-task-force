@@ -1,6 +1,6 @@
 // Which forge holds a repository, read from the URL of its `origin` remote with local commands only.
 
-import { basename, resolve } from "node:path";
+import nodePath from "node:path";
 
 import type { Exec } from "../exec.ts";
 import { withoutUserInfo } from "./redact.ts";
@@ -45,41 +45,40 @@ const SEGMENT = /^(?!\.{1,2}$)[\w.~+-]+$/;
 // `[user@]host:path`; with a slash before the first colon, Git reads a local path.
 const SCP_LIKE = /^([^:/]+):(.*)$/;
 
-function splitUrl(url: string): { ssh: boolean; host: string; path: string } | null {
+const splitUrl = (url: string): { ssh: boolean; host: string; path: string } | null => {
     if (url.includes("://")) {
         const parsed = URL.parse(url);
-        if (parsed === null || !["https:", "ssh:"].includes(parsed.protocol)) {
-            return null;
-        }
-        return { ssh: parsed.protocol === "ssh:", host: parsed.hostname, path: parsed.pathname };
+        return parsed === null || !["https:", "ssh:"].includes(parsed.protocol)
+            ? null
+            : { ssh: parsed.protocol === "ssh:", host: parsed.hostname, path: parsed.pathname };
     }
     const [, login, path] = SCP_LIKE.exec(url) ?? [];
-    if (login === undefined || path === undefined) {
-        return null;
-    }
-    return { ssh: true, host: login.slice(login.lastIndexOf("@") + 1), path };
-}
+    return login === undefined || path === undefined
+        ? null
+        : { ssh: true, host: login.slice(login.lastIndexOf("@") + 1), path };
+};
 
-function parseRemoteUrl(url: string): RemoteUrl | null {
+const OWNER_AND_NAME = 2; // the segments of the shortest path
+
+const parseRemoteUrl = (url: string): RemoteUrl | null => {
     const parts = splitUrl(url);
     if (parts === null || !HOST.test(parts.host)) {
         return null;
     }
     const path = parts.path
-        .replace(/^\/+|\/+$/g, "")
+        .replaceAll(/^\/+|\/+$/g, "")
         .replace(/\.git$/, "")
         .split("/");
-    if (path.length < 2 || !path.every((segment) => SEGMENT.test(segment))) {
-        return null;
-    }
-    return { ssh: parts.ssh, host: parts.host, path };
-}
+    return path.length < OWNER_AND_NAME || path.some((segment) => !SEGMENT.test(segment))
+        ? null
+        : { ssh: parts.ssh, host: parts.host, path };
+};
 
 const NO_SUCH_REMOTE = 2; // the exit status of `git remote` for a remote the repository lacks
 
 const UNSUPPORTED = { problem: "only github.com and bitbucket.org are supported" };
 
-async function forgeOf(ssh: Exec, remote: RemoteUrl): Promise<ForgeName | { problem: string }> {
+const forgeOf = async (ssh: Exec, remote: RemoteUrl): Promise<ForgeName | { problem: string }> => {
     const known = FORGE_OF_HOST.get(remote.host.toLowerCase());
     if (known !== undefined || !remote.ssh) {
         return known ?? UNSUPPORTED;
@@ -93,9 +92,9 @@ async function forgeOf(ssh: Exec, remote: RemoteUrl): Promise<ForgeName | { prob
     }
     const hostName = /^hostname (\S+)/im.exec(settings.stdout)?.[1] ?? "";
     return FORGE_OF_HOST.get(hostName.toLowerCase()) ?? UNSUPPORTED;
-}
+};
 
-async function resolveUrl(ssh: Exec, url: string, repository: string): Promise<ForgeResolution> {
+const resolveUrl = async (ssh: Exec, url: string, repository: string): Promise<ForgeResolution> => {
     const unreadableUrl: ForgeResolution = {
         kind: "unknown",
         reason: `the URL of the \`origin\` remote of the repository ${repository} cannot be read`,
@@ -113,13 +112,15 @@ async function resolveUrl(ssh: Exec, url: string, repository: string): Promise<F
         };
     }
     const [owner, name, ...rest] = remote.path;
-    if (owner === undefined || name === undefined || rest.length > 0) {
-        return unreadableUrl;
-    }
-    return { kind: "known", repository: { forge, owner, name } };
-}
+    return owner === undefined || name === undefined || rest.length > 0
+        ? unreadableUrl
+        : { kind: "known", repository: { forge, owner, name } };
+};
 
-export async function resolveForge(execs: ForgeExecs, directory: string): Promise<ForgeResolution> {
+export const resolveForge = async (
+    execs: ForgeExecs,
+    directory: string,
+): Promise<ForgeResolution> => {
     // Listed first: a missing `origin` is then told from a failed command without reading Git's
     // text, which is translated.
     const remotes = await execs.git(["-C", directory, "remote"]);
@@ -127,7 +128,7 @@ export async function resolveForge(execs: ForgeExecs, directory: string): Promis
         return { kind: "unreadable", error: withoutUserInfo(remotes.error) };
     }
     // The base name only: a reason can reach a public tracker, and a path tells of the machine.
-    const repository = basename(resolve(directory));
+    const repository = nodePath.basename(nodePath.resolve(directory));
     const missing: ForgeResolution = {
         kind: "unknown",
         reason: `the repository ${repository} has no remote named \`origin\``,
@@ -143,4 +144,4 @@ export async function resolveForge(execs: ForgeExecs, directory: string): Promis
             : { kind: "unreadable", error: withoutUserInfo(url.error) };
     }
     return resolveUrl(execs.ssh, url.stdout.trim(), repository);
-}
+};

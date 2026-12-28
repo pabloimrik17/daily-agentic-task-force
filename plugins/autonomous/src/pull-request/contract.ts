@@ -3,7 +3,7 @@
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -42,9 +42,10 @@ export interface ContractHarness {
 }
 
 const BRANCH = "feature/x-1";
+const NUMBER = 7;
 
 const pullRequest = (given: Partial<HeldPullRequest> = {}): HeldPullRequest => ({
-    number: 7,
+    number: NUMBER,
     title: "feat: add widgets",
     description: "The cover.",
     state: "OPEN",
@@ -59,32 +60,46 @@ const pullRequest = (given: Partial<HeldPullRequest> = {}): HeldPullRequest => (
 
 // 100 pull requests, the branch's own being the 60th: past the 30 that `gh` lists by default, and on
 // the second page of the Bitbucket harness, which holds 50 a page.
-const BURIED = Array.from({ length: 100 }, (_, index) =>
-    pullRequest({ number: 200 - index, fork: index !== 59 }),
-);
+const NEWEST_NUMBER = 200;
 const BURIED_NUMBER = 141;
+const BURIED = Array.from({ length: 100 }, (_, index) => {
+    const number = NEWEST_NUMBER - index;
+    return pullRequest({ number, fork: number !== BURIED_NUMBER });
+});
 
 type Read = [name: string, read: (port: CorePullRequests) => Promise<{ ok: boolean }>];
 
 const READS: Read[] = [
-    ["defaultBranch", (port) => port.defaultBranch()],
-    ["find", (port) => port.find(BRANCH)],
-    ["findAny", (port) => port.findAny(BRANCH)],
-    ["summary", (port) => port.summary(7)],
-    ["comments", (port) => port.comments(7)],
+    ["defaultBranch", async (port): Promise<{ ok: boolean }> => port.defaultBranch()],
+    ["find", async (port): Promise<{ ok: boolean }> => port.find(BRANCH)],
+    ["findAny", async (port): Promise<{ ok: boolean }> => port.findAny(BRANCH)],
+    ["summary", async (port): Promise<{ ok: boolean }> => port.summary(NUMBER)],
+    ["comments", async (port): Promise<{ ok: boolean }> => port.comments(NUMBER)],
 ];
 
-export function describeContract(forge: string, { adapter, url }: ContractHarness): void {
-    const directory = mkdtempSync(join(tmpdir(), "autonomous-contract-"));
-    afterAll(() => rmSync(directory, { recursive: true, force: true }));
-    const bodyFile = join(directory, "body.md");
+export const describeContract = (forge: string, { adapter, url }: ContractHarness): void => {
+    const directory = mkdtempSync(path.join(tmpdir(), "autonomous-contract-"));
+    afterAll(() => {
+        rmSync(directory, { recursive: true, force: true });
+    });
+    const bodyFile = path.join(directory, "body.md");
     writeFileSync(bodyFile, "The new text.");
 
-    const holding = (pullRequests: HeldPullRequest[], broken?: Breakage) => {
+    const holding = (
+        pullRequests: HeldPullRequest[],
+        broken?: Breakage,
+    ): ReturnType<ContractHarness["adapter"]> & { repository: HeldRepository } => {
         const repository: HeldRepository = { defaultBranch: "trunk", pullRequests };
         return { repository, ...adapter(repository, broken) };
     };
-    const shown = ({ number, title }: HeldPullRequest) => ({ number, title, url: url(number) });
+    const shown = ({
+        number,
+        title,
+    }: HeldPullRequest): { number: number; title: string; url: string } => ({
+        number,
+        title,
+        url: url(number),
+    });
 
     describe(`the adapter of ${forge}`, () => {
         describe("the lookups of a branch", () => {
@@ -168,12 +183,15 @@ export function describeContract(forge: string, { adapter, url }: ContractHarnes
 
         it("reads the comments, oldest first", async () => {
             const { port } = holding([pullRequest({ comments: ["first", "second\nline"] })]);
-            expect(await port.comments(7)).toEqual({ ok: true, value: ["first", "second\nline"] });
+            expect(await port.comments(NUMBER)).toEqual({
+                ok: true,
+                value: ["first", "second\nline"],
+            });
         });
 
         it("reads no comment, and no failure, when there is none", async () => {
             const { port, failures } = holding([pullRequest()]);
-            expect(await port.comments(7)).toEqual({ ok: true, value: [] });
+            expect(await port.comments(NUMBER)).toEqual({ ok: true, value: [] });
             expect(failures()).toEqual([]);
         });
 
@@ -200,12 +218,12 @@ export function describeContract(forge: string, { adapter, url }: ContractHarnes
 
         it("edits the description, and the title only when one is given", async () => {
             const { port, repository } = holding([pullRequest()]);
-            expect(await port.edit(7, { bodyFile })).toEqual({ ok: true, value: undefined });
+            expect(await port.edit(NUMBER, { bodyFile })).toEqual({ ok: true, value: undefined });
             expect(repository.pullRequests[0]).toMatchObject({
                 title: "feat: add widgets",
                 description: "The new text.",
             });
-            expect(await port.edit(7, { title: "fix: other", bodyFile })).toMatchObject({
+            expect(await port.edit(NUMBER, { title: "fix: other", bodyFile })).toMatchObject({
                 ok: true,
             });
             expect(repository.pullRequests[0]).toMatchObject({ title: "fix: other" });
@@ -213,14 +231,14 @@ export function describeContract(forge: string, { adapter, url }: ContractHarnes
 
         it("marks a draft ready", async () => {
             const { port } = holding([pullRequest({ draft: true })]);
-            expect(await port.ready(7)).toEqual({ ok: true, value: undefined });
-            expect(await port.summary(7)).toMatchObject({ ok: true, value: { draft: false } });
+            expect(await port.ready(NUMBER)).toEqual({ ok: true, value: undefined });
+            expect(await port.summary(NUMBER)).toMatchObject({ ok: true, value: { draft: false } });
         });
 
         it("adds a comment after those there are", async () => {
             const { port } = holding([pullRequest({ comments: ["first"] })]);
-            expect(await port.comment(7, bodyFile)).toEqual({ ok: true, value: undefined });
-            expect(await port.comments(7)).toEqual({
+            expect(await port.comment(NUMBER, bodyFile)).toEqual({ ok: true, value: undefined });
+            expect(await port.comments(NUMBER)).toEqual({
                 ok: true,
                 value: ["first", "The new text."],
             });
@@ -244,12 +262,12 @@ export function describeContract(forge: string, { adapter, url }: ContractHarnes
             const { port, failures } = holding([pullRequest()], "failed command");
             const writes = await Promise.all([
                 port.open({ base: "trunk", branch: BRANCH, title: "feat: new", bodyFile }),
-                port.edit(7, { bodyFile }),
-                port.ready(7),
-                port.comment(7, bodyFile),
+                port.edit(NUMBER, { bodyFile }),
+                port.ready(NUMBER),
+                port.comment(NUMBER, bodyFile),
             ]);
             expect(writes.map(({ ok }) => ok)).toEqual([false, false, false, false]);
             expect(failures()).toEqual([]);
         });
     });
-}
+};

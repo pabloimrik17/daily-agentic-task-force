@@ -1,5 +1,5 @@
 import { CLI_TIMEOUT_MS, execCommand, type Exec } from "../exec.ts";
-import { type OpenUsageLimits, type OpenUsageProvider, parseLimits } from "./parse.ts";
+import { parseLimits, type OpenUsageLimits, type OpenUsageProvider } from "./parse.ts";
 import type { QuotaAccount, QuotaSource } from "./source.ts";
 
 export type OpenUsageExec = Exec;
@@ -75,7 +75,7 @@ function toAccount(id: string, provider: OpenUsageProvider): QuotaAccount {
 export function openUsageSource(exec: OpenUsageExec): QuotaSource {
     return {
         async read() {
-            const read = await readOpenUsage(exec, "claude");
+            const read = await readOpenUsage(exec);
             if (!read.ok) return read;
             const accounts = Object.entries(read.limits.providers)
                 .filter(([key]) => isClaudeKey(key))

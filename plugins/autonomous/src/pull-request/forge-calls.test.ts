@@ -1,20 +1,25 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, type Mock } from "vitest";
 
 import type { ExecResult } from "../exec.ts";
-import { type FailedRead, TWG, twgError } from "./failures.ts";
-import { type Answer, answerIn, forgeCalls } from "./forge-calls.ts";
+import { TWG, twgError, type FailedRead } from "./failures.ts";
+import { answerIn, forgeCalls, type Answer, type ForgeCalls } from "./forge-calls.ts";
 import rateLimit from "./fixtures/bitbucket/error-rate-limit.json";
 
 const LABEL = "twg bitbucket repo get";
 
-function setup(result: ExecResult) {
-    const failed = vi.fn((_read: FailedRead, error: string) => Promise.resolve(error));
-    const exec = () => Promise.resolve(result);
+const setup = (
+    result: ExecResult,
+): {
+    failed: Mock<(_read: FailedRead, error: string) => Promise<string>>;
+    calls: ForgeCalls;
+} => {
+    const failed = vi.fn(async (_read: FailedRead, error: string) => Promise.resolve(error));
+    const exec = async (): Promise<ExecResult> => Promise.resolve(result);
     return {
         failed,
         calls: forgeCalls({ cli: TWG, exec, reads: { failure: () => null, failed } }),
     };
-}
+};
 
 it("shows the error that a failed command gave as data, and tells it with its facts", async () => {
     const stdout = JSON.stringify(rateLimit);

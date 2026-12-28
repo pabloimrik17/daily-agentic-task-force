@@ -59,7 +59,7 @@ When the iteration's selection set tasks aside for a forge failure, the summary 
 
 ### Requirement: Detail lines
 
-After its summary line, an iteration SHALL record one detail line, indented two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task or forge failure notice; the no-loop line. A session that waits for the person or a task that already carried `triage-me` SHALL produce no line.
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task or forge failure notice; the no-loop line; a host with open dispatched attempts that stopped answering, or that answers again; a dispatched attempt that its host failed to settle in two iterations in a row, because it could not reconcile it or finish its cleanup, told again only after the host has settled it. A line about a dispatched attempt SHALL name its host. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
 
 #### Scenario: Stage completed
 
@@ -95,6 +95,26 @@ After its summary line, an iteration SHALL record one detail line, indented two 
 
 - **WHEN** an iteration observes a session that needs a person
 - **THEN** no detail line is recorded for it
+
+#### Scenario: Stage completed on another host
+
+- **WHEN** an iteration finalises `linear:DOT-9:implement:1`, which is on `studio`, and the task now carries `verify`
+- **THEN** a detail line says `✔ linear:DOT-9 implement → verify on studio`
+
+#### Scenario: Host that stops answering
+
+- **WHEN** `studio`, which holds two open dispatched attempts, does not answer for the first time
+- **THEN** a detail line starts with `⌂ studio unreachable:` and says that its 2 attempts keep their slots
+
+#### Scenario: Host that keeps failing to settle an attempt
+
+- **WHEN** `studio` answers in three iterations in a row that it cannot reconcile `linear:DOT-9:implement:1`, with the reason `rex: no server`
+- **THEN** the second iteration records the detail line `⚠ cannot reconcile linear:DOT-9:implement:1 on studio: rex: no server · it keeps its slot`, and the first and the third record none about it
+
+#### Scenario: Run lock held between two failures
+
+- **WHEN** `studio` fails to settle an attempt in one iteration, answers the next while another run there holds its run lock, and fails again in the one after
+- **THEN** that third iteration records the detail line
 
 #### Scenario: Forge failure
 

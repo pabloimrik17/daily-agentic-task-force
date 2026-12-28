@@ -6,7 +6,7 @@ import { rmSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, readStuck } from "../loop/files.ts";
 import { stuckNotices } from "../loop/notices.ts";
@@ -15,11 +15,11 @@ import type { StepResult } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
 import {
     forgeWorkspace,
-    type ForgeWorkspace,
     onForges,
     ORIGINS,
     readsForge,
     taskIn,
+    type ForgeWorkspace,
 } from "./forge-fixtures.ts";
 import { selectStep } from "./step.ts";
 import { fakeReader, fakeSelection, selectContext } from "./test-fixtures.ts";
@@ -30,7 +30,7 @@ let state: string;
 
 beforeEach(() => {
     workspace = forgeWorkspace({ ...ORIGINS, unreadable: null });
-    state = tempState();
+    state = temporaryState();
     for (const stage of STAGES.values()) {
         vi.spyOn(stage, "prerequisites").mockImplementation(readsForge);
     }
@@ -43,7 +43,7 @@ afterEach(async () => {
 });
 
 // One iteration, after which the loop writes its memory. The comparison takes the first candidate.
-async function iteration(tasks: WorkTask[]): Promise<StepResult<SelectData>> {
+const iteration = async (tasks: WorkTask[]): Promise<StepResult<SelectData>> => {
     const calls: string[] = [];
     const base = selectContext({
         calls,
@@ -55,7 +55,7 @@ async function iteration(tasks: WorkTask[]): Promise<StepResult<SelectData>> {
         })),
         state,
         args: { loop: true },
-        git: () => Promise.resolve({ ok: true, stdout: "" }),
+        git: async () => Promise.resolve({ ok: true, stdout: "" }),
     });
     const result = await selectStep.run(onForges(base, workspace.forges().forges));
     const told = stuckNotices(report(result.outcome, [result]), await readStuck(state));
@@ -63,10 +63,10 @@ async function iteration(tasks: WorkTask[]): Promise<StepResult<SelectData>> {
         await appendStuck(state, entry);
     }
     return result;
-}
+};
 
 // The task's last attempt, whose record names the clone where a merge by hand is looked up.
-const attempted = () =>
+const attempted = async (): Promise<void> =>
     writeRecord(
         state,
         record({
@@ -115,7 +115,7 @@ it.each([
         await attempted();
         const labels = ["personal", "AFK", "ready-to-merge"];
         const tasks = [
-            taskIn("unreadable", "X-1", labels, { closed }),
+            { ...taskIn("unreadable", "X-1", labels), closed },
             taskIn("widgets", "G-1", labels),
         ];
 

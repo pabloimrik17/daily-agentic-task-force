@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,7 +13,7 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { tempState } from "../../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import type { TaskContext } from "../../context/types.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
@@ -30,14 +29,14 @@ import {
     changeFiles,
     expectClaudeOnlyOrchestration,
     findingThread,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
     PERSIST_FAILED,
-    promptSection as section,
     recommendationCases,
     recommendationStep,
     repositoryAdding,
+    promptSection as section,
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
@@ -60,17 +59,18 @@ vi.mock("../plugin-skill.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../plugin-skill.ts")>();
     return {
         ...actual,
-        loadPluginSkill: (...[name, root, options]: Parameters<typeof actual.loadPluginSkill>) =>
-            actual.loadPluginSkill(name, fakes.skillRoot ?? root, options),
+        loadPluginSkill: async (
+            ...[name, root, options]: Parameters<typeof actual.loadPluginSkill>
+        ) => actual.loadPluginSkill(name, fakes.skillRoot ?? root, options),
     };
 });
 
 vi.mock("../../review-team/availability.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../../review-team/availability.ts")>();
-    return { ...actual, guideAvailability: () => Promise.resolve(fakes.plannotator) };
+    return { ...actual, guideAvailability: async () => Promise.resolve(fakes.plannotator) };
 });
 
-const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const PLUGIN_DIR = join(import.meta.dirname, "..", "..", "..");
 const PLUGIN_ROOT_VARIABLE = ["$", "{CLAUDE_PLUGIN_ROOT}"].join("");
 
 function sourceSkill(name: string): string {
@@ -99,17 +99,17 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "code-review"], {
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("code-review");
+const directories = temporaryDirectories("code-review");
 
 afterEach(async () => {
     fakes.skillRoot = undefined;
     fakes.plannotator = { available: true };
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
-function repository(directory = dirs.make("repo")): string {
+function repository(directory = directories.make("repo")): string {
     return repositoryAdding(
-        { directory, origin: dirs.make("origin"), branch: BRANCH },
+        { directory, origin: directories.make("origin"), branch: BRANCH },
         changeFiles(CHANGE),
     );
 }
@@ -129,7 +129,7 @@ async function prerequisites(setup: Setup = {}) {
     );
     const ready = await codeReviewStage.prerequisites({
         tool: "claude",
-        home: installHandoff(dirs.make("home"), HANDOFF_BODY),
+        home: installHandoff(directories.make("home"), HANDOFF_BODY),
         task: TASK,
         repository: repository(),
         branch: BRANCH,
@@ -201,11 +201,11 @@ describe("The code review stage", () => {
     });
 
     it("Selected code-review unit: launches the attempt with opus at high effort, titled with 🧐", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repository(repo);
-        const state = dirs.track(tempState());
+        const root = directories.make("root");
+        const repository_ = join(root, "dotfiles");
+        mkdirSync(repository_);
+        repository(repository_);
+        const state = directories.track(temporaryState());
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const ctx = selectedLaunch({
@@ -215,8 +215,8 @@ describe("The code review stage", () => {
             autonomy: "AFK",
             root,
             state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
+            home: installHandoff(directories.make("home"), HANDOFF_BODY),
+            worktree: directories.make("worktree"),
             readers: loggingReaders(calls, PULL_REQUEST),
             specs,
         });
@@ -304,7 +304,7 @@ describe("The review skills are the running plugin's", () => {
     });
 
     it("Review team skill missing: fails naming that path", async () => {
-        fakes.skillRoot = dirs.make("plugin");
+        fakes.skillRoot = directories.make("plugin");
         const path = join(fakes.skillRoot, "skills", "review-team", "SKILL.md");
 
         const { ready } = await prerequisites();
@@ -406,7 +406,7 @@ describe("Finding threads read at launch", () => {
             "Finding threads",
         );
         expect(
-            inOrder(listed, [
+            isInOrder(listed, [
                 "#### Threads a code review published",
                 "None: no code review has published a thread here yet.",
                 "#### Findings passed on to code review",
@@ -445,7 +445,7 @@ describe("The code review prompt", () => {
         expect(text).toContain(resultPath(DIR));
         expect(text).toContain(HANDOFF_BODY);
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "## Instructions",
                 "### 1. Context",
                 "### 2. Code review",
@@ -508,7 +508,7 @@ describe("The code review runs one adversarial review round", () => {
 
     it("Parameters named: subject, references, the review team, floor CRITICAL, QA only and findings.json, right before the skills' bodies", () => {
         expect(
-            inOrder(review(), [
+            isInOrder(review(), [
                 "- Subject: the pull request's diff from its merge base",
                 `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${CHANGE}/proposal.md\`.`,
                 "- The report's procedure: the review team, by its skill below.",
@@ -707,7 +707,7 @@ describe("Human rounds repeat while the human sends feedback", () => {
             "Go on to the approval question only once the human says they have no more feedback.",
         );
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 'hold the human rounds, as the section "Human rounds" sets them out',
                 `Write the stage summary to \`${stageSummaryPath(DIR)}\``,
                 `--persist ${ATTEMPT}`,
@@ -794,7 +794,7 @@ describe("The code review closing order", () => {
             const text = prompt({ autonomy });
 
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     "1. Confirm that every check the repository defines passes, that nothing is left uncommitted, and that every commit is pushed.",
                     "`/autonomous:run --apply --publish linear:DOT-121:code-review:1`",
                     `Write the stage summary to \`${stageSummaryPath(DIR)}\``,
@@ -814,7 +814,7 @@ describe("The code review closing order", () => {
 
         expect(closing).toContain("whether to approve the code review and move the task to `qa`");
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 'When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open',
                 `--log ${ATTEMPT}`,
             ]),
@@ -848,7 +848,7 @@ describe("The code review logbook section", () => {
         const closing = section(text, "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "`### What I did`",
                 "`### Decisions`",
                 "`### Assumptions`",
@@ -898,7 +898,7 @@ describe("The code review prompt follows the autonomy", () => {
             "Show the human the finding triage, each finding with its destination and reason, before the refutation starts, and apply their changes to it.",
         );
         expect(
-            inOrder(section(text, "Closing"), [
+            isInOrder(section(text, "Closing"), [
                 "3. Review the outcome with the human",
                 "hold the human rounds",
                 "--transition linear:DOT-121",
@@ -917,7 +917,7 @@ describe("A blocked AFK code review ends without a transition", () => {
             "(a fix rejected by two fix checks, a check that cannot be made to pass, a fix that needs a human, or a publish mode that fails)",
         );
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "1. Commit and push the fixes their fix checks accepted",
                 "2. Unless publish mode is what failed, record each finding you could not fix as `blocked`, with its reason, and run `/autonomous:run --apply --publish linear:DOT-121:code-review:1` once",
                 `3. Write the stage summary to \`${stageSummaryPath(DIR)}\`: what blocks the code review`,
@@ -967,7 +967,7 @@ describe("The record publish mode reads", () => {
 
         expect(record).toContain(`Write the record to \`${join(DIR, "findings.json")}\``);
         expect(
-            inOrder(record, [
+            isInOrder(record, [
                 '"schema": "autonomous.findings.v1"',
                 `"attempt": "${ATTEMPT}"`,
                 '"tier": "S" | "M" | "L"',
@@ -997,8 +997,8 @@ describe("The record publish mode reads", () => {
 });
 
 describe("Code review completion", () => {
-    const tracked = (labels: string[], closed = false) =>
-        task("linear", "DOT-121", labels, { closed });
+    const tracked = (labels: string[], isClosed = false) =>
+        task("linear", "DOT-121", labels, { closed: isClosed });
 
     it("Transitioned: holds when the task carries personal, HITL and qa", () => {
         expect(codeReviewStage.completed(tracked(["personal", "HITL", "qa"]))).toBe(true);
@@ -1032,7 +1032,7 @@ describe("The session recommendation of the code-review prompt", () => {
             const text = prompt({ autonomy });
 
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     ...recommendationStep("`qa`", ATTEMPT),
                     PERSIST_FAILED[autonomy],
                 ]),
@@ -1045,7 +1045,7 @@ describe("The session recommendation of the code-review prompt", () => {
         const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
 
         expect(
-            inOrder(blocked, recommendationStep("a new attempt of `code-review`", ATTEMPT)),
+            isInOrder(blocked, recommendationStep("a new attempt of `code-review`", ATTEMPT)),
         ).toBe(true);
     });
 });

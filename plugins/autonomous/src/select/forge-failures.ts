@@ -6,33 +6,34 @@ import type { TaskRef } from "../attempts/record.ts";
 import type { MergeCheck, MergeVerdict } from "../merge/wait.ts";
 import type { ForgeFailure } from "../pull-request/failures.ts";
 import type { Forges } from "../pull-request/forges.ts";
-import type { PullRequestsFactory } from "../pull-request/port.ts";
+import type { PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
 import { forgeSupport } from "../stages/forge-support.ts";
 import { inferRepository } from "../workspace/infer.ts";
-import { type ExclusionVerdict, excludedTask } from "./excluded.ts";
+import { excludedTask, type ExclusionVerdict } from "./excluded.ts";
 import type { Candidate, Excluded, SelectData } from "./types.ts";
+import type { RepositoryPrerequisites } from "../stages/stage.ts";
 
-const repositoryOf = ({ repository }: ForgeFailure) =>
+const repositoryOf = ({ repository }: ForgeFailure): string | null =>
     repository === null ? null : `${repository.owner}/${repository.name}`;
 
-// `read`: the failure was met by a read of the task itself.
-function setAsideFor(failure: ForgeFailure, read: boolean): ExclusionVerdict {
+// `wasRead`: the failure was met by a read of the task itself.
+const setAsideFor = (failure: ForgeFailure, wasRead: boolean): ExclusionVerdict => {
     const { forge, cause, reason } = failure;
     return {
         reason: "forge-failure",
         detail: reason,
-        failure: { forge, repository: repositoryOf(failure), cause, read },
+        failure: { forge, repository: repositoryOf(failure), cause, read: wasRead },
     };
-}
+};
 
 /** For a read of `directory` that failed: the exclusion when it is a forge failure, else null. */
-export async function failedRead(
+export const failedRead = async (
     failureOf: Forges["failureOf"],
     directory: string,
-): Promise<ExclusionVerdict | null> {
+): Promise<ExclusionVerdict | null> => {
     const failure = await failureOf(directory);
     return failure === null ? null : setAsideFor(failure, true);
-}
+};
 
 export interface Kept {
     candidates: Candidate[];
@@ -44,12 +45,15 @@ interface Reach {
     repositories: readonly string[];
 }
 
-/** Leaves out every candidate that a failure of this run reaches; the read of `met` found one. */
-export async function setAsideReached(
+/**
+ * Leaves out every candidate that a failure of this run reaches, one that would go to another host
+ * included; the read of `met` found one.
+ */
+export const setAsideReached = async (
     candidates: readonly Candidate[],
     { forges, repositories }: Reach,
     met?: Candidate,
-): Promise<Kept> {
+): Promise<Kept> => {
     if (forges.failures().length === 0) {
         return { candidates: [...candidates], excluded: [] };
     }
@@ -64,10 +68,10 @@ export async function setAsideReached(
         }
     }
     return kept;
-}
+};
 
 /** The step's data with each failure of the run and how many tasks it set aside. */
-export function withForgeFailures(data: SelectData, met: readonly ForgeFailure[]): SelectData {
+export const withForgeFailures = (data: SelectData, met: readonly ForgeFailure[]): SelectData => {
     if (met.length === 0) {
         return data;
     }
@@ -80,7 +84,7 @@ export function withForgeFailures(data: SelectData, met: readonly ForgeFailure[]
         return { forge, repository, cause, reason, count };
     });
     return { ...data, forgeFailures };
-}
+};
 
 /** A merge check that can also say what sets the task aside, so its error does not end the step. */
 export type MergeLookup = (
@@ -90,42 +94,45 @@ export type MergeLookup = (
     | { ok: false; error: string; setAside?: ExclusionVerdict }
 >;
 
-const supported = (forges: Forges, directory: string) =>
+const supported = async (forges: Forges, directory: string): Promise<RepositoryPrerequisites> =>
     forgeSupport(forges, "ready-to-merge", directory);
 
-async function lookupSetAside(forges: Forges, directory: string): Promise<ExclusionVerdict | null> {
+const lookupSetAside = async (
+    forges: Forges,
+    directory: string,
+): Promise<ExclusionVerdict | null> => {
     const held = await supported(forges, directory);
     return held.ok || held.unreadable === true
         ? failedRead(forges.failureOf, directory)
         : { reason: "repository-prerequisites", detail: held.reason };
-}
+};
 
 /**
  * `checkWith` makes the check on a factory, which tells the directory that the lookup reads: that of
  * the attempt's record. The support of its forge is asked here because a closed task, whose
  * repository is not inferred, meets no other check.
  */
-export function mergeLookup(
-    checkWith: (pullRequests: PullRequestsFactory) => MergeCheck,
-    pullRequests: PullRequestsFactory,
-    forges: Forges,
-): MergeLookup {
-    return async (task) => {
+export const mergeLookup =
+    (
+        checkWith: (pullRequests: PullRequestsFactory) => MergeCheck,
+        pullRequests: PullRequestsFactory,
+        forges: Forges,
+    ): MergeLookup =>
+    async (task) => {
         const read: string[] = [];
         const found = await checkWith((directory) => {
             read.push(directory);
             const port = pullRequests(directory);
-            const findAny = async (branch: string) => {
+            const findAny = async (branch: string): ReturnType<PullRequests["findAny"]> => {
                 const held = await supported(forges, directory);
                 return held.ok ? port.findAny(branch) : { ok: false as const, error: held.reason };
             };
             return { ...port, findAny };
         })(task);
         const [directory] = read;
-        if (found.ok || directory === undefined) {
+        if (directory === undefined || found.ok) {
             return found;
         }
-        const setAside = await lookupSetAside(forges, directory);
-        return setAside === null ? found : { ...found, setAside };
+        const verdict = await lookupSetAside(forges, directory);
+        return verdict === null ? found : { ...found, setAside: verdict };
     };
-}

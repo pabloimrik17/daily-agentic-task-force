@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { headerOf, runPersist } from "./persist.ts";
 import { fakeDocuments, startAttempt, trackersWith } from "./test-fixtures.ts";
@@ -20,7 +20,7 @@ afterAll(() => {
 });
 
 async function commentFor(summary: string): Promise<{ header: string; body: string }> {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id } = await startAttempt(state, {
         stage: "verify",
@@ -35,8 +35,8 @@ async function commentFor(summary: string): Promise<{ header: string; body: stri
         }),
     });
     const fake = fakeDocuments("linear");
-    const deps = { config: config(), trackers: trackersWith(fake), state };
-    expect((await runPersist(id, deps, STARTED)).outcome).toBe("advance");
+    const dependencies = { config: config(), trackers: trackersWith(fake), state };
+    expect((await runPersist(id, dependencies, STARTED)).outcome).toBe("advance");
     expect(fake.comments()).toHaveLength(1);
     return { header: headerOf(id), body: fake.comments()[0] ?? "" };
 }

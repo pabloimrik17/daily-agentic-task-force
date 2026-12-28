@@ -1,9 +1,9 @@
 import {
+    FINDINGS_SCHEMA,
     type CarriedDecision,
     type Decision,
     type DoubtEntry,
     type FindingEntry,
-    FINDINGS_SCHEMA,
     type FindingsRecord,
     type RecordEntry,
 } from "./record.ts";

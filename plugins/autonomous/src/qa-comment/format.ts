@@ -9,6 +9,7 @@
 
 import { renderQaMarker } from "./marker.ts";
 import {
+    isSameCommit,
     type FileEvidence,
     type QaEvidence,
     type QaMock,
@@ -16,7 +17,6 @@ import {
     type QaReplays,
     type QaScenario,
     type QaSkip,
-    sameCommit,
     type SkipReason,
     type Verdict,
 } from "./record.ts";
@@ -76,10 +76,12 @@ export function qaAttachments(record: QaRecord): QaAttachment[] {
     const found: QaAttachment[] = [];
     for (const scenario of record.scenarios) {
         for (const evidence of scenario.evidence.filter(isFile)) {
-            if (!seen.has(evidence.path)) {
-                seen.add(evidence.path);
-                found.push({ path: evidence.path, scenario: scenario.id, kind: evidence.kind });
+            if (seen.has(evidence.path)) {
+                continue;
             }
+
+            seen.add(evidence.path);
+            found.push({ path: evidence.path, scenario: scenario.id, kind: evidence.kind });
         }
     }
     return found;
@@ -97,15 +99,17 @@ function code(text: string): string {
 // pipe that would end a table cell and the angle brackets of markup escaped.
 function altText(text: string): string {
     return text
-        .replace(/\s+/gu, " ")
+        .replaceAll(/\s+/gu, " ")
         .trim()
-        .replace(/[\\[\]|<>]/gu, (mark) => `\\${mark}`);
+        .replaceAll(/[\\[\]|<>]/gu, (mark) => `\\${mark}`);
 }
 
 // The destination gh reads as the path it attaches: bare, or in angle brackets when the path holds
 // whitespace, which ends a bare one, or a parenthesis or an angle bracket, which can unbalance it.
 export function destinationOf(path: string): string {
-    return /[\s()<>]/u.test(path) ? `<${path.replace(/[\\<>]/gu, (mark) => `\\${mark}`)}>` : path;
+    return /[\s()<>]/u.test(path)
+        ? `<${path.replaceAll(/[\\<>]/gu, (mark) => `\\${mark}`)}>`
+        : path;
 }
 
 function image(alt: string, path: string): string {
@@ -113,7 +117,7 @@ function image(alt: string, path: string): string {
 }
 
 function cell(text: string): string {
-    return text.replace(/\s+/gu, " ").replace(/\|/gu, "\\|");
+    return text.replaceAll(/\s+/gu, " ").replaceAll("|", "\\|");
 }
 
 function attemptNumber(attempt: string): string {
@@ -122,9 +126,9 @@ function attemptNumber(attempt: string): string {
 
 // A scenario ran on the base when it declares so (spec "A scenario's captures match the commits
 // it ran on"); a pre-existing one always does.
-function ranOnBase(record: QaRecord): boolean {
+function didRunOnBase(record: QaRecord): boolean {
     return record.scenarios.some((scenario) =>
-        scenario.ranOn.some((commit) => sameCommit(commit, record.base)),
+        scenario.ranOn.some((commit) => isSameCommit(commit, record.base)),
     );
 }
 
@@ -150,7 +154,7 @@ function title({ record, attempt, emoji }: QaCommentInput, replay?: QaReplays): 
 function head(input: QaCommentInput): string[] {
     const { record } = input;
     const replay = replayOf(input);
-    const base = ranOnBase(record) ? [`base ${code(short(record.base))}`] : [];
+    const base = didRunOnBase(record) ? [`base ${code(short(record.base))}`] : [];
     const tested = [
         `${replay === undefined ? "Commit tested" : "Replay ran on"} ${code(short(record.commit))}`,
         ...base,
@@ -339,12 +343,10 @@ function evidenceBlocks(scenario: QaScenario): string[][] {
     const pictures = scenario.evidence.filter(isPicture);
     const befores = pictures.filter(({ role }) => role === "before");
     const afters = pictures.filter(({ role }) => role === "after");
-    const pairs = befores
-        .slice(0, afters.length)
-        .map((before, index): [FileEvidence, FileEvidence] => [
-            before,
-            afters[index] as FileEvidence,
-        ]);
+    const pairs = befores.flatMap((before, index): [FileEvidence, FileEvidence][] => {
+        const after = afters[index];
+        return after === undefined ? [] : [[before, after]];
+    });
     const paired = new Set<QaEvidence>(pairs.flat());
     return [
         ...pairs.map(([before, after]) => sideBySide(scenario, before, after)),
