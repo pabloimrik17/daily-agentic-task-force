@@ -1,4 +1,5 @@
 import eslint from "@eslint/js";
+import pluginVitest from "@vitest/eslint-plugin";
 import eslintConfigPrettier from "eslint-config-prettier/flat";
 import pluginPerfectionist from "eslint-plugin-perfectionist";
 import pluginRegexp from "eslint-plugin-regexp";
@@ -518,5 +519,15 @@ export default defineConfig(
     {
         files: [globs.jsts],
         extends: [eslintConfigPrettier],
+    },
+    {
+        files: ["**/*.test.ts"],
+        ignores: ["plugins/stonks/mod/**"],
+        plugins: { vitest: pluginVitest },
+        rules: {
+            // Revisit if they clash with oxfmt: the formatter wins, drop them.
+            "vitest/padding-around-describe-blocks": "warn",
+            "vitest/padding-around-test-blocks": "warn",
+        },
     },
 );

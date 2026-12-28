@@ -1030,6 +1030,7 @@ describe("runPublish: only the stage's own threads are touched", () => {
         await publish(harness);
         expect(port.calls.filter((call) => call.includes("V1"))).toEqual([]);
     });
+
     it("Bot thread linked by an external review: publish mode replies in that thread", async () => {
         const port = fakePort({
             threads: [botThread("C1", CODERABBIT, ["The loop never stops."])],

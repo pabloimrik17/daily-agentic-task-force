@@ -102,10 +102,12 @@ describe("linearWorkReader", () => {
             ["issue", "query", "--all-teams", "--limit", "all", "--json"],
         ]);
     });
+
     it("ignores a completed blocker", async () => {
         const result = await reader().work.list();
         expect(result.ok && result.value[1]?.blockedBy).toEqual(["DEMO-108"]);
     });
+
     it("reads description and open children using query state types", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -117,6 +119,7 @@ describe("linearWorkReader", () => {
             ["issue", "view", "DEMO-82", "--no-comments", "--json"],
         ]);
     });
+
     it("counts the children in all beside the open ones", async () => {
         const result = await detailOf(detail);
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([
@@ -124,6 +127,7 @@ describe("linearWorkReader", () => {
             4,
         ]);
     });
+
     it("counts three completed sub-issues as three children and no open child", async () => {
         const done = { ...listing[3]!, identifier: "DEMO-202" };
         const query = [...listing, done];
@@ -148,6 +152,7 @@ describe("linearWorkReader", () => {
         );
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([[], 3]);
     });
+
     it("reads a child whose state name changed since the listing as open", async () => {
         const reopened = detail.children.map((child) =>
             child.identifier === "DEMO-200"
@@ -160,10 +165,12 @@ describe("linearWorkReader", () => {
             4,
         ]);
     });
+
     it("counts no children for an issue without sub-issues", async () => {
         const result = await detailOf({ ...detail, children: [] });
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([[], 0]);
     });
+
     it("leaves the child count unread in the listing", async () => {
         const result = await reader().work.list();
         expect(result.ok && result.value.map((task) => task.childCount)).toEqual([
@@ -172,6 +179,7 @@ describe("linearWorkReader", () => {
             null,
         ]);
     });
+
     it("reads the project name from the issue view, and none from the listing", async () => {
         const { work } = reader();
         const listed = await work.list();
@@ -185,6 +193,7 @@ describe("linearWorkReader", () => {
         expect(result.ok && result.value.project).toBe("Dotfiles");
         expect(result.ok && result.value.repository).toBeNull();
     });
+
     it.each([
         ["absent", undefined],
         ["null", null],
@@ -195,18 +204,21 @@ describe("linearWorkReader", () => {
         );
         expect(result.ok && result.value.project).toBeNull();
     });
+
     it("fails naming the path when the project is not an object", async () => {
         expect(await detailOf({ ...detail, project: "Dotfiles" })).toEqual({
             ok: false,
             error: "linear issue view: output does not match the expected shape: $.project must be an object",
         });
     });
+
     it("fails naming the path when the project has no string name", async () => {
         expect(await detailOf({ ...detail, project: { name: 7 } })).toEqual({
             ok: false,
             error: "linear issue view: output does not match the expected shape: $.project.name must be a string",
         });
     });
+
     it("reads the url and the parent of a subtask, the parent having no url of its own", async () => {
         const result = await detailOf(subtask);
         expect(result.ok && [result.value.url, result.value.parent]).toEqual([
@@ -214,6 +226,7 @@ describe("linearWorkReader", () => {
             { id: "DEMO-82", url: null },
         ]);
     });
+
     it("takes the parent's url when the CLI returns one", async () => {
         const parent = { ...subtask.parent, url: "https://linear.app/example/issue/DEMO-82" };
         const result = await detailOf({ ...subtask, parent });
@@ -222,20 +235,24 @@ describe("linearWorkReader", () => {
             url: "https://linear.app/example/issue/DEMO-82",
         });
     });
+
     it("sets a null url and a null parent for a task with neither", async () => {
         const result = await detailOf(detail);
         expect(result.ok && [result.value.url, result.value.parent]).toEqual([null, null]);
     });
+
     it("reads a null parent when the view's parent is null", async () => {
         const result = await detailOf({ ...subtask, parent: null });
         expect(result.ok && result.value.parent).toBeNull();
     });
+
     it("fails naming the path when the parent has no identifier", async () => {
         expect(await detailOf({ ...subtask, parent: { title: "x" } })).toEqual({
             ok: false,
             error: "linear issue view: output does not match the expected shape: $.parent.identifier must be a string",
         });
     });
+
     it("leaves url and parent unset in the listing", async () => {
         const result = await reader().work.list();
         expect(result.ok && result.value.map((task) => [task.url, task.parent])).toEqual([
@@ -244,6 +261,7 @@ describe("linearWorkReader", () => {
             [undefined, undefined],
         ]);
     });
+
     it("Linear issue labelled bug: an issue carrying bug is a bug task", async () => {
         const labelled = listing.map((node) =>
             node.identifier === "DEMO-108"
@@ -257,6 +275,7 @@ describe("linearWorkReader", () => {
             { id: "DEMO-82", bug: false },
         ]);
     });
+
     it("reads an issue carrying Bug and not bug as no bug task", async () => {
         const variant = listing.map((node) =>
             node.identifier === "DEMO-108"
@@ -266,6 +285,7 @@ describe("linearWorkReader", () => {
         const result = await readerWith(variant).list();
         expect(result.ok && result.value[0]?.bug).toBe(false);
     });
+
     it("keeps whether the issue is a bug through detail", async () => {
         const labelled = listing.map((node) =>
             node.identifier === "DEMO-82" ? { ...node, labels: [{ name: "bug" }] } : node,
@@ -276,6 +296,7 @@ describe("linearWorkReader", () => {
         const result = await readOne(work, listed.value[2]!);
         expect(result.ok && result.value.bug).toBe(true);
     });
+
     it("names linear auth login for an unauthenticated CLI", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -290,10 +311,12 @@ describe("linearWorkReader", () => {
             error: "linear issue query --all-teams: Linear CLI is not authenticated, run `linear auth login`",
         });
     });
+
     it("parses 99 inverse relations", async () => {
         const result = await readerWith(withRelations(99)).list();
         expect(result.ok && result.value[0]?.blockedBy).toEqual([]);
     });
+
     it("fails closed at 100 inverse relations, the most linear-cli returns", async () => {
         expect(await readerWith(withRelations(100)).list()).toEqual({
             ok: false,
@@ -302,6 +325,7 @@ describe("linearWorkReader", () => {
                 "the most linear-cli returns; blockers may be missing",
         });
     });
+
     it("does not cap the relations of a completed issue, which selection never reads", async () => {
         const completed = listing.findIndex((node) => node.state.type === "completed");
         const result = await readerWith(withRelations(100, completed)).list();
@@ -311,6 +335,7 @@ describe("linearWorkReader", () => {
             "DEMO-82",
         ]);
     });
+
     it("reads 250 children and more, since linear issue view returns every child", async () => {
         const result = await detailOf(withChildren(300));
         expect(result.ok && [result.value.children?.length, result.value.childCount]).toEqual([
@@ -318,18 +343,21 @@ describe("linearWorkReader", () => {
             300,
         ]);
     });
+
     it("fails naming the path when the listing is the old { nodes } object", async () => {
         expect(await readerWith({ nodes: listing }).list()).toEqual({
             ok: false,
             error: "linear issue query --all-teams: output does not match the expected shape: $ must be an array",
         });
     });
+
     it("fails naming the path when the children are the old { nodes } object", async () => {
         expect(await detailOf({ ...detail, children: { nodes: detail.children } })).toEqual({
             ok: false,
             error: "linear issue view: output does not match the expected shape: $.children must be an array",
         });
     });
+
     it("views 86 issues in calls of 40, 40 and 6", async () => {
         const exec = viewer();
         const tasks = numbered(86);
@@ -339,17 +367,20 @@ describe("linearWorkReader", () => {
             ["issue", "view", ...tasks.slice(80).map(({ id }) => id), "--no-comments", "--json"],
         ]);
     });
+
     it("reads the object that answers a batch of one, after a batch of 40", async () => {
         const exec = viewer();
         const tasks = numbered(41);
         expect(await descriptionsOf(exec, tasks)).toEqual(described(tasks));
         expect(batchSizes(exec)).toEqual([40, 1]);
     });
+
     it("matches each entry to its task by identifier, whatever the order", async () => {
         const tasks = numbered(3);
         const exec = viewer((views) => views.toReversed());
         expect(await descriptionsOf(exec, tasks)).toEqual(described(tasks));
     });
+
     it("fails naming the issue that has no entry in the answer", async () => {
         const exec = viewer((views) => views.filter((view) => view.identifier !== "DEMO-2"));
         const work = linearWorkReader(exec, { enabled: true });
@@ -358,6 +389,7 @@ describe("linearWorkReader", () => {
             error: "linear issue view: output does not match the expected shape: $ has no issue DEMO-2",
         });
     });
+
     it.each([
         [{ identifier: 2 }, "$[1].identifier must be a string"],
         [{ project: "Dotfiles" }, "$[1].project must be an object"],
@@ -370,6 +402,7 @@ describe("linearWorkReader", () => {
             error: `linear issue view: output does not match the expected shape: ${error}`,
         });
     });
+
     it("ends the read at a failing batch, naming the command and the CLI's reason", async () => {
         const reason = "linear failed: Failed to fetch issue DEMO-50: Issue not found: DEMO-50";
         const answers = viewer();

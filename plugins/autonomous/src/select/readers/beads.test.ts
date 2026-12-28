@@ -77,6 +77,7 @@ describe("beadsWorkReader", () => {
             ],
         ]);
     });
+
     it("Mapped to blocked", async () => {
         const exec = vi
             .fn<Exec>()
@@ -94,6 +95,7 @@ describe("beadsWorkReader", () => {
         expect(exec.mock.calls[0]?.[0].at(-1)).toBe("open,in_progress,blocked,deferred");
         expect(result.ok && result.value.map(({ id }) => id)).toEqual(["demo-x"]);
     });
+
     it("Unmapped status", async () => {
         const exec = vi
             .fn<Exec>()
@@ -109,6 +111,7 @@ describe("beadsWorkReader", () => {
         }).list();
         expect(result.ok && result.value).toEqual([]);
     });
+
     it("lists a closed task only while it carries ready-to-merge", async () => {
         const [first] = listing;
         const closed = [
@@ -127,14 +130,17 @@ describe("beadsWorkReader", () => {
             { id: "demo-m", closed: true },
         ]);
     });
+
     it("includes blocked and deferred children of an open parent", async () => {
         const result = await reader().work.list();
         expect(result.ok && result.value[0]?.children).toEqual(["demo-c", "demo-d"]);
     });
+
     it("ignores a closed child", async () => {
         const result = await reader().work.list();
         expect(result.ok && result.value[1]?.children).toEqual([]);
     });
+
     it("reads the parent id from the listing and has no url", async () => {
         const subtask = listing.map((entry) =>
             entry.id === "demo-b" ? { ...entry, parent: "demo-a" } : entry,
@@ -152,6 +158,7 @@ describe("beadsWorkReader", () => {
         expect([task.url, task.parent]).toEqual([null, { id: "demo-a", url: null }]);
         expect(await readOne(work, task)).toEqual({ ok: true, value: { ...task, childCount: 1 } });
     });
+
     it("sets a null url and a null parent for a task without a parent", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -163,10 +170,12 @@ describe("beadsWorkReader", () => {
             value: { ...task, url: null, parent: null, children: [], childCount: 0 },
         });
     });
+
     it("leaves the child count unread in the listing", async () => {
         const result = await reader().work.list();
         expect(result.ok && result.value.map((task) => task.childCount)).toEqual([null, null]);
     });
+
     it("counts the open and closed children of several tasks from one listing", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -188,6 +197,7 @@ describe("beadsWorkReader", () => {
         ]);
         expect(exec.mock.calls.flatMap(([args]) => args)).not.toContain("--parent");
     });
+
     it("reads a child reopened since the listing as open", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -203,6 +213,7 @@ describe("beadsWorkReader", () => {
             closedChildren.length,
         ]);
     });
+
     it("counts no children for a task that was never a parent", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -211,6 +222,7 @@ describe("beadsWorkReader", () => {
         const result = await readOne(work, listed.value[1]!);
         expect(result.ok && result.value.childCount).toBe(0);
     });
+
     it("counts a closed child whose other fields are unexpected", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -220,6 +232,7 @@ describe("beadsWorkReader", () => {
         const result = await readOne(work, listed.value[0]!);
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([[], 1]);
     });
+
     it("fails naming the task that the listing of every task lacks", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -230,6 +243,7 @@ describe("beadsWorkReader", () => {
             error: "bd list --all --json: demo-b is missing from the listing",
         });
     });
+
     it("fails on a malformed entry of the listing of every task, naming its index", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -241,11 +255,13 @@ describe("beadsWorkReader", () => {
             error: "bd list --all --json: output does not match the expected shape: $[1].status must be a string",
         });
     });
+
     it("makes no call for an empty list", async () => {
         const exec = vi.fn<Exec>();
         expect(await beadsWorkReader(exec, config).details([])).toEqual({ ok: true, value: [] });
         expect(exec).not.toHaveBeenCalled();
     });
+
     it("names bd list when the children listing fails", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
@@ -256,6 +272,7 @@ describe("beadsWorkReader", () => {
             error: "bd list --all --json: bd failed",
         });
     });
+
     it("Beads task typed bug: a task of type bug without the bug label is a bug task", async () => {
         const typed = listing.map((entry) =>
             entry.id === "demo-a" ? { ...entry, issue_type: "bug" } : entry,
@@ -266,6 +283,7 @@ describe("beadsWorkReader", () => {
             { id: "demo-b", bug: false },
         ]);
     });
+
     it("Beads task labelled bug: a task of type task carrying bug is not a bug task", async () => {
         const labelled = listing.map((entry) =>
             entry.id === "demo-a" ? { ...entry, labels: [...entry.labels, "bug"] } : entry,
@@ -276,6 +294,7 @@ describe("beadsWorkReader", () => {
             { id: "demo-b", bug: false },
         ]);
     });
+
     it("keeps whether the task is a bug through detail", async () => {
         const typed = listing.map((entry) =>
             entry.id === "demo-a" ? { ...entry, issue_type: "bug" } : entry,
@@ -292,6 +311,7 @@ describe("beadsWorkReader", () => {
         const result = await readOne(work, listed.value[0]!);
         expect(result.ok && result.value.bug).toBe(true);
     });
+
     it("names bd blocked when that command fails", async () => {
         const exec = vi
             .fn<Exec>()
