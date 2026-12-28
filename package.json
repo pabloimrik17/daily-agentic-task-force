@@ -22,6 +22,8 @@
         "lint:oxfmt": "oxfmt --check",
         "lint:oxfmt:fix": "oxfmt",
         "test": "vitest run",
+        "test:last-failed": "vitest run --last-failed --passWithNoTests",
+        "test:since-last-run": "vitest run --since-last-run",
         "typecheck": "tsc --noEmit && bun run --filter './plugins/*' typecheck"
     },
     "devDependencies": {
