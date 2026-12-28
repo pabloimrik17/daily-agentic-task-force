@@ -10,28 +10,28 @@ import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor } from "../label-triage/write.ts";
 import { launchElsewhere } from "../dispatch/launch-elsewhere.ts";
 import { readPointers } from "../dispatch/pointers.ts";
-import { dispatchedTo, dispatches, ONLY_WITH_APPLY } from "../dispatch/step.ts";
+import { dispatchedTo, doesDispatch, ONLY_WITH_APPLY } from "../dispatch/step.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
-import { inTaskLoop } from "../loop/task-loops.ts";
+import { isInTaskLoop } from "../loop/task-loops.ts";
 import { selectCandidates } from "../select/candidates.ts";
 import { excludedTask, scopeOf } from "../select/excluded.ts";
-import { type HostChecks, hostChecks } from "../select/host-checks.ts";
+import { hostChecks, type HostChecks } from "../select/host-checks.ts";
 import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
 import { nextStage } from "../select/stage.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import {
     ADVICE_TIMEOUT_MS,
-    type AdviceInputs,
     adviceArgs,
     adviseSession,
     isAdvisedStage,
+    type AdviceInputs,
 } from "../sessions/advice.ts";
 import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
-import { type Naming, nameSession } from "../sessions/naming.ts";
+import { nameSession, type Naming } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
 import { BY_AUTONOMOUS_LABEL, type StageLabel } from "../label-contract/contract.ts";
 import { CHANGE_KEY } from "../stages/openspec-stage.ts";
@@ -49,19 +49,19 @@ import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
     findRecommendation,
     keptRecommendation,
-    type KeptRecommendation,
-    type Lookup,
     NO_RECOMMENDATION,
     receivedFile,
+    type KeptRecommendation,
+    type Lookup,
     type ReceivedRecommendation,
 } from "./received.ts";
 import {
     ATTEMPT_SCHEMA,
+    attemptId,
     type AttemptAdvice,
     type AttemptId,
     type AttemptRecord,
     type AttemptState,
-    attemptId,
     type Dispatch,
     type TaskRef,
 } from "./record.ts";
@@ -142,7 +142,7 @@ type Stop =
     | { ok: false; outcome: "wait"; reason: string; waited: LaunchWait }
     | { ok: false; outcome: "not-evaluable"; reason: string };
 
-type Gate<T> = { ok: true; value: T } | Stop;
+type Gate<T> = Stop | { ok: true; value: T };
 
 const wait = (reason: string, waited: LaunchWait): Stop => ({
     ok: false,
@@ -156,7 +156,7 @@ const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable",
 const pass = <T>(value: T): Gate<T> => ({ ok: true, value });
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 interface Unit {
@@ -218,7 +218,7 @@ export const launchStep: Step<LaunchData> = launchStepFor(null);
 export function launchStepFor(dispatch: Dispatch | null, asked?: AskedUnit): Step<LaunchData> {
     return {
         id: LAUNCH,
-        run: (ctx) => runLaunch(ctx, dispatch, asked),
+        run: async (ctx) => runLaunch(ctx, dispatch, asked),
         render: renderLaunch,
     };
 }
@@ -254,7 +254,7 @@ async function runLaunch(
 
 // Null when dispatch, which has to choose, did not.
 function placeOf(ctx: RunContext, unit: Unit): ReturnType<typeof dispatchedTo> | typeof UNASKED {
-    if (unit.asked !== undefined || !dispatches(ctx)) {
+    if (unit.asked !== undefined || !doesDispatch(ctx)) {
         return HERE;
     }
     return ctx.args.apply ? dispatchedTo(ctx.results, unit) : UNASKED;
@@ -300,7 +300,7 @@ async function launchThere(
     return result(outcome, reasons, {
         ...placed,
         attempt,
-        ...(waited === undefined ? {} : { waited }),
+        ...(waited !== undefined && { waited }),
     });
 }
 
@@ -313,18 +313,17 @@ const LAUNCH_MIN_MS = 2 * 60_000;
 // Checked once, before the first write: a launch sequence that has started is never cut (design D9
 // of bulk-detail-reads-and-run-lock-wait).
 function noTimeLeft(limit: RunContext["limit"]): Stop | null {
-    if (limit === undefined || limit.deadline.getTime() - limit.now().getTime() >= LAUNCH_MIN_MS) {
-        return null;
-    }
-    return wait(
-        `too little time left to launch: the run waited ${minutesAndSeconds(limit.waitedMs)} for the run lock; run it again`,
-        "no-time-left",
-    );
+    return limit === undefined || limit.deadline.getTime() - limit.now().getTime() >= LAUNCH_MIN_MS
+        ? null
+        : wait(
+              `too little time left to launch: the run waited ${minutesAndSeconds(limit.waitedMs)} for the run lock; run it again`,
+              "no-time-left",
+          );
 }
 
 // `4 min 50 s`, without the part that is zero.
 function minutesAndSeconds(ms: number): string {
-    const total = Math.round(ms / 1_000);
+    const total = Math.round(ms / 1000);
     const minutes = Math.floor(total / 60);
     const rest = total % 60;
     if (minutes === 0) {
@@ -419,7 +418,7 @@ async function readGiven(
                     repository: repository.path,
                     branch,
                     change: context[CHANGE_KEY] ?? null,
-                    defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                    defaultBranch: async () => ctx.io.pullRequests(repository.path).defaultBranch(),
                     git: ctx.io.git,
                 }),
                 ADVICE_INPUTS_MS,
@@ -479,7 +478,7 @@ async function adviceFor(
     const stageId = stage.id;
     // Neither a disabled nor a pinned advice asks the judgement, so neither reads what it weighs.
     const { model, effort, pin } = config.advice.stages[stageId];
-    const settled = !config.advice.enabled || pin;
+    const isSettled = !config.advice.enabled || pin;
     let given: Given = { inputs: NO_INPUTS, received: null };
     // The advice never blocks a launch: a read or a call that throws, or the advice running past
     // its time limit, falls back as a failed judgement does, and keeps what was read.
@@ -489,7 +488,7 @@ async function adviceFor(
         agentArgs: adviceArgs({ model, effort }),
     });
     const advise = async (): Promise<Advised> => {
-        if (!settled) {
+        if (!isSettled) {
             const read = await readGiven(ctx, planned, stageId);
             given = read.given;
             if (read.failed !== null) {
@@ -520,7 +519,7 @@ async function adviceFor(
 // The reads get a small share of it, so one that stalls is judged as unknown (D6) with time left.
 const ADVICE_INPUTS_MS = 15_000;
 
-const seconds = (ms: number): number => ms / 1_000;
+const seconds = (ms: number): number => ms / 1000;
 
 // `work`'s outcome, or `late()` once `ms` pass. Work that loses the race is not cancelled: its
 // child process runs on to its own limit.
@@ -586,7 +585,7 @@ async function readUnit(
     unit: Unit,
     data: LaunchData,
 ): Promise<Gate<Read>> {
-    const read = await readTask(ctx.io.work(config), unit, inTaskLoop(ctx.args));
+    const read = await readTask(ctx.io.work(config), unit, isInTaskLoop(ctx.args));
     if (!read.ok) {
         return read;
     }
@@ -607,7 +606,7 @@ async function readUnit(
     const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
         config,
-        details: (listed) => reader.details(listed),
+        details: async (listed) => reader.details(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
         ...slots(ctx),
@@ -671,9 +670,9 @@ async function unitScope(
         return broken(read.error);
     }
     // Before the repository, unlike a task supplied here: the loop that asked must hear of the scope.
-    return unit.asked !== undefined && !acceptsScope(read.scope, task)
-        ? scopeWait(task, data)
-        : pass(read.scope);
+    return unit.asked === undefined || doesAcceptScope(read.scope, task)
+        ? pass(read.scope)
+        : scopeWait(task, data);
 }
 
 // A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
@@ -708,7 +707,7 @@ function stageWaits(
     task: WorkTask,
     records: AttemptRecord[],
 ): StageWaits {
-    if (!inTaskLoop(ctx.args)) {
+    if (!isInTaskLoop(ctx.args)) {
         return {};
     }
     const checks = stageWaitChecks(ctx, config, records);
@@ -742,12 +741,12 @@ function excludedWait(excluded: Excluded, data: LaunchData): Stop {
     );
 }
 
-const TOLD_BY_DETAIL: readonly Exclusion[] = [
+const TOLD_BY_DETAIL: ReadonlySet<Exclusion> = new Set([
     "waiting-for-replies",
     "waiting-for-review",
     "open-attempt",
     "host-out",
-];
+]);
 
 // A blocked task names its open blockers; a task that waits for a person, or whose attempts are on
 // another host, gives its detail as the whole reason.
@@ -759,23 +758,22 @@ function exclusionText(excluded: Excluded): string {
     if (excluded.reason === "blocked") {
         return `${name} by ${excluded.detail}`;
     }
-    return TOLD_BY_DETAIL.includes(excluded.reason) ? excluded.detail : name;
+    return TOLD_BY_DETAIL.has(excluded.reason) ? excluded.detail : name;
 }
 
 // In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand
 // rule, so a merge by hand is finished (design D7 of add-task-loop); any other is not open.
-function isOpenFor(task: WorkTask, unit: Unit, taskLoop: boolean): boolean {
-    if (task.id !== unit.id) {
-        return false;
-    }
-    return !task.closed || (taskLoop && task.labels.includes(READY_TO_MERGE));
+function isOpenFor(task: WorkTask, unit: Unit, isTaskLoop: boolean): boolean {
+    return task.id === unit.id
+        ? !task.closed || (isTaskLoop && task.labels.includes(READY_TO_MERGE))
+        : false;
 }
 
 // A source with no reader is not enabled, so it has no open task.
 async function readTask(
     readers: readonly WorkReader[],
     unit: Unit,
-    taskLoop: boolean,
+    isTaskLoop: boolean,
 ): Promise<Gate<{ task: WorkTask; reader: WorkReader }>> {
     const reader = readers.find((candidate) => candidate.source === unit.source);
     if (reader === undefined) {
@@ -785,7 +783,7 @@ async function readTask(
     if (!listed.ok) {
         return broken(`${unit.source}: ${listed.error}`);
     }
-    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, taskLoop));
+    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, isTaskLoop));
     return task === undefined
         ? wait(`${unit.source}:${unit.id} is not an open task`, "not-open")
         : pass({ task, reader });
@@ -840,14 +838,14 @@ async function scopeRefusal(
     repository: string,
     data: LaunchData,
 ): Promise<Stop | null> {
-    if (acceptsScope(machineScope, task)) {
+    if (doesAcceptScope(machineScope, task)) {
         return null;
     }
     const held = await stage.repositoryPrerequisites?.(repository);
     return held?.ok === false ? unmet(held) : scopeWait(task, data);
 }
 
-function acceptsScope(machine: Scope, task: WorkTask): boolean {
+function doesAcceptScope(machine: Scope, task: WorkTask): boolean {
     return acceptedScopes(machine).includes(scopeOf(task));
 }
 
@@ -916,7 +914,7 @@ interface Launching {
 type Action = (launching: Launching) => Promise<Result<void>>;
 
 const SEQUENCE: [name: string, action: Action][] = [
-    ["write the pending record", (l) => save(l, l.record)],
+    ["write the pending record", async (l) => save(l, l.record)],
     ["add taken", takeTask],
     ["write the prompt", writePrompt],
     ["create the session", createSession],
@@ -959,7 +957,7 @@ async function markTask({ plan, tracker }: Launching): Promise<string | null> {
     if (error === null) {
         return null;
     }
-    const hint = (await lacksMark(tracker, id))
+    const hint = (await isMissingMark(tracker, id))
         ? "; run /autonomous:run --bootstrap-labels to create it"
         : "";
     return `warning: ${BY_AUTONOMOUS_LABEL}: ${error}${hint}`;
@@ -974,7 +972,7 @@ async function markError(tracker: Tracker, id: string): Promise<string | null> {
     }
 }
 
-async function lacksMark(tracker: Tracker, id: string): Promise<boolean> {
+async function isMissingMark(tracker: Tracker, id: string): Promise<boolean> {
     try {
         const check = await labelCheckFor(tracker);
         return check.ok && !check.value(BY_AUTONOMOUS_LABEL, id);
@@ -1044,10 +1042,10 @@ function begin(
         agentArgs: plan.agentArgs,
         named: ctx.args.task !== undefined,
         advice: plan.advice,
-        ...(dispatch === null ? {} : { dispatch }),
-        ...(dispatch === null && !ctx.args.loop && ctx.args.task === undefined
-            ? { outsideLoop: true }
-            : {}),
+        ...(dispatch !== null && { dispatch }),
+        ...(dispatch === null &&
+            !ctx.args.loop &&
+            ctx.args.task === undefined && { outsideLoop: true }),
     };
     const tracker = ctx.io.trackers(config)[task.source];
     return {
@@ -1076,10 +1074,9 @@ function moved(record: AttemptRecord, state: AttemptState, at: string): AttemptR
 async function takeTask(launching: Launching): Promise<Result<void>> {
     const { record, tracker, at } = launching;
     const taken = await addTaken(tracker, record.task.id);
-    if (!taken.ok) {
-        return { ok: false, error: `taken: ${taken.error}` };
-    }
-    return save(launching, { ...record, taken: { ...record.taken, added: at } });
+    return taken.ok
+        ? save(launching, { ...record, taken: { ...record.taken, added: at } })
+        : { ok: false, error: `taken: ${taken.error}` };
 }
 
 // The prompt is text beside the record, never in the workspace.

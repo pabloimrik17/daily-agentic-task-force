@@ -3,13 +3,13 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { copyPath, fakeClaude, LIST, pluginList, stdout } from "../update/fixtures/fake-cache.ts";
-import { hostMemory, type LoopHosts, ownMarketplace, takeInventory } from "./host-inventory.ts";
+import { hostMemory, ownMarketplace, takeInventory, type LoopHosts } from "./host-inventory.ts";
 import { inventoryLogEntry } from "./notices.ts";
-import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
+import { runLoop, type LoopIo, type LoopUpdate } from "./loop.ts";
 import { report, RUNNING, updateResult } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
@@ -75,16 +75,20 @@ function answer(label: string, host: FakeHost | undefined, argv: readonly string
 // `during` replaces one call's answer, to stop the loop while it runs.
 function fakeContract(
     hosts: Record<string, FakeHost>,
-    during?: (label: string, argv: readonly string[]) => Promise<HostRunResult> | undefined,
+    during?: (
+        label: string,
+        argv: readonly string[],
+    ) => Promise<HostRunResult | undefined> | undefined,
 ) {
     const calls: string[] = [];
     const contract: HostContract = {
-        run: (label, argv) => {
+        run: async (label, argv) => {
             calls.push(`${label}: ${argv.join(" ")}`);
-            return during?.(label, argv) ?? Promise.resolve(answer(label, hosts[label], argv));
+            return (await during?.(label, argv)) ?? answer(label, hosts[label], argv);
         },
-        copyTo: () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
-        copyFrom: () => Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
+        copyTo: async () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
+        copyFrom: async () =>
+            Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
     };
     return { contract, calls };
 }
@@ -92,7 +96,7 @@ function fakeContract(
 const formatTime = (date: Date) => date.toISOString().slice(11, 16);
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     return dir;
 }
@@ -118,7 +122,7 @@ function harness(dir: string, iterations: number, overrides: Partial<LoopIo> = {
         state: dir,
         json: false,
         now: () => clock.now,
-        wait: (ms) => {
+        wait: async (ms) => {
             events.push("wait");
             clock.now = new Date(clock.now.getTime() + ms);
             waits += 1;
@@ -141,8 +145,8 @@ function harness(dir: string, iterations: number, overrides: Partial<LoopIo> = {
         args: [],
         version: RUNNING,
         updateMinutes: () => 0,
-        updateCheck: () => Promise.reject(new Error("no update check is expected")),
-        orphanedAt: () => Promise.resolve(null),
+        updateCheck: async () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: async () => Promise.resolve(null),
         ...overrides,
     };
     return { io, controller, clock, events };
@@ -151,7 +155,7 @@ function harness(dir: string, iterations: number, overrides: Partial<LoopIo> = {
 function withHosts(h: Harness, hosts: Partial<LoopHosts>): void {
     h.io.hosts = {
         listed: () => [],
-        marketplace: () => Promise.resolve({ ok: true, value: MARKETPLACE }),
+        marketplace: async () => Promise.resolve({ ok: true, value: MARKETPLACE }),
         runner: null,
         contract: fakeContract({}).contract,
         ...hosts,
@@ -176,8 +180,10 @@ function probing(h: Harness, hosts: Record<string, FakeHost>, statusMs = 0) {
 
 // A stop signalled while a call runs, as a signal handler does, after the call has started; the
 // call never answers.
-function stopNow(h: Harness): Promise<HostRunResult> {
-    setTimeout(() => h.controller.abort("received SIGTERM"), 0);
+async function stopNow(h: Harness): Promise<HostRunResult> {
+    setTimeout(() => {
+        h.controller.abort("received SIGTERM");
+    }, 0);
     return new Promise<HostRunResult>(() => {});
 }
 
@@ -185,7 +191,7 @@ const ran = (check: UpdateCheck): LoopUpdate => ({ ran: true, check });
 
 function checks(h: Harness, ...answers: LoopUpdate[]): () => Promise<LoopUpdate> {
     let calls = 0;
-    return () => {
+    return async () => {
         h.events.push("check");
         calls += 1;
         const next = answers[Math.min(calls, answers.length) - 1];
@@ -202,7 +208,7 @@ describe("the path of a host's runner", () => {
         const memory = hostMemory();
         const hosts: LoopHosts = {
             listed: listed("studio"),
-            marketplace: () => Promise.resolve({ ok: true, value: MARKETPLACE }),
+            marketplace: async () => Promise.resolve({ ok: true, value: MARKETPLACE }),
             runner: null,
             contract: fakeContract({ studio: {} }).contract,
         };
@@ -267,7 +273,7 @@ describe("runLoop host inventory at the start", () => {
         let atReconcile: string[] = [];
         const h = harness(dir, 1, { stdout: (text) => out.push(text) });
         const iterate = h.io.iterate;
-        h.io.iterate = (...given) => {
+        h.io.iterate = async (...given) => {
             atReconcile = notices(dir);
             return iterate(...given);
         };
@@ -303,7 +309,7 @@ describe("runLoop host inventory at the start", () => {
         withHosts(h, {
             listed: listed("studio"),
             runner,
-            marketplace: () => Promise.reject(new Error("no marketplace is read")),
+            marketplace: async () => Promise.reject(new Error("no marketplace is read")),
             contract: fake.contract,
         });
         await runLoop(h.io);
@@ -330,7 +336,8 @@ describe("runLoop host inventory at the start", () => {
         const fake = probing(h, { studio: {} });
         withHosts(h, {
             listed: listed("studio"),
-            marketplace: () => Promise.resolve({ ok: false, error: "plugin list: timed out" }),
+            marketplace: async () =>
+                Promise.resolve({ ok: false, error: "plugin list: timed out" }),
             contract: fake.contract,
         });
         await runLoop(h.io);
@@ -359,7 +366,7 @@ describe("runLoop host inventory between iterations", () => {
         const h = harness(dir, 1, { updateMinutes: () => 60 });
         h.io.updateCheck = checks(h, ran(updateResult("held")));
         const wait = h.io.wait;
-        h.io.wait = (ms, signal) => {
+        h.io.wait = async (ms, signal) => {
             atWait = notices(dir);
             return wait(ms, signal);
         };
@@ -453,7 +460,7 @@ describe("runLoop host inventory between iterations", () => {
         const dir = state();
         const h = harness(dir, 1, { updateMinutes: () => 60 });
         h.io.updateCheck = checks(h, ran(updateResult("installed", "2.8.0")));
-        const fake = fakeContract({ studio: {} }, (label, argv) => {
+        const fake = fakeContract({ studio: {} }, async (label, argv) => {
             const call = argv.join(" ");
             if (call.endsWith(`marketplace update ${MARKETPLACE} --json`)) {
                 return Promise.resolve({
@@ -473,7 +480,7 @@ describe("runLoop host inventory between iterations", () => {
             }
             return undefined;
         });
-        fake.contract.copyFrom = (_label, _remote, local) => {
+        fake.contract.copyFrom = async (_label, _remote, local) => {
             writeFileSync(
                 local,
                 JSON.stringify({ plugins: [{ name: "autonomous", version: "2.9.0" }] }),
@@ -494,7 +501,7 @@ describe("runLoop host inventory and a stop", () => {
         const h = harness(dir, 1, { updateMinutes: () => 60 });
         h.io.updateCheck = checks(h, ran(updateResult("installed")));
         const update = `studio: claude plugin marketplace update ${MARKETPLACE} --json`;
-        const fake = fakeContract({ studio: {} }, (label, argv) =>
+        const fake = fakeContract({ studio: {} }, async (label, argv) =>
             `${label}: ${argv.join(" ")}` === update ? stopNow(h) : undefined,
         );
         withHosts(h, { listed: listed("studio"), contract: fake.contract });
@@ -510,12 +517,9 @@ describe("runLoop host inventory and a stop", () => {
         const h = harness(dir, 2, { updateMinutes: () => 60 });
         h.io.updateCheck = checks(h, ran(updateResult("held")));
         let probes = 0;
-        const fake = fakeContract({ studio: {} }, (label, argv) => {
+        const fake = fakeContract({ studio: {} }, async (label, argv) => {
             probes += isStatus(argv) ? 1 : 0;
-            if (probes < 2) {
-                return undefined;
-            }
-            return stopNow(h);
+            return probes < 2 ? undefined : stopNow(h);
         });
         withHosts(h, { listed: listed("studio"), contract: fake.contract });
         await runLoop(h.io);
@@ -529,7 +533,7 @@ describe("runLoop host inventory and a stop", () => {
     it("records no restart line and makes no inventory when a stop comes during the check (stop during the check)", async () => {
         const dir = state();
         const h = harness(dir, 2, { updateMinutes: () => 60 });
-        h.io.updateCheck = () => {
+        h.io.updateCheck = async () => {
             h.controller.abort("received SIGTERM");
             return Promise.resolve(ran(updateResult("installed")));
         };
@@ -590,7 +594,7 @@ describe("runLoop with no host listed", () => {
         const fake = fakeContract({ studio: {} });
         withHosts(h, {
             listed: () => [],
-            marketplace: () => Promise.reject(new Error("no marketplace is read")),
+            marketplace: async () => Promise.reject(new Error("no marketplace is read")),
             contract: fake.contract,
         });
         await runLoop(h.io);

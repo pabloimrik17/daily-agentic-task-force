@@ -20,11 +20,11 @@ import type { ExecResult } from "../exec.ts";
 import { TELL_COMPUTER } from "./computer.ts";
 import type { CopyResult, HostContract, HostRunResult } from "./contract.ts";
 import {
-    type HostState,
     hostRunner,
+    makeInventory,
+    type HostState,
     type Inventory,
     type InventoryInput,
-    makeInventory,
     type StickyHosts,
 } from "./inventory.ts";
 import { rexHostContract } from "./rex.ts";
@@ -103,7 +103,7 @@ function fakeHosts(hosts: Record<string, Answers>) {
     const limits: number[] = [];
     const queues = queuesOf(hosts);
     let waiting = 0;
-    const answerAfter = (label: string, answer: Answer, limitMs: number) => {
+    const answerAfter = async (label: string, answer: Answer, limitMs: number) => {
         const ms = (answer.delay ?? 0) * 1000;
         if (ms === 0) return Promise.resolve(answer.result);
         waiting += 1;
@@ -119,12 +119,12 @@ function fakeHosts(hosts: Record<string, Answers>) {
         });
     };
     const contract: HostContract = {
-        run: (label, argv, limitMs) => {
+        run: async (label, argv, limitMs) => {
             calls.push(`${label}: ${argv.join(" ").replace(`${TELL_COMPUTER}; `, "")}`);
             limits.push(limitMs);
             return answerAfter(label, nextAnswer(queues, `${label} ${keyOf(argv)}`), limitMs);
         },
-        copyTo: () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
+        copyTo: async () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
         copyFrom: async (label, remote, local, limitMs): Promise<CopyResult> => {
             calls.push(`${label}: copy`);
             limits.push(limitMs);
@@ -187,14 +187,14 @@ function stickyOf(inventory: Inventory): StickyHosts {
 
 const realSetTimeout = globalThis.setTimeout;
 
-function realTick(): Promise<void> {
+async function realTick(): Promise<void> {
     return new Promise((resolve) => realSetTimeout(resolve, 2));
 }
 
 // Fake time moves only once every running call waits on a timer, so a file copied back in real
 // time never lets the clock skip ahead of it.
-async function idle(waiting: () => number, settled: () => boolean): Promise<void> {
-    for (let tick = 0; tick < 500 && !settled() && waiting() === 0; tick += 1) {
+async function idle(waiting: () => number, isSettled: () => boolean): Promise<void> {
+    for (let tick = 0; tick < 500 && !isSettled() && waiting() === 0; tick += 1) {
         await realTick();
     }
     await realTick();
@@ -202,14 +202,14 @@ async function idle(waiting: () => number, settled: () => boolean): Promise<void
 
 async function timed<T>(work: Promise<T>, waiting: () => number) {
     const start = Date.now();
-    let settled = false;
+    let isSettled = false;
     const result = work.finally(() => {
-        settled = true;
+        isSettled = true;
     });
-    await idle(waiting, () => settled);
-    while (!settled) {
+    await idle(waiting, () => isSettled);
+    while (!isSettled) {
         await vi.advanceTimersToNextTimerAsync();
-        await idle(waiting, () => settled);
+        await idle(waiting, () => isSettled);
     }
     return { value: await result, seconds: (Date.now() - start) / 1000 };
 }
@@ -431,7 +431,7 @@ describe("The reasons a host is left out", () => {
         "a host Rex cannot reach for its first call is unreachable when the loop %s",
         async (_, runner) => {
             const contract = rexHostContract(
-                () => () => Promise.resolve(HOST_AWAY),
+                () => async () => Promise.resolve(HOST_AWAY),
                 { now: () => 0 },
                 () => "id",
                 "loop-box",
@@ -864,9 +864,11 @@ describe("Host runner from a checkout, for tests", () => {
 
     it("a call that throws before any answer is unreachable", async () => {
         const contract: HostContract = {
-            run: () => Promise.reject(new Error("the transport broke")),
-            copyTo: () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
-            copyFrom: () => Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
+            run: async () => Promise.reject(new Error("the transport broke")),
+            copyTo: async () =>
+                Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
+            copyFrom: async () =>
+                Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
         };
 
         const inventory = await makeInventory(input(contract, ["host-a"], { runner: RUNNER }));

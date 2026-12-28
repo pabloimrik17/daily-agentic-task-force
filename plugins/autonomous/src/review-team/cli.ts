@@ -7,24 +7,24 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CLI_TIMEOUT_MS, type Exec, execCommand } from "../exec.ts";
+import { CLI_TIMEOUT_MS, execCommand, type Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import { loadSkills } from "../stages/skills.ts";
-import { collect, type CollectDeps } from "./collect.ts";
+import { collect, type CollectDeps as CollectDependencies } from "./collect.ts";
 import { loadReviewConfig } from "./config.ts";
 import { buildPlan, type PlanRequest } from "./plan.ts";
 import { readPlan } from "./plan-file.ts";
 import { RUNNERS } from "./runners.ts";
 import type { Runner } from "./runners/shared.ts";
 import {
+    REVIEWER_IDS,
+    TIERS,
     type Plan,
     type PlannedReviewer,
     type Report,
     type ReviewerFile,
-    REVIEWER_IDS,
     type ReviewerId,
     type Tier,
-    TIERS,
 } from "./types.ts";
 
 export const USAGE = `Usage:
@@ -53,7 +53,7 @@ export interface CliDeps {
     exists: (path: string) => boolean;
     fallowPlugin: () => Promise<boolean>;
     briefsDir: string;
-    collect: (dir: string, deps: CollectDeps) => Promise<Result<Report>>;
+    collect: (dir: string, dependencies: CollectDependencies) => Promise<Result<Report>>;
     runners: Readonly<Partial<Record<ReviewerId, Runner>>>;
     stdout: (text: string) => void;
     stderr: (text: string) => void;
@@ -158,49 +158,50 @@ function parse(argv: readonly string[]): Result<Command> {
 }
 
 // The repository the working directory is in; every tool runs at its root.
-async function repositoryRoot(deps: CliDeps): Promise<Result<string>> {
-    const git = deps.exec("git", CLI_TIMEOUT_MS, { cwd: deps.cwd });
+async function repositoryRoot(dependencies: CliDeps): Promise<Result<string>> {
+    const git = dependencies.exec("git", CLI_TIMEOUT_MS, { cwd: dependencies.cwd });
     const result = await git(["rev-parse", "--show-toplevel"]);
     return result.ok
         ? { ok: true, value: result.stdout.trim() }
         : { ok: false, error: `finding the repository: ${result.error}` };
 }
 
-function fail(deps: CliDeps, error: string): number {
-    deps.stderr(error);
+function fail(dependencies: CliDeps, error: string): number {
+    dependencies.stderr(error);
     return 1;
 }
 
-async function plan(request: PlanRequest, deps: CliDeps): Promise<number> {
+async function plan(request: PlanRequest, dependencies: CliDeps): Promise<number> {
     // The configuration is read first, so an invalid file stops the review before anything runs.
-    const config = loadReviewConfig(deps.env, deps.readConfig);
+    const config = loadReviewConfig(dependencies.env, dependencies.readConfig);
     if (!config.ok) {
-        return fail(deps, config.error);
+        return fail(dependencies, config.error);
     }
-    const root = await repositoryRoot(deps);
+    const root = await repositoryRoot(dependencies);
     if (!root.ok) {
-        return fail(deps, root.error);
+        return fail(dependencies, root.error);
     }
-    const dir = request.dir === undefined ? undefined : resolve(deps.cwd, request.dir);
+    const dir = request.dir === undefined ? undefined : resolve(dependencies.cwd, request.dir);
     const planned = await buildPlan(
         { ...request, dir },
         {
-            exec: (command, timeoutMs) => deps.exec(command, timeoutMs, { cwd: root.value }),
+            exec: (command, timeoutMs) =>
+                dependencies.exec(command, timeoutMs, { cwd: root.value }),
             repoRoot: root.value,
-            home: deps.home,
-            tmpdir: deps.tmpdir,
-            now: deps.now,
-            exists: deps.exists,
-            fallowPlugin: deps.fallowPlugin,
+            home: dependencies.home,
+            tmpdir: dependencies.tmpdir,
+            now: dependencies.now,
+            exists: dependencies.exists,
+            fallowPlugin: dependencies.fallowPlugin,
             review: config.value,
-            briefsDir: deps.briefsDir,
+            briefsDir: dependencies.briefsDir,
         },
     );
     if (!planned.ok) {
-        deps.stderr(planned.error);
+        dependencies.stderr(planned.error);
         return planned.refused === true ? 2 : 1;
     }
-    deps.stdout(planned.value.dir);
+    dependencies.stdout(planned.value.dir);
     return 0;
 }
 
@@ -221,27 +222,38 @@ function runnerFor(
     if (runner !== undefined) {
         return { ok: true, value: { row, runner } };
     }
-    return row.kind === "teammate"
-        ? { ok: false, error: `${reviewer} is a teammate: it writes its own file` }
-        : { ok: false, error: `${reviewer} has no runner yet` };
+    return {
+        ok: false,
+        error:
+            row.kind === "teammate"
+                ? `${reviewer} is a teammate: it writes its own file`
+                : `${reviewer} has no runner yet`,
+    };
 }
 
 // A skip is the reviewer's outcome, recorded in its file, not an error of the command.
-function record(file: ReviewerFile, output: string, deps: CliDeps): number {
+function record(file: ReviewerFile, output: string, dependencies: CliDeps): number {
     try {
         writeFileSync(output, `${JSON.stringify(file, null, 2)}\n`);
     } catch (error) {
-        return fail(deps, `writing ${output}: ${(error as Error).message}`);
+        return fail(dependencies, `writing ${output}: ${(error as Error).message}`);
     }
     if (file.outcome === "skipped") {
-        deps.stderr(`${file.reviewer} skipped: ${file.reason}`);
+        dependencies.stderr(`${file.reviewer} skipped: ${file.reason}`);
     }
     return 0;
 }
 
 // The error of a HEAD that is not the planned one, or of a HEAD that cannot be read.
-async function headError(deps: CliDeps, root: string, plan: Plan): Promise<string | undefined> {
-    const head = await deps.exec("git", CLI_TIMEOUT_MS, { cwd: root })(["rev-parse", "HEAD"]);
+async function headError(
+    dependencies: CliDeps,
+    root: string,
+    plan: Plan,
+): Promise<string | undefined> {
+    const head = await dependencies.exec("git", CLI_TIMEOUT_MS, { cwd: root })([
+        "rev-parse",
+        "HEAD",
+    ]);
     if (!head.ok) {
         return `could not check HEAD: ${head.error}`;
     }
@@ -251,76 +263,80 @@ async function headError(deps: CliDeps, root: string, plan: Plan): Promise<strin
         : `HEAD moved since the plan, from ${plan.subject.head} to ${now}`;
 }
 
-async function run(reviewer: string, dir: string, deps: CliDeps): Promise<number> {
+async function run(reviewer: string, dir: string, dependencies: CliDeps): Promise<number> {
     if (!isReviewerId(reviewer)) {
         return fail(
-            deps,
+            dependencies,
             `unknown reviewer: ${reviewer}; expected one of ${REVIEWER_IDS.join(", ")}`,
         );
     }
     const plan = readPlan(dir);
     if (!plan.ok) {
-        return fail(deps, plan.error);
+        return fail(dependencies, plan.error);
     }
-    const found = runnerFor(reviewer, plan.value, deps.runners);
+    const found = runnerFor(reviewer, plan.value, dependencies.runners);
     if (!found.ok) {
-        return fail(deps, found.error);
+        return fail(dependencies, found.error);
     }
     const { row, runner } = found.value;
-    const root = await repositoryRoot(deps);
+    const root = await repositoryRoot(dependencies);
     if (!root.ok) {
-        return fail(deps, root.error);
+        return fail(dependencies, root.error);
     }
     // A reviewer run on another HEAD would review other commits under the planned subject.
-    const moved = await headError(deps, root.value, plan.value);
+    const moved = await headError(dependencies, root.value, plan.value);
     if (moved !== undefined) {
-        return fail(deps, moved);
+        return fail(dependencies, moved);
     }
     const file = await runner({
         exec: (command, timeoutMs, options) =>
-            deps.exec(command, timeoutMs, { ...options, cwd: root.value }),
+            dependencies.exec(command, timeoutMs, { ...options, cwd: root.value }),
         dir,
         plan: plan.value,
         row,
-        now: () => deps.now().getTime(),
+        now: () => dependencies.now().getTime(),
     });
-    return record(file, join(dir, row.output), deps);
+    return record(file, join(dir, row.output), dependencies);
 }
 
-async function collectReport(dir: string, deps: CliDeps): Promise<number> {
-    const root = await repositoryRoot(deps);
+async function collectReport(dir: string, dependencies: CliDeps): Promise<number> {
+    const root = await repositoryRoot(dependencies);
     if (!root.ok) {
-        return fail(deps, root.error);
+        return fail(dependencies, root.error);
     }
-    const bound = (command: string) => deps.exec(command, CLI_TIMEOUT_MS, { cwd: root.value });
-    const report = await deps.collect(dir, {
+    const bound = (command: string) =>
+        dependencies.exec(command, CLI_TIMEOUT_MS, { cwd: root.value });
+    const report = await dependencies.collect(dir, {
         git: bound("git"),
         plannotator: bound("plannotator"),
     });
     if (!report.ok) {
-        return fail(deps, report.error);
+        return fail(dependencies, report.error);
     }
-    deps.stdout(join(dir, "report.md"));
+    dependencies.stdout(join(dir, "report.md"));
     for (const error of report.value.errors) {
-        deps.stderr(error);
+        dependencies.stderr(error);
     }
     return report.value.errors.length === 0 ? 0 : 1;
 }
 
-export async function main(argv: readonly string[], deps: CliDeps): Promise<number> {
+export async function main(argv: readonly string[], dependencies: CliDeps): Promise<number> {
     const parsed = parse(argv);
     if (!parsed.ok) {
-        deps.stderr(`${parsed.error}\n${USAGE}`);
+        dependencies.stderr(`${parsed.error}\n${USAGE}`);
         return 1;
     }
     const command = parsed.value;
     switch (command.name) {
-        case "plan":
-            return plan(command.request, deps);
-        case "run":
-            return run(command.reviewer, resolve(deps.cwd, command.dir), deps);
-        case "collect":
-            return collectReport(resolve(deps.cwd, command.dir), deps);
+        case "plan": {
+            return plan(command.request, dependencies);
+        }
+        case "run": {
+            return run(command.reviewer, resolve(dependencies.cwd, command.dir), dependencies);
+        }
+        case "collect": {
+            return collectReport(resolve(dependencies.cwd, command.dir), dependencies);
+        }
     }
 }
 

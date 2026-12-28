@@ -13,8 +13,8 @@ import {
     readNotices,
     readStuck,
     startFiles,
-    type StuckEntry,
     writeLoopArgs,
+    type StuckEntry,
 } from "./files.ts";
 import { taskLoopDir } from "./task-loops.ts";
 

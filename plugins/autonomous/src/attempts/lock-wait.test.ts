@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { lockWhenFree } from "./lock-wait.ts";
-import { LOCK_POLL_MS, tempState } from "./test-fixtures.ts";
+import { LOCK_POLL_MS, tempState as temporaryState } from "./test-fixtures.ts";
 
 const DEAD = 2 ** 22;
 const NOW = new Date("2026-10-17T12:00:00.000Z");
@@ -13,7 +13,7 @@ const NOW = new Date("2026-10-17T12:00:00.000Z");
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(async () => {
@@ -30,13 +30,13 @@ describe("lockWhenFree", () => {
         const waits: number[] = [];
         const io = {
             now: () => NOW,
-            wait: (ms: number) => {
+            wait: async (ms: number) => {
                 waits.push(ms);
                 return Promise.resolve();
             },
         };
 
-        const lock = await lockWhenFree(state, io, { limitMs: 2_000, heldAs: "a discard" });
+        const lock = await lockWhenFree(state, io, { limitMs: 2000, heldAs: "a discard" });
 
         expect(lock).toEqual({
             ok: false,
@@ -53,14 +53,14 @@ describe("lockWhenFree", () => {
         const waits: number[] = [];
         const io = {
             now: () => NOW,
-            wait: (ms: number) => {
+            wait: async (ms: number) => {
                 waits.push(ms);
                 return Promise.resolve();
             },
         };
         chmodSync(state, 0o500);
         try {
-            const lock = await lockWhenFree(state, io, { limitMs: 2_000, heldAs: "a discard" });
+            const lock = await lockWhenFree(state, io, { limitMs: 2000, heldAs: "a discard" });
 
             expect(waits).toEqual([]);
             expect(lock).toMatchObject({ ok: false, stopped: false });
@@ -80,14 +80,14 @@ describe("lockWhenFree", () => {
         const seen = new Set<string>();
         const io = {
             now: () => NOW,
-            wait: (ms: number) => {
+            wait: async (ms: number) => {
                 waits.push(ms);
                 seen.add(readFileSync(file, "utf8"));
                 return Promise.resolve();
             },
         };
 
-        const lock = await lockWhenFree(state, io, { limitMs: 2_000, heldAs: "a discard" });
+        const lock = await lockWhenFree(state, io, { limitMs: 2000, heldAs: "a discard" });
 
         expect(lock).toEqual({
             ok: false,
@@ -105,7 +105,7 @@ describe("lockWhenFree", () => {
         const slept: (AbortSignal | undefined)[] = [];
         const io = {
             now: () => NOW,
-            wait: (_ms: number, stop?: AbortSignal) => {
+            wait: async (_ms: number, stop?: AbortSignal) => {
                 slept.push(stop);
                 controller.abort("received SIGTERM");
                 return Promise.resolve();
@@ -113,7 +113,7 @@ describe("lockWhenFree", () => {
         };
 
         const lock = await lockWhenFree(state, io, {
-            limitMs: 2_000,
+            limitMs: 2000,
             heldAs: "the loop",
             stop: controller.signal,
         });

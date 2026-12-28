@@ -1,14 +1,13 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ADVERSARIAL_REVIEW_SKILL, loadPluginSkill, REVIEW_TEAM_SKILL } from "./plugin-skill.ts";
 
 const SOURCE_SKILL = new URL("../../skills/adversarial-review/SKILL.md", import.meta.url);
-const SOURCE_PLUGIN = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const SOURCE_PLUGIN = join(import.meta.dirname, "..", "..");
 const PLUGIN_ROOT_VARIABLE = ["$", "{CLAUDE_PLUGIN_ROOT}"].join("");
 
 let root: string;

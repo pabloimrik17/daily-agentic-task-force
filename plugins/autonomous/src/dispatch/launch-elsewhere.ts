@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 
 import { holdingAttempt, holdingReason } from "../attempts/open-attempt.ts";
-import { type AttemptTask, taskKey } from "../attempts/record.ts";
+import { taskKey, type AttemptTask } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { HostReply } from "../hosts/ask.ts";
 import type { LaunchReport } from "../hosts/request-launch.ts";
@@ -18,9 +18,9 @@ import { errorText } from "../update/copy.ts";
 import {
     createPointer,
     openPointers,
-    type Pointer,
     readPointers,
     updatePointer,
+    type Pointer,
 } from "./pointers.ts";
 
 type Launched = Extract<LaunchReport, { outcome: "launched" }>;
@@ -83,7 +83,7 @@ async function launched(
     const failures = await save(state, pointer, {
         attempt: attempt.id,
         state: attempt.state,
-        ...(attempt.session === null ? {} : { session: true }),
+        ...(attempt.session !== null && { session: true }),
     });
     const reasons = [
         `launched ${attempt.id} on ${pointer.host}`,

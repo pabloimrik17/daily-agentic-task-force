@@ -31,10 +31,10 @@ interface Draft {
 // Each handler records one flag's value and returns an error, if any.
 type FlagHandler = (draft: Draft, value: string) => string | undefined;
 
-const SOURCES: readonly string[] = ["linear", "beads", "github"];
+const SOURCES: ReadonlySet<string> = new Set(["linear", "beads", "github"]);
 
 // The stage is never judged: it follows the autonomy.
-const JUDGED = new RegExp(`^(${DECIDED_GROUPS.join("|")})=(.*)@(\\d+(?:\\.\\d+)?)$`);
+const JUDGED = new RegExp(String.raw`^(${DECIDED_GROUPS.join("|")})=(.*)@(\d+(?:\.\d+)?)$`);
 
 // The bug is not a group: its only label is `bug`, so only its confidence is given.
 const JUDGED_BUG = /^bug=bug@(\d+(?:\.\d+)?)$/;
@@ -67,7 +67,7 @@ const FLAGS = new Map<string, FlagHandler>([
     [
         "--source",
         (draft, value) => {
-            if (draft.source !== undefined || !SOURCES.includes(value)) {
+            if (draft.source !== undefined || !SOURCES.has(value)) {
                 return `invalid or repeated --source: ${value}`;
             }
             draft.source = value as Source;
@@ -132,11 +132,11 @@ function finish(draft: Draft): ParseResult {
             input: {
                 source,
                 labels,
-                ...(repo ? { repo } : {}),
-                ...(type === undefined ? {} : { type }),
+                ...(repo && { repo }),
+                ...(type !== undefined && { type }),
             },
             judged,
-            ...(bug ? { bug } : {}),
+            ...(bug && { bug }),
         },
     };
 }
@@ -177,20 +177,20 @@ export interface MainDeps {
     stderr: (text: string) => void;
 }
 
-export function main(argv: readonly string[], deps: MainDeps): number {
+export function main(argv: readonly string[], dependencies: MainDeps): number {
     const parsed = parse(argv);
     if (!parsed.ok) {
-        deps.stderr(`${parsed.error}\n${USAGE}`);
+        dependencies.stderr(`${parsed.error}\n${USAGE}`);
         return 1;
     }
-    const load = loadConfig(deps.env, deps.readConfig);
+    const load = loadConfig(dependencies.env, dependencies.readConfig);
     const criteria = readFileSync(new URL("../label-triage/criteria.md", import.meta.url), "utf8");
     if (parsed.value.mode === "prepare") {
-        deps.stdout(criteria);
-        deps.stdout(prepare(parsed.value.input, load).join("\n"));
+        dependencies.stdout(criteria);
+        dependencies.stdout(prepare(parsed.value.input, load).join("\n"));
     } else {
-        if (!load.ok) deps.stdout(criteria);
-        deps.stdout(
+        if (!load.ok) dependencies.stdout(criteria);
+        dependencies.stdout(
             check(parsed.value.input, load, parsed.value.judged, parsed.value.bug).join("\n"),
         );
     }

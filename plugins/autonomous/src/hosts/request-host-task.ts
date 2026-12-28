@@ -17,13 +17,13 @@ import {
 } from "../validate.ts";
 import {
     field,
+    isRequiredTrue,
     list,
     nullable,
-    onlyTrue,
     present,
     shape,
-    type ValueReader,
     valuesOf,
+    type ValueReader,
 } from "./request-json.ts";
 import { attemptTask, scope, stageLabel } from "./request-task.ts";
 
@@ -85,15 +85,18 @@ const taskCheck: ValueReader<HostTask["check"]> = (value, path) => {
     const root = object(value, path);
     const kind = checkKind(root, "kind", path);
     switch (kind) {
-        case "clear":
+        case "clear": {
             rejectUnknownKeys(root, ["kind"], path);
             return { kind };
-        case "excluded":
+        }
+        case "excluded": {
             rejectUnknownKeys(root, ["kind", "exclusion"], path);
             return { kind, exclusion: field(hostExclusion)(root, "exclusion", path) };
-        case "unreadable":
+        }
+        case "unreadable": {
             rejectUnknownKeys(root, ["kind", "error"], path);
             return { kind, error: string(root, "error", path) };
+        }
     }
 };
 
@@ -111,22 +114,26 @@ const hostExclusion: ValueReader<HostExclusion> = (value, path) => {
     const root = object(value, path);
     const reason = exclusionReason(root, "reason", path);
     switch (reason) {
-        case "waiting-for-review-bots":
+        case "waiting-for-review-bots": {
             rejectUnknownKeys(root, ["reason", "wait"], path);
             return { reason, wait: field(reviewBotsWait)(root, "wait", path) };
-        case "merged":
+        }
+        case "merged": {
             rejectUnknownKeys(root, ["reason", "detail", "retry"], path);
             return present({
                 reason,
                 detail: string(root, "detail", path),
-                retry: optional(root, "retry", path, onlyTrue),
+                retry: optional(root, "retry", path, isRequiredTrue),
             });
-        case "asked-later":
+        }
+        case "asked-later": {
             rejectUnknownKeys(root, ["reason", "until"], path);
             return { reason, until: time(root, "until", path) };
-        default:
+        }
+        default: {
             rejectUnknownKeys(root, ["reason", "detail"], path);
             return { reason, detail: string(root, "detail", path) };
+        }
     }
 };
 
@@ -183,15 +190,18 @@ const botState: ValueReader<BotState> = (value, path) => {
     const root = object(value, path);
     const kind = botKind(root, "kind", path);
     switch (kind) {
-        case "reported":
+        case "reported": {
             rejectUnknownKeys(root, ["kind"], path);
             return { kind };
+        }
         case "reviewing":
-        case "waiting":
+        case "waiting": {
             rejectUnknownKeys(root, ["kind", "minutesLeft"], path);
             return { kind, minutesLeft: number(root, "minutesLeft", path) };
-        case "not-reviewing":
+        }
+        case "not-reviewing": {
             rejectUnknownKeys(root, ["kind", "reason"], path);
             return { kind, reason: string(root, "reason", path) };
+        }
     }
 };

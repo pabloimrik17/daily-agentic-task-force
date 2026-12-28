@@ -15,10 +15,12 @@ describe("IBKR positions", () => {
     it("reads the held lines", () => {
         const result = parsePositions(fixture("positions"));
         expect(result).toMatchObject({ ok: true });
-        if (result.ok) {
-            expect(result.value).toHaveLength(6);
-            expect(result.value[1]).toEqual({ ticker: "ACME", quantity: 2.5 });
+        if (!result.ok) {
+            return;
         }
+
+        expect(result.value).toHaveLength(6);
+        expect(result.value[1]).toEqual({ ticker: "ACME", quantity: 2.5 });
     });
 
     it("drops a closed line", () => {

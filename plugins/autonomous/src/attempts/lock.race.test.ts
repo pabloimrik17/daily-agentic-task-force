@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { acquireLock } from "./lock.ts";
-import { tempState } from "./test-fixtures.ts";
+import { tempState as temporaryState } from "./test-fixtures.ts";
 
 // Runs once, just before the next readFile: the window between acquire
 // observing the lock and reading its contents.
@@ -29,7 +29,7 @@ let state: string;
 let file: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     file = join(state, "run.lock");
 });
 

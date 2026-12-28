@@ -16,12 +16,12 @@ import type {
     HostRunResult,
     NotStarted,
 } from "./contract.ts";
-import { type HostState, underHome } from "./inventory.ts";
+import { underHome, type HostState } from "./inventory.ts";
 import {
-    type AnswerTo,
     HOST_REQUEST_SCHEMA,
-    type HostRequest,
     parseHostAnswer,
+    type AnswerTo,
+    type HostRequest,
 } from "./request.ts";
 
 const LIMIT_MS: Record<HostRequest["op"], number> = {
@@ -179,9 +179,9 @@ function runnerFailed(
     }
     const printed = firstLine(result.stderr) || firstLine(result.stdout);
     const what = withDetail(`the runner failed with exit code ${result.code}`, printed);
-    const noBun =
+    const isNoBun =
         result.code === NOT_FOUND && result.stdout === "" && NO_BUN.test(result.stderr.trim());
-    return noBun ? notStarted(label, what) : failed(label, what);
+    return isNoBun ? notStarted(label, what) : failed(label, what);
 }
 
 function readAnswer<R extends HostRequest>(
@@ -225,7 +225,7 @@ async function copyRequest(
 // The line on the host removes the copy when it ends. With no answer nothing says that it did, so
 // the copy is removed again, unless the host cannot be reached. True when that removal did not
 // succeed.
-async function removeCopy(
+async function didFailToRemoveCopy(
     contract: HostContract,
     label: string,
     remote: string,
@@ -257,7 +257,7 @@ async function sendCopied(
         copied.kind === "succeeded"
             ? await sendBefore(contract, label, sending(COPIED, located, remote), deadline)
             : copied;
-    return { result, mayRemain: await removeCopy(contract, label, remote, result) };
+    return { result, mayRemain: await didFailToRemoveCopy(contract, label, remote, result) };
 }
 
 async function sendBefore(

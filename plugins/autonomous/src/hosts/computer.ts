@@ -19,7 +19,7 @@ export const TELL_COMPUTER = [
 export function takeComputer(stderr: string): { computer: string | null; stderr: string } {
     const marked = new RegExp(`${MARK} (.*)\\r?\\n?`, "g");
     const [told] = stderr.matchAll(marked);
-    return { computer: told?.[1]?.trim() ?? null, stderr: stderr.replace(marked, "") };
+    return { computer: told?.[1]?.trim() ?? null, stderr: stderr.replaceAll(marked, "") };
 }
 
 export async function ownComputer(sh: Exec): Promise<string | null> {

@@ -66,7 +66,7 @@ const against = (reason: TaskReason, detail: string | null = null): Objection =>
 });
 
 // Host labels are unique ignoring case.
-export const sameHost = (a: HostRef, b: HostRef): boolean =>
+export const isSameHost = (a: HostRef, b: HostRef): boolean =>
     a.kind === "local"
         ? b.kind === "local"
         : b.kind === "host" && a.label.toLowerCase() === b.label.toLowerCase();
@@ -83,7 +83,7 @@ const scope: Check = ({ task }, _host, { scope: read }) =>
         : against("scope", read.scope);
 
 const holder: Check = ({ holder: held }, host) =>
-    held === null || sameHost(held, host)
+    held === null || isSameHost(held, host)
         ? null
         : against("not the task's host", held.kind === "local" ? "this machine" : held.label);
 
@@ -114,9 +114,9 @@ function answerOf({ inventory, status }: HostEntry): Answer | Out {
     const held = inventory.state === "out" ? inventory : null;
     if (held !== null && held.reason !== "no quota") return out(held.reason, held.detail);
     if (status === null) return out("unreachable");
-    return held !== null && status.quota.outcome !== "advance"
-        ? out("no quota", status.quota.reason)
-        : status;
+    return held === null || status.quota.outcome === "advance"
+        ? status
+        : out("no quota", status.quota.reason);
 }
 
 function refusal(asked: Asked, entry: HostEntry): Refusal | null {
@@ -154,7 +154,7 @@ export function eligibleHosts(
         if (found === null) able.push(entry.host);
         else refused.push(found);
     }
-    if (holderOfTask !== null && !hosts.some(({ host }) => sameHost(holderOfTask, host))) {
+    if (holderOfTask !== null && hosts.every(({ host }) => !isSameHost(holderOfTask, host))) {
         refused.push({ host: holderOfTask, out: true, reason: "no longer listed", detail: null });
     }
     return { able, refused };
@@ -168,7 +168,7 @@ function scopeIn(entry: HostEntry): Scope | null {
 }
 
 // Whether some host that is in has exactly one repository for the task.
-export function someHasRepository(task: WorkTask, hosts: readonly HostEntry[]): boolean {
+export function doesSomeHostHaveRepository(task: WorkTask, hosts: readonly HostEntry[]): boolean {
     return hosts.some((entry) => {
         const repositories = entry.status?.repositories;
         return (
@@ -209,7 +209,7 @@ export function maybeRepository(
     listed: readonly { label: string }[],
 ): string[] {
     const rank = ({ host }: HostEntry) =>
-        listed.findIndex(({ label }) => sameHost(host, { kind: "host", label }));
+        listed.findIndex(({ label }) => isSameHost(host, { kind: "host", label }));
     return hosts
         .toSorted((a, b) => rank(a) - rank(b))
         .flatMap((entry) => notCounted({ task, stage, holder: null }, entry));

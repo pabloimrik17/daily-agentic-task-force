@@ -2,7 +2,7 @@
 // validates the choice.
 
 import type { AnsweringHost } from "./answering-host.ts";
-import { type AnswerTo, type CompareRequest, failedAnswer, HOST_ANSWER_SCHEMA } from "./request.ts";
+import { failedAnswer, HOST_ANSWER_SCHEMA, type AnswerTo, type CompareRequest } from "./request.ts";
 
 // Called without the run lock.
 export async function answerCompare(

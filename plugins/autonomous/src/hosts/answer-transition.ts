@@ -5,7 +5,7 @@ import { applyAnswers, unconfiguredAnswers } from "../answer-mode.ts";
 import { transitionHandler } from "../transition/answer.ts";
 import { runTransition, unconfiguredTransition } from "../transition/mode.ts";
 import type { AnsweringHost } from "./answering-host.ts";
-import { type AnswerTo, HOST_ANSWER_SCHEMA, type TransitionRequest } from "./request.ts";
+import { HOST_ANSWER_SCHEMA, type AnswerTo, type TransitionRequest } from "./request.ts";
 
 const DONE = { schema: HOST_ANSWER_SCHEMA, op: "transition", ok: true } as const;
 
@@ -31,7 +31,12 @@ export async function answerTransition(
         const report = await applyAnswers(handlers, [request.answer], answering, ctx.now);
         return { ...DONE, action: "answer", report };
     }
-    const deps = { config, trackers, state, ...tools, now };
-    const report = await runTransition(request.task, deps, ctx.now, request.from ?? undefined);
+    const dependencies = { config, trackers, state, ...tools, now };
+    const report = await runTransition(
+        request.task,
+        dependencies,
+        ctx.now,
+        request.from ?? undefined,
+    );
     return { ...DONE, action: "leave", report };
 }

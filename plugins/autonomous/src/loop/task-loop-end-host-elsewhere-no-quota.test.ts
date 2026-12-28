@@ -10,12 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { updatePointer } from "../dispatch/pointers.ts";
 import { dispatched } from "../dispatch/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import {
     holdPrerequisites,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
 import { LAUNCHED, loopEdges } from "./dispatch-fixtures.ts";
@@ -40,7 +40,7 @@ afterEach(async () => {
     await machine.remove();
 });
 
-const endedThere = () =>
+const endedThere = async () =>
     updatePointer(machine.state, "launch-1", { state: "completed", open: false });
 
 interface Run {
@@ -57,7 +57,7 @@ async function taskLoop({ labels, between }: Run) {
         answering: () => LAUNCHED,
     });
     let waits = 0;
-    const wait: MainDeps["wait"] = async (ms, signal) => {
+    const wait: MainDependencies["wait"] = async (ms, signal) => {
         waits += 1;
         await between?.(waits);
         await deps.wait(ms, signal);
@@ -97,10 +97,12 @@ describe("a task loop whose task's host is another machine, this machine out of 
         const { waits, reason, launched } = await taskLoop({
             labels: () => labels,
             between: async (wait) => {
-                if (wait === 2) {
-                    await endedThere();
-                    labels = NEXT_STAGE;
+                if (wait !== 2) {
+                    return;
                 }
+
+                await endedThere();
+                labels = NEXT_STAGE;
             },
         });
         expect(launched).toEqual([]);
@@ -113,6 +115,6 @@ describe("a task loop whose task's host is another machine, this machine out of 
         const { iterations, reason, launched } = await taskLoop({ labels: () => RUNNING_THERE });
         expect(launched).toEqual([]);
         expect(reason).toBe(STILL_ITERATING);
-        expect(iterations).toEqual(Array(3).fill(STOPPED_AT_THE_GATE));
+        expect(iterations).toEqual(Array.from({ length: 3 }, () => STOPPED_AT_THE_GATE));
     });
 });

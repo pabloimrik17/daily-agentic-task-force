@@ -2,8 +2,8 @@
 // reaches the question"; design D2 and D12. The merge guards, then the change the branch holds:
 // what the merge question is composed from, never the agent's text.
 
-import { type MergeGuards, type MergeReading, mergeGuards } from "../../merge/guards.ts";
-import { type BranchChange, readBranchChange } from "../openspec-change.ts";
+import { mergeGuards, type MergeGuards, type MergeReading } from "../../merge/guards.ts";
+import { readBranchChange, type BranchChange } from "../openspec-change.ts";
 import {
     notMet,
     type ReadResult,

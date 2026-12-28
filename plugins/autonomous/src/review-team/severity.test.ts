@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { deriveSeverity, SEVERITY_TABLES } from "./severity.ts";
-import { REVIEWER_IDS, type ReviewerId, SEVERITIES } from "./types.ts";
+import { REVIEWER_IDS, SEVERITIES, type ReviewerId } from "./types.ts";
 
-const TABLES: ReadonlyArray<[ReviewerId, Record<string, string>]> = [
+const TABLES: readonly [ReviewerId, Record<string, string>][] = [
     ["code-review", { important: "CRITICAL", pre_existing: "WARNING", nit: "SUGGESTION" }],
     ["codex", { P0: "CRITICAL", P1: "CRITICAL", P2: "WARNING", P3: "SUGGESTION" }],
     [

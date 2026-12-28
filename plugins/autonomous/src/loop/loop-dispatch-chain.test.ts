@@ -13,21 +13,21 @@ import { main } from "../run.ts";
 import {
     holdPrerequisites,
     REPOSITORY,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import type { SelectData } from "../select/types.ts";
 import type { RunReport } from "../report.ts";
 import { STAGES } from "../stages/registry.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
 import {
-    type Edges,
     LAUNCHED,
     loopEdges,
     loopFile,
     noAttempts,
     RUNNER,
+    type Edges,
 } from "./dispatch-fixtures.ts";
 
 const STEPS = [
@@ -60,13 +60,13 @@ afterEach(async () => {
 const linear = (id: string, stage: string, scope = "personal") =>
     workTask("linear", id, [scope, "AFK", stage]);
 
-async function run(edges: Edges, json = true) {
+async function run(edges: Edges, isJson = true) {
     const { deps, requests, created, workspace, out } = loopEdges(machine, copyDir, edges);
-    expect(await main(["--loop", "--apply", ...(json ? ["--json"] : [])], deps)).toBe(0);
+    expect(await main(["--loop", "--apply", ...(isJson ? ["--json"] : [])], deps)).toBe(0);
     const log = loopFile(machine, "loop.log");
     const reports = log
         .split("\n")
-        .filter((line) => json && line.includes('"autonomous.run.v2"'))
+        .filter((line) => isJson && line.includes('"autonomous.run.v2"'))
         .map((line) => JSON.parse(line) as RunReport);
     return {
         reports,

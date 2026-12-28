@@ -14,12 +14,12 @@ import { excluded, followed, waiting } from "../hosts/request-fixtures.ts";
 import type { HostTask } from "../hosts/request-host-task.ts";
 import type { StatusAnswer, StatusRequest } from "../hosts/request.ts";
 import type { RunReport } from "../report.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import {
     holdPrerequisites,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import type { SelectData, WorkTask } from "../select/types.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
@@ -73,7 +73,7 @@ const ready = (...tasks: HostTask[]): Iteration => ({ quota: true, tasks });
 interface Extra {
     listed?: WorkTask[]; // by the loop's own tracker
     answer?: (request: StatusRequest) => Partial<StatusAnswer>;
-    arrange?: (deps: MainDeps) => void;
+    arrange?: (dependencies: MainDependencies) => void;
 }
 
 async function run(iterations: Iteration[], { listed = [], answer, arrange }: Extra = {}) {
@@ -93,7 +93,7 @@ async function run(iterations: Iteration[], { listed = [], answer, arrange }: Ex
                 : {
                       ...noAttempts(request),
                       tasks: now.tasks,
-                      ...(now.quota ? {} : { quota: NO_QUOTA }),
+                      ...(!now.quota && { quota: NO_QUOTA }),
                       ...answer?.(request),
                   };
         },
@@ -136,9 +136,9 @@ describe("An iteration that ends before select, with a host's answer", () => {
             () => {
                 const file = malformed();
                 return {
-                    arrange: (deps) => {
-                        const { wait } = deps;
-                        deps.wait = (...args) => {
+                    arrange: (dependencies) => {
+                        const { wait } = dependencies;
+                        dependencies.wait = async (...args) => {
                             rmSync(file, { force: true });
                             return wait(...args);
                         };
@@ -175,11 +175,11 @@ describe("An iteration that ends before select, with a host's answer", () => {
             "the quota here cannot be read and no host has any",
             "quota-gate: openusage failed",
             () => ({
-                arrange: (deps) => {
-                    const { quota } = deps;
-                    const read = vi.fn(() => quota.read());
+                arrange: (dependencies) => {
+                    const { quota } = dependencies;
+                    const read = vi.fn(async () => quota.read());
                     read.mockResolvedValueOnce({ ok: false, error: "openusage failed" });
-                    deps.quota = { ...quota, read };
+                    dependencies.quota = { ...quota, read };
                 },
             }),
         ],
@@ -240,9 +240,9 @@ describe("What the loop kept of its hosts' changes", () => {
 
     it("keeps a merge that a select which could not evaluate did not tell", async () => {
         const { told } = await run([ready(merged), ready()], {
-            arrange: (deps) => {
-                const { chezmoi } = deps;
-                deps.chezmoi = vi
+            arrange: (dependencies) => {
+                const { chezmoi } = dependencies;
+                dependencies.chezmoi = vi
                     .fn(chezmoi)
                     .mockResolvedValueOnce({ ok: false, error: "no chezmoi" });
             },

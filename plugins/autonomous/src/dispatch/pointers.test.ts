@@ -5,14 +5,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { listRecords } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import {
     createPointer,
     openPointers,
-    type Pointer,
     readPointers,
     taskHost,
     updatePointer,
+    type Pointer,
 } from "./pointers.ts";
 
 const LAUNCH = "0b7f4a1e-2c1d-4f0a-9a57-1f6f0d3c9b10";
@@ -21,14 +21,14 @@ const TASK = { source: "linear", id: "DOT-9", title: "Dispatch" } as const;
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(async () => {
     await rm(state, { recursive: true, force: true });
 });
 
-function create(
+async function create(
     host = "studio",
     at = "2026-10-17T12:00:00.000Z",
     launch = LAUNCH,
@@ -50,7 +50,10 @@ async function pointers(): Promise<Pointer[]> {
 }
 
 // A session on the pointer's attempt, as a host's answer gives it.
-function hadSession(launch = LAUNCH, stage: Pointer["stage"] = "implement"): Promise<Pointer> {
+async function hadSession(
+    launch = LAUNCH,
+    stage: Pointer["stage"] = "implement",
+): Promise<Pointer> {
     return updatePointer(state, launch, {
         attempt: `linear:DOT-9:${stage}:1`,
         session: true,

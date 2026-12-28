@@ -11,8 +11,8 @@ import {
     REPOSITORY,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { askHosts } from "./iteration-hosts.ts";
 import { capacityOf, LOCAL } from "./launch-fixtures.ts";
@@ -44,10 +44,13 @@ interface Known {
 }
 
 // `select` and then `dispatch` on a `personal` machine, with the hosts as the iteration asked them.
-async function iteration(scope: "personal" | "work", { inventory, listed }: Known) {
+async function iteration(
+    scope: "personal" | "work",
+    { inventory, listed = ["studio", "laptop"] }: Known,
+) {
     const settings = {
         ...config(),
-        hosts: (listed ?? ["studio", "laptop"]).map((label) => ({ label })),
+        hosts: listed.map((label) => ({ label })),
     };
     const fake = answeringHosts((_label, launches) =>
         status({
@@ -60,7 +63,7 @@ async function iteration(scope: "personal" | "work", { inventory, listed }: Know
             contract: fake.contract,
             runner: null,
             inventory,
-            marketplace: () => Promise.resolve({ ok: true, value: "datf" }),
+            marketplace: async () => Promise.resolve({ ok: true, value: "datf" }),
             version: "3.9.0",
         },
         { config: settings, defaulted: [] },

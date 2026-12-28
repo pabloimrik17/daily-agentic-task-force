@@ -34,7 +34,7 @@ async function otherHost(ref: TaskRef, state: string): Promise<Result<string | n
         const host = taskHost(ref, records, pointers);
         return { ok: true, value: host?.kind === "host" ? host.label : null };
     } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        return { ok: false, error: Error.isError(error) ? error.message : String(error) };
     }
 }
 

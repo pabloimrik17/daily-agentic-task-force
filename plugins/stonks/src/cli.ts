@@ -3,7 +3,6 @@
 // runner error.
 
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { parseArgs, USAGE } from "./args.ts";
 import { loadConfig } from "./config.ts";
@@ -49,17 +48,18 @@ function readsOf(mode: RunMode, config: StonksConfig): string[] {
     return lines;
 }
 
-const begin: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const begin: Step = async (ctx, args) => {
     const parsed = parseArgs(args);
     if (!parsed.ok) {
         throw new UsageError(parsed.error);
     }
     const loaded = loadConfig(ctx.env);
     if (!loaded.ok) {
-        return Promise.resolve({
+        return {
             markdown: `Cannot start: ${loaded.error}`,
             directive: { kind: "stop", reason: loaded.error },
-        });
+        };
     }
     const mode: RunMode = parsed.args.only ?? "full";
     const { runId } = beginRun({
@@ -72,12 +72,13 @@ const begin: Step = (ctx, args) => {
         "",
         ...readsOf(mode, loaded.config),
     ].join("\n");
-    return Promise.resolve({ markdown, directive: { kind: "done" } });
+    return { markdown, directive: { kind: "done" } };
 };
 
-const end: Step = (ctx) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const end: Step = async (ctx) => {
     endRun(resolveStateDir(ctx.env));
-    return Promise.resolve({ markdown: "Run closed.", directive: { kind: "done" } });
+    return { markdown: "Run closed.", directive: { kind: "done" } };
 };
 
 const entries = (table: StepTable): [string, StepTable[string]][] => Object.entries(table);
@@ -116,7 +117,7 @@ export async function runCli(argv: readonly string[], ctx: StepContext, io: Io):
     try {
         output = await step(ctx, args);
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = Error.isError(error) ? error.message : String(error);
         io.stderr(error instanceof UsageError ? `${message}\n${USAGE}\n` : `${message}\n`);
         return 1;
     }
@@ -124,7 +125,7 @@ export async function runCli(argv: readonly string[], ctx: StepContext, io: Io):
     return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === import.meta.filename) {
     const argv = process.argv.slice(2);
     const ctx: StepContext = { env: process.env, now: () => new Date() };
     if (argv[0] !== undefined && stdinSteps.has(argv[0])) {

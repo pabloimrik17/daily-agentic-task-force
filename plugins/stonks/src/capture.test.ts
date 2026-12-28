@@ -41,6 +41,7 @@ describe("capture", () => {
         expect(readFileSync(path, "utf8")).toBe(
             (JSON.parse(payload) as { tool_response: string }).tool_response,
         );
+        // eslint-disable-next-line no-bitwise -- file permission bits are a bit mask
         expect(statSync(path).mode & 0o777).toBe(0o600);
         expect(basename(path)).toBe(name);
     });
@@ -67,6 +68,7 @@ describe("capture", () => {
         expect(result.written).toBe(join(rawDir(stateDir, runId), `${SEQ}-sws-portfolio.json`));
         const stored = JSON.parse(readFileSync(result.written ?? "", "utf8")) as { run: string };
         expect(stored.run).toBe(runId);
+        // eslint-disable-next-line no-bitwise -- file permission bits are a bit mask
         expect(statSync(result.written ?? "").mode & 0o777).toBe(0o600);
     });
 

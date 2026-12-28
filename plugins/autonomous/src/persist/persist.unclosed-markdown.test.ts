@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { headerOf, runPersist } from "./persist.ts";
 import { fakeDocuments, startAttempt, trackersWith } from "./test-fixtures.ts";
@@ -20,7 +20,7 @@ afterAll(() => {
 });
 
 async function commentFor(summary: string): Promise<{ header: string; body: string }> {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id } = await startAttempt(state, {
         stage: "verify",
@@ -35,8 +35,8 @@ async function commentFor(summary: string): Promise<{ header: string; body: stri
         }),
     });
     const fake = fakeDocuments("linear");
-    const deps = { config: config(), trackers: trackersWith(fake), state };
-    expect((await runPersist(id, deps, STARTED)).outcome).toBe("advance");
+    const dependencies = { config: config(), trackers: trackersWith(fake), state };
+    expect((await runPersist(id, dependencies, STARTED)).outcome).toBe("advance");
     expect(fake.comments()).toHaveLength(1);
     return { header: headerOf(id), body: fake.comments()[0] ?? "" };
 }
@@ -45,19 +45,19 @@ type Open = "nothing" | "code fence" | "HTML comment";
 
 const opensFence = (line: string) => /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u.exec(line)?.[1];
 
-function closesFence(line: string, fence: string): boolean {
+function doesCloseFence(line: string, fence: string): boolean {
     const run = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u.exec(line)?.[1];
     return run !== undefined && run.startsWith(fence);
 }
 
 function openBefore(markdown: string, target: number): Open {
     let fence: string | undefined;
-    let comment = false;
+    let isComment = false;
     for (const line of markdown.split("\n").slice(0, target)) {
         if (fence !== undefined) {
-            fence = closesFence(line, fence) ? undefined : fence;
-        } else if (comment || /^ {0,3}<!--/u.test(line)) {
-            comment = !line.includes("-->");
+            fence = doesCloseFence(line, fence) ? undefined : fence;
+        } else if (isComment || /^ {0,3}<!--/u.test(line)) {
+            isComment = !line.includes("-->");
         } else {
             fence = opensFence(line);
         }
@@ -65,7 +65,7 @@ function openBefore(markdown: string, target: number): Open {
     if (fence !== undefined) {
         return "code fence";
     }
-    return comment ? "HTML comment" : "nothing";
+    return isComment ? "HTML comment" : "nothing";
 }
 
 function expectShownLast({ header, body }: { header: string; body: string }): void {

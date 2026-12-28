@@ -9,11 +9,11 @@ import type { Exec } from "../exec.ts";
 import type { HostReply } from "../hosts/ask.ts";
 import type { HostContract } from "../hosts/contract.ts";
 import {
-    type HostState,
     makeInventory,
-    type StickyHosts,
     stickyState,
     untilStopped,
+    type HostState,
+    type StickyHosts,
 } from "../hosts/inventory.ts";
 import type { LaunchRequest } from "../hosts/request.ts";
 import { targetVersion } from "../hosts/target-version.ts";
@@ -81,8 +81,8 @@ function putOut(memory: HostMemory, label: string, reason: OutReason, detail: st
 function outState(host: HostState, reason: OutReason, detail: string): HostState {
     const { label, runner, computer } = host;
     const known = {
-        ...(runner === undefined ? {} : { runner }),
-        ...(computer === undefined ? {} : { computer }),
+        ...(runner !== undefined && { runner }),
+        ...(computer !== undefined && { computer }),
     };
     return { label, state: "out", reason, detail: oneLine(detail), ...known };
 }
@@ -120,13 +120,13 @@ function noteUnreadable(
     reason: string | null,
 ): void {
     const last = memory.unreadable.get(keyOf(label)) ?? [];
-    const same = (wait: Wait) => wait.task.source === task.source && wait.task.id === task.id;
-    const others = last.filter((wait) => !same(wait));
+    const isSameTask = (wait: Wait) => wait.task.source === task.source && wait.task.id === task.id;
+    const others = last.filter((wait) => !isSameTask(wait));
     if (reason === null) {
         memory.unreadable = withEntry(memory.unreadable, label, others);
         return;
     }
-    const before = last.find((wait) => same(wait) && wait.stage === stage);
+    const before = last.find((wait) => isSameTask(wait) && wait.stage === stage);
     const now = before ?? { task, stage, reason };
     memory.unreadable = withEntry(memory.unreadable, label, [...others, now]);
     const aside = memory.waits.get(keyOf(label))?.filter(({ unreadable }) => unreadable) ?? [];
@@ -170,7 +170,7 @@ export function rememberedHosts(
                 }
                 return reply;
             }) ?? null;
-        return { ...host, status, ...(waits === undefined ? {} : { waits }) };
+        return { ...host, status, ...(waits !== undefined && { waits }) };
     });
 }
 
@@ -224,10 +224,9 @@ async function installSource(
         return { ok: false, why: "the version of the copy the loop runs cannot be read" };
     }
     const marketplace = await hosts.marketplace();
-    if (!marketplace.ok) {
-        return { ok: false, why: `the loop's own install cannot be read: ${marketplace.error}` };
-    }
-    return { ok: true, target: targetVersion(check, running), marketplace: marketplace.value };
+    return marketplace.ok
+        ? { ok: true, target: targetVersion(check, running), marketplace: marketplace.value }
+        : { ok: false, why: `the loop's own install cannot be read: ${marketplace.error}` };
 }
 
 // With no target or marketplace to follow, no host can pass its install check, so none is called.
@@ -294,6 +293,6 @@ export async function takeInventory(
     return keep(memory, inventory.hosts).map(toReport);
 }
 
-export function hostsListed(hosts: LoopHosts | undefined): boolean {
+export function areHostsListed(hosts: LoopHosts | undefined): boolean {
     return (hosts?.listed().length ?? 0) > 0;
 }

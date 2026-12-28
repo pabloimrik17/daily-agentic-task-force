@@ -1,5 +1,5 @@
 import type { WorkTask } from "../select/types.ts";
-import { type AttemptId, type AttemptRecord, type AttemptState, holdsTask } from "./record.ts";
+import { doesHoldTask, type AttemptId, type AttemptRecord, type AttemptState } from "./record.ts";
 
 export interface HoldingAttempt {
     id: AttemptId;
@@ -13,7 +13,9 @@ export function holdingAttempt(
 ): HoldingAttempt | null {
     const open = records.find(
         (record) =>
-            record.task.source === task.source && record.task.id === task.id && holdsTask(record),
+            record.task.source === task.source &&
+            record.task.id === task.id &&
+            doesHoldTask(record),
     );
     return open === undefined
         ? null

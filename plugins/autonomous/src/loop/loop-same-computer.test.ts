@@ -13,9 +13,9 @@ import type { RunReport } from "../report.ts";
 import { main } from "../run.ts";
 import {
     holdPrerequisites,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { STAGES } from "../stages/registry.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
@@ -42,7 +42,7 @@ const STUDIO = "ID-1 /studio/state";
 const HELD = "launch-held";
 
 // DOT-1's earlier attempt, launched under the label `me`.
-const heldByMe = () =>
+const heldByMe = async () =>
     sent(machine.state, {
         launch: HELD,
         host: "me",
@@ -86,7 +86,7 @@ async function run(computers: Computers, iterations: number, own: string | null 
         const resolve = sessions(...args);
         return (name) => ({
             ...resolve(name),
-            observe: () =>
+            observe: async () =>
                 Promise.resolve({ ok: true, value: { ...working, agentSessionId: null } }),
         });
     };
@@ -95,19 +95,20 @@ async function run(computers: Computers, iterations: number, own: string | null 
         run: async (label, argv, limitMs) => {
             const answer = await hostContract!.run(label, argv, limitMs);
             const computer = computers[label] ?? null;
-            const tells = argv.some((word) => word.includes("--host-status")) && computer !== null;
-            return answer.kind === "succeeded" && tells
+            const isTells =
+                argv.some((word) => word.includes("--host-status")) && computer !== null;
+            return answer.kind === "succeeded" && isTells
                 ? { ...answer, stderr: `autonomous-computer: ${computer}\n` }
                 : answer;
         },
     };
-    deps.sh = () =>
+    deps.sh = async () =>
         Promise.resolve(
             own === null
                 ? { ok: false, error: "sh failed" }
                 : { ok: true, stdout: `autonomous-computer: ${own}\n` },
         );
-    deps.wait = (...args) => {
+    deps.wait = async (...args) => {
         iteration += 1;
         return wait(...args);
     };

@@ -377,8 +377,8 @@ describe("The model catalogue in the detection", () => {
         const teammates = teammatesEnv(everything(), calls);
         const throwing: TeammatesIo = {
             ...teammates.io,
-            readFile: () => Promise.reject(new Error(MARKER)),
-            listDirectory: () => Promise.reject(new Error(MARKER)),
+            readFile: async () => Promise.reject(new Error(MARKER)),
+            listDirectory: async () => Promise.reject(new Error(MARKER)),
         };
         const env = stageEnv({ home: FAKE_HOME, teammates: { ...teammates, io: throwing } });
 
@@ -441,7 +441,7 @@ describe("The detection's reads on this machine", () => {
 
     it("counts an executable file as on PATH, and neither a plain file nor a directory", async () => {
         made = mkdtempSync(join(tmpdir(), "codex-teammates-"));
-        const io = localTeammatesIo(() => Promise.resolve({ ok: true, stdout: "" }), {});
+        const io = localTeammatesIo(async () => Promise.resolve({ ok: true, stdout: "" }), {});
         for (const [name, mode] of [
             ["runs", 0o755],
             ["plain", 0o644],

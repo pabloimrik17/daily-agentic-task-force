@@ -4,12 +4,12 @@ import { qaAttachments, qaCommentBody } from "./format.ts";
 import { parseQaMarker } from "./marker.ts";
 import type { QaRecord } from "./record.ts";
 import {
+    QA_ATTEMPT as ATTEMPT,
     BASE,
     COMMIT,
     DIGEST,
     FIX,
     flakyScenario,
-    QA_ATTEMPT as ATTEMPT,
     QA_COMMENT_URL,
     qaRecord as record,
     REPLAY_HEAD,
@@ -50,7 +50,7 @@ function part(text: string, id: string): string {
 describe("The hidden marker of a QA comment (body)", () => {
     it("Marker of an attempt: the first line names the attempt and the record's digest", () => {
         const text = body(record());
-        expect(text.split("\n")[0]).toBe(
+        expect(text.split("\n", 1)[0]).toBe(
             `<!-- autonomous:qa v1 attempt=${ATTEMPT} digest=${DIGEST} -->`,
         );
         expect(parseQaMarker(text)).toEqual({ attempt: ATTEMPT, digest: DIGEST });

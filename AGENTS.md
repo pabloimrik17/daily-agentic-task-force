@@ -74,9 +74,12 @@ version and no changelog — only plugins are versioned.
 | `bun run typecheck`         | TypeScript                                                         |
 | `bun run test`              | Vitest, across repo scripts and every plugin workspace             |
 
-Type-aware linting is real here: the root `tsconfig.json` uses
-`include: ["**/*.ts"]` with no exclusions for config files, so a new `.ts` file
-outside that glob fails the parser rather than being skipped quietly.
+`eslint-suppressions.json` records the hits that were already there when a rule was turned on, as a count per rule and file. One more hit in that file shows every hit of that rule there, old ones too, and `--fix` corrects none of them: look for the one you added. When you fix a recorded hit, `bun run lint:eslint`, `bun run lint:eslint:fix` and the pre-commit hook lower its count by themselves. The hook leaves the file modified and unstaged: commit it afterwards. While the file already holds uncommitted changes, the hook leaves it as it is, and the next `bun run lint:eslint` lowers it.
+
+Type-aware linting is real here: the root `tsconfig.json` includes every
+`.ts`, `.tsx`, `.mts` and `.cts` file with no exclusions for config files, so a
+new TypeScript file outside those globs fails the parser rather than being
+skipped quietly.
 
 The agent scaffolding — `openspec/`, `.agent/`, `.agents/`, `.amazonq/`,
 `.claude/`, `.codex/`, `.cursor/`, `.gemini/`, `.junie/`, `.opencode/`, `.pi/`,

@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { config } from "../label-triage/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import type { Step } from "../runner.ts";
 import { applyAnswers, copyPath, fakeClaude, writeCopy } from "../update/fixtures/fake-cache.ts";
 import { NOW } from "./test-fixtures.ts";
@@ -29,7 +29,7 @@ afterAll(() => {
     }
 });
 
-function temp(): string {
+function temporary(): string {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-restart-hold-"));
     DIRS.push(dir);
     return dir;
@@ -38,12 +38,14 @@ function temp(): string {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
-function mainDeps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copyDir" | "env">) {
+function mainDependencies(
+    overrides: Partial<MainDependencies> & Pick<MainDependencies, "claude" | "copyDir" | "env">,
+) {
     const out: string[] = [];
     const err: string[] = [];
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         quota: { read: refused },
         login: refused,
@@ -64,7 +66,7 @@ function mainDeps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copy
         plannotatorIn: () => refused,
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stopSignal: () => new AbortController().signal,
         signalLoop: () => {
             throw new Error("no signal was expected");
@@ -76,9 +78,9 @@ function mainDeps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copy
 
 function isolatedEnv(stateDir: string): Record<string, string> {
     return {
-        AUTONOMOUS_CONFIG: join(temp(), "absent", "config.json"),
+        AUTONOMOUS_CONFIG: join(temporary(), "absent", "config.json"),
         AUTONOMOUS_STATE: stateDir,
-        HOME: join(temp(), "absent-home"),
+        HOME: join(temporary(), "absent-home"),
     };
 }
 
@@ -92,7 +94,7 @@ async function restartAfterIteration(options: {
     record: string | null;
     recordedHolds?: { id: string; reason: string }[];
 }) {
-    const home = temp();
+    const home = temporary();
     const session = await writeCopy(home, "2.6.0");
     const loopCopy =
         options.record === null
@@ -101,17 +103,17 @@ async function restartAfterIteration(options: {
     await writeCopy(home, "2.8.0", [QA]);
     const claude = fakeClaude(await applyAnswers(home, "2.8.0", "2.8.0"));
 
-    const stateDir = temp();
+    const stateDir = temporary();
     const loopLock = join(stateDir, "loop.lock");
     const runLock = join(stateDir, "run.lock");
     writeFileSync(loopLock, owner());
     writeFileSync(runLock, owner()); // the loop's iteration holds the run lock
     writeFileSync(
         join(stateDir, "loop.args.json"),
-        `${JSON.stringify({ args: ["--apply", "--parallel", "3"], ...(loopCopy === null ? {} : { root: loopCopy }) })}\n`,
+        `${JSON.stringify({ args: ["--apply", "--parallel", "3"], ...(loopCopy !== null && { root: loopCopy }) })}\n`,
     );
     const signals: number[] = [];
-    const { d, out } = mainDeps({
+    const { d, out } = mainDependencies({
         claude: claude.exec,
         copyDir: session,
         env: isolatedEnv(stateDir),
@@ -130,21 +132,21 @@ async function restartAfterIteration(options: {
 describe("a restart asked while an iteration holds the run lock", () => {
     it("--update-check waits for the iteration to end and asks the installed copy's hold", async () => {
         // The session's copy runs 2.7.0 and declares no hold; the installed 2.8.0 declares one.
-        const home = temp();
+        const home = temporary();
         const session = await writeCopy(home, "2.7.0");
         await writeCopy(home, "2.8.0", [QA]);
         const claude = fakeClaude(await applyAnswers(home, "2.8.0", "2.8.0"));
 
-        const stateDir = temp();
+        const stateDir = temporary();
         const runLock = join(stateDir, "run.lock");
         writeFileSync(runLock, owner()); // the loop's iteration holds the run lock
         let waits = 0;
-        const { d, out } = mainDeps({
+        const { d, out } = mainDependencies({
             claude: claude.exec,
             copyDir: session,
             env: isolatedEnv(stateDir),
             // The iteration ends after a few polls and releases the run lock.
-            wait: () => {
+            wait: async () => {
                 waits += 1;
                 if (waits === 3) {
                     rmSync(runLock, { force: true });
@@ -155,7 +157,7 @@ describe("a restart asked while an iteration holds the run lock", () => {
 
         expect(await main(["--update-check", "--apply", "--json"], d)).toBe(0);
 
-        const document = JSON.parse(out[0] as string) as Record<string, unknown>;
+        const document = JSON.parse(out[0]!) as Record<string, unknown>;
         expect(document.line).not.toMatch(/^update check skipped/);
         expect(document.outcome).not.toBe("skipped");
         expect(document.holds).toEqual([QA]);
@@ -201,10 +203,10 @@ describe("a restart asked while an iteration holds the run lock", () => {
     });
 
     it("a loop started with --loop --apply records its own plugin directory with its arguments", async () => {
-        const home = temp();
+        const home = temporary();
         const copy = await writeCopy(home, "2.7.0");
-        const stateDir = temp();
-        const configFile = join(temp(), "config.json");
+        const stateDir = temporary();
+        const configFile = join(temporary(), "config.json");
         const base = config();
         writeFileSync(
             configFile,
@@ -212,7 +214,7 @@ describe("a restart asked while an iteration holds the run lock", () => {
         );
         const step: Step = {
             id: "fake",
-            run: () =>
+            run: async () =>
                 Promise.resolve({
                     step: "fake",
                     tier: "code",
@@ -224,14 +226,14 @@ describe("a restart asked while an iteration holds the run lock", () => {
         };
         const controller = new AbortController();
         let recorded: unknown = null;
-        const { d } = mainDeps({
+        const { d } = mainDependencies({
             claude: fakeClaude({}).exec,
             copyDir: copy,
             env: { ...isolatedEnv(stateDir), AUTONOMOUS_CONFIG: configFile },
             steps: [step],
             stopSignal: () => controller.signal,
             // One iteration, then the loop is asked to stop while it waits.
-            wait: () => {
+            wait: async () => {
                 recorded = JSON.parse(readFileSync(join(stateDir, "loop.args.json"), "utf8"));
                 controller.abort("received SIGTERM");
                 return Promise.resolve();

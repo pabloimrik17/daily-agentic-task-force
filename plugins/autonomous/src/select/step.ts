@@ -15,24 +15,24 @@ import { plural } from "../label-triage/render.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { readStuck } from "../loop/files.ts";
 import { liveTaskLoops, type TaskLoops } from "../loop/task-loops.ts";
-import { type MergeCheck, mergeCheck } from "../merge/wait.ts";
+import { mergeCheck, type MergeCheck } from "../merge/wait.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
 import { repositoryChecks, selectCandidates, type SlotsFull } from "./candidates.ts";
 import { choose } from "./compare.ts";
-import { type Comparison, comparisonOf, dispatchingOf } from "./dispatching.ts";
-import { type HostChange, hostChanges, tellMarked, withoutLine } from "./host-changes.ts";
-import { type HostChecks, hostChecks } from "./host-checks.ts";
+import { comparisonOf, dispatchingOf, type Comparison } from "./dispatching.ts";
+import { hostChanges, tellMarked, withoutLine, type HostChange } from "./host-changes.ts";
+import { hostChecks, type HostChecks } from "./host-checks.ts";
 import { readMachineScope } from "./machine-scope.ts";
 import {
     dropRemembered,
     judgePrerequisites,
-    type PrerequisiteEnv,
     rememberedTasks,
+    type PrerequisiteEnv,
 } from "./prerequisites.ts";
 import { byReason, renderSelect } from "./render.ts";
-import { type ChoiceSplit, splitForChoice } from "./stage.ts";
+import { splitForChoice, type ChoiceSplit } from "./stage.ts";
 import type {
     Candidate,
     Excluded,
@@ -42,7 +42,7 @@ import type {
     WorkReader,
     WorkTask,
 } from "./types.ts";
-import { type ReviewBotsCheck, reviewBotsCheck, type WrapUpCheck, wrapUpCheck } from "./wait.ts";
+import { reviewBotsCheck, wrapUpCheck, type ReviewBotsCheck, type WrapUpCheck } from "./wait.ts";
 
 const SELECT = "select";
 
@@ -146,7 +146,10 @@ async function readTasks(readers: WorkReader[]): Promise<
         }
         tasks.push(...listed.value);
     }
-    return { ok: true, value: { tasks, details: (given) => detailsBySource(readers, given) } };
+    return {
+        ok: true,
+        value: { tasks, details: async (given) => detailsBySource(readers, given) },
+    };
 }
 
 // One call per source with a task to detail, in the readers' order, and none for the others; the
@@ -187,7 +190,7 @@ function waitReasons(excluded: readonly Excluded[]): string[] {
 
 type Tasks = Extract<Awaited<ReturnType<typeof readTasks>>, { ok: true }>["value"];
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 interface Checks extends PrerequisiteEnv {
     hosts: HostChecks;
@@ -408,7 +411,7 @@ function outcomeData(
     { data, failed, tier, settings: { model, effort }, host }: Outcome,
     { kept, setAside }: ChoiceSplit<Candidate>,
 ): SelectData {
-    const comparison = { model, effort, ...(host === undefined ? {} : { host }) };
+    const comparison = { model, effort, ...(host !== undefined && { host }) };
     return {
         ...data,
         candidates: kept.map(summary),

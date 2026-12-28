@@ -14,7 +14,7 @@ import type { RunContext } from "../runner.ts";
 import { fakeChezmoi, fakeReader, selectContext, workTask } from "../select/test-fixtures.ts";
 import { launchStep } from "./launch.ts";
 import type { TaskRef } from "./record.ts";
-import { tempState } from "./test-fixtures.ts";
+import { tempState as temporaryState } from "./test-fixtures.ts";
 
 const REF: TaskRef = { source: "linear", id: "DOT-109" };
 
@@ -22,13 +22,13 @@ let state: string;
 let root: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     root = mkdtempSync(join(tmpdir(), "launch-root-"));
     mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
 });
 
 afterEach(async () => {
-    await Promise.all([state, root].map((dir) => rm(dir, { recursive: true, force: true })));
+    await Promise.all([state, root].map(async (dir) => rm(dir, { recursive: true, force: true })));
 });
 
 function iteration(labels: string[], project: string): RunContext {
@@ -47,7 +47,7 @@ function iteration(labels: string[], project: string): RunContext {
     });
     const context: ContextReader = {
         source: "linear",
-        read: () => Promise.resolve({ ok: false, error: "unused" }),
+        read: async () => Promise.resolve({ ok: false, error: "unused" }),
     };
     return {
         ...base,

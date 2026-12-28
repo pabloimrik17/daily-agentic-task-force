@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { AttemptId } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { attempt, holding } from "../capacity/test-fixtures.ts";
 import type { Asking } from "./ask-for.ts";
-import { type HostEligibility, refusalText } from "./eligible.ts";
+import { refusalText, type HostEligibility } from "./eligible.ts";
 import {
     capacityOf,
     LAPTOP,
@@ -26,7 +26,7 @@ import { ATTEMPT, dispatched } from "./test-fixtures.ts";
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -162,7 +162,7 @@ describe("The dispatch step", () => {
 
     it("writes nothing and makes no host call", async () => {
         const asked: string[] = [];
-        await dispatch(all, {}, (label) => {
+        await dispatch(all, {}, async (label) => {
             asked.push(label);
             return Promise.resolve({ kind: "unreachable", reason: label });
         });

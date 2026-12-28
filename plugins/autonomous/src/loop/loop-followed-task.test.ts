@@ -3,14 +3,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { acquireLoopLock } from "../attempts/lock.ts";
-import { type ReconcileData, reconcileStep } from "../attempts/reconcile.ts";
+import { reconcileStep, type ReconcileData } from "../attempts/reconcile.ts";
 import { writeRecord } from "../attempts/state.ts";
 import { record } from "../attempts/test-fixtures.ts";
 import { dispatched, pointersOf } from "../dispatch/test-fixtures.ts";
 import { followed, status } from "../hosts/request-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { main } from "../run.ts";
-import { type SelectWorkspace, selectWorkspace } from "../select/test-fixtures.ts";
+import { selectWorkspace, type SelectWorkspace } from "../select/test-fixtures.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
 import { loopEdges, loopFile } from "./dispatch-fixtures.ts";
 import { writeLoopArgs } from "./files.ts";

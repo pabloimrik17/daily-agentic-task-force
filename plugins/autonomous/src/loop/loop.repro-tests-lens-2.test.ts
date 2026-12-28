@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { afterAll, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
 import type { StepObserver } from "./step-observer.ts";
 import { NOW, report, RUNNING } from "./test-fixtures.ts";
 
@@ -20,7 +20,7 @@ const clock = { now: NOW };
 const minutes = (offset: number) => new Date(NOW.getTime() + offset * 60_000);
 
 it("stamps the start line, each step line and the summary line with their own times", async () => {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
     const out: string[] = [];
@@ -28,7 +28,7 @@ it("stamps the start line, each step line and the summary line with their own ti
         state: dir,
         json: false,
         now: () => clock.now,
-        wait: () => {
+        wait: async () => {
             controller.abort("received SIGTERM");
             return Promise.resolve();
         },
@@ -52,8 +52,8 @@ it("stamps the start line, each step line and the summary line with their own ti
         args: [],
         version: RUNNING,
         updateMinutes: () => 0,
-        updateCheck: () => Promise.reject(new Error("no update check is expected")),
-        orphanedAt: () => Promise.resolve(null),
+        updateCheck: async () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: async () => Promise.resolve(null),
     };
     await runLoop(io);
     const notices = readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean);

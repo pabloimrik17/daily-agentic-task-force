@@ -7,13 +7,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
     ACCEPTED_FILE,
-    HOLDS_FILE,
-    UNREADABLE_HOLD_ID,
     acceptHolds,
     holdQuestion,
+    HOLDS_FILE,
     pendingHolds,
     readAcceptedHolds,
     readDeclaredHolds,
+    UNREADABLE_HOLD_ID,
 } from "./holds.ts";
 
 const QA = { id: "qa-stage", reason: "the QA stage needs a person to switch it on" };
@@ -91,7 +91,7 @@ describe("update holds", () => {
         ["the reserved id", { holds: [{ id: UNREADABLE_HOLD_ID, reason: "x" }] }],
         ["an empty reason", { holds: [{ id: "qa-stage", reason: "  " }] }],
         ["a multi-line reason", { holds: [{ id: "qa-stage", reason: "one\ntwo" }] }],
-        ["an escape character", { holds: [{ id: "qa-stage", reason: "one\x1b[0m" }] }],
+        ["an escape character", { holds: [{ id: "qa-stage", reason: "one\u{1B}[0m" }] }],
     ])("treats %s as unreadable", async (_name, content) => {
         await declare(content);
         expect(await unreadableReason()).toMatch(/cannot be read: .+/);
@@ -175,7 +175,7 @@ describe("the hold question", () => {
             multiSelect: false,
         });
         expect(question.question).toContain("autonomous 2.8.0");
-        expect(question.question).toContain(QA.reason + "; " + other.reason);
+        expect(question.question).toContain(`${QA.reason}; ${other.reason}`);
         expect(question.options).toHaveLength(2);
         expect(question.options[0]).toMatchObject({
             label: "Use 2.8.0",

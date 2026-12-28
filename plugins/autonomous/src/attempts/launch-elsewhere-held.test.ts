@@ -12,9 +12,9 @@ import {
     holdPrerequisites,
     locatedReader,
     selectContext,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { launchStep, launchStepFor } from "./launch.ts";
 import { reconcileStep } from "./reconcile.ts";
@@ -35,7 +35,7 @@ afterEach(async () => {
     await machine.remove();
 });
 
-const refused = () => Promise.resolve({ ok: false as const, error: "refused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "refused" });
 
 // `prepare` fails, so a launch that passed every check ends there.
 function setUp(args: Partial<RunArgs>, labels = ["personal", "AFK", "verify"]) {
@@ -50,7 +50,7 @@ function setUp(args: Partial<RunArgs>, labels = ["personal", "AFK", "verify"]) {
         args: { apply: true, ...args },
     });
     const sessions = fakeSessions({
-        placement: () => Promise.resolve({ ok: true, value: "Repo" }),
+        placement: async () => Promise.resolve({ ok: true, value: "Repo" }),
     });
     const ctx = {
         ...base,
@@ -169,7 +169,7 @@ describe("reconcile in a run given a task", () => {
             }),
         );
         const sessions = fakeSessions({
-            find: () => Promise.resolve({ ok: true, value: [{ id: "session-here" }] }),
+            find: async () => Promise.resolve({ ok: true, value: [{ id: "session-here" }] }),
         });
         const { ctx } = setUp({ task: TASK });
         const io = { ...ctx.io, sessions: () => resolverOf(sessions) };

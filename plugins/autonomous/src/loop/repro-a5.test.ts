@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { writeLoopArgs } from "./files.ts";
 import { liveTaskLoops, taskLoopDir } from "./task-loops.ts";
 
@@ -22,7 +22,7 @@ const TAKEN_LONG_AGO = "2020-01-01T00:00:00.000Z";
 
 describe("liveTaskLoops after the task loop's pid is reused", () => {
     it("lists nothing live for a lock whose pid now belongs to a later process", async () => {
-        const state = tempState();
+        const state = temporaryState();
         STATES.push(state);
         const at = taskLoopDir(state, { source: "linear", id: "DOT-120" });
         mkdirSync(at, { recursive: true });

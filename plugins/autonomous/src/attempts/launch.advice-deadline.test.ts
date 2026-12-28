@@ -23,7 +23,13 @@ import {
     recordPath,
     writeRecord,
 } from "./state.ts";
-import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState as temporaryState,
+} from "./test-fixtures.ts";
 
 // Counts settled lookups, so a test lets the faked time pass only after a real file read.
 const lookups = vi.hoisted(() => ({ settled: 0, hangs: false }));
@@ -55,7 +61,7 @@ let worktree: string;
 beforeEach(() => {
     lookups.settled = 0;
     lookups.hangs = false;
-    state = tempState();
+    state = temporaryState();
     root = mkdtempSync(join(tmpdir(), "launch-root-"));
     mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
     worktree = mkdtempSync(join(tmpdir(), "launch-worktree-"));
@@ -65,18 +71,18 @@ afterEach(async () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     await Promise.all(
-        [state, root, worktree].map((dir) => rm(dir, { recursive: true, force: true })),
+        [state, root, worktree].map(async (dir) => rm(dir, { recursive: true, force: true })),
     );
 });
 
 const ok =
     <T>(value: T) =>
-    () =>
+    async () =>
         Promise.resolve({ ok: true as const, value });
 
 const answer =
     (structured_output: object): Exec =>
-    () =>
+    async () =>
         Promise.resolve({
             ok: true,
             stdout: JSON.stringify({
@@ -122,7 +128,7 @@ function verifying(
     });
     const context: ContextReader = {
         source: "linear",
-        read: () => Promise.resolve({ ok: false, error: "unused" }),
+        read: async () => Promise.resolve({ ok: false, error: "unused" }),
     };
     const pullRequests = { defaultBranch } as Partial<PullRequests> as PullRequests;
     return {
@@ -136,8 +142,8 @@ function verifying(
             advice,
             context: () => ({ beads: context, github: context, linear: context }),
             pullRequests: () => pullRequests,
-            openspec: () => Promise.resolve({ ok: true, stdout: "" }),
-            git: () => Promise.resolve({ ok: true, stdout: "" }),
+            openspec: async () => Promise.resolve({ ok: true, stdout: "" }),
+            git: async () => Promise.resolve({ ok: true, stdout: "" }),
             state,
         },
     };
@@ -146,34 +152,34 @@ function verifying(
 describe("launch: the advice's time limit covers its input reads", () => {
     it("Design D5: a stalled input read does not hold the launch past the advice's 60 s", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        let asked = false;
+        let isAsked = false;
         // `gh repo view` stalled until its own CLI bound (120 s), as `execCommand` gives up.
-        const stalled: PullRequests["defaultBranch"] = () => {
-            asked = true;
+        const stalled: PullRequests["defaultBranch"] = async () => {
+            isAsked = true;
             return new Promise((done) => {
                 setTimeout(() => {
                     done({ ok: false, error: "gh timed out after 120 s" });
                 }, CLI_TIMEOUT_MS);
             });
         };
-        let settled = false;
+        let isSettled = false;
         void launchStep.run(verifying(stalled)).then(() => {
-            settled = true;
+            isSettled = true;
         });
-        for (let spins = 0; !asked && spins < 10_000; spins += 1) {
+        for (let spins = 0; !isAsked && spins < 10_000; spins += 1) {
             await new Promise((next) => setImmediate(next));
         }
-        expect(asked).toBe(true);
+        expect(isAsked).toBe(true);
 
         // Design D5: "the launch waits at most 60 s for both" (the advice and the naming).
-        await vi.advanceTimersByTimeAsync(ADVICE_TIMEOUT_MS + 1_000);
+        await vi.advanceTimersByTimeAsync(ADVICE_TIMEOUT_MS + 1000);
         vi.useRealTimers();
 
         await vi.waitFor(
             () => {
-                expect(settled).toBe(true);
+                expect(isSettled).toBe(true);
             },
-            { timeout: 3_000 },
+            { timeout: 3000 },
         );
     });
 });
@@ -202,13 +208,13 @@ describe("launch: a stalled read or judgement and the session recommendation", (
         writeFileSync(await saved(), JSON.stringify(file));
     }
 
-    async function launchedAfter(ctx: RunContext, asked: () => boolean, ms: number) {
+    async function launchedAfter(ctx: RunContext, isAsked: () => boolean, ms: number) {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         const running = launchStep.run(ctx);
-        for (let spins = 0; !asked() && spins < 10_000; spins += 1) {
+        for (let spins = 0; !isAsked() && spins < 10_000; spins += 1) {
             await new Promise((next) => setImmediate(next));
         }
-        expect(asked()).toBe(true);
+        expect(isAsked()).toBe(true);
         await vi.advanceTimersByTimeAsync(ms);
         vi.useRealTimers();
         return running;
@@ -245,7 +251,7 @@ describe("launch: a stalled read or judgement and the session recommendation", (
 
     it("a stalled diff does not lose the recommendation", async () => {
         await recommended();
-        const defaultBranch = vi.fn(() => new Promise<never>(() => undefined));
+        const defaultBranch = vi.fn(async () => new Promise<never>(() => undefined));
         const advice = vi.fn(judging);
 
         const result = await launchedAfter(
@@ -265,7 +271,7 @@ describe("launch: a stalled read or judgement and the session recommendation", (
 
     it("the advice's own timeout keeps the recommendation already read", async () => {
         await recommended();
-        const advice = vi.fn(() => new Promise<never>(() => undefined));
+        const advice = vi.fn(async () => new Promise<never>(() => undefined));
 
         const result = await launchedAfter(
             verifying(ok("main"), advice),

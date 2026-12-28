@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseRecommendation } from "./recommendation.ts";
 
 // ZERO WIDTH SPACE, ZERO WIDTH JOINER and WORD JOINER: none of them draws anything.
-const INVISIBLE = "\u200B\u200D\u2060";
+const INVISIBLE = "\u{200B}\u{200D}\u{2060}";
 
 const file = (reason: string) =>
     JSON.stringify({

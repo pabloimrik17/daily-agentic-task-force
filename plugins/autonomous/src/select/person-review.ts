@@ -17,6 +17,6 @@ export function requestingPersons(reviews: readonly Review[], isBot: IsBot): str
 // thread, a failed check or a conflict with the base. A review bot's request for changes is not,
 // once its threads are answered or resolved, nor a person's thread a wrap-up round answered while
 // that person's request stands.
-export function openBesides(input: WrapUpInput): boolean {
+export function hasOpenBesidesRequests(input: WrapUpInput): boolean {
     return buildWrapUpReport(input).openBesidesRequests;
 }

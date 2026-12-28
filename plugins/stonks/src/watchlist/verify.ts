@@ -29,7 +29,10 @@ export function verifyChange(
     const appeared = now.filter((t) => !was.includes(t));
     const expectedGone = expected.kind === "remove" ? [ticker] : [];
     const expectedAppeared = expected.kind === "add" ? [ticker] : [];
-    if (gone.join() === expectedGone.join() && appeared.join() === expectedAppeared.join()) {
+    if (
+        gone.join(",") === expectedGone.join(",") &&
+        appeared.join(",") === expectedAppeared.join(",")
+    ) {
         return { ok: true };
     }
     const parts: string[] = [];

@@ -4,15 +4,15 @@ import type { applyAnswers } from "../answer-mode.ts";
 import type { DiscardReport } from "../attempts/discard.ts";
 import type { AnswerRecord, AnswerStatus, HandoffOption, HandoffQuestion } from "../runner.ts";
 import type { TransitionReport } from "../transition/mode.ts";
-import { boolean, choice, number, optional, string, stringArray } from "../validate.ts";
+import { choice, isFieldTrue, number, optional, string, stringArray } from "../validate.ts";
 import {
     field,
     list,
     nullable,
     present,
     shape,
-    type ValueReader,
     valuesOf,
+    type ValueReader,
 } from "./request-json.ts";
 import { attemptIdOf, source, taskRef } from "./request-task.ts";
 
@@ -25,9 +25,9 @@ type Removed = DiscardReport["removed"];
 const removed: ValueReader<Removed> = (value, path) => {
     const root = shape<Removed>(value, path, { session: true, taken: true, workspace: true });
     return {
-        session: boolean(root, "session", path),
-        taken: boolean(root, "taken", path),
-        workspace: boolean(root, "workspace", path),
+        session: isFieldTrue(root, "session", path),
+        taken: isFieldTrue(root, "taken", path),
+        workspace: isFieldTrue(root, "workspace", path),
     };
 };
 
@@ -117,7 +117,7 @@ const handoffQuestion: ValueReader<HandoffQuestion> = (value, path) => {
         header: string(root, "header", path),
         question: string(root, "question", path),
         options: list(handoffOption)(root, "options", path),
-        multiSelect: boolean(root, "multiSelect", path),
+        multiSelect: isFieldTrue(root, "multiSelect", path),
     };
 };
 
@@ -146,7 +146,7 @@ export const transitionReport: ValueReader<TransitionReport> = (value, path) => 
         schema: choice(root, "schema", path, ["autonomous.transition.v1"]),
         startedAt: string(root, "startedAt", path),
         outcome: outcome(root, "outcome", path),
-        applied: boolean(root, "applied", path),
+        applied: isFieldTrue(root, "applied", path),
         task: nullable(field(transitionTask))(root, "task", path),
         reasons: stringArray(root, "reasons", path),
         handoff: optional(root, "handoff", path, field(handoff)),

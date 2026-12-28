@@ -7,10 +7,10 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
+    doesHoldTask,
+    isTaskRecord,
     type AttemptId,
     type AttemptRecord,
-    holdsTask,
-    isTaskRecord,
     type TaskRef,
 } from "../attempts/record.ts";
 import { attemptDir, listRecords, receiptPath } from "../attempts/state.ts";
@@ -20,19 +20,19 @@ import {
     FINDINGS_FILE,
     isQuietReceipt,
     PUBLISH_RECEIPT_FILE,
-    type PublishReceipt,
     readPublishReceipt,
+    type PublishReceipt,
 } from "../publish/receipt.ts";
 import {
     QA_FILE,
     QA_RECEIPT_FILE,
-    type QaCommentState,
     qaCommentState,
+    type QaCommentState,
 } from "../qa-comment/receipt.ts";
 import { parseQaRecord } from "../qa-comment/record.ts";
 import type { PullRequestState } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { type TransitionStage, transitionRow } from "./table.ts";
+import { transitionRow, type TransitionStage } from "./table.ts";
 
 // Why one open attempt cannot be left yet, or null; a receipt that cannot be read is the error.
 type AttemptCheck = (attempt: AttemptId, dir: string) => Promise<Result<string | null>>;
@@ -44,7 +44,7 @@ interface AwaitedReceipt {
     persisted: string; // what persist mode saves for an attempt of the stage
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 async function openAttempts(
     state: string,
@@ -58,7 +58,7 @@ async function openAttempts(
         return { ok: false, error: messageOf(error) };
     }
     const open = records.filter(
-        (record) => isTaskRecord(record, ref) && record.stage === stage && holdsTask(record),
+        (record) => isTaskRecord(record, ref) && record.stage === stage && doesHoldTask(record),
     );
     return { ok: true, value: open.map(({ id }) => id) };
 }
@@ -79,7 +79,7 @@ async function awaitedReceipt(
     }
     for (const id of open.value) {
         const receipt = receiptPath(attemptDir(state, id));
-        if (!(await exists(receipt))) {
+        if (!(await doesFileExist(receipt))) {
             return { ok: true, value: { stage, attempt: id, receipt, persisted } };
         }
     }
@@ -90,7 +90,7 @@ function awaitedDetail({ stage, attempt, receipt, persisted }: AwaitedReceipt): 
     return `${stage} attempt ${attempt} has no persistence receipt at ${receipt}; persist its ${persisted} with --apply --persist ${attempt}, or discard the attempt`;
 }
 
-export async function exists(file: string): Promise<boolean> {
+export async function doesFileExist(file: string): Promise<boolean> {
     try {
         await access(file);
         return true;
@@ -102,16 +102,19 @@ export async function exists(file: string): Promise<boolean> {
 // The publish receipt each open attempt of `stage` lacks: none, one whose digest is not its
 // record's, or, with `quiet`, one that is not a quiet round's. A receipt that cannot be read
 // is the error.
-export function unpublishedReasons(
+export async function unpublishedReasons(
     state: string,
     ref: TaskRef,
     stage: TransitionStage,
-    quiet: boolean,
+    isQuiet: boolean,
 ): Promise<Result<string[]>> {
     return openReasons(state, ref, stage, async (attempt, dir) => {
         const receipt = await readPublishReceipt(dir);
         return receipt.ok
-            ? { ok: true, value: await unpublished({ stage, attempt, dir }, receipt.value, quiet) }
+            ? {
+                  ok: true,
+                  value: await unpublished({ stage, attempt, dir }, receipt.value, isQuiet),
+              }
             : receipt;
     });
 }
@@ -122,7 +125,7 @@ export type HeadOf = (pullRequest: number) => Promise<Result<PullRequestState["h
 // Spec wrap-up-stage, "The archive push is reviewed like any other": a quiet round published before
 // the head commit was committed did not read that head, so the transition waits for a later one. A
 // missing, unreadable or not quiet receipt is `unpublishedReasons`'s to report.
-export function quietBeforeHeadReasons(
+export async function quietBeforeHeadReasons(
     state: string,
     ref: TaskRef,
     stage: TransitionStage,
@@ -163,13 +166,13 @@ interface QaAttempt {
 // current `qa.json`'s. With a current one, the record that holds a `failed` scenario, or cannot be
 // read. A wrap-up attempt that wrote no `qa.json` skipped its replay and needs none. Each attempt's
 // receipt is read from its own directory, so another attempt's never counts. A receipt that cannot be read is the error.
-export function uncommentedReasons(
+export async function uncommentedReasons(
     state: string,
     ref: TaskRef,
     stage: QaStage = "qa",
 ): Promise<Result<string[]>> {
     return openReasons(state, ref, stage, async (attempt, dir) => {
-        if (stage === "wrap-up" && !(await exists(join(dir, QA_FILE)))) {
+        if (stage === "wrap-up" && !(await doesFileExist(join(dir, QA_FILE)))) {
             return { ok: true, value: null };
         }
         const comment = await qaCommentState(dir);
@@ -238,7 +241,7 @@ function uncommented({ stage, attempt, dir }: QaAttempt, comment: QaCommentState
 }
 
 // The stages whose publish receipt is checked here, before the guards.
-const AWAITS_PUBLISH: readonly TransitionStage[] = ["code-review", "qa"];
+const AWAITS_PUBLISH: ReadonlySet<TransitionStage> = new Set(["code-review", "qa"]);
 
 // A code review's or a QA's receipt is checked here; an external review's is one of its guards
 // (./guards.ts), so it is reported with every other reason that holds.
@@ -247,7 +250,7 @@ async function awaitedPublish(
     ref: TaskRef,
     stage: TransitionStage,
 ): Promise<Result<string | null>> {
-    if (!AWAITS_PUBLISH.includes(stage)) {
+    if (!AWAITS_PUBLISH.has(stage)) {
         return { ok: true, value: null };
     }
     const reasons = await unpublishedReasons(state, ref, stage, false);
@@ -266,7 +269,7 @@ export async function isCurrentFindings(dir: string, published: string): Promise
 async function unpublished(
     { stage, attempt, dir }: { stage: TransitionStage; attempt: AttemptId; dir: string },
     receipt: PublishReceipt | null,
-    quiet: boolean,
+    isQuiet: boolean,
 ): Promise<string | null> {
     const publish = `publish it with --apply --publish ${attempt}`;
     const file = join(dir, PUBLISH_RECEIPT_FILE);
@@ -276,7 +279,7 @@ async function unpublished(
     if (!(await isCurrentFindings(dir, receipt.findingsDigest))) {
         return `${stage} attempt ${attempt} has a ${FINDINGS_FILE} that differs from the one published, so its record is not published; ${publish}, or discard the attempt`;
     }
-    return quiet && !isQuietReceipt(receipt)
+    return isQuiet && !isQuietReceipt(receipt)
         ? `${stage} attempt ${attempt} has a publish receipt at ${file} that is not a quiet round's, so the ${stageName(stage)} is not over; leave the task to its next round, or discard the attempt`
         : null;
 }

@@ -2,7 +2,7 @@
 
 import type { AutonomousConfig } from "../config.ts";
 import type { HostTask } from "../hosts/request-host-task.ts";
-import { type HostEntry, sameHost } from "./eligible.ts";
+import { isSameHost, type HostEntry } from "./eligible.ts";
 import { canComeIn, type IterationHost, type StatusReply } from "./iteration-hosts.ts";
 
 // A listed host, with what it answered of the tasks it holds.
@@ -68,7 +68,7 @@ export async function hostEntries(
     const others = (await Promise.all(hosts.map(entryOf))).flat();
     const missing = listed
         .map(({ label }) => notYet(label))
-        .filter(({ host }) => !others.some((other) => sameHost(other.host, host)));
+        .filter(({ host }) => others.every((other) => !isSameHost(other.host, host)));
     const here: AnsweredHost = {
         host: { kind: "local" },
         inventory: { state: "in" },

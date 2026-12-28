@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { selectContext } from "../select/test-fixtures.ts";
 import { answerCompare } from "./answer-compare.ts";
 import { answerDiscard } from "./answer-discard.ts";
@@ -18,8 +18,8 @@ import {
     DISCARD,
     LAUNCH,
     LEAVE,
-    status as statusAnswer,
     STATUS,
+    status as statusAnswer,
 } from "./request-fixtures.ts";
 import { failedAnswer, type HostRequest } from "./request.ts";
 
@@ -34,13 +34,13 @@ let lock: string;
 let host: AnsweringHost;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     lock = join(state, "run.lock");
     host = {
         ctx: selectContext({ calls: [], readers: [], state }),
         now: () => new Date(),
         copyDir: "/unused/copy",
-        openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
+        openspecIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
     };
 });
 
@@ -54,7 +54,7 @@ const holdLock = () => {
     writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: "2026-01-01T10:00:00Z" }));
 };
 
-const ask = (request: HostRequest) => answerHostRequest(JSON.stringify(request), host);
+const ask = async (request: HostRequest) => answerHostRequest(JSON.stringify(request), host);
 
 describe("The host's run lock", () => {
     it.each([LAUNCH, DISCARD])(
@@ -85,7 +85,7 @@ describe("The host's run lock", () => {
 
     it("is held while status reads and writes attempts, and released after", async () => {
         const held: boolean[] = [];
-        vi.mocked(answerStatus).mockImplementation((_request, _host, locked) => {
+        vi.mocked(answerStatus).mockImplementation(async (_request, _host, locked) => {
             held.push(locked, existsSync(lock));
             return Promise.resolve(statusAnswer());
         });
@@ -98,7 +98,7 @@ describe("The host's run lock", () => {
 
     it("is held while discard writes an attempt, and released when it throws", async () => {
         const held: boolean[] = [];
-        vi.mocked(answerDiscard).mockImplementation(() => {
+        vi.mocked(answerDiscard).mockImplementation(async () => {
             held.push(existsSync(lock));
             return Promise.reject(new Error("no such record"));
         });
@@ -110,7 +110,7 @@ describe("The host's run lock", () => {
 
     it("names its holder, for a run here that it refuses", async () => {
         const holders: unknown[] = [];
-        const look = (op: HostRequest["op"]) => () => {
+        const look = (op: HostRequest["op"]) => async () => {
             const { holder } = JSON.parse(readFileSync(lock, "utf8")) as { holder?: string };
             holders.push([op, holder]);
             return Promise.reject(new Error("looked"));

@@ -7,6 +7,7 @@ export function isTrustedAuthor(
     author: { login: string; association: string | null },
     isBot: (login: string) => boolean,
 ): boolean {
-    if (isBot(author.login)) return true;
-    return TRUSTED_ASSOCIATIONS.some((trusted) => trusted === author.association);
+    return isBot(author.login)
+        ? true
+        : TRUSTED_ASSOCIATIONS.some((trusted) => trusted === author.association);
 }

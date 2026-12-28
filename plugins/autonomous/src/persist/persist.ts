@@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { readOpenAttempt } from "../attempts/open.ts";
-import { type AttemptId, type AttemptRecord, parseAttemptId } from "../attempts/record.ts";
+import { parseAttemptId, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
 import {
     definitionPath,
     readRegularFile,
@@ -24,7 +24,7 @@ import type { Result } from "../result.ts";
 import { normaliseReason } from "../sessions/advice.ts";
 import { parseRecommendation, type Recommendation } from "../sessions/recommendation.ts";
 import type { StageId } from "../stages/stage.ts";
-import { sameBytes, sameText } from "./compare.ts";
+import { haveSameBytes, haveSameText } from "./compare.ts";
 import { closingLine } from "./open-markdown.ts";
 import { blank, type PersistReport } from "./report.ts";
 import { spliceDefinition } from "./splice.ts";
@@ -106,7 +106,7 @@ const supportedStages = () => {
     return names.length === 0 ? (last ?? "") : `${names.join(", ")} and ${last}`;
 };
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 // The first line of the comment, which tells this attempt's apart from any other.
 export function headerOf(attempt: AttemptId): string {
@@ -120,11 +120,11 @@ export function headerOf(attempt: AttemptId): string {
 
 export async function runPersist(
     attempt: AttemptId,
-    deps: PersistDeps,
+    dependencies: PersistDeps,
     startedAt: Date,
 ): Promise<PersistReport> {
     const report = blank(attempt, startedAt);
-    const checked = await check(attempt, deps);
+    const checked = await check(attempt, dependencies);
     if (!checked.ok) {
         const { reasons, recommendation = null } = checked;
         return { ...report, reasons, recommendation };
@@ -133,7 +133,7 @@ export async function runPersist(
     report.recommendation = value.recommendation;
     const persisting: Persisting = {
         ...value,
-        tracker: deps.trackers[value.record.task.source],
+        tracker: dependencies.trackers[value.record.task.source],
         header: headerOf(attempt),
         report,
         current: null,
@@ -150,8 +150,8 @@ export async function runPersist(
 }
 
 // Spec autonomous-run, "Persist preconditions": nothing is written before every one holds.
-async function check(attempt: AttemptId, deps: PersistDeps): Promise<Checked> {
-    const found = await readOpenAttempt(deps.state, attempt, deps.config);
+async function check(attempt: AttemptId, dependencies: PersistDeps): Promise<Checked> {
+    const found = await readOpenAttempt(dependencies.state, attempt, dependencies.config);
     if (!found.ok) {
         return { ok: false, reasons: [found.error] };
     }
@@ -205,10 +205,10 @@ async function readDocument(file: string): Promise<Result<string>> {
     try {
         text = await readFile(file, "utf8");
     } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+        const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
         return {
             ok: false,
-            error: missing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`,
+            error: isMissing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`,
         };
     }
     return text.trim() === ""
@@ -234,9 +234,7 @@ async function readRecommendation(
         return parsed;
     }
     // A fault quotes the file, whose control characters must not reach the terminal.
-    const errors = parsed.faults.map(
-        (fault) => `${file}: ${normaliseReason(fault, Number.POSITIVE_INFINITY)}`,
-    );
+    const errors = parsed.faults.map((fault) => `${file}: ${normaliseReason(fault, Infinity)}`);
     return { ok: false, errors };
 }
 
@@ -275,13 +273,10 @@ async function saveDescription(persisting: Persisting): Promise<string | null> {
     }
     report.written.description = true;
     const back = await readUntil(
-        () => tracker.readTask(record.task.id),
-        (read) => sameText(next, read.description),
+        async () => tracker.readTask(record.task.id),
+        (read) => haveSameText(next, read.description),
     );
-    if (!back.ok) {
-        return back.error;
-    }
-    return checkReadBack(persisting, next, back.value.description);
+    return back.ok ? checkReadBack(persisting, next, back.value.description) : back.error;
 }
 
 // The read-back confirms the text landed, not that the Markdown is byte-identical.
@@ -291,7 +286,7 @@ async function checkReadBack(
     read: string | null,
 ): Promise<string | null> {
     const { record, dir, report } = persisting;
-    if (sameBytes(written, read)) {
+    if (haveSameBytes(written, read)) {
         report.readBack.description = true;
         return null;
     }
@@ -301,7 +296,7 @@ async function checkReadBack(
         return failed;
     }
     const task = `${record.task.source} ${record.task.id}`;
-    if (!sameText(written, read)) {
+    if (!haveSameText(written, read)) {
         return `${task}: the description read back differs from the one written (${READ_BACK_TRIES}); what the tracker returned is at ${file}`;
     }
     report.readBack.description = true;
@@ -334,7 +329,7 @@ const TAG_OPENER = /\\.|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<(?=[a-z/!?])/giu;
 
 // Renderers drop what reads as HTML, such as the `<string>` of `Promise<string>`.
 function escapeTags(text: string): string {
-    return text.replace(TAG_OPENER, (found) => (found === "<" ? "\\<" : found));
+    return text.replaceAll(TAG_OPENER, (found) => (found === "<" ? "\\<" : found));
 }
 
 // A code fence or HTML comment that the summary leaves open would swallow the section, so it is
@@ -369,7 +364,7 @@ async function postComment(persisting: Persisting): Promise<string | null> {
 async function confirmComment(persisting: Persisting): Promise<string | null> {
     const { tracker, record, header, report } = persisting;
     const back = await readUntil(
-        () => tracker.readComments(record.task.id),
+        async () => tracker.readComments(record.task.id),
         (comments) => hasHeader(comments, header),
     );
     if (!back.ok) {

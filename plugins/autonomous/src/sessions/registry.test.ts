@@ -8,8 +8,8 @@ import type { SessionManager, SessionManagerFactory } from "./manager.ts";
 import type { SessionManagerName } from "./names.ts";
 import { rexSessions } from "./rex.ts";
 import {
-    SESSION_MANAGERS,
     selectedManager,
+    SESSION_MANAGERS,
     sessionResolver,
     sharedSessionResolver,
 } from "./registry.ts";

@@ -4,7 +4,7 @@ import { ADVERSARIAL_REVIEW_SKILL, loadPluginSkill } from "./plugin-skill.ts";
 
 // SKILL.md is hard-wrapped, so compare with whitespace collapsed.
 function collapse(text: string): string {
-    return text.replace(/\s+/g, " ");
+    return text.replaceAll(/\s+/g, " ");
 }
 
 let body: string;

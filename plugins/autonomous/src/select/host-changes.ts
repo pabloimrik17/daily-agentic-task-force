@@ -22,12 +22,12 @@ export type HostChange = Merge | MarkedDraft;
 const isMarked = (change: HostChange): change is MarkedDraft =>
     change.exclusion.reason === "waiting-for-review-bots";
 
-const isOf =
+const sameTaskAs =
     (task: TaskRef) =>
     ({ source, id }: TaskRef): boolean =>
         taskKey(source, id) === taskKey(task.source, task.id);
 
-const about = (task: TaskRef) => (told: { task: TaskRef }) => isOf(task)(told.task);
+const about = (task: TaskRef) => (told: { task: TaskRef }) => sameTaskAs(task)(told.task);
 
 function changeOn(host: string, { task, scope, check }: HostTask): HostChange[] {
     if (check.kind !== "excluded") {
@@ -67,9 +67,10 @@ const isUnread = ({ check }: HostTask) =>
 
 // A merge the host read again as anything else is no longer so, and neither is a failed finish that
 // it no longer tries.
-function stillMerged(merge: Merge, now: HostTask | undefined, answered: boolean): HostChange[] {
-    const stands = now === undefined ? !answered || merge.exclusion.retry !== true : isUnread(now);
-    return stands ? [merge] : [];
+function stillMerged(merge: Merge, now: HostTask | undefined, isAnswered: boolean): HostChange[] {
+    const doesStand =
+        now === undefined ? !isAnswered || merge.exclusion.retry !== true : isUnread(now);
+    return doesStand ? [merge] : [];
 }
 
 // With the wait as the host sees it now: what it was when the draft was marked is out of date.
@@ -128,7 +129,7 @@ function lineOf(change: HostChange): Excluded {
 
 // The changes of the tasks that have no line of their own.
 export function withoutLine(changes: readonly HostChange[], lines: readonly TaskRef[]): Excluded[] {
-    return changes.filter(({ task }) => !lines.some(isOf(task))).map(lineOf);
+    return changes.filter(({ task }) => !lines.some(sameTaskAs(task))).map(lineOf);
 }
 
 type Line = TaskRef & { host?: string; markedReady?: MarkedReady };
@@ -140,7 +141,7 @@ export function tellMarked(data: SelectData, changes: readonly HostChange[]): Se
     }
     // A line with a `host` tells it already.
     const told = <T extends Line>(line: T): T => {
-        const draft = marked.find(({ task }) => isOf(task)(line));
+        const draft = marked.find(({ task }) => sameTaskAs(task)(line));
         if (draft === undefined || line.host !== undefined) {
             return line;
         }
@@ -165,9 +166,9 @@ export function untold(changes: readonly HostChange[], data: SelectData | undefi
     const { candidates, setAside, excluded } = data;
     const lines: (Line & { reason?: string })[] = [...candidates, ...setAside, ...excluded];
     return changes.filter((change) => {
-        const own = lines.filter(isOf(change.task));
+        const own = lines.filter(sameTaskAs(change.task));
         return isMarked(change)
-            ? !own.some(({ host, markedReady }) => (host ?? markedReady) !== undefined)
-            : !own.some(({ reason }) => reason === "merged");
+            ? own.every(({ host, markedReady }) => (host ?? markedReady) === undefined)
+            : own.every(({ reason }) => reason !== "merged");
     });
 }

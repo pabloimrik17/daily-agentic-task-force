@@ -13,8 +13,8 @@ import {
     locatedReader,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
 import type { SelectData, SelectionExec, WorkTask } from "./types.ts";
 
@@ -50,8 +50,8 @@ async function selectOn(
             chezmoi: fakeChezmoi({ machineType }, calls),
             readers: [locatedReader("linear", tasks, calls)],
             selection: options.selection ?? notExpected(),
-            ...(options.args === undefined ? {} : { args: options.args }),
-            ...(options.results === undefined ? {} : { results: options.results }),
+            ...(options.args !== undefined && { args: options.args }),
+            ...(options.results !== undefined && { results: options.results }),
         }),
     );
 }
@@ -251,7 +251,7 @@ describe("select: scope tier before stage", () => {
     });
 
     it("Work choices failed their prerequisites: the personal candidate is chosen next and no longer set aside", async () => {
-        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(({ task }) =>
+        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(async ({ task }) =>
             Promise.resolve(
                 task.id === "W-1"
                     ? { ok: false, reason: "W-1 lacks a skill" }
@@ -315,7 +315,7 @@ describe("select: scope tier before stage", () => {
 describe("select: the comparison carries no exception", () => {
     const answering =
         (output: unknown): Exec =>
-        () =>
+        async () =>
             Promise.resolve({
                 ok: true,
                 stdout: JSON.stringify({

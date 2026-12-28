@@ -54,7 +54,7 @@ function fakeHost(answers: Record<string, HostRunResult | HostRunResult[]>, copi
         reason: `unexpected call ${key}`,
     });
     const contract: HostContract = {
-        run: (label, argv, limitMs) => {
+        run: async (label, argv, limitMs) => {
             const key = argv.slice(1).join(" ");
             calls.push(`${label}: ${argv.join(" ")}`);
             limits.push(limitMs);
@@ -63,7 +63,7 @@ function fakeHost(answers: Record<string, HostRunResult | HostRunResult[]>, copi
                 (queue.length > 1 ? queue.shift() : queue[0]) ?? unexpected(key),
             );
         },
-        copyTo: () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
+        copyTo: async () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
         copyFrom: async (label, remote, local, limitMs): Promise<CopyResult> => {
             calls.push(`${label}: copy ${remote.slice(home.length + 1)}`);
             limits.push(limitMs);

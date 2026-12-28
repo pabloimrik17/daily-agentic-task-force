@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { ADVICE_REASON_MAX, normaliseReason } from "../sessions/advice.ts";
 import { parseRecommendation, recommendableStages } from "../sessions/recommendation.ts";
 import type { StageId } from "../stages/stage.ts";
-import { type AttemptId, type AttemptRecord, isTaskRecord, type TaskRef } from "./record.ts";
+import { isTaskRecord, type AttemptId, type AttemptRecord, type TaskRef } from "./record.ts";
 import { attemptDir, readRegularFile, receiptPath, recommendationPath } from "./state.ts";
 
 const RECEIVED_SCHEMA = "autonomous.received-recommendation.v1";

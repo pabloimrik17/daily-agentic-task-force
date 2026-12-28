@@ -8,7 +8,7 @@
 import { join } from "node:path";
 
 import { parseArgs } from "../args.ts";
-import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
+import { isLoopAlive, readLoopLock } from "../attempts/lock.ts";
 import { taskKey } from "../attempts/record.ts";
 import { CLI_TIMEOUT_MS } from "../exec.ts";
 import { shellQuote } from "../shell-quote.ts";
@@ -99,7 +99,7 @@ function send(pid: number, io: RestartIo): number | undefined {
         io.signal(pid);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = Error.isError(error) ? error.message : String(error);
             return failed(io, `cannot restart the loop (pid ${pid}): ${message}`);
         }
     }
@@ -107,9 +107,9 @@ function send(pid: number, io: RestartIo): number | undefined {
 }
 
 // Polls from the signal on; the last look is at what is left of the wait.
-async function ended(io: RestartIo, left: number): Promise<boolean> {
+async function hasLoopEnded(io: RestartIo, left: number): Promise<boolean> {
     for (let waited = 0; ; waited += RESTART_POLL_MS) {
-        if (!(await loopIsAlive(io.state, io.now()))) {
+        if (!(await isLoopAlive(io.state, io.now()))) {
             return true;
         }
         if (waited >= left) {
@@ -141,7 +141,7 @@ async function stopAndStart(
     if (sent !== undefined) {
         return sent;
     }
-    if (!(await ended(io, deadline - io.now().getTime()))) {
+    if (!(await hasLoopEnded(io, deadline - io.now().getTime()))) {
         io.stdout("loop restart: the loop did not stop within 9 minutes; nothing started");
         return FAILED_EXIT_CODE;
     }
@@ -150,7 +150,7 @@ async function stopAndStart(
 
 // A pending hold waits for a person whatever the outcome: an off, skipped or failed check that
 // carries one prints its held text before its own line.
-function waitsForYou(check: UpdateCheck): boolean {
+function doesWaitForYou(check: UpdateCheck): boolean {
     return check.outcome === "held" || check.holds.length > 0;
 }
 
@@ -170,7 +170,7 @@ async function checkAgain(io: RestartIo): Promise<UpdateCheck | null> {
 }
 
 // A file read, as withRootHolds does: the holds the copy declares and this machine has not accepted.
-async function declaresPendingHold(io: RestartIo, root: string): Promise<boolean> {
+async function doesDeclarePendingHold(io: RestartIo, root: string): Promise<boolean> {
     const declared = await readDeclaredHolds(root);
     return pendingHolds(declared, await readAcceptedHolds(io.stateDir ?? io.state)).length > 0;
 }
@@ -180,7 +180,7 @@ async function declaresPendingHold(io: RestartIo, root: string): Promise<boolean
 // /autonomous:loop --apply asks it.
 async function startPrevious(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
     const root = (await readLoopRoot(io.state)) ?? check.running.directory;
-    if (await declaresPendingHold(io, root)) {
+    if (await doesDeclarePendingHold(io, root)) {
         io.stdout("loop restart: waiting for you; the loop stopped and nothing started");
         return WAIT_EXIT_CODE;
     }
@@ -200,14 +200,14 @@ async function startFrom(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
     return 0;
 }
 
-function recheckDue(check: UpdateCheck, io: RestartIo): boolean {
+function isRecheckDue(check: UpdateCheck, io: RestartIo): boolean {
     return io.recheck !== undefined && (io.recheckDue?.() ?? check.outcome === "skipped");
 }
 
 // The second check, due when the first found the run lock held, runs only when what is left of
 // the 9 minutes holds its longest run, so the command ends within the Bash limit.
-function noTimeToCheckAgain(check: UpdateCheck, io: RestartIo, deadline: number): boolean {
-    return recheckDue(check, io) && deadline - io.now().getTime() < RECHECK_MS;
+function hasNoTimeToCheckAgain(check: UpdateCheck, io: RestartIo, deadline: number): boolean {
+    return isRecheckDue(check, io) && deadline - io.now().getTime() < RECHECK_MS;
 }
 
 async function startAfterStop(
@@ -217,15 +217,14 @@ async function startAfterStop(
     deadline: number,
 ) {
     io.stdout("loop stopped");
-    if (noTimeToCheckAgain(check, io, deadline)) {
+    if (hasNoTimeToCheckAgain(check, io, deadline)) {
         io.stdout("loop restart: no time left to check again; starting the previous version");
         return startPrevious(check, flags, io);
     }
     const again = await checkAgain(io);
-    if (again !== null && waitsForYou(again)) {
-        return startPrevious(check, flags, io);
-    }
-    return startFrom(again ?? check, flags, io);
+    return again !== null && doesWaitForYou(again)
+        ? startPrevious(check, flags, io)
+        : startFrom(again ?? check, flags, io);
 }
 
 async function restartOwner(pid: number, io: RestartIo): Promise<number> {
@@ -233,7 +232,7 @@ async function restartOwner(pid: number, io: RestartIo): Promise<number> {
     const flags = mergedFlags(await recordedFlags(io.state), io.given);
     const check = await io.updateCheck();
     printCheck(check, io);
-    if (waitsForYou(check)) {
+    if (doesWaitForYou(check)) {
         io.stdout("loop restart: waiting for you; nothing stopped");
         return WAIT_EXIT_CODE;
     }
@@ -243,11 +242,14 @@ async function restartOwner(pid: number, io: RestartIo): Promise<number> {
 export async function restartLoop(io: RestartIo): Promise<number> {
     const lock = await readLoopLock(io.state);
     switch (lock.kind) {
-        case "alive":
+        case "alive": {
             return restartOwner(lock.pid, io);
-        case "ownerless":
+        }
+        case "ownerless": {
             return ownerless(io);
-        default:
+        }
+        default: {
             return notRunning(io);
+        }
     }
 }

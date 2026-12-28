@@ -17,7 +17,7 @@ const SPEC: SessionSpec = {
 
 function fakeAoe(): Exec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]): Promise<ExecResult> => {
+    const exec = async (args: string[]): Promise<ExecResult> => {
         calls.push(args);
         if (args[0] === "group") {
             return Promise.resolve({ ok: true, stdout: "[]" });

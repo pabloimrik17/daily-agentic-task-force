@@ -9,10 +9,10 @@ import {
     QA_FILE,
     QA_RECEIPT_FILE,
     QA_RECEIPT_SCHEMA,
-    type QaReceipt,
     qaCommentState,
     readQaReceipt,
     writeQaReceipt,
+    type QaReceipt,
 } from "./receipt.ts";
 
 const DIRS: string[] = [];

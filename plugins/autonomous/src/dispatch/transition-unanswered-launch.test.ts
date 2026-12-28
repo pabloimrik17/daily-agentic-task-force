@@ -3,12 +3,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { HostRunResult } from "../hosts/contract.ts";
 import type { HostRequest } from "../hosts/request.ts";
 import { answers, asks, AT, LEFT, TASK } from "../hosts/request-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { dispatched } from "./test-fixtures.ts";
 import { updatePointer } from "./pointers.ts";
 
@@ -19,7 +19,7 @@ const ANSWER = ["--apply", "--answer", `${QUESTION}=AFK`];
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     writeFileSync(join(state, "config.json"), JSON.stringify(config()));
 });
 
@@ -40,8 +40,8 @@ const ANSWERED = {
 };
 
 const carriesOut = (request: HostRequest): HostRunResult => {
-    const answering = request.op === "transition" && request.action === "answer";
-    return { kind: "succeeded", stdout: JSON.stringify(answering ? ANSWERED : LEFT), stderr: "" };
+    const isAnswering = request.op === "transition" && request.action === "answer";
+    return { kind: "succeeded", stdout: JSON.stringify(isAnswering ? ANSWERED : LEFT), stderr: "" };
 };
 const away = (): HostRunResult => ({ kind: "unreachable", reason: "studio: no Rex server" });
 
@@ -50,8 +50,8 @@ function machine(reply: (request: HostRequest) => HostRunResult) {
     const asked: { label: string; request: HostRequest }[] = [];
     const calls: string[] = [];
     const out: string[] = [];
-    const refused = () => Promise.resolve({ ok: false, error: "unused" });
-    const deps = {
+    const refused = async () => Promise.resolve({ ok: false, error: "unused" });
+    const dependencies = {
         now: () => new Date(AT),
         env: {
             AUTONOMOUS_CONFIG: join(state, "config.json"),
@@ -67,16 +67,16 @@ function machine(reply: (request: HostRequest) => HostRunResult) {
         stderr: (text: string) => out.push(text),
         copyDir: state,
         hostContract: {
-            run: (label: string, argv: readonly string[]) => {
+            run: async (label: string, argv: readonly string[]) => {
                 const request = JSON.parse(argv.at(-1) ?? "") as HostRequest;
                 asked.push({ label, request });
                 return Promise.resolve(reply(request));
             },
         },
         steps: [],
-    } as unknown as MainDeps;
+    } as unknown as MainDependencies;
     const moves = () => calls.filter((call) => /:(?:add|remove)Label:/.test(call));
-    return { run: (...argv: string[]) => main(argv, deps), asked, out, moves };
+    return { run: async (...argv: string[]) => main(argv, dependencies), asked, out, moves };
 }
 
 describe("Transition while a launch on another host has no answer", () => {

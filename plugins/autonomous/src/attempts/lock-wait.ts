@@ -30,7 +30,7 @@ export async function lockWhenFree(
     { limitMs, heldAs, stop, onBusy }: LockWaitOptions,
 ): Promise<WaitedLock> {
     const started = io.now().getTime();
-    let told = false;
+    let isTold = false;
     for (let polled = 0; ; polled += LOCK_POLL_MS) {
         if (stop?.aborted) {
             return { ok: false, error: "stopped while waiting for the run lock", stopped: true };
@@ -43,8 +43,8 @@ export async function lockWhenFree(
         if (lock.held === null || waited >= limitMs) {
             return { ok: false, error: lock.error, stopped: false };
         }
-        if (!told && waited >= BUSY_AFTER_MS) {
-            told = true;
+        if (!isTold && waited >= BUSY_AFTER_MS) {
+            isTold = true;
             const { name, since } = lock.held;
             await onBusy?.({ holder: name, since, until: new Date(started + limitMs) });
         }

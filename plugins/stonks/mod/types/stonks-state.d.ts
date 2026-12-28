@@ -4,7 +4,7 @@
 // mirror `src/domain.ts`; the mod cannot import that file at run time, so the
 // subset it draws is restated here as types only.
 
-export type PaneFinding = {
+export interface PaneFinding {
     check: string;
     ticker: string;
     sides: Record<string, string>;
@@ -12,21 +12,24 @@ export type PaneFinding = {
     affectsWatchlist: boolean;
     reason?: string;
     repeat?: number;
-};
+}
 
 export type PaneMirror = "sws-portfolio" | "tracking-sheet" | "cartera-viva";
 
-export type PaneSection = { mirror: PaneMirror; findings: PaneFinding[] };
+export interface PaneSection {
+    mirror: PaneMirror;
+    findings: PaneFinding[];
+}
 
-export type PaneMovement = {
+export interface PaneMovement {
     kind: "fill" | "triggered-sell" | "new-order" | "cancelled-order";
     ticker: string;
     quantity: number;
     side: "buy" | "sell" | null;
-};
+}
 
 /** Phase 2's result, which `watchlist-final` adds to the report. */
-export type PaneWatchlist = {
+export interface PaneWatchlist {
     removed: string[];
     added: string[];
     unresolved: string[];
@@ -34,9 +37,9 @@ export type PaneWatchlist = {
     count: number;
     capacity: number;
     incomplete: { missing: string[]; extra: string[] } | null;
-};
+}
 
-export type PaneReport = {
+export interface PaneReport {
     schema: string;
     runId: string;
     generatedAt: string;
@@ -51,7 +54,7 @@ export type PaneReport = {
     /** Absent from a report written before phase 2 had a place in the pane. */
     watchlist?: PaneWatchlist | null;
     snapshot: unknown;
-};
+}
 
 /** `watchlist`: an `--only watchlist` run, which has no phase-1 report to draw. */
 export type PaneStatus = "idle" | "syncing" | "watchlist" | "ready" | "error";

@@ -27,8 +27,9 @@ export function planFromAuthFile(text: string | undefined): { plan: string } | {
 
     const claim = payload[AUTH_CLAIM];
     const plan = isRecord(claim) ? claim["chatgpt_plan_type"] : undefined;
-    if (typeof plan !== "string" || plan.trim() === "") return { error: "plan claim missing" };
-    return { plan };
+    return typeof plan !== "string" || plan.trim() === ""
+        ? { error: "plan claim missing" }
+        : { plan };
 }
 
 // An allowlist would miss new plan names and the different IDs used in the auth file.

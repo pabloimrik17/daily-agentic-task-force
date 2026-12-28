@@ -28,9 +28,9 @@ import {
     locatedReader,
     REPOSITORY,
     selectContext,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import type { WorkReader, WorkTask } from "../select/types.ts";
 import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
@@ -38,7 +38,7 @@ import { STAGES } from "../stages/registry.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { answerHostRequest } from "./answer.ts";
 import { ATTEMPT, LAUNCH } from "./request-fixtures.ts";
-import { type AnswerTo, type LaunchRequest, parseHostAnswer } from "./request.ts";
+import { parseHostAnswer, type AnswerTo, type LaunchRequest } from "./request.ts";
 
 const SESSION = "session-1";
 const LABELS = ["personal", "AFK", "implement"];
@@ -58,9 +58,9 @@ afterEach(async () => {
 
 const succeed =
     <T>(value: T) =>
-    () =>
+    async () =>
         Promise.resolve({ ok: true as const, value });
-const fail = (error: string) => () => Promise.resolve({ ok: false as const, error });
+const fail = (error: string) => async () => Promise.resolve({ ok: false as const, error });
 
 interface Machine {
     tasks?: WorkTask[] | string;
@@ -130,8 +130,8 @@ function host(options: Machine = {}) {
     return { ask, calls, created, workspace, tracked };
 }
 
-const records = () => listRecords(machine.state);
-const own = (): Promise<AttemptRecord> =>
+const records = async () => listRecords(machine.state);
+const own = async (): Promise<AttemptRecord> =>
     readRecord(recordPath(attemptDir(machine.state, ATTEMPT)));
 
 const launched = (state: AttemptState, session: string | null) => ({
@@ -187,7 +187,7 @@ describe("Launch on another host, on that host", () => {
             JSON.stringify({ schema: "autonomous.recommendation.v1", stage: "implement", ...left }),
         );
         const prompts: unknown[] = [];
-        const advice: Exec = (...call) => {
+        const advice: Exec = async (...call) => {
             prompts.push(call);
             return Promise.resolve({ ok: false, error: "no model" });
         };
@@ -357,9 +357,9 @@ describe("What a host answers to a launch", () => {
             blockedBy: { nodes: [], totalCount: 0 },
             blocking: { nodes: [], totalCount: 0 },
         };
-        const gh: Exec = (args) => {
-            const open = args.includes("owner/repo") && args.includes("open");
-            return Promise.resolve({ ok: true, stdout: JSON.stringify(open ? [issue] : []) });
+        const gh: Exec = async (args) => {
+            const isOpen = args.includes("owner/repo") && args.includes("open");
+            return Promise.resolve({ ok: true, stdout: JSON.stringify(isOpen ? [issue] : []) });
         };
         const github = { enabled: true, repos: ["owner/other"] };
         const { ask } = host({
@@ -375,7 +375,7 @@ describe("What a host answers to a launch", () => {
     });
 
     it("waits when a task of a GitHub repository it lists is not open", async () => {
-        const gh: Exec = () => Promise.resolve({ ok: true, stdout: "[]" });
+        const gh: Exec = async () => Promise.resolve({ ok: true, stdout: "[]" });
         const github = { enabled: true, repos: ["owner/repo"] };
         const { ask } = host({
             config: (c) => ({ ...c, sources: { ...c.sources, github } }),
@@ -475,7 +475,7 @@ describe("the run lock of a launch", () => {
         const seen: boolean[] = [];
         const { ask } = host({
             sessions: {
-                start: () => {
+                start: async () => {
                     seen.push(existsSync(lock));
                     return Promise.resolve({ ok: true, value: undefined });
                 },

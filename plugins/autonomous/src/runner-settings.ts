@@ -37,10 +37,7 @@ function setting(
     load: { config: AutonomousConfig; defaulted: string[] },
 ): Setting {
     const flag = args[FLAGS[key]];
-    if (flag !== undefined) {
-        return { value: flag, source: "flag" };
-    }
-    return fileSetting(key, load);
+    return flag === undefined ? fileSetting(key, load) : { value: flag, source: "flag" };
 }
 
 export function resolveRunnerSettings(

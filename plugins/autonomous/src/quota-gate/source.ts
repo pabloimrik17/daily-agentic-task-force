@@ -31,5 +31,5 @@ type QuotaRead = { ok: true; accounts: QuotaAccount[] } | { ok: false; error: st
 
 // Every Claude account the source knows, or the reason it could not be read.
 export interface QuotaSource {
-    read(): Promise<QuotaRead>;
+    read: () => Promise<QuotaRead>;
 }

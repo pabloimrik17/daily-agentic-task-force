@@ -3,15 +3,15 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Review, ReviewThread } from "../pull-request/port.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { pullRequestChecks } from "./classify.ts";
-import { MATERIAL_NOTICE, botStateText, reportLines } from "./render.ts";
+import { botStateText, MATERIAL_NOTICE, reportLines } from "./render.ts";
 import { buildReport, fixedRounds } from "./report.ts";
 import {
     ALL_PASSED,
+    comment,
     CONFIG,
+    externalReply,
     FIRST_LINES,
     HEAD,
-    comment,
-    externalReply,
     review,
     run,
     thread,

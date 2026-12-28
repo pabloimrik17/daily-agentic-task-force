@@ -11,7 +11,7 @@ import {
     recordPath,
     writeRecord,
 } from "./state.ts";
-import { record, tempState } from "./test-fixtures.ts";
+import { record, tempState as temporaryState } from "./test-fixtures.ts";
 
 const PENDING_AT = record().history[0]!.at;
 
@@ -19,7 +19,7 @@ let state: string;
 let dir: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     dir = attemptDir(state, record().id);
 });
 

@@ -4,8 +4,8 @@
 // quota and takes no lock (design D6). The sequence is design D3 and D8: the remote is checked
 // first, one push may be retried after a pull, and a failure only warns.
 
-import { type BeadsSync, RETRY_PULL_TIMEOUT_MS } from "./trackers/beads-sync.ts";
-import { clearUnpushed, readUnpushed } from "./unpushed.ts";
+import { RETRY_PULL_TIMEOUT_MS, type BeadsSync } from "./trackers/beads-sync.ts";
+import { clearUnpushed, hasUnpushed } from "./unpushed.ts";
 
 const TRIAGE_PUSH_SCHEMA = "autonomous.triage-push.v1";
 
@@ -33,44 +33,48 @@ export interface TriagePushDeps {
     stderr?: (text: string) => void;
 }
 
-type Report = (outcome: TriagePushOutcome, retried?: boolean, reason?: string) => TriagePushReport;
+type Report = (
+    outcome: TriagePushOutcome,
+    wasRetried?: boolean,
+    reason?: string,
+) => TriagePushReport;
 
 export async function runTriagePush(
-    deps: TriagePushDeps,
+    dependencies: TriagePushDeps,
     startedAt: Date,
 ): Promise<TriagePushReport> {
-    const report: Report = (outcome, retried = false, reason = "unknown") => ({
+    const report: Report = (outcome, wasRetried = false, reason = "unknown") => ({
         schema: TRIAGE_PUSH_SCHEMA,
         startedAt: startedAt.toISOString(),
         outcome,
-        retried,
-        ...(outcome === "failed" ? { reason, warning: WARNING } : {}),
+        retried: wasRetried,
+        ...(outcome === "failed" && { reason, warning: WARNING }),
     });
-    let unpushed: boolean;
+    let isUnpushed: boolean;
     try {
-        unpushed = await readUnpushed(deps.state);
+        isUnpushed = await hasUnpushed(dependencies.state);
     } catch (error) {
         // The record cannot be checked, so it cannot be cleared either: it stays for the next push.
         return report(
             "failed",
             false,
-            `could not read the record of unpushed answers: ${error instanceof Error ? error.message : String(error)}`,
+            `could not read the record of unpushed answers: ${Error.isError(error) ? error.message : String(error)}`,
         );
     }
-    if (!unpushed) {
+    if (!isUnpushed) {
         return report("nothing to push");
     }
     // Whatever the push answers, the record is spent: the push is made once for it, never again.
     let result: TriagePushReport;
     let uncleared: string | undefined;
     try {
-        result = await push(deps.beads(), report);
+        result = await push(dependencies.beads(), report);
     } finally {
-        uncleared = await clearFailure(deps.state);
+        uncleared = await clearFailure(dependencies.state);
     }
     if (uncleared !== undefined) {
         // The record left behind is cleared by the next phase start; it never replaces the outcome.
-        deps.stderr?.(`the record of unpushed answers could not be cleared: ${uncleared}`);
+        dependencies.stderr?.(`the record of unpushed answers could not be cleared: ${uncleared}`);
     }
     return result;
 }
@@ -80,7 +84,7 @@ async function clearFailure(state: string): Promise<string | undefined> {
         await clearUnpushed(state);
         return undefined;
     } catch (error) {
-        return error instanceof Error ? error.message : String(error);
+        return Error.isError(error) ? error.message : String(error);
     }
 }
 
@@ -121,9 +125,9 @@ async function push(beads: BeadsSource, report: Report): Promise<TriagePushRepor
 function pushedOrNoRemote(
     result: { noRemote?: true },
     report: Report,
-    retried: boolean,
+    wasRetried: boolean,
 ): TriagePushReport {
-    return report(result.noRemote ? "no remote" : "pushed", retried);
+    return report(result.noRemote ? "no remote" : "pushed", wasRetried);
 }
 
 export function renderTriagePushJson(report: TriagePushReport): string {
@@ -131,11 +135,11 @@ export function renderTriagePushJson(report: TriagePushReport): string {
 }
 
 export function renderTriagePushText(report: TriagePushReport): string {
-    const attempted = report.outcome === "pushed" || report.outcome === "failed";
+    const wasAttempted = report.outcome === "pushed" || report.outcome === "failed";
     return [
         `triage push — started ${report.startedAt}`,
         `outcome: ${report.outcome}`,
-        ...(attempted ? [`retried: ${report.retried ? "yes" : "no"}`] : []),
+        ...(wasAttempted ? [`retried: ${report.retried ? "yes" : "no"}`] : []),
         ...(report.reason === undefined ? [] : [`reason: ${report.reason}`]),
         ...(report.warning === undefined ? [] : [`warning: ${report.warning}`]),
     ].join("\n");

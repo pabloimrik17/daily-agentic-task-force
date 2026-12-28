@@ -16,10 +16,12 @@ describe("browser sources compile (design D10)", () => {
         it(`collector ${name}`, () => {
             const result = collectorSource(name, RUN);
             expect(result.ok).toBe(true);
-            if (result.ok) {
-                expect(() => new Function(result.source)).not.toThrow();
-                expect(result.source).toContain(JSON.stringify(`${RUN}`));
+            if (!result.ok) {
+                return;
             }
+
+            expect(() => new Function(result.source)).not.toThrow();
+            expect(result.source).toContain(JSON.stringify(RUN));
         });
     }
     for (const name of Object.keys(ACTIONS)) {

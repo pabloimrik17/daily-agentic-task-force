@@ -10,7 +10,7 @@ describe("sleep", () => {
         controller.abort("received SIGINT");
         const started = Date.now();
         await sleep(3_600_000, controller.signal);
-        expect(Date.now() - started).toBeLessThan(1_000);
+        expect(Date.now() - started).toBeLessThan(1000);
     });
 
     it("ends the wait when the stop is asked during it", async () => {
@@ -26,7 +26,7 @@ describe("sleep", () => {
 
     it("splits a wait longer than one timer takes, and waits all of it", async () => {
         const delays: number[] = [];
-        const wait = sleepWith((ms) => {
+        const wait = sleepWith(async (ms) => {
             delays.push(ms);
             return Promise.resolve();
         });
@@ -38,7 +38,7 @@ describe("sleep", () => {
 
     it("gives a wait that one timer takes to one timer", async () => {
         const delays: number[] = [];
-        const wait = sleepWith((ms) => {
+        const wait = sleepWith(async (ms) => {
             delays.push(ms);
             return Promise.resolve();
         });

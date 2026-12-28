@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFINITION_HEADING, ORIGINAL_HEADING, definitionOf, spliceDefinition } from "./splice.ts";
+import { DEFINITION_HEADING, definitionOf, ORIGINAL_HEADING, spliceDefinition } from "./splice.ts";
 
 const FIRST = "## Definition\n\n### Problem\n\nLogin fails.\n";
 const SECOND = "## Definition\n\n### Problem\n\nLogin fails on Safari.\n\n### Non-goals\n\nSSO.\n";

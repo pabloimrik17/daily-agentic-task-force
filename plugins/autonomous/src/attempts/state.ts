@@ -14,20 +14,23 @@ import { SESSION_MANAGER_NAMES } from "../sessions/names.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
     array,
-    boolean,
     choice,
-    type Json,
+    isFieldTrue,
     number,
     object,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import {
     ATTEMPT_NUMBER,
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
+    attemptId,
+    isSource,
+    parseAttemptId,
     type AttemptAdvice,
     type AttemptId,
     type AttemptObservation,
@@ -36,10 +39,7 @@ import {
     type AttemptState,
     type AttemptTask,
     type AttemptWorkspace,
-    attemptId,
     type Dispatch,
-    isSource,
-    parseAttemptId,
     type TaskRef,
 } from "./record.ts";
 
@@ -251,7 +251,7 @@ function parseObservation(observed: Json, path: string): AttemptObservation {
     return {
         status: string(observed, "status", path),
         state: choice(observed, "state", path, ["open", "exited", "gone"]),
-        needsHuman: boolean(observed, "needsHuman", path),
+        needsHuman: isFieldTrue(observed, "needsHuman", path),
         at: string(observed, "at", path),
     };
 }
@@ -266,7 +266,7 @@ function parseTaken(taken: Json, path: string): AttemptRecord["taken"] {
 
 function parseCleanup(cleanup: Json, path: string): { pending: true; error: string } {
     rejectUnknownKeys(cleanup, ["pending", "error"], path);
-    if (!boolean(cleanup, "pending", path)) {
+    if (!isFieldTrue(cleanup, "pending", path)) {
         throw new ParseError(`${path}.pending must be true`);
     }
     return { pending: true, error: string(cleanup, "error", path) };
@@ -358,7 +358,7 @@ export function parseRecord(input: unknown): AttemptRecord {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 // Reading a pipe nobody writes to never ends, and keeps the process alive after any time limit, so
@@ -408,12 +408,9 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
         ...record,
         named: launch !== null && launch.pendingAt === pendingAt ? launch.named : null,
         advice: advice !== null && advice.pendingAt === pendingAt ? advice.advice : null,
-        ...(dispatch !== null && dispatch.pendingAt === pendingAt
-            ? { dispatch: dispatch.dispatch }
-            : {}),
-        ...(outsideLoop !== null && outsideLoop.pendingAt === pendingAt
-            ? { outsideLoop: true }
-            : {}),
+        ...(dispatch !== null &&
+            dispatch.pendingAt === pendingAt && { dispatch: dispatch.dispatch }),
+        ...(outsideLoop !== null && outsideLoop.pendingAt === pendingAt && { outsideLoop: true }),
     };
 }
 
@@ -438,7 +435,7 @@ function parseLaunch(input: unknown): Launch {
         throw new ParseError(`$.schema must be ${LAUNCH_SCHEMA}`);
     }
     const pendingAt = pendingTime(root);
-    return { named: boolean(root, "named", "$"), pendingAt };
+    return { named: isFieldTrue(root, "named", "$"), pendingAt };
 }
 
 // Null when there is no such file; an Error naming the file when it cannot be read or parsed.
@@ -466,7 +463,7 @@ async function readBeside<T>(
     }
 }
 
-const readLaunch = (file: string) => readBeside(file, "launch", LAUNCH_SCHEMA, parseLaunch);
+const readLaunch = async (file: string) => readBeside(file, "launch", LAUNCH_SCHEMA, parseLaunch);
 
 const ADVICE_KEYS = [
     "schema",
@@ -512,7 +509,7 @@ function parseAdvice(input: unknown): { advice: AttemptAdvice; pendingAt: string
     return { advice, pendingAt };
 }
 
-const readAdvice = (file: string) => readBeside(file, "advice", ADVICE_SCHEMA, parseAdvice);
+const readAdvice = async (file: string) => readBeside(file, "advice", ADVICE_SCHEMA, parseAdvice);
 
 function parseDispatch(input: unknown): { dispatch: Dispatch; pendingAt: string } {
     const root = object(input, "$");
@@ -527,7 +524,8 @@ function parseDispatch(input: unknown): { dispatch: Dispatch; pendingAt: string 
     return { dispatch, pendingAt: pendingTime(root) };
 }
 
-const readDispatch = (file: string) => readBeside(file, "dispatch", DISPATCH_SCHEMA, parseDispatch);
+const readDispatch = async (file: string) =>
+    readBeside(file, "dispatch", DISPATCH_SCHEMA, parseDispatch);
 
 function parseOutsideLoop(input: unknown): { pendingAt: string } {
     const root = object(input, "$");
@@ -538,7 +536,7 @@ function parseOutsideLoop(input: unknown): { pendingAt: string } {
     return { pendingAt: pendingTime(root) };
 }
 
-const readOutsideLoop = (file: string) =>
+const readOutsideLoop = async (file: string) =>
     readBeside(file, "outside-loop", OUTSIDE_LOOP_SCHEMA, parseOutsideLoop);
 
 // The directory levels a source's task id takes under `<state>/attempts/<source>`; a GitHub id
@@ -563,32 +561,32 @@ async function subdirectories(dir: string): Promise<string[]> {
     return entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
 }
 
-async function below(dirs: readonly string[]): Promise<string[]> {
-    return (await Promise.all(dirs.map(subdirectories))).flat();
+async function below(directories: readonly string[]): Promise<string[]> {
+    return (await Promise.all(directories.map(subdirectories))).flat();
 }
 
 // `<source>/<task id>/<stage>/<n>` of one source, with the stage named anything.
-async function attemptDirsOf(source: string, idLevels: number): Promise<string[]> {
-    let dirs = [source];
+async function attemptDirectoriesOf(source: string, idLevels: number): Promise<string[]> {
+    let directories = [source];
     for (let level = 0; level < idLevels + 1; level++) {
-        dirs = await below(dirs);
+        directories = await below(directories);
     }
-    return (await below(dirs)).filter((dir) => ATTEMPT_NUMBER.test(basename(dir)));
+    return (await below(directories)).filter((dir) => ATTEMPT_NUMBER.test(basename(dir)));
 }
 
-async function attemptDirs(root: string): Promise<string[]> {
+async function attemptDirectories(root: string): Promise<string[]> {
     const found = (await subdirectories(root)).map(async (dir) => {
         const source = basename(dir);
-        return isSource(source) ? attemptDirsOf(dir, TASK_ID_LEVELS[source]) : [];
+        return isSource(source) ? attemptDirectoriesOf(dir, TASK_ID_LEVELS[source]) : [];
     });
     return (await Promise.all(found)).flat();
 }
 
 // Only the entry at the top of an attempt's directory, whatever its file type; nothing below.
 async function recordFiles(root: string): Promise<string[]> {
-    const dirs = await attemptDirs(root);
+    const directories = await attemptDirectories(root);
     const listed = await Promise.all(
-        dirs.map(async (dir) =>
+        directories.map(async (dir) =>
             (await entriesOf(dir)).some(isRecordEntry) ? [recordPath(dir)] : [],
         ),
     );

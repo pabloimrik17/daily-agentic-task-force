@@ -2,15 +2,15 @@
 // trigger"). The rows come from the configuration; the security reviewer joins at any tier,
 // on the model and effort of `review.security`.
 
-import type { ReviewConfig, Tier, TeamRow } from "./types.ts";
+import type { ReviewConfig, TeamRow, Tier } from "./types.ts";
 
 const SECURITY_ID = "security-review";
 
 function securityRow({ model, effort }: ReviewConfig["security"]): TeamRow {
     return {
         reviewer: SECURITY_ID,
-        ...(model === undefined ? {} : { model }),
-        ...(effort === undefined ? {} : { effort }),
+        ...(model !== undefined && { model }),
+        ...(effort !== undefined && { effort }),
     };
 }
 
@@ -18,9 +18,9 @@ export function resolveTeam(
     tier: Tier,
     team: ReviewConfig["team"],
     security: ReviewConfig["security"],
-    securityTriggered: boolean,
+    isSecurityTriggered: boolean,
 ): TeamRow[] {
     const rows = team[tier];
-    const needsSecurity = securityTriggered && !rows.some((row) => row.reviewer === SECURITY_ID);
+    const needsSecurity = isSecurityTriggered && rows.every((row) => row.reviewer !== SECURITY_ID);
     return needsSecurity ? [...rows, securityRow(security)] : [...rows];
 }

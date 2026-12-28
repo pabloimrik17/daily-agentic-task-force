@@ -12,8 +12,8 @@ import {
     REPOSITORY,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { askHosts } from "./iteration-hosts.ts";
 import { capacityOf, LOCAL } from "./launch-fixtures.ts";
@@ -53,7 +53,7 @@ async function iteration(told: HostRunResult, inventory: HostState = hostIn("stu
             contract: answeringHosts(() => told).contract,
             runner: null,
             inventory: [inventory],
-            marketplace: () => Promise.resolve({ ok: true, value: "datf" }),
+            marketplace: async () => Promise.resolve({ ok: true, value: "datf" }),
             version: "3.9.0",
         },
         { config: settings, defaulted: [] },

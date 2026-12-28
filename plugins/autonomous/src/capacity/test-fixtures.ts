@@ -1,6 +1,6 @@
 import type { RunArgs } from "../args.ts";
 import type { AttemptId, AttemptState } from "../attempts/record.ts";
-import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";
+import type { ReconcileData, ReconciledAttempt } from "../attempts/reconcile.ts";
 import type { AutonomousConfig } from "../config.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import type { FollowedHost, HeldAttempt } from "../dispatch/follow.ts";
@@ -47,11 +47,11 @@ function reconciled(
             cleanups,
             needsHuman: [],
             errors: [],
-            ...(leftOpen.length === 0 ? {} : { leftOpen }),
-            ...(named.length === 0 ? {} : { named }),
-            ...(dispatchedHere.length === 0 ? {} : { dispatchedHere }),
-            ...(hosts.length === 0 ? {} : { hosts }),
-            ...(outsideLoop.length === 0 ? {} : { outsideLoop }),
+            ...(leftOpen.length > 0 && { leftOpen }),
+            ...(named.length > 0 && { named }),
+            ...(dispatchedHere.length > 0 && { dispatchedHere }),
+            ...(hosts.length > 0 && { hosts }),
+            ...(outsideLoop.length > 0 && { outsideLoop }),
         },
     };
 }
@@ -84,7 +84,7 @@ export function holding(attempt: AttemptId | null, stage: StageId = "implement")
 
 // Limits of the shipped defaults (1 grill, 2 work) unless the options say otherwise.
 export function capacityContext(options: Options = {}): RunContext {
-    const base = context(() => Promise.reject(new Error("capacity reads no OpenUsage")), {
+    const base = context(async () => Promise.reject(new Error("capacity reads no OpenUsage")), {
         ...options.args,
     });
     return {

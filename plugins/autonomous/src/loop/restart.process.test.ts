@@ -1,7 +1,7 @@
 // Task 7.1 of add-loop-update-check: --restart-loop against a real loop process, as
 // stop.process.test.ts does for --stop-loop. Checks are turned off, so no real `claude` runs.
 
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +41,9 @@ afterEach(() => {
 
 function tempDir(prefix: string): string {
     const dir = mkdtempSync(join(tmpdir(), prefix));
-    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    cleanup.push(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
     return dir;
 }
 
@@ -66,7 +68,7 @@ async function environment(): Promise<{ state: string; env: NodeJS.ProcessEnv }>
     };
 }
 
-function holdLoop(env: NodeJS.ProcessEnv): Promise<void> {
+async function holdLoop(env: NodeJS.ProcessEnv): Promise<void> {
     const child: ChildProcess = spawn("bun", ["-e", FIXTURE], {
         env,
         stdio: ["ignore", "pipe", "inherit"],
@@ -74,7 +76,9 @@ function holdLoop(env: NodeJS.ProcessEnv): Promise<void> {
     cleanup.push(() => child.kill("SIGKILL"));
     return new Promise((resolve, reject) => {
         child.once("error", reject);
-        child.once("exit", (code) => reject(new Error(`the loop fixture ended with ${code}`)));
+        child.once("exit", (code) => {
+            reject(new Error(`the loop fixture ended with ${code}`));
+        });
         child.stdout?.on("data", (chunk: Buffer) => {
             if (chunk.toString().includes("holding")) {
                 resolve();

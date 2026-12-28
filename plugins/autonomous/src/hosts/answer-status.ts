@@ -10,19 +10,19 @@ import type { ConfigLoad } from "../config.ts";
 import { errorText, readRunningVersion } from "../update/copy.ts";
 import { listRepositories } from "../workspace/infer.ts";
 import type { AnsweringHost } from "./answering-host.ts";
-import { type Repositories, waitingTasks } from "./answer-status-tasks.ts";
+import { waitingTasks, type Repositories } from "./answer-status-tasks.ts";
 import { readHostStatus } from "./host-status.ts";
-import { type AnswerTo, failedAnswer, HOST_ANSWER_SCHEMA, type StatusRequest } from "./request.ts";
+import { failedAnswer, HOST_ANSWER_SCHEMA, type AnswerTo, type StatusRequest } from "./request.ts";
 import type { LaunchStatus } from "./request-status.ts";
 
 type Reconciled = ReturnType<typeof leftAsIs>;
 
-// `locked`: whether this request holds the run lock. Without it, another run does, and nothing may be
+// `hasRunLock`: whether this request holds the run lock. Without it, another run does, and nothing may be
 // changed.
 export async function answerStatus(
     request: StatusRequest,
     { ctx, copyDir }: AnsweringHost,
-    locked: boolean,
+    hasRunLock: boolean,
 ): Promise<AnswerTo<StatusRequest>> {
     const version = await readRunningVersion(copyDir);
     if (!version.ok) {
@@ -34,7 +34,7 @@ export async function answerStatus(
     const [machine, folders, held] = await Promise.all([
         readHostStatus({ version: version.value, login, chezmoi, quota, now: ctx.now }),
         repositories,
-        locked ? settled(request, ctx, repositories) : asRecorded(request, ctx.io.state),
+        hasRunLock ? settled(request, ctx, repositories) : asRecorded(request, ctx.io.state),
     ]);
     return {
         schema: HOST_ANSWER_SCHEMA,

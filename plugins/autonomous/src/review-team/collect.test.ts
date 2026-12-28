@@ -20,25 +20,25 @@ import { parseReport } from "./schema.ts";
 import { gitStatus, treeFingerprint } from "./subject.ts";
 import type { Location, Plan, PlannedReviewer, Report, ReviewerId } from "./types.ts";
 
-type Obj = Record<string, unknown>;
+type Object_ = Record<string, unknown>;
 
 const directories = temporaryDirectories("review-collect");
 const CREATED_AT = "2026-11-22T10:00:00.000Z";
-let repo: string;
+let repository: string;
 let dir: string;
 let mergeBase: string;
 let head: string;
 let fingerprint: string;
 let calls: string[];
 
-const git: Exec = (args, input) => isolatedGit(["-C", repo, ...args], input);
+const git: Exec = async (args, input) => isolatedGit(["-C", repository, ...args], input);
 
 function run(...args: string[]): void {
-    gitSync(["-C", repo, ...args]);
+    gitSync(["-C", repository, ...args]);
 }
 
 function commit(file: string, content: string): void {
-    writeFileSync(join(repo, file), content);
+    writeFileSync(join(repository, file), content);
     run("add", file);
     run("commit", "-q", "-m", file);
 }
@@ -59,14 +59,14 @@ async function revParse(ref: string): Promise<string> {
 }
 
 // A `plannotator` that accepts every guide, logging each call.
-const plannotator: Exec = (args) => {
+const plannotator: Exec = async (args) => {
     calls.push(`plannotator ${args.slice(0, 2).join(" ")}`);
     return Promise.resolve({ ok: true, stdout: "Exported\n" });
 };
 
-const deps = () => ({ git, plannotator });
+const dependencies = () => ({ git, plannotator });
 
-function row(reviewer: ReviewerId, engine: Obj = {}): PlannedReviewer {
+function row(reviewer: ReviewerId, engine: Object_ = {}): PlannedReviewer {
     const entry = REGISTRY[reviewer];
     return {
         reviewer,
@@ -110,7 +110,7 @@ function writeReviewer(reviewer: ReviewerId, content: unknown): string {
     return path;
 }
 
-const reported = (reviewer: ReviewerId, items: Obj[], extra: Obj = {}): Obj => ({
+const reported = (reviewer: ReviewerId, items: Object_[], extra: Object_ = {}): Object_ => ({
     schema: "autonomous.finding.v1",
     reviewer,
     outcome: "reported",
@@ -126,7 +126,7 @@ const at = (startLine: number, endLine = startLine, file = "src/a.ts"): Location
     side: "new",
 });
 
-const finding = (title: string, nativeSeverity: string, location: Location = at(40)): Obj => ({
+const finding = (title: string, nativeSeverity: string, location: Location = at(40)): Object_ => ({
     kind: "finding",
     title,
     statement: "The save is not awaited, so the caller goes on before it ends.",
@@ -136,7 +136,7 @@ const finding = (title: string, nativeSeverity: string, location: Location = at(
     nativeSeverity,
 });
 
-const doubt = (title: string, location: Location = at(7)): Obj => ({
+const doubt = (title: string, location: Location = at(7)): Object_ => ({
     kind: "doubt",
     title,
     statement: "The flag is removed with no replacement.",
@@ -145,7 +145,7 @@ const doubt = (title: string, location: Location = at(7)): Obj => ({
 });
 
 async function collected(): Promise<Report> {
-    const result = await collect(dir, deps());
+    const result = await collect(dir, dependencies());
     if (!result.ok) {
         throw new Error(result.error);
     }
@@ -158,16 +158,16 @@ const outcomeOf = (report: Report, reviewer: ReviewerId) =>
 // A repository on `feature/work`, one commit ahead of `main`, and an empty report directory.
 beforeEach(async () => {
     calls = [];
-    repo = join(directories.make("repo"), "my-repo");
-    mkdirSync(repo);
+    repository = join(directories.make("repo"), "my-repo");
+    mkdirSync(repository);
     run("init", "-q", "-b", "main");
     commit("README.md", "base\n");
     mergeBase = await revParse("HEAD");
     run("checkout", "-q", "-b", "feature/work");
-    mkdirSync(join(repo, "src"));
+    mkdirSync(join(repository, "src"));
     commit("src/a.ts", "export const a = 1;\n");
     head = await revParse("HEAD");
-    fingerprint = valueOf(await treeFingerprint(git, repo));
+    fingerprint = valueOf(await treeFingerprint(git, repository));
     dir = directories.make("report");
     mkdirSync(join(dir, "reviewers"));
 });
@@ -469,7 +469,7 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
     });
 
     it("reports a changed working tree, saying which lines changed", async () => {
-        writeFileSync(join(repo, "src/a.ts"), "export const a = 2;\n");
+        writeFileSync(join(repository, "src/a.ts"), "export const a = 2;\n");
 
         const report = await collected();
 
@@ -480,7 +480,7 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
 
     it("reports a file created after the plan when the configuration hides untracked files", async () => {
         run("config", "status.showUntrackedFiles", "no");
-        writeFileSync(join(repo, "src/new.ts"), "export const fresh = 1;\n");
+        writeFileSync(join(repository, "src/new.ts"), "export const fresh = 1;\n");
 
         const report = await collected();
 
@@ -492,7 +492,7 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
     describe("with the report directory inside the repository", () => {
         // git names the repository by its real path, so the directory is made under that.
         beforeEach(() => {
-            dir = join(realpathSync(repo), "review-out");
+            dir = join(realpathSync(repository), "review-out");
             mkdirSync(join(dir, "reviewers"), { recursive: true });
             writePlan([row("codex")]);
             writeReviewer("codex", reported("codex", []));
@@ -508,7 +508,7 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
         });
 
         it("still reports a change outside it", async () => {
-            writeFileSync(join(repo, "src/a.ts"), "export const a = 2;\n");
+            writeFileSync(join(repository, "src/a.ts"), "export const a = 2;\n");
 
             const report = await collected();
 
@@ -521,14 +521,14 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
     describe("with a tree already dirty at plan time", () => {
         // The plan records the tree as it is now, as `plan` does.
         beforeEach(async () => {
-            writeFileSync(join(repo, "src/a.ts"), "export const a = 2;\n");
-            writeFileSync(join(repo, "src/new.ts"), "export const fresh = 1;\n");
-            writeFileSync(join(repo, "src/odd\nname.ts"), "export const odd = 1;\n");
-            writeFileSync(join(repo, "src/same.ts"), "export const fresh = 1;\n");
-            symlinkSync("new.ts", join(repo, "src/link.ts"));
+            writeFileSync(join(repository, "src/a.ts"), "export const a = 2;\n");
+            writeFileSync(join(repository, "src/new.ts"), "export const fresh = 1;\n");
+            writeFileSync(join(repository, "src/odd\nname.ts"), "export const odd = 1;\n");
+            writeFileSync(join(repository, "src/same.ts"), "export const fresh = 1;\n");
+            symlinkSync("new.ts", join(repository, "src/link.ts"));
             writePlan([row("codex")], {
                 status: valueOf(await gitStatus(git)),
-                fingerprint: valueOf(await treeFingerprint(git, repo)),
+                fingerprint: valueOf(await treeFingerprint(git, repository)),
             });
         });
 
@@ -537,7 +537,7 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
         });
 
         it("reports a re-edit of a file already modified, which git status does not show", async () => {
-            writeFileSync(join(repo, "src/a.ts"), "export const a = 3;\n");
+            writeFileSync(join(repository, "src/a.ts"), "export const a = 3;\n");
 
             const report = await collected();
 
@@ -547,7 +547,7 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
         });
 
         it("reports a re-edit of an untracked file that existed at plan time", async () => {
-            writeFileSync(join(repo, "src/new.ts"), "export const fresh = 2;\n");
+            writeFileSync(join(repository, "src/new.ts"), "export const fresh = 2;\n");
 
             const report = await collected();
 
@@ -557,7 +557,7 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
         });
 
         it("reports a re-edit of an untracked file whose name holds a newline", async () => {
-            writeFileSync(join(repo, "src/odd\nname.ts"), "export const odd = 2;\n");
+            writeFileSync(join(repository, "src/odd\nname.ts"), "export const odd = 2;\n");
 
             const report = await collected();
 
@@ -567,8 +567,8 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
         });
 
         it("reports a link retargeted to a file with the same contents", async () => {
-            unlinkSync(join(repo, "src/link.ts"));
-            symlinkSync("same.ts", join(repo, "src/link.ts"));
+            unlinkSync(join(repository, "src/link.ts"));
+            symlinkSync("same.ts", join(repository, "src/link.ts"));
 
             const report = await collected();
 
@@ -578,7 +578,7 @@ describe("collect: the tree and HEAD (spec, The review team only reports)", () =
         });
 
         it("reports a change the status shows once, by its status lines", async () => {
-            writeFileSync(join(repo, "src/other.ts"), "export const other = 1;\n");
+            writeFileSync(join(repository, "src/other.ts"), "export const other = 1;\n");
 
             const report = await collected();
 
@@ -641,7 +641,7 @@ describe("collect: the report files", () => {
 
         for (const name of ["report.json", "report.md"]) {
             const text = readFileSync(join(dir, name), "utf8");
-            for (const absolute of [dir, repo, tmpdir(), homedir()]) {
+            for (const absolute of [dir, repository, tmpdir(), homedir()]) {
                 expect(text, name).not.toContain(absolute);
             }
         }
@@ -714,7 +714,7 @@ describe("collect: the report files", () => {
     });
 
     it("returns an error, and writes nothing, when the plan cannot be read", async () => {
-        const result = await collect(dir, deps());
+        const result = await collect(dir, dependencies());
 
         expect(result.ok ? "" : result.error).toMatch(/^reading plan\.json: /);
     });
@@ -725,7 +725,7 @@ describe("collect: the report files", () => {
             JSON.stringify({ schema: "autonomous.review-plan.v1" }),
         );
 
-        const result = await collect(dir, deps());
+        const result = await collect(dir, dependencies());
 
         expect(result).toEqual({
             ok: false,

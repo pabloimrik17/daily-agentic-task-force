@@ -26,7 +26,7 @@ const RUN: RunResult = {
 describe("run report configuration defaults", () => {
     it("prints a defaults line in the text header and carries the keys in the JSON", () => {
         const report = buildReport(STARTED, RUN, ARGS, ["sessions.tool", "naming.model"]);
-        const header = renderText(report, []).split("\n\n")[0]!.split("\n");
+        const header = renderText(report, []).split("\n\n", 1)[0]!.split("\n");
 
         expect(header).toEqual([
             "autonomous run — started 2026-10-17T09:00:00.000Z",

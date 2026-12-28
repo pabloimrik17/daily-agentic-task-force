@@ -8,8 +8,8 @@ import type { Review, ReviewThread, ThreadComment } from "../pull-request/port.t
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import {
     ALL_PASSED,
-    CONFIG,
     comment,
+    CONFIG,
     externalReply,
     review,
     run,
@@ -18,7 +18,7 @@ import {
 } from "../review-bots/test-fixtures.ts";
 import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { selectCandidates } from "./candidates.ts";
-import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
+import { fakePullRequests, workTask, type PullRequestFacts } from "./test-fixtures.ts";
 import type { WorkTask } from "./types.ts";
 import { reviewBotsCheck, wrapUpCheck } from "./wait.ts";
 
@@ -62,7 +62,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
         const calls: string[] = [];
         const result = await selectCandidates(tasks, {
             config: config(),
-            details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
+            details: async (listed) => Promise.resolve({ ok: true, value: [...listed] }),
             stage: "wrap-up",
             wrapUp: wrapUpCheck({
                 bots: CONFIG.bots,
@@ -462,7 +462,7 @@ describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
         const pullRequests = fakePullRequests(calls, facts);
         const result = await selectCandidates([TASK], {
             config: config(),
-            details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
+            details: async (listed) => Promise.resolve({ ok: true, value: [...listed] }),
             stage: "wrap-up",
             wait: reviewBotsCheck({
                 config: CONFIG,
@@ -471,9 +471,9 @@ describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
                 apply: options.apply ?? false,
                 now: NOW,
             }),
-            ...(options.wrapUp === true
-                ? { wrapUp: wrapUpCheck({ bots: CONFIG.bots, state: made.state, pullRequests }) }
-                : {}),
+            ...(options.wrapUp === true && {
+                wrapUp: wrapUpCheck({ bots: CONFIG.bots, state: made.state, pullRequests }),
+            }),
         });
         return { result, calls };
     }

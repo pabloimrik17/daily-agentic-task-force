@@ -15,9 +15,9 @@ describe("mapping scope", () => {
     });
 
     it("changes the digest when a state is added, renamed, moved or changes phase", () => {
-        const state = (name: string, phase: TrackerState["phase"] = null, finished = false) => ({
+        const state = (name: string, phase: TrackerState["phase"] = null, isFinished = false) => ({
             name,
-            finished,
+            finished: isFinished,
             phase,
         });
         const states = [state("Backlog"), state("Todo", "unstarted")];

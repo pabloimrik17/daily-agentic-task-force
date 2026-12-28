@@ -34,7 +34,7 @@ export function selecting(
         data: {
             machineScope: "personal",
             selected: { ...UNIT, ...unit },
-            ...(hostEligibility === undefined ? {} : { hostEligibility }),
+            ...(hostEligibility !== undefined && { hostEligibility }),
             candidates: [],
             setAside: [],
             excluded: [],
@@ -78,7 +78,7 @@ export function loopContext(
         ...base,
         results,
         hosts: ["studio", "laptop"].map((label) => iterationHost(label, [], null, hostIn(label))),
-        ...(askHost === undefined ? {} : { askHost }),
+        ...(askHost !== undefined && { askHost }),
         io: { ...base.io, state },
     };
 }

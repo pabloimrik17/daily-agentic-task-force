@@ -29,7 +29,7 @@ export async function askFor<R extends HostRequest>(
     ask: AskHost,
     host: string,
     request: R,
-): Promise<{ ok: true; answer: Done<R> } | NotDone> {
+): Promise<NotDone | { ok: true; answer: Done<R> }> {
     const reply = await ask(host, request);
     if (reply.kind !== "answered") {
         const unreachable = reply.kind === "unreachable" ? [`${host} could not be reached`] : [];
@@ -48,10 +48,10 @@ export async function askFor<R extends HostRequest>(
 // The report as the local mode prints it, with the host after its first line or as one more field.
 export function renderHosted<T extends object>(
     { host, report }: HostedReport<T>,
-    json: boolean,
+    isJson: boolean,
     renderText: (report: T) => string,
 ): string {
-    if (json) {
+    if (isJson) {
         return JSON.stringify(host === null ? report : { ...report, host }, null, 2);
     }
     const [title, ...rest] = renderText(report).split("\n");

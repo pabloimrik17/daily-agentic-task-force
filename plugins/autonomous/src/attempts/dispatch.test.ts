@@ -13,7 +13,7 @@ import {
     recordPath,
     writeRecord,
 } from "./state.ts";
-import { record, tempState } from "./test-fixtures.ts";
+import { record, tempState as temporaryState } from "./test-fixtures.ts";
 
 const DISPATCH: Dispatch = {
     launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11",
@@ -24,7 +24,7 @@ const PENDING_AT = record().history[0]!.at;
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(async () => {

@@ -1,9 +1,9 @@
 export function comparableName(value: string): string {
     return value
         .normalize("NFKD")
-        .replace(/[/_-]+/g, " ")
-        .replace(/[^a-z0-9 ]+/gi, "")
-        .replace(/\s+/g, " ")
+        .replaceAll(/[/_-]+/g, " ")
+        .replaceAll(/[^a-z0-9 ]+/gi, "")
+        .replaceAll(/\s+/g, " ")
         .trim()
         .toLowerCase();
 }
@@ -12,9 +12,9 @@ export function comparableName(value: string): string {
 // session manager creates when no existing one matches.
 export function humanise(name: string): string {
     const words = name
-        .replace(/[_.-]+/g, " ")
-        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-        .replace(/\s+/g, " ")
+        .replaceAll(/[_.-]+/g, " ")
+        .replaceAll(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .replaceAll(/\s+/g, " ")
         .trim()
         .toLowerCase();
     return words ? words[0]!.toUpperCase() + words.slice(1) : "Repository";

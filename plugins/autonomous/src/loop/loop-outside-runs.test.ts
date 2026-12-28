@@ -8,9 +8,9 @@ import type { RunReport } from "../report.ts";
 import { main } from "../run.ts";
 import {
     holdPrerequisites,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { STAGES } from "../stages/registry.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
@@ -47,7 +47,7 @@ function edges(ids: string[]) {
         const resolve = sessions(...args);
         return (name) => ({
             ...resolve(name),
-            observe: () =>
+            observe: async () =>
                 Promise.resolve({ ok: true, value: { ...working, agentSessionId: null } }),
         });
     };

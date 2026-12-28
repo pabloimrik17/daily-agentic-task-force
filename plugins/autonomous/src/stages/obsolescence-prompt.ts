@@ -3,8 +3,8 @@
 
 import {
     LAST_DEFINITION_KEY,
-    type LastDefinition,
     RETURN_REASON_KEY,
+    type LastDefinition,
     type ReturnReason,
 } from "../obsolescence/definition.ts";
 import type { StageContext } from "./stage.ts";
@@ -31,13 +31,11 @@ export function returnReasonOf(context: StageContext): ReturnReason | null {
 }
 
 function judgement({ ageDays, fullJudgement, fullJudgementAfterDays }: LastDefinition): string[] {
-    return fullJudgement
-        ? [
-              `The full judgement applies: the last definition is ${ageDays} days old, older than the ${fullJudgementAfterDays} days after which it is made. Besides the quick look, judge whether the task still fits where the work is going: read the repository's specs, ADRs and glossaries, the decisions recorded since the last definition, and the state of the task's parent and sibling tasks.`,
-          ]
-        : [
-              `No full judgement is needed: the last definition is ${ageDays} days old, within the ${fullJudgementAfterDays} days after which it is made. Take the quick look only.`,
-          ];
+    return [
+        fullJudgement
+            ? `The full judgement applies: the last definition is ${ageDays} days old, older than the ${fullJudgementAfterDays} days after which it is made. Besides the quick look, judge whether the task still fits where the work is going: read the repository's specs, ADRs and glossaries, the decisions recorded since the last definition, and the state of the task's parent and sibling tasks.`
+            : `No full judgement is needed: the last definition is ${ageDays} days old, within the ${fullJudgementAfterDays} days after which it is made. Take the quick look only.`,
+    ];
 }
 
 // A grill that set the definition already weighed the work before it; a task never grilled has

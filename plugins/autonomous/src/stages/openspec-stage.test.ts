@@ -18,7 +18,6 @@ import {
     afkTransition,
     blockedSection,
     changeCheck,
-    type Check,
     closingSection,
     commitsSection,
     constraintsSection,
@@ -28,15 +27,16 @@ import {
     ON_FAILURE,
     openspecChecks,
     orchestrationSection,
-    type Paths,
     PULL_REQUEST_KEY,
     summarySection,
+    type Check,
+    type Paths,
 } from "./openspec-stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
 import { recommendationLines } from "./recommendation-prompt.ts";
 import type { StageContext } from "./stage.ts";
 import type { CatalogueRow, ModelCatalogue, Teammates } from "./teammates.ts";
-import { inOrder, PERSIST_FAILED, stageEnv } from "./test-fixtures.ts";
+import { isInOrder, PERSIST_FAILED, stageEnv } from "./test-fixtures.ts";
 import { verifyStage } from "./verify/stage.ts";
 
 const BRANCH = "feature/DOT-121-login-fix";
@@ -56,12 +56,12 @@ function pullRequestCheck(pullRequest: "required" | "optional"): Check {
     return check;
 }
 
-function lookUp(found: PullRequest | null): Promise<Result<StageContext>> {
+async function lookUp(found: PullRequest | null): Promise<Result<StageContext>> {
     return lookUpAs({ ok: true, value: found });
 }
 
-function lookUpAs(found: Result<PullRequest | null>): Promise<Result<StageContext>> {
-    const find: PullRequests["find"] = () => Promise.resolve(found);
+async function lookUpAs(found: Result<PullRequest | null>): Promise<Result<StageContext>> {
+    const find: PullRequests["find"] = async () => Promise.resolve(found);
     const env = stageEnv({ branch: BRANCH });
     return pullRequestCheck("required")(
         {
@@ -183,7 +183,7 @@ describe("required pull request", () => {
 
 describe("the change check", () => {
     it("Default branch cannot be read: unreadable, naming the repository", async () => {
-        const defaultBranch: PullRequests["defaultBranch"] = () =>
+        const defaultBranch: PullRequests["defaultBranch"] = async () =>
             Promise.resolve({ ok: false, error: "gh failed: HTTP 502" });
         const env = stageEnv({ branch: BRANCH });
 
@@ -257,7 +257,7 @@ describe("the session recommendation in the shared sections", () => {
             });
 
             expect(
-                inOrder(lines.join("\n"), [
+                isInOrder(lines.join("\n"), [
                     "1. Write the stage summary to `/state/stage-summary.md`",
                     "write your recommendation for `code-review` to `/state/recommendation.json`",
                     "`/autonomous:run --apply --persist linear:DOT-121:verify:1`",
@@ -282,7 +282,7 @@ describe("the session recommendation in the shared sections", () => {
             const step = lines.find((line) => line.includes("--persist")) ?? "";
 
             expect(
-                inOrder(step, [
+                isInOrder(step, [
                     "Then run `/autonomous:run --apply --persist linear:DOT-121:verify:1`, also when it already failed before this section;",
                     "If it refuses the recommendation, settle that first",
                     "If it exits non-zero for any other reason, do not run it again and do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.",
@@ -336,9 +336,12 @@ describe("orchestration section", () => {
     };
     const BLOCKS = { each: "a block of the change", ends: "the implementation ends" };
 
-    function render(offered: boolean): string {
-        const reason = offered ? "a paid plan with quota" : "mode is off";
-        const teammates: Teammates = { codex: { offered, reason }, catalogue: CATALOGUE };
+    function render(isOffered: boolean): string {
+        const reason = isOffered ? "a paid plan with quota" : "mode is off";
+        const teammates: Teammates = {
+            codex: { offered: isOffered, reason },
+            catalogue: CATALOGUE,
+        };
         return orchestrationSection({ ...BLOCKS, teammates }).lines.join("\n");
     }
 
@@ -437,8 +440,8 @@ function shownName(cell: string): string | undefined {
     const parts = cell.split(/(?<!`)(`+)(?!`)/).filter((part) => part !== "");
     if (fence === "" || parts.indexOf(fence, 1) !== parts.length - 1) return undefined;
     const content = parts.slice(1, -1).join("").replaceAll("\\|", "|");
-    const padded = content.startsWith(" ") && content.endsWith(" ") && content.trim() !== "";
-    return padded ? content.slice(1, -1) : content;
+    const isPadded = content.startsWith(" ") && content.endsWith(" ") && content.trim() !== "";
+    return isPadded ? content.slice(1, -1) : content;
 }
 
 describe("the model table with an odd value in a cache", () => {

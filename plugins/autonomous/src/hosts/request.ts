@@ -10,13 +10,13 @@ import type { SelectionAnswer, SelectionRequest } from "../select/types.ts";
 import type { TransitionReport } from "../transition/mode.ts";
 import { isTransitionStage, type TransitionStage } from "../transition/table.ts";
 import {
-    boolean,
-    type Json,
+    isFieldTrue,
     number,
     object,
     ParseError,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import {
     field,
@@ -26,17 +26,17 @@ import {
     only,
     ROOT,
     shape,
-    type ValueReader,
     valuesOf,
+    type ValueReader,
 } from "./request-json.ts";
-import { type LaunchReport, launchReport } from "./request-launch.ts";
+import { launchReport, type LaunchReport } from "./request-launch.ts";
 import {
-    type AnswersReport,
     answersReport,
     discardReport,
     transitionReport,
+    type AnswersReport,
 } from "./request-reports.ts";
-import { type StatusReport, statusReport } from "./request-status.ts";
+import { statusReport, type StatusReport } from "./request-status.ts";
 import { selectionAnswer, selectionRequest, stageLabel, taskRef } from "./request-task.ts";
 
 export const HOST_REQUEST_SCHEMA = "autonomous.host-request.v1";
@@ -126,19 +126,22 @@ export type HostAnswer = DoneAnswer | FailedAnswer | UnreadAnswer;
 
 export type AnswerTo<R extends HostRequest> = Extract<DoneAnswer, { op: R["op"] }> | FailedAnswer;
 
-type Invalid = { kind: "invalid"; error: string };
+interface Invalid {
+    kind: "invalid";
+    error: string;
+}
 
 type HostRequestParse =
+    | Invalid
     | { kind: "request"; request: HostRequest }
-    | { kind: "other-schema"; schema: string; op: string | null }
-    | Invalid;
+    | { kind: "other-schema"; schema: string; op: string | null };
 
 // `other-schema` whichever side does not read the other: `schema` is the answer's when the loop
 // does not, and the request's own when the host does not.
 type HostAnswerParse<R extends HostRequest> =
+    | Invalid
     | { kind: "answer"; answer: AnswerTo<R> }
-    | { kind: "other-schema"; schema: string }
-    | Invalid;
+    | { kind: "other-schema"; schema: string };
 
 const operation = valuesOf<HostOperation>({
     status: true,
@@ -182,7 +185,7 @@ function requestOf(root: Json): HostRequest {
     const schema = HOST_REQUEST_SCHEMA;
     const op = operation(root, "op", ROOT);
     switch (op) {
-        case "status":
+        case "status": {
             only(root, ["launches", "askAgainMinutes"]);
             return {
                 schema,
@@ -190,7 +193,8 @@ function requestOf(root: Json): HostRequest {
                 launches: stringArray(root, "launches", ROOT),
                 askAgainMinutes: number(root, "askAgainMinutes", ROOT),
             };
-        case "launch":
+        }
+        case "launch": {
             only(root, ["launch", "loopMachine", "task", "stage"]);
             return {
                 schema,
@@ -200,19 +204,23 @@ function requestOf(root: Json): HostRequest {
                 task: field(taskRef)(root, "task", ROOT),
                 stage: stageLabel(root, "stage", ROOT),
             };
-        case "discard":
+        }
+        case "discard": {
             only(root, ["launch", "releaseWorkspace"]);
             return {
                 schema,
                 op,
                 launch: filled(root, "launch", ROOT),
-                releaseWorkspace: boolean(root, "releaseWorkspace", ROOT),
+                releaseWorkspace: isFieldTrue(root, "releaseWorkspace", ROOT),
             };
-        case "transition":
+        }
+        case "transition": {
             return { schema, op, ...transitionOf(root) };
-        case "compare":
+        }
+        case "compare": {
             only(root, ["model", "effort", "machineScope", "candidates"]);
             return { schema, op, ...selectionRequest(root, ROOT) };
+        }
     }
 }
 
@@ -247,19 +255,19 @@ export function parseHostAnswer<R extends HostRequest>(
         if (schema !== HOST_ANSWER_SCHEMA) {
             return { kind: "other-schema", schema };
         }
-        const ok = boolean(root, "ok", ROOT);
-        if (!ok && "unread" in root) {
+        const isOk = isFieldTrue(root, "ok", ROOT);
+        if (!isOk && "unread" in root) {
             only(root, ["ok", "reason", "unread"]);
             string(root, "reason", ROOT);
             nullable(string)(root, "op", ROOT);
             return { kind: "other-schema", schema: filled(root, "unread", ROOT) };
         }
-        const op = ok ? operation(root, "op", ROOT) : nullable(operation)(root, "op", ROOT);
+        const op = isOk ? operation(root, "op", ROOT) : nullable(operation)(root, "op", ROOT);
         if (op !== null && op !== request.op) {
             throw new ParseError(`$.op is ${op}, but the request was ${request.op}`);
         }
         // The operation is the request's, which the compiler cannot carry over to the answer.
-        const answer = (ok ? doneOf(root, request) : failedOf(root, op)) as AnswerTo<R>;
+        const answer = (isOk ? doneOf(root, request) : failedOf(root, op)) as AnswerTo<R>;
         return { kind: "answer", answer };
     });
 }
@@ -276,22 +284,27 @@ export function failedAnswer(op: FailedAnswer["op"], reason: string): FailedAnsw
 function doneOf(root: Json, request: HostRequest): DoneAnswer {
     const done = { schema: HOST_ANSWER_SCHEMA, ok: true } as const;
     switch (request.op) {
-        case "status":
+        case "status": {
             only(root, ["ok", "version", "scope", "quota", "repositories", "launches", "tasks"]);
             return { ...done, op: request.op, ...statusReport(root, ROOT, request.launches) };
-        case "launch":
+        }
+        case "launch": {
             return { ...done, op: request.op, ...launchReport(root) };
-        case "discard":
+        }
+        case "discard": {
             return { ...done, op: request.op, ...discardedOf(root) };
-        case "transition":
+        }
+        case "transition": {
             return { ...done, op: request.op, ...transitionedOf(root, request.action) };
-        case "compare":
+        }
+        case "compare": {
             only(root, ["ok", "answer"]);
             return {
                 ...done,
                 op: request.op,
                 answer: field(selectionAnswer)(root, "answer", ROOT),
             };
+        }
     }
 }
 
@@ -306,7 +319,7 @@ function discardedOf(root: Json) {
     only(root, ["ok", "outcome", "session", "report"]);
     return {
         outcome,
-        session: boolean(root, "session", ROOT),
+        session: isFieldTrue(root, "session", ROOT),
         report: field(discardReport)(root, "report", ROOT),
     };
 }
