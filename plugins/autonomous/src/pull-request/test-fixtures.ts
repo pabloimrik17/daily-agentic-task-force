@@ -73,10 +73,13 @@ const pullRequestIn = (held: HeldRepository, id: string | undefined): HeldPullRe
     return found;
 };
 
+// The most pull requests that `twg` 1.6.2 puts in a page: it lowers a larger `--limit` without a word.
+const PAGE_LIMIT = 50;
+
 interface FakeTwgOptions {
     version?: string; // what `--version` prints
     pageLimit?: number; // the most a page holds, whatever `--limit` asks for
-    unmarked?: boolean; // its listings give no size and no next page
+    unmarked?: boolean; // its listings do not say how many there are, nor whether a page follows
 }
 
 interface TwgCall {
@@ -87,13 +90,17 @@ interface TwgCall {
     options: FakeTwgOptions;
 }
 
-const listingOf = (values: unknown[], { args, options }: TwgCall, page = 1): object => {
-    const length = Math.min(Number(required(args, "--limit")), options.pageLimit ?? 100);
+const listingOf = (
+    values: unknown[],
+    { args, options }: TwgCall,
+    most: number,
+    page = 1,
+): object => {
+    const length = Math.min(Number(required(args, "--limit")), options.pageLimit ?? most);
     const shown = { values: values.slice((page - 1) * length, page * length), page };
     if (options.unmarked === true) return shown;
-    const next = "https://api.bitbucket.org/2.0/next";
-    const isMore = page * length < values.length;
-    return { ...shown, pagelen: length, size: values.length, ...(isMore && { next }) };
+    const hasNextPage = page * length < values.length;
+    return { ...shown, pagelen: length, size: values.length, hasNextPage };
 };
 
 // The fixtures of `fixtures/bitbucket` have the same shape.
@@ -101,7 +108,7 @@ const pullRequestJson = (
     pullRequest: HeldPullRequest,
     fullName: string,
 ): Record<string, unknown> => {
-    const { number, title, state, draft, branch, fork, base, head } = pullRequest;
+    const { number, title, state, draft, branch, fork, base, head, comments } = pullRequest;
     const from = fork ? `someone/${nodePath.basename(fullName)}` : fullName;
     const href = `https://bitbucket.org/${fullName}/pull-requests/${number}`;
     return {
@@ -109,6 +116,7 @@ const pullRequestJson = (
         title,
         state: state === "CLOSED" ? "DECLINED" : state,
         draft,
+        comment_count: comments.length,
         source: {
             branch: { name: branch },
             repository: { full_name: from },
@@ -116,7 +124,6 @@ const pullRequestJson = (
         },
         destination: { branch: { name: base }, repository: { full_name: fullName } },
         links: { html: { href } },
-        reviewers: [],
     };
 };
 
@@ -142,10 +149,17 @@ const TWG_COMMANDS: Record<string, (call: TwgCall) => unknown> = {
             .filter(({ branch }) => branch === required(args, "--source"))
             .map((pullRequest) => pullRequestJson(pullRequest, fullName))
             .filter(({ state }) => state === (flag(args, "--state") ?? "OPEN"));
-        return listingOf(listed, call, Number(flag(args, "--page") ?? 1));
+        // Asked for no page, it prints the bare list, with no sign of what it leaves out.
+        return args.includes("--page")
+            ? listingOf(listed, call, PAGE_LIMIT, Number(required(args, "--page")))
+            : listed.slice(0, Number(required(args, "--limit")));
     },
-    "pull-requests get": ({ held, fullName, operand }) =>
-        pullRequestJson(pullRequestIn(held, operand), fullName),
+    // It counts the comments, and lists none that were not asked for.
+    "pull-requests get": ({ held, fullName, operand }) => ({
+        ...pullRequestJson(pullRequestIn(held, operand), fullName),
+        _comments: [],
+    }),
+    // What the three writes print is not known: here each one prints the bare resource it wrote.
     "pull-requests create"({ held, fullName, args }) {
         const created: HeldPullRequest = {
             number: Math.max(0, ...held.pullRequests.map(({ number }) => number)) + 1,
@@ -176,11 +190,26 @@ const TWG_COMMANDS: Record<string, (call: TwgCall) => unknown> = {
         pullRequest.comments.push(textIn(args, "--text-file"));
         return commentsJson(pullRequest)[0];
     },
-    "pull-requests comment query"(call) {
-        if (call.args.includes("--page")) throw new Error("unknown flag --page");
-        return listingOf(commentsJson(pullRequestIn(call.held, call.operand)), call);
-    },
+    "pull-requests comment query": (call) =>
+        listingOf(commentsJson(pullRequestIn(call.held, call.operand)), call, 100),
 };
+
+// Those that the adapter may give; one that is not here is a mistake of its, and `twg` refuses it.
+const COMMON_FLAGS = ["--workspace", "--repo", "-o", "--output-summary"];
+
+const TWG_FLAGS: Record<string, readonly string[]> = {
+    "repo get": [],
+    "pull-requests query": ["--source", "--state", "--limit", "--page"],
+    "pull-requests get": [],
+    "pull-requests create": ["--draft", "--source", "--dest", "--title", "--description-file"],
+    "pull-requests update": ["--pull-request", "--title", "--description-file", "--ready"],
+    "pull-requests comment create": ["--pull-request", "--text-file"],
+    "pull-requests comment query": ["--limit"],
+};
+
+class MisuseError extends Error {
+    override name = "MisuseError";
+}
 
 const answerOfTwg = (
     repositories: Record<string, HeldRepository>,
@@ -192,8 +221,12 @@ const answerOfTwg = (
         args.findIndex((arg) => arg.startsWith("-")),
     );
     const operand = words.find((word) => /^\d+$/.test(word));
-    const command = TWG_COMMANDS[words.filter((word) => word !== operand).join(" ")];
-    if (command === undefined) throw new Error("unknown command");
+    const name = words.filter((word) => word !== operand).join(" ");
+    const command = TWG_COMMANDS[name];
+    if (command === undefined) throw new MisuseError(`unknown command '${name}'`);
+    const known = new Set([...COMMON_FLAGS, ...(TWG_FLAGS[name] ?? [])]);
+    const unknown = args.find((arg) => /^--?[a-z]/.test(arg) && !known.has(arg));
+    if (unknown !== undefined) throw new MisuseError(`unknown option '${unknown}'`);
     if (!args.join(" ").includes("-o json --output-summary none")) throw new Error("not in JSON");
     const fullName = `${required(args, "--workspace")}/${required(args, "--repo")}`;
     const held = repositories[fullName];
@@ -204,13 +237,20 @@ const answerOfTwg = (
 /** A failed `twg` that gives its error as data. */
 export const refusedByTwg = (
     message: string,
-    code = "TWG_COMMAND_FAILED",
+    code = "TWG_TOOL_EXECUTION_FAILED",
     exit = 1,
 ): ExecResult => {
     const stdout = JSON.stringify({ ok: false, error: { code, message } });
     const failure = { kind: "exit" as const, code: exit, stdout, stderr: "" };
     return { ok: false, error: "twg failed: Command failed", failure };
 };
+
+/** A `twg` that was given what it does not know: it prints no JSON. */
+const misused = (message: string): ExecResult => ({
+    ok: false,
+    error: `twg failed: ${message}`,
+    failure: { kind: "exit", code: 1, stdout: "", stderr: `error: ${message}\n` },
+});
 
 /**
  * A `twg` over `repositories`, by `workspace/repository`: its writes change what they hold, and a
@@ -224,14 +264,17 @@ export const fakeTwg = (
     const exec: Exec = async (args) => {
         commands.push(args);
         if (args[0] === "--version") {
-            const stdout = options.version ?? "twg version 1.6.2\n";
+            const stdout = options.version ?? "1.6.2\n";
             return Promise.resolve({ ok: true, stdout });
         }
         try {
-            const data = answerOfTwg(repositories, args, options);
-            return await Promise.resolve({ ok: true, stdout: JSON.stringify({ ok: true, data }) });
+            const answer = answerOfTwg(repositories, args, options);
+            return await Promise.resolve({ ok: true, stdout: JSON.stringify(answer) });
         } catch (error) {
-            return Promise.resolve(refusedByTwg((error as Error).message));
+            const { message } = error as Error;
+            return Promise.resolve(
+                error instanceof MisuseError ? misused(message) : refusedByTwg(message),
+            );
         }
     };
     return { twg: () => exec, commands };

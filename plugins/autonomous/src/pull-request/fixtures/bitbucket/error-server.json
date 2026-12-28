@@ -1,13 +1,21 @@
 {
     "ok": false,
     "error": {
-        "code": "TWG_COMMAND_FAILED",
-        "kind": "server",
-        "message": "HTTP 503: Service Unavailable.",
-        "repair": "Try again later.",
+        "code": "TWG_TOOL_EXECUTION_FAILED",
+        "kind": "twg_tool_execution_failed",
+        "message": "Service unavailable.",
+        "statusCode": 503,
+        "traceId": "0123456789abcdef0123456789abcdef",
+        "requestId": "00000000-0000-0000-0000-000000000000",
+        "downstreamError": {
+            "message": "Service unavailable.",
+            "statusCode": 503,
+            "service": "backend",
+            "traceId": "0123456789abcdef0123456789abcdef"
+        },
         "retry": {
             "recommended": true,
-            "guidance": "Retry later."
+            "guidance": "retry_later"
         }
     }
 }

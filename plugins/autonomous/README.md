@@ -371,9 +371,9 @@ and the branch for you to close. On Bitbucket, open the URL and look at the
 comment: it must start with the heading
 `Forge check` and show no text of the marker.
 
-**A known limit.** Neither the reads nor the writes on Bitbucket have been
-checked against a real repository yet. The tests answer for `twg` with fixtures
-written by hand.
+**A known limit.** The writes on Bitbucket, and the reading of comments, have not
+been checked against a real repository yet, so the tests guess what `twg` prints
+for them. The other reads follow what `twg` 1.6.2 prints.
 
 ## Usage
 

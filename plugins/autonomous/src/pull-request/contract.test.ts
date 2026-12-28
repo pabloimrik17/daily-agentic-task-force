@@ -127,13 +127,13 @@ describeContract("GitHub", gitHub);
 const BROKEN_TWG: Record<Breakage, ExecResult> = {
     "failed command": refusedByTwg("HTTP 404: Not Found"),
     "unreadable JSON": { ok: true, stdout: "<html>" },
-    "missing data": { ok: true, stdout: '{"ok":true,"data":{}}' },
+    "missing data": { ok: true, stdout: "{}" },
 };
 
 const bitbucket: ContractHarness = {
     url: (number) => `https://bitbucket.org/acme/widgets/pull-requests/${number}`,
     adapter(repository, broken) {
-        const working = fakeTwg({ "acme/widgets": repository }, { pageLimit: 50 }).twg();
+        const working = fakeTwg({ "acme/widgets": repository }).twg();
         const twg: Exec = async (args) =>
             broken === undefined || args[0] === "--version"
                 ? working(args)

@@ -63,7 +63,7 @@ type Answer = (args: string[]) => unknown;
 const isResult = (given: unknown): given is ExecResult =>
     typeof given === "object" && given !== null && ("stdout" in given || "failure" in given);
 
-const VERSION: ExecResult = { ok: true, stdout: "twg version 1.6.2\n" };
+const VERSION: ExecResult = { ok: true, stdout: "1.6.2\n" };
 
 const idle: Exec = async () => Promise.resolve(json([]));
 
@@ -111,13 +111,10 @@ const only =
     (args) =>
         flag(args, "--state") === state ? listing : empty;
 
-const [ENTRY] = openDraft.data.values;
-const listing = (
-    values: unknown[],
-    rest?: object,
-): { ok: boolean; data: { values: unknown[] } } => ({
-    ok: true,
-    data: { values, ...(rest ?? { size: values.length }) },
+const [ENTRY] = openDraft.values;
+const listing = (values: unknown[], rest?: object): { values: unknown[] } => ({
+    values,
+    ...(rest ?? { page: 1, pagelen: 50, size: values.length, hasNextPage: false }),
 });
 const numbered = (...ids: number[]): object[] => ids.map((id) => ({ ...ENTRY, id }));
 const DRAFT = {
@@ -154,9 +151,10 @@ describe("every command", () => {
 
 describe("the lookups", () => {
     it("ask for each state of the branch, the open one first", async () => {
-        const { port, commands } = setup(() => empty);
+        const { port, commands, forges } = setup(() => empty);
         expect(await port.find(BRANCH)).toEqual({ ok: true, value: null });
         expect(await port.findAny(BRANCH)).toEqual({ ok: true, value: null });
+        expect(forges.failures()).toEqual([]);
         expect(commands.map((args) => flag(args, "--state"))).toEqual([
             "OPEN",
             "OPEN",
@@ -173,9 +171,9 @@ describe("the lookups", () => {
 
     it.each([
         ["OPEN", openDraft, 7, "OPEN"],
-        ["MERGED", merged, merged.data.values[0]?.id, "MERGED"],
-        ["DECLINED", declined, declined.data.values[0]?.id, "CLOSED"],
-        ["SUPERSEDED", superseded, superseded.data.values[0]?.id, "CLOSED"],
+        ["MERGED", merged, merged.values[0]?.id, "MERGED"],
+        ["DECLINED", declined, declined.values[0]?.id, "CLOSED"],
+        ["SUPERSEDED", superseded, superseded.values[0]?.id, "CLOSED"],
     ])("find one that is %s", async (state, held, number, lifecycle) => {
         const { port } = setup(only(state, held));
         expect(await port.findAny(BRANCH)).toMatchObject({
@@ -187,8 +185,9 @@ describe("the lookups", () => {
     });
 
     it("skip a fork and a similar branch, and one whose fork was deleted", async () => {
-        const deleted = { ...ENTRY, id: 8, source: { ...ENTRY?.source, repository: null } };
-        const values = [...forkAndSimilar.data.values, deleted];
+        // Its commit goes with its repository.
+        const source = { ...ENTRY?.source, repository: null, commit: null };
+        const values = [...forkAndSimilar.values, { ...ENTRY, id: 8, source }];
         const { port, forges } = setup(only("OPEN", listing(values)));
         expect(await port.find(BRANCH)).toEqual({ ok: true, value: null });
         expect(forges.failures()).toEqual([]);
@@ -221,6 +220,17 @@ describe("the lookups", () => {
         expect(commands).toHaveLength(2);
     });
 
+    it("read on after a page that names a next one, though the size is reached", async () => {
+        const [first, second] = [numbered(7), numbered(9)];
+        const pages = [
+            listing(first, { page: 1, pagelen: 1, size: 1, hasNextPage: true }),
+            listing(second, { page: 2, pagelen: 1, size: 2, hasNextPage: false }),
+        ];
+        const { port, commands } = setup((args) => pages[Number(flag(args, "--page")) - 1]);
+        expect(await port.find(BRANCH)).toMatchObject({ ok: true, value: { number: 9 } });
+        expect(commands).toHaveLength(2);
+    });
+
     it("read on until an empty page when nothing tells how many there are", async () => {
         const pages = [numbered(9), numbered(7), []];
         const { port, commands } = setup((args) =>
@@ -235,16 +245,26 @@ describe("the lookups", () => {
 
     it.each<[string, Answer]>([
         ["a partial answer", (): unknown => partialEmpty],
-        ["partial data", (): unknown => listing([], { size: 0, partial: true })],
+        [
+            "partial data",
+            (): unknown => listing([], { size: 0, hasNextPage: false, partial: true }),
+        ],
         ["ok: false with exit code 0", (): unknown => ({ ...empty, ok: false })],
-        ["no ok", (): unknown => ({ data: empty.data })],
-        ["a bare list", (): unknown => []],
-        ["no list", (): unknown => ({ ok: true, data: {} })],
+        ["a bare list, which twg cuts with no sign of it", (): unknown => []],
+        ["no list", (): unknown => ({ page: 1, pagelen: 50, size: 0, hasNextPage: false })],
         ["exit code 3 with a readable answer", (): unknown => exit(3, empty)],
         ["an empty page before the size", (): unknown => listing([], { size: 2 })],
         [
             "an empty page that names a next one",
-            (): unknown => listing([], { next: "https://example.com" }),
+            (): unknown => listing([], { size: 0, hasNextPage: true }),
+        ],
+        [
+            "a last page before the size",
+            (args): unknown =>
+                listing(flag(args, "--page") === "1" ? numbered(9) : [], {
+                    size: 3,
+                    hasNextPage: false,
+                }),
         ],
         ["the same page for ever", (): unknown => listing(numbered(9), {})],
         ["the same page before the size", (): unknown => listing(numbered(9), { size: 3 })],
@@ -268,7 +288,7 @@ describe("the lookups", () => {
     });
 
     it("stop at the first state that fails", async () => {
-        const { port, commands } = setup(only("OPEN", { ok: true, data: {} }));
+        const { port, commands } = setup(only("OPEN", {}));
         expect(await port.findAny(BRANCH)).toEqual(FAILED);
         expect(commands).toHaveLength(1);
     });
@@ -283,8 +303,33 @@ it("reads the default branch and the summary of a draft", async () => {
     });
 });
 
+// The repository or the pull request that was asked for, with `change` in it.
+const answering =
+    (change: object): Answer =>
+    ([, topic]) => ({ ...(topic === "repo" ? repositoryGet : draftGet), ...change });
+
+describe("an answer about one resource", () => {
+    it.each([
+        ["that refuses with exit code 0", { ok: false }],
+        ["that is partial", { partial: true }],
+    ])("%s is a failed read, whatever it holds", async (_case, change) => {
+        const { port } = setup(answering(change));
+        expect(await port.defaultBranch()).toEqual(FAILED);
+        // A new one: the first failure would answer for the second read.
+        const { port: another, forges } = setup(answering(change));
+        expect(await another.summary(7)).toEqual(FAILED);
+        expect(forges.failures()).toEqual([expect.objectContaining({ cause: "repository" })]);
+    });
+
+    it("without the commit of its branch, whose repository is gone, gives no summary", async () => {
+        const source = { ...draftGet.source, repository: null, commit: null };
+        const { port } = setup(answering({ source }));
+        expect(await port.summary(7)).toEqual(FAILED);
+    });
+});
+
 describe("the comments", () => {
-    const [GENERAL] = comments.data.values;
+    const [GENERAL] = comments.values;
     const many = (count: number): unknown[] => Array.from({ length: count }, () => GENERAL);
 
     it("are the general ones, oldest first, with their markers", async () => {
@@ -317,7 +362,7 @@ describe("the comments", () => {
         ["a page cut below the limit asked for", listing(many(50), { pagelen: 50 })],
         ["no sign at all", listing(many(3), {})],
         ["no sign and no comment", listing([], {})],
-        ["a next page", listing(many(3), { pagelen: 100, next: "https://example.com" })],
+        ["a next page", listing(many(3), { pagelen: 100, hasNextPage: true })],
     ])("are a failed read with %s", async (_case, answer) => {
         const { port, forges } = setup(() => answer);
         expect(await port.comments(7)).toEqual({
@@ -509,7 +554,7 @@ describe("a failed read of twg", () => {
         ["rate-limit", "HTTP 429", rateLimit],
         ["server", "HTTP 503", exit(1, server)],
         ["repository", "HTTP 404", exit(1, notFound)],
-        ["repository", "an unexpected shape", { ok: true, data: [] }],
+        ["repository", "an unexpected shape", []],
     ])("is %s for %s", async (cause, _sign, answer) => {
         const { port, forges } = setup(() => answer);
         expect(await port.defaultBranch()).toEqual(FAILED);

@@ -121,14 +121,15 @@ describe("the cause of a failed twg command", () => {
             "a status of one repository",
             answer({ ok: false, error: { message: "Resource not found.", statusCode: 404 } }),
         ],
-        ["repository", "exit code 3", exit(3, "", '{"ok":true,"partial":true}')],
+        ["repository", "exit code 3", exit(3, "", '{"values":[],"partial":true}')],
+        ["repository", "a flag it does not know", exit(1, "error: unknown option '--bogus'\n")],
         ["repository", "exit code 4, the login one of gh", exit(4, "")],
     ])("is %s for %s", (cause, _sign, failure) => {
         expect(causeOfCommand(TWG, failure)).toBe(cause);
     });
 
     it("reads no error from an answer that holds none", () => {
-        expect(twgError('{"ok":true,"data":{}}')).toBeNull();
+        expect(twgError('{"values":[]}')).toBeNull();
         expect(twgError("null")).toBeNull();
         expect(twgError("<html>")).toBeNull();
     });

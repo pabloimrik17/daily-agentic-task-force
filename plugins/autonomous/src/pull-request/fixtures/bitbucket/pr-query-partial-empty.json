@@ -1,10 +1,8 @@
 {
-    "ok": true,
-    "partial": true,
-    "data": {
-        "values": [],
-        "page": 1,
-        "pagelen": 100,
-        "size": 0
-    }
+    "values": [],
+    "page": 1,
+    "pagelen": 50,
+    "size": 0,
+    "hasNextPage": false,
+    "partial": true
 }

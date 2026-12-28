@@ -25,7 +25,7 @@ it("shows the error that a failed command gave as data, and tells it with its fa
     const stdout = JSON.stringify(rateLimit);
     const failure = { kind: "exit" as const, code: 1, stdout, stderr: "" };
     const { failed, calls } = setup({ ok: false, error: "twg failed: Command failed", failure });
-    const error = `${LABEL}: twg failed: HTTP 429: rate limit exceeded. (TWG_COMMAND_FAILED)`;
+    const error = `${LABEL}: twg failed: Rate limit exceeded. (TWG_TOOL_EXECUTION_FAILED)`;
     const read = await calls.read(
         LABEL,
         [],

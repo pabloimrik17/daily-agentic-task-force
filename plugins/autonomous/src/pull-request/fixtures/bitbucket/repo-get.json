@@ -1,9 +1,16 @@
 {
-    "ok": true,
-    "data": {
-        "full_name": "acme/widgets",
-        "mainbranch": {
-            "name": "main"
+    "type": "repository",
+    "full_name": "acme/widgets",
+    "name": "widgets",
+    "slug": "widgets",
+    "mainbranch": {
+        "name": "main",
+        "type": "branch"
+    },
+    "parent": null,
+    "links": {
+        "html": {
+            "href": "https://bitbucket.org/acme/widgets"
         }
     }
 }

@@ -1,13 +1,21 @@
 {
     "ok": false,
     "error": {
-        "code": "TWG_COMMAND_FAILED",
-        "kind": "not_found",
-        "message": "HTTP 404: the repository acme/widgets does not exist or is not visible to this login.",
-        "repair": "Check the workspace and the repository name.",
+        "code": "TWG_TOOL_EXECUTION_FAILED",
+        "kind": "twg_tool_execution_failed",
+        "message": "Resource not found. Check that the workspace, repository, and resource exist.",
+        "statusCode": 404,
+        "traceId": "0123456789abcdef0123456789abcdef",
+        "requestId": "00000000-0000-0000-0000-000000000000",
+        "downstreamError": {
+            "message": "Resource not found. Check that the workspace, repository, and resource exist.",
+            "statusCode": 404,
+            "service": "backend",
+            "traceId": "0123456789abcdef0123456789abcdef"
+        },
         "retry": {
             "recommended": false,
-            "guidance": "Do not retry before the cause is fixed."
+            "guidance": "do_not_retry_unchanged"
         }
     }
 }

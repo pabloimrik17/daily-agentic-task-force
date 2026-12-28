@@ -19,7 +19,7 @@ import {
 } from "../validate.ts";
 import { fromBitbucket, toBitbucket } from "./bitbucket-markers.ts";
 import { twgError, wordsOf } from "./failures.ts";
-import { answerIn, type Answer, type ForgeCalls } from "./forge-calls.ts";
+import { answerIn, nothing, type Answer, type ForgeCalls } from "./forge-calls.ts";
 import type { ForgeRepository } from "./forge.ts";
 import { answeredBy, REVIEW_OPERATIONS } from "./operations.ts";
 import type {
@@ -30,6 +30,7 @@ import type {
     PullRequestSummary,
 } from "./port.ts";
 
+// `twg` lowers it to 50 for a query, without a word.
 const LIMIT = 100;
 
 // Far more than one branch has: past it, the command does not go by `--page`.
@@ -48,29 +49,36 @@ const LIFECYCLES: Record<BitbucketState, PullRequestLifecycle> = {
     SUPERSEDED: "CLOSED",
 };
 
-// The data of an answer that is whole. One that says it is partial never counts, however much it
-// holds.
+const isPartial = (printed: string): boolean => {
+    try {
+        const { partial } = JSON.parse(printed) as { partial?: unknown };
+        return Boolean(partial);
+    } catch {
+        return false;
+    }
+};
+
+// What keeps an answer from counting, whatever else it holds and whatever its exit code: that it
+// refuses, or that it is partial.
+const refusalIn = (printed: string): (Answer<never> & { ok: false }) | null => {
+    const said = twgError(printed);
+    if (said !== null) {
+        return { ok: false, error: wordsOf(said), said };
+    }
+    return isPartial(printed) ? { ok: false, error: "the answer is partial" } : null;
+};
+
+// A success prints the resource itself, with nothing around it that says so.
 const dataIn = <T>(read: (data: Json) => Answer<T>): ((stdout: string) => Answer<T>) => {
-    const readable = answerIn((json) => {
-        const answer = object(json, "output");
-        if (answer.ok !== true) {
-            throw new ParseError("output.ok must be true");
-        }
-        const data = object(answer.data, "output.data");
-        return answer.partial || data.partial
-            ? { ok: false, error: "the answer is partial" }
-            : read(data);
-    });
-    return (stdout) => {
-        const said = twgError(stdout);
-        return said === null ? readable(stdout) : { ok: false, error: wordsOf(said), said };
-    };
+    const readable = answerIn((json) => read(object(json, "output")));
+    return (stdout) => refusalIn(stdout) ?? readable(stdout);
 };
 
 const valueIn = <T>(read: (data: Json) => T): ((stdout: string) => Answer<T>) =>
     dataIn((data) => ({ ok: true, value: read(data) }));
 
-const accepted: (stdout: string) => Answer<void> = valueIn(() => undefined);
+// What a write prints is not known yet, so its shape alone never tells one that was done as failed.
+const accepted = (stdout: string): Answer<void> => refusalIn(stdout) ?? nothing();
 
 const child = (parent: Json, key: string, path: string): Json =>
     object(parent[key], `${path}.${key}`);
@@ -88,7 +96,8 @@ const readPullRequest = (json: Json, path: string): PullRequest => {
 };
 
 const readSummary = (data: Json): PullRequestSummary => {
-    const path = "output.data";
+    const path = "output";
+    // Null, as its repository, once that repository is gone.
     const commit = child(child(data, "source", path), "commit", `${path}.source`);
     return {
         state: LIFECYCLES[choice(data, "state", path, STATES)],
@@ -102,11 +111,11 @@ interface Listing {
     entries: { json: Json; path: string }[];
     size: number | undefined; // how many there are in every page together
     pageLength: number | undefined;
-    more: boolean; // it names a next page
+    more: boolean; // it says that a page follows
 }
 
 const readListing = (data: Json): Listing => {
-    const path = "output.data";
+    const path = "output";
     return {
         entries: array(data.values, `${path}.values`).map((value, index) => {
             const entry = `${path}.values[${index}]`;
@@ -114,7 +123,7 @@ const readListing = (data: Json): Listing => {
         }),
         size: optional(data, "size", path, number),
         pageLength: optional(data, "pagelen", path, number),
-        more: data.next !== undefined && data.next !== null,
+        more: optional(data, "hasNextPage", path, isFieldTrue) === true,
     };
 };
 
@@ -125,7 +134,7 @@ interface Lookup {
 }
 
 // Whatever `--source` matched: the branch's exact name, in the repository itself. The repository of a
-// deleted fork is null.
+// deleted fork is null, and so is its commit.
 const isOwn = (
     { json, path }: Listing["entries"][number],
     { fullName, branch }: Lookup,
@@ -159,7 +168,7 @@ const readPage =
             .filter((entry) => isOwn(entry, lookup))
             .map(({ json, path }) => readPullRequest(json, path));
         const total = seen.size + ids.length;
-        // With no size, a page that names no next one proves nothing: `twg` may leave the name out.
+        // With no size, a page that tells of no next one proves nothing: `twg` may leave that out.
         const isLast = !more && (size === undefined ? ids.length === 0 : total >= size);
         const distinct = new Set([...seen, ...ids]);
         const problems: [boolean, string][] = [
@@ -291,11 +300,7 @@ export const bitbucketPullRequests = (
                 label("repo get"),
                 about("repo get"),
                 valueIn((data) =>
-                    string(
-                        child(data, "mainbranch", "output.data"),
-                        "name",
-                        "output.data.mainbranch",
-                    ),
+                    string(child(data, "mainbranch", "output"), "name", "output.mainbranch"),
                 ),
             ),
         find: async (branch) => newest(branch, "OPEN"),
@@ -324,7 +329,7 @@ export const bitbucketPullRequests = (
             return run(
                 label(`${command} --source ${branch}`),
                 about(command, ...ends, ...content),
-                valueIn((data) => readPullRequest(data, "output.data")),
+                valueIn((data) => readPullRequest(data, "output")),
             );
         },
         async edit(pullNumber, { title, bodyFile }) {
