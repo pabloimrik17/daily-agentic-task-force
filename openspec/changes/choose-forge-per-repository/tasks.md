@@ -1,6 +1,6 @@
 # Tasks
 
-Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. "Tests" are Vitest files beside the code; run them with `bun run test`. No task here needs the throwaway repository or a `twg` login: see "Workflow follow-up".
+Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. "Tests" are Vitest files beside the code; run them with `bun run test`. Only task 10.1 needs the throwaway repository and a `twg` login: see "Workflow follow-up".
 
 ## 1. Before the code
 
@@ -68,12 +68,15 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 - [x] 9.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow` and `bun run lint:marketplace`, and `openspec validate choose-forge-per-repository --strict`. All pass.
 - [x] 9.2 Run one dry iteration against the real trackers with a temporary state directory, and compare its exclusions with those of `main` at the same moment. Verify that they differ only for tasks of repositories that are not on GitHub and for tasks that changed in between, and that nothing was written to a tracker.
 
+## 10. The check of the writes on Bitbucket
+
+- [ ] 10.1 With the name of the owner's throwaway repository, and `twg` signed in with their personal account, run the forge check with `--writes`, have a person look at the pull request to confirm that the marker does not show, and update `evidence/forge-check.md`. Verify that every step of the check passes. The pull request is not merged until then.
+
 ## Workflow follow-up
 
-These need the owner, so they are not tracked tasks: an open checkbox would stop an AFK task in `implement`. Each stage repeats in its summary that they are pending.
+These need the owner. They were not tracked tasks at first, because an open checkbox would stop an AFK task in `implement`. `wrap-up` added the first one as task 10.1, as the owner decided. Each stage repeats in its summary that they are pending.
 
-- **Before the merge, blocking.** Once this is the only thing left, ask the owner for the name of the throwaway repository and for `twg` signed in with their personal account on the machine that runs the check. Then run the forge check with `--writes`, have a person look at the pull request to confirm that the marker does not show, and update `evidence/forge-check.md`. The pull request is not merged until this has run.
-- **In `wrap-up`, if that check has not run**, add it to this file as an unchecked task. `wrap-up` accepts it, the change stays unarchived, and the merge question lists it.
+- **Before the merge, blocking: task 10.1.** While it is open, the change stays unarchived and the merge question lists it.
 - If the marker shows or is lost, take the next form of design D6 and run the check again.
 - If the fields differ from the fixtures, correct the parser, record the answers with invented names, and run the check again.
 - After the release: the owner updates `twg` on the machines that run Bitbucket tasks, and the first iteration there shows no forge failure of Bitbucket.
