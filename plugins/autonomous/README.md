@@ -10455,12 +10455,17 @@ branch on this machine and on GitHub. A task that goes to
 **The fetch.** It is
 `git fetch --prune --no-tags origin '+refs/heads/*:refs/remotes/origin/*'`,
 so it takes every branch of the repository, also without `--apply`. It changes
-only remote-tracking refs: it updates them and removes those of branches deleted
-on GitHub. No local branch and no worktree changes. `select` fetches a repository
-at most once per step, for the tasks it checks and for the [waits](#the-wait) of
-tasks with no attempt record here, and `launch` fetches again. A fetch that fails
-is tried once more, unless it ran out of time. A failed fetch or read never
-counts as a missing branch: it makes the prerequisites unreadable.
+only remote-tracking refs: it updates them and removes every ref under
+`refs/remotes/origin/` that is not a branch on GitHub, except `origin/HEAD`.
+That includes refs a refspec of yours put there, such as pull request heads
+fetched as `origin/pr/7`: your next `git fetch` brings them back and the next
+run that fetches removes them again. To keep them, have the refspec write
+outside `refs/remotes/origin/`, for example to `refs/remotes/pr/*`. No local
+branch and no worktree changes. `select` fetches a repository at most once per
+step, for the tasks it checks and for the [waits](#the-wait) of tasks with no
+attempt record here, and `launch` fetches again. A fetch that fails is tried
+once more, unless it ran out of time. A failed fetch or read never counts as a
+missing branch: it makes the prerequisites unreadable.
 
 **Its name.** It is the branch of the task's latest attempt record on this
 machine, or else the one derived from its title. With no record, when the derived
@@ -10484,28 +10489,26 @@ none, the derived name stands.
 
 An untracked file counts as uncommitted, and so does an ignored file at a path
 that the missing commits add, or a file there that belongs to a submodule or to
-another repository inside the worktree. In a sparse checkout the files of another
-repository and the tracked files of a submodule are not checked, and Git may
-overwrite them. Where the missing
-commits put a file or a link in place of a directory, Git deletes that directory.
-When it is a submodule, or is above or inside one, the branch is refused, in a
-sparse checkout too, if the directory holds an uncommitted or ignored file of a
-submodule, any file of one that is not populated, or a `.git` directory,
-whatever is in it. A change that
-`git status` hides, on an entry you marked with
-`git update-index --assume-unchanged` or `--skip-worktree`, is not seen: if
-the missing commits change that file too, the launch fails while the
-workspace is prepared and the file is left as it was, but a file you deleted does
-not fail the launch and comes back. A marked submodule is not protected: if you
-replaced its directory with a file or a link and the missing commits change the
-submodule, that file or link is lost. An unfinished merge or cherry-pick, or an
-index that stays locked for about half a second, refuses a branch that is behind
-too. So does a rebase or a bisect of it left open in a worktree that is now on
-another branch, unless some worktree is on the task's branch. A branch is also
-refused, whatever its row, when the directory of its worktree is gone, when it
-is in a main worktree that wt cannot find, when a rebase of it
-is in progress in a worktree, when a bisect of it has taken a worktree off the
-branch, or when a worktree is on it and it has no local commit.
+another repository inside the worktree. In a sparse checkout the files of
+another repository and the tracked files of a submodule are not checked, and Git
+may overwrite them. Where the missing commits put a file or a link in place of a
+directory, Git deletes that directory. When it is a submodule, or is above or
+inside one, the branch is refused, in a sparse checkout too, if the directory
+holds an uncommitted or ignored file of a submodule, any file of one that is not
+populated, or a `.git` directory, whatever is in it. A change that `git status`
+hides, on an entry you marked with `git update-index --assume-unchanged` or
+`--skip-worktree`, is not seen: if the missing commits change that file too, the
+launch fails while the workspace is prepared and the file is left as it was, but
+a file you deleted does not fail the launch and comes back. A marked submodule
+is not protected: if you replaced its directory with a file or a link and the
+missing commits change the submodule, that file or link is lost. An unfinished
+merge or cherry-pick, or an index that stays locked for about half a second,
+refuses a branch that is behind too. So does a rebase or a bisect of it left
+open in a worktree that is now on another branch, unless some worktree is on the
+task's branch. A branch is also refused, whatever its row, when the directory of
+its worktree is gone, when it is in a main worktree that wt cannot find, when a
+rebase of it is in progress in a worktree, when a bisect of it has taken a
+worktree off the branch, or when a worktree is on it and it has no local commit.
 
 A refusal is a failed prerequisite of that task alone: `select` excludes it and
 chooses again in the same run, and `launch` waits. [Stuck tasks](#stuck-tasks)
