@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/DavidAnson/markdownlint/v0.42.1/schema/markdownlint-config-schema.json",
+  "$schema": "https://raw.githubusercontent.com/DavidAnson/markdownlint/v0.42.2/schema/markdownlint-config-schema.json",
   // Formatting rules follow the formatter-compatible preset.
   "extends": "markdownlint/style/prettier",
   // List indentation matches the Markdown formatter configuration.
