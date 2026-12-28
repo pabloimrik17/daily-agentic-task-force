@@ -138,9 +138,9 @@ export async function judgePrerequisites(
         : { kind: "unreadable", unreadable: { source: task.source, id: task.id, reason: detail } };
 }
 
-/** What is left once `judged` excludes `found`, or a forge failure every task it reaches. */
+/** What is left once `judged` excludes `found`, or a forge failure every task it sets aside. */
 export const afterJudged = async (
-    { io, repositories }: PrerequisiteEnv,
+    { io, repositories, hosts }: PrerequisiteEnv,
     kept: Kept,
     found: Candidate,
     judged: Exclude<Judged, { kind: "unreadable" }>,
@@ -154,7 +154,7 @@ export const afterJudged = async (
             excluded: [...kept.excluded, judged.excluded],
         };
     }
-    const reach = { forges: io.forges, repositories };
+    const reach = { forges: io.forges, repositories, leaves: hosts.leaves };
     const { candidates, excluded } = await setAsideReached(kept.candidates, reach, found);
     return { candidates, excluded: [...kept.excluded, ...excluded] };
 };

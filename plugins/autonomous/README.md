@@ -316,21 +316,24 @@ asked only after a failure that no other cause explains, and one older than
 run, or iteration of the loop, reads again.
 
 [`select`](#the-select-step) sets aside, as **forge failure**, every task that
-would otherwise be a candidate and that the failure reaches. It does not read
-again what failed, goes on with the other tasks and makes none stuck.
-[`launch`](#the-launch-step) waits with `waited: "forge-failure"` and the
-reason. A forge failure is not `not-evaluable`: a selection with nothing left
-ends in `wait`, exit code 2, where a script may expect 3 for an outage. With
-another candidate left, the run goes on. A single mode, such as [pull-request
+would otherwise be a candidate to launch on this machine and that the failure
+reaches. It does not read again what failed, goes on with the other tasks and
+makes none stuck. [`launch`](#the-launch-step) waits with
+`waited: "forge-failure"` and the reason. A forge failure is not
+`not-evaluable`: a selection with nothing left ends in `wait`, exit code 2,
+where a script may expect 3 for an outage. With another candidate left, the run
+goes on. A single mode, such as [pull-request
 mode](#pull-request-mode) or [log mode](#log-mode), still exits 3 when its read
 fails. The loop tells a failure once (see [Notices](#notices)), and a [task
 loop](#the-task-loop) waits through it.
 
 With [`hosts`](#dispatch) listed, each machine makes its own forge reads, with its
-own `gh` and `twg`. A failure on the loop's machine sets aside every candidate it
-reaches, one that would go to another host included. One that another host meets
-while it checks a task excludes that task as **its host is out**, for that
-iteration. One that it meets while it launches makes `launch` wait, with the host
+own `gh` and `twg`. A failure on the loop's machine sets aside only the candidates
+that this machine would launch: one that would go to another host stays a
+candidate, and that host checks it, unless the task's own merge lookup or review
+wait met the failure here. One that another host meets while it checks a
+task excludes that task as **its host is out**, for that iteration. One that it
+meets while it launches makes `launch` wait, with the host
 and the reason, and a second in a row sets the task aside on that host (see
 [Launching on a host](#launching-on-a-host)). Neither is counted or told as a
 forge failure of the loop.
@@ -5746,7 +5749,7 @@ In order, the step:
     | 10    | its host is out          | The [task's host](#dispatch) is out, did not answer, has no quota (this machine too) or is no longer listed, or, on another machine, did not check the task (see below). In a run or a dry iteration, whenever the task's host is another machine                              |
     | 11    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                                                      |
     | 12    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                                               |
-    | 13    | forge failure            | A forge read of its repository, or of the whole forge, failed in this run (see [Forge failures](#forge-failures))                                                                                                                                                              |
+    | 13    | forge failure            | This machine would launch it, and a forge read of its repository, or of the whole forge, failed in this run, or its own lookup or wait met the failure (see [Forge failures](#forge-failures))                                                                                 |
     | 14    | waiting for your replies | Its next stage is `wrap-up` and a decision thread of its latest wrap-up round has no reply of a trusted person, or cannot be read, a forge failure aside (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop |
     | 15    | waiting for a review     | Its next stage is `wrap-up` and its report holds nothing open but a trusted person's standing request for changes (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop                                        |
     | 16    | waiting for review bots  | Its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read, a forge failure aside (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                     |
@@ -5873,12 +5876,14 @@ In order, the step:
 
     **Forge failure** comes right after the repository checks. When a forge read
     of a task is a forge failure, every task that would otherwise be a candidate
-    and that the failure reaches is excluded at once, without another read of
-    what failed. The merge lookup and the waits of the review stages follow this
-    rule too. A task that an earlier reason excludes keeps it, a closed task
+    to launch on this machine and that the failure reaches is excluded at once,
+    without another read of what failed. The merge lookup and the waits of the
+    review stages follow this rule too. A task that an earlier reason excludes keeps it, a closed task
     whose lookup fails is left out until the next run, and no task is stuck for
-    a forge failure. A task that would go to another host is set aside too when
-    its repository is also here.
+    a forge failure. A task that would go to another host is not set aside: that
+    host checks it. One with no host that [dispatch](#dispatch) would keep here is
+    set aside, even when another host can take it too. So is a task whose own merge
+    lookup or wait met the failure here, wherever it would go.
 
     **No host** gives each machine's reason, as in
     `this machine is personal; studio is out: not logged in`. It does not make the task stuck, and the
@@ -5933,8 +5938,8 @@ In order, the step:
    problem of the machine, not of the task. The step's data names the task and
    the reason as `unreadable`. With `--task`, selection does not run and
    `launch` alone checks them. A [forge failure](#forge-failures) is
-   neither: the tasks it reaches are excluded as forge failure and the choice goes
-   on. That choice is not one of the 4.
+   neither: the tasks it sets aside are excluded as forge failure and the choice
+   goes on. That choice is not one of the 4.
 
 In an iteration of the loop, the step also remembers the tasks excluded as
 prerequisites earlier in the same loop (`loop.stuck`, see [Files](#files)). It
@@ -5957,7 +5962,7 @@ Outside the loop nothing is remembered.
 The loop also remembers, for each forge failure, the task whose read met it
 (`forge-unread` in `loop.stuck`). The next iteration checks that task before the
 comparison, unless the task will go to another host, so a lasting failure costs
-one read and no comparison for what it reaches. Once the read works, its tasks are candidates again. A task set aside
+one read and no comparison for what it sets aside. Once the read works, its tasks are candidates again. A task set aside
 for a forge failure does not count among the 3 unreadable ones.
 
 When the task goes to another host, that host reads its prerequisites. The first

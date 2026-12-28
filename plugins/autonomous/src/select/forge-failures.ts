@@ -10,6 +10,7 @@ import type { PullRequests, PullRequestsFactory } from "../pull-request/port.ts"
 import { forgeSupport } from "../stages/forge-support.ts";
 import { inferRepository } from "../workspace/infer.ts";
 import { excludedTask, type ExclusionVerdict } from "./excluded.ts";
+import type { HostChecks } from "./host-checks.ts";
 import type { Candidate, Excluded, SelectData } from "./types.ts";
 import type { RepositoryPrerequisites } from "../stages/stage.ts";
 
@@ -43,15 +44,16 @@ export interface Kept {
 interface Reach {
     forges: Forges;
     repositories: readonly string[];
+    leaves?: HostChecks["leaves"]; // absent when every candidate is one of this machine
 }
 
 /**
- * Leaves out every candidate that a failure of this run reaches, one that would go to another host
- * included; the read of `met` found one.
+ * Leaves out every candidate that a failure of this run reaches, except one that would go to another
+ * host, which checks it itself; the read of `met` found one.
  */
 export const setAsideReached = async (
     candidates: readonly Candidate[],
-    { forges, repositories }: Reach,
+    { forges, repositories, leaves }: Reach,
     met?: Candidate,
 ): Promise<Kept> => {
     if (forges.failures().length === 0) {
@@ -60,7 +62,8 @@ export const setAsideReached = async (
     const kept: Kept = { candidates: [], excluded: [] };
     for (const found of candidates) {
         const inferred = inferRepository(found.task, repositories);
-        const failure = inferred.ok ? await forges.failureOf(inferred.repository) : null;
+        const isReached = inferred.ok && leaves?.(found) !== true;
+        const failure = isReached ? await forges.failureOf(inferred.repository) : null;
         if (failure === null) {
             kept.candidates.push(found);
         } else {

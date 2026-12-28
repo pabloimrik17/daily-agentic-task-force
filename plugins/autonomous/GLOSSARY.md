@@ -414,8 +414,9 @@ _Avoid_: blocked, unlaunchable
 **Forge failure**:
 A read of a repository's forge that failed, as opposed to one that answered that
 there is nothing. It reaches the whole forge, as when its CLI is missing or has
-no login, or one repository. Selection sets aside the tasks it reaches and goes
-on with the others, and the next iteration reads again. Its tasks are not stuck
+no login, or one repository. Selection sets aside the tasks it reaches that this
+machine would launch, goes on with the others, and reads again in the next
+iteration. Its tasks are not stuck
 ([ADR 0020](docs/adr/0020-a-forge-failure-sets-its-tasks-aside.md)).
 _Avoid_: outage, unreadable prerequisites
 

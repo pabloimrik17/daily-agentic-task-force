@@ -23,6 +23,10 @@ with the rest. The next iteration reads again. It holds for GitHub too.
 
 ## Consequences
 
+- A task that would go to another host is not set aside, unless its own merge
+  lookup or review wait met the failure here: that host reads the forge itself,
+  with its own CLI and login. The owner decided it once the loop could launch on
+  other hosts.
 - With every candidate set aside, a selection ends in `wait` and not in
   `not-evaluable`. The loop's summary line and one notice say why.
 - A failure that the runner cannot recognise counts as one of the repository.

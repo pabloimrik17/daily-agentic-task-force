@@ -340,8 +340,8 @@ async function selectAmong(
         return result("not-evaluable", [found.error], known);
     }
     // A failure met while the candidates were found may reach those found before it.
-    const { repositories } = read.value;
-    const reach = { forges: ctx.io.forges, repositories };
+    const { repositories, hosts } = read.value;
+    const reach = { forges: ctx.io.forges, repositories, leaves: hosts.leaves };
     const usable = await setAsideReached(found.value.candidates, reach);
     const kept = await dropRemembered(read.value, usable.candidates);
     const dropped = kept.ok ? kept.value.excluded : kept.excluded;

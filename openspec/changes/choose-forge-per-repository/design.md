@@ -131,11 +131,11 @@ This form comes first, and not the HTML comment, because public reports say that
 
 ### D7. Selection sets aside by reach
 
-A new exclusion, `forge-failure`, after the repository prerequisites and not stuck. When the registry has a failure for the repository of a judged task, `select` removes every candidate that the failure reaches in one step and chooses again. That choice does not count towards `MAX_CHOICES`; the number of rounds is bounded because each one removes at least one repository.
+A new exclusion, `forge-failure`, after the repository prerequisites and not stuck. When the registry has a failure for the repository of a judged task, `select` removes every candidate that the failure reaches, except those that dispatch will send to another host (D14), in one step and chooses again. That choice does not count towards `MAX_CHOICES`; the number of rounds is bounded because each one removes at least the tasks of one repository that this machine would launch.
 
 `mergeExclusion` and `judgeClosed` turn a forge failure into an exclusion or a silent skip instead of an error. The waits ask the registry too, so a failed read of a review stage reads `forge failure` and not "waiting for your replies". Candidates found before the failure are filtered after the candidate list is built.
 
-The loop remembers the one task whose read failed, in `loop.stuck` as `unreadable-once` does, and the next iteration checks it before the comparison. While the failure lasts, an iteration then costs one read and no comparison for that forge. One probe per remembered task was preferred to a probe of the default branch, which would not repeat a failure of another command.
+The loop remembers the one task whose read failed, in `loop.stuck` as `unreadable-once` does, and the next iteration checks it before the comparison, unless dispatch will send it to another host. While the failure lasts, an iteration then costs one read and no comparison for the tasks set aside. One probe per remembered task was preferred to a probe of the default branch, which would not repeat a failure of another command.
 
 The step's data gains `forgeFailures`: forge, repository or null, cause, reason and count.
 
@@ -197,9 +197,11 @@ Decided while verifying, with no human asked:
 Decided by the owner, after the verification:
 
 - **A forge failure on another host can make a task stuck.** A host that answers a launch with a forge failure counts as one whose prerequisites could not be read. After two in a row that host cannot take the task at that stage until the next inventory, outside the limit of three. When no other host can take it either, the task is stuck and named with its host. The rule that a forge failure never makes a task stuck is about the loop's own machine.
+- **A forge failure on the loop's machine holds back only the tasks that this machine would launch.** The others go to their host, which checks them itself. A task goes to another host when dispatch would choose one for it, as for the prerequisites: a task whose host is another machine that can take it, or one with no host whose dispatch order chooses another machine. One with no host that dispatch would keep here is set aside, even when another host could run it too.
 
 What follows from the code and stays so:
 
+- **A task whose own merge lookup or review wait met the failure here** is set aside wherever dispatch would send it, since nothing told whether it can be launched. It is rare: that check needs the record of an attempt here, which makes this machine the task's host unless no session started.
 - **A forge failure while a host answers `status`** leaves the task excluded as its host is out, with the host and the reason. It is not stuck, and it does not count towards the two launches. A draft that the host marked ready just before is told as waiting for review bots, with the failure as the reason.
 - **The `⚠ forge failure` line and its count** are about the loop's own machine. A failure on another host shows as the reason of the launch that waited, of the host that is out, or of the stuck task.
 - **A host needs `twg` signed in** to run Bitbucket tasks. The inventory does not check it.
@@ -211,7 +213,7 @@ What follows from the code and stays so:
 - [`twg` changes its output in a later version] → Same effect, and the reason names the command. A minimum version is checked; no maximum is.
 - [An outage of GitHub now ends in `wait`, exit code 2, where a script expected 3] → The README's exit code table says so.
 - [Every candidate of a scope is set aside, so a lower scope tier or a less advanced stage is chosen] → Intended: it is what a failed prerequisite does today.
-- [A failure of one repository is met only after a comparison chose its task] → One comparison per failing repository, once per loop, because the task is remembered.
+- [A failure of one repository is met only after a comparison chose its task] → One comparison per failing repository, once per loop, because the task is remembered, unless dispatch would then send it to another host.
 - [A Bitbucket task stops in `code-review` until subtask 2] → Told once as stuck, and the next grill can use what this subtask shows of Bitbucket.
 - [A failure of the whole forge that is not recognised counts as one of each repository] → It can cost one read and one comparison per repository in that iteration. The classification gains a row when one is seen.
 - [The check of the writes is still pending when the task reaches the merge] → It is no checkbox until `wrap-up`, and one from then on, so the change stays unarchived and the merge question lists it.

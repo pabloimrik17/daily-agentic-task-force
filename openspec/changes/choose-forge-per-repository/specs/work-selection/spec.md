@@ -4,7 +4,7 @@
 
 ### Requirement: Tasks set aside for a forge failure
 
-When a forge read of the step is a forge failure, every task that would otherwise be a candidate and whose repository the failure reaches SHALL be excluded as **forge failure** with its reason: all tasks of that forge, or those of that repository. The step SHALL make no further read of what failed in that run and SHALL go on with the other tasks. The exclusion SHALL come after repository prerequisites and SHALL NOT make a task stuck.
+When a forge read of the step is a forge failure, every task that would otherwise be a candidate to launch on this machine and whose repository the failure reaches SHALL be excluded as **forge failure** with its reason: all tasks of that forge, or those of that repository. The step SHALL make no further read of what failed in that run and SHALL go on with the other tasks. The exclusion SHALL come after repository prerequisites and SHALL NOT make a task stuck.
 
 #### Scenario: Forge that cannot be used
 
@@ -40,6 +40,20 @@ When a forge read of the step is a forge failure, every task that would otherwis
 - **WHEN** `studio` answered two launches in a row of `linear:DOT-9` with a forge failure and no other host can take the task
 - **THEN** the task is excluded as prerequisites and stuck, not as forge failure, and the step gives no forge failure for it
 
+### Requirement: Tasks that go to another host are not set aside
+
+A forge failure on this machine SHALL NOT set aside a task that dispatch will send to another host: that host checks it when it is asked to launch. A task it reaches that has no host and that dispatch would keep on this machine SHALL be set aside, whether or not another host can take it. So SHALL a task whose own merge lookup or review wait met it here, wherever dispatch would send it, unless an earlier exclusion applies.
+
+#### Scenario: Task that goes to another host
+
+- **WHEN** `twg` has no login on the loop's machine, which would launch `linear:DOT-1` and `linear:DOT-2`, and `studio` is the host of `linear:DOT-9`, is in and found nothing that stops it; the three are of Bitbucket repositories
+- **THEN** `linear:DOT-1` and `linear:DOT-2` are excluded as forge failure and the failure counts 2 tasks, while `linear:DOT-9` stays a candidate that dispatch can send to `studio`
+
+#### Scenario: Task that two hosts can take
+
+- **WHEN** the same failure reaches a task with no host that both machines can take, and the dispatch order chooses the loop's machine
+- **THEN** the task is excluded as forge failure, and it is a candidate in a later iteration whose dispatch order chooses `studio`
+
 ### Requirement: Every forge read of the step follows the rule
 
 The rule SHALL hold for the prerequisites of a chosen or remembered task, for the lookup of a pull request merged by hand, and for the waits of external review and wrap-up. A task excluded for another reason that comes first SHALL keep it. A closed task whose lookup fails SHALL be left out, and the next run SHALL look again.
@@ -61,12 +75,17 @@ The rule SHALL hold for the prerequisites of a chosen or remembered task, for th
 
 ### Requirement: Forge failures earlier in the loop
 
-In an iteration of the loop, the task whose forge read failed in an earlier iteration of the same loop SHALL have its prerequisites checked before the comparison. When its forge read fails again, the tasks the failure reaches SHALL be set aside before any comparison. Outside an iteration nothing SHALL be remembered.
+In an iteration of the loop, the task whose forge read failed in an earlier iteration of the same loop SHALL have its prerequisites checked before the comparison, unless dispatch will send it to another host. When its forge read fails again, the tasks that the failure sets aside SHALL be excluded before any comparison. Outside an iteration nothing SHALL be remembered.
 
 #### Scenario: Still failing
 
 - **WHEN** the previous iteration met a failure of the whole of Bitbucket and `twg` still has no login
-- **THEN** one read finds it again, the tasks of Bitbucket are excluded, and the comparison is not given them
+- **THEN** one read finds it again, the tasks of Bitbucket that this machine would launch are excluded, and the comparison is not given them
+
+#### Scenario: Remembered task that now goes to another host
+
+- **WHEN** the previous iteration met the failure in a read of `linear:DOT-9`, and dispatch will now send that task to `studio`
+- **THEN** its prerequisites are not checked on the loop's machine, and the task is a candidate
 
 #### Scenario: Working again
 
