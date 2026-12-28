@@ -6,11 +6,11 @@ const OTHER_HTML = /^ {0,3}<(?!!--)[a-z/?!]/iu;
 const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/u;
 
 function closerFor(line: string): string | null {
-    const comment = COMMENT.test(line) && !line.includes("-->");
-    return FENCE.exec(line)?.[1] ?? (comment ? "-->" : null);
+    const isComment = COMMENT.test(line) && !line.includes("-->");
+    return FENCE.exec(line)?.[1] ?? (isComment ? "-->" : null);
 }
 
-function closes(line: string, closer: string): boolean {
+function doesClose(line: string, closer: string): boolean {
     return closer === "-->"
         ? line.includes(closer)
         : FENCE_END.exec(line)?.[1]?.startsWith(closer) === true;
@@ -23,19 +23,19 @@ function closes(line: string, closer: string): boolean {
  */
 export function closingLine(markdown: string): string | null {
     let closer: string | null = null;
-    let afterItem = false;
+    let isAfterItem = false;
     for (const line of markdown.split(/\r\n?|\n/u)) {
         if (closer !== null) {
-            closer = closes(line, closer) ? null : closer;
+            closer = doesClose(line, closer) ? null : closer;
             continue;
         }
         closer = closerFor(line);
         // An indented one may belong to the list item, and end with it.
-        const maybeInItem = closer !== null && afterItem && line.startsWith(" ");
-        if (maybeInItem || OTHER_HTML.test(line)) {
+        const isMaybeInItem = closer !== null && isAfterItem && line.startsWith(" ");
+        if (isMaybeInItem || OTHER_HTML.test(line)) {
             return null;
         }
-        afterItem ||= LIST_ITEM.test(line);
+        isAfterItem ||= LIST_ITEM.test(line);
     }
     return closer;
 }

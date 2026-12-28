@@ -49,7 +49,7 @@ function fakeContract(run: Run, copied: () => CopyResult = () => ({ kind: "succe
     const copies: Copy[] = [];
     const locals: string[] = [];
     const contract: HostContract = {
-        run: (label, argv, limitMs) => {
+        run: async (label, argv, limitMs) => {
             const call = { label, argv, limitMs };
             calls.push(call);
             return Promise.resolve(run(call));
@@ -59,7 +59,8 @@ function fakeContract(run: Run, copied: () => CopyResult = () => ({ kind: "succe
             locals.push(local);
             return copied();
         },
-        copyFrom: () => Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
+        copyFrom: async () =>
+            Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
     };
     return { contract, calls, copies, locals };
 }
@@ -77,7 +78,7 @@ function asker(contract: HostContract, fields: Partial<HostAsker> = {}): HostAsk
                 runner: INSTALLED,
             },
         ],
-        marketplace: () => Promise.resolve({ ok: true, value: MARKETPLACE }),
+        marketplace: async () => Promise.resolve({ ok: true, value: MARKETPLACE }),
         version: "3.9.0",
         ...fields,
     };
@@ -94,7 +95,7 @@ const LARGE = {
 function statusOfBytes(bytes: number): HostRequest {
     const empty = { ...STATUS, launches: [""] };
     const rest = bytes - Buffer.byteLength(JSON.stringify(empty));
-    return { ...STATUS, launches: ["é" + "x".repeat(rest - 2)] };
+    return { ...STATUS, launches: [`é${"x".repeat(rest - 2)}`] };
 }
 
 describe("Time limits of host requests", () => {
@@ -105,7 +106,7 @@ describe("Time limits of host requests", () => {
     it("Slow host", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
         const seconds: Record<string, number> = { studio: 500, laptop: 4 };
-        const after = ({ label, limitMs }: Call) =>
+        const after = async ({ label, limitMs }: Call) =>
             new Promise<HostRunResult>((resolve) => {
                 const ms = (seconds[label] ?? 0) * 1000;
                 const reason = `${label}: run sh did not end within its limit`;
@@ -206,7 +207,7 @@ describe("Time limits of host requests", () => {
 });
 
 describe("What a host's reply means", () => {
-    const reply = (run: Run, request: HostRequest = STATUS) =>
+    const reply = async (run: Run, request: HostRequest = STATUS) =>
         askHost(asker(fakeContract(run).contract), "studio", request);
 
     it("reads the answer whatever surrounds it on the error output", async () => {
@@ -299,7 +300,7 @@ describe("What a host's reply means", () => {
         ["no connection", () => ({ kind: "unreachable", reason: `studio: ${HOME_PATH}` })],
         ["a time limit", () => ({ kind: "timed-out", reason: `studio: ${HOME_PATH}` })],
         ["a contract error", () => ({ kind: "error", reason: `studio: ${HOME_PATH}` })],
-        ["a contract that throws", () => Promise.reject(new Error(HOME_PATH))],
+        ["a contract that throws", async () => Promise.reject(new Error(HOME_PATH))],
         [
             "a runner that failed",
             () => ({ kind: "failed", code: 1, stdout: "", stderr: `no module "${HOME_PATH}"` }),
@@ -338,7 +339,7 @@ describe("Whether the host may have done the request", () => {
             exits(0),
             {
                 inventory: null,
-                marketplace: () => Promise.resolve({ ok: false, error: "no claude" }),
+                marketplace: async () => Promise.resolve({ ok: false, error: "no claude" }),
             },
         ],
     ])("it did nothing when %s", async (_, run, fields) => {
@@ -385,7 +386,7 @@ describe("The path of the host's runner", () => {
         const unread = { ok: false, error: "plugin list: exit code 1" } as const;
 
         const reply = await askHost(
-            asker(contract, { marketplace: () => Promise.resolve(unread) }),
+            asker(contract, { marketplace: async () => Promise.resolve(unread) }),
             "laptop",
             STATUS,
         );
@@ -400,7 +401,7 @@ describe("The path of the host's runner", () => {
 
     it("a checkout with no version to look for asks nothing", async () => {
         const { contract, calls } = fakeContract(answersStatus);
-        const marketplace = () => Promise.resolve({ ok: true, value: null } as const);
+        const marketplace = async () => Promise.resolve({ ok: true, value: null } as const);
 
         const reply = await askHost(
             asker(contract, { marketplace, version: null }),
@@ -482,10 +483,10 @@ describe("A large request", () => {
 
     it.each<[string, Run]>([
         ["fails", () => ({ kind: "unreachable", reason: "studio could not be reached" })],
-        ["rejects", () => Promise.reject(new Error("the session is gone"))],
+        ["rejects", async () => Promise.reject(new Error("the session is gone"))],
     ])("says that its copy may remain when the removal %s", async (_, removal) => {
         let runs = 0;
-        const { contract } = fakeContract((call) =>
+        const { contract } = fakeContract(async (call) =>
             ++runs === 1 ? { kind: "timed-out", reason: "late" } : removal(call),
         );
 
@@ -533,13 +534,13 @@ console.log(JSON.stringify({ schema: "${HOST_ANSWER_SCHEMA}", op, ok: false, rea
             scope,
             installPath: join(home, `copy-${index}`),
         }));
-        await Promise.all(listed.map((_, index) => put(`copy-${index}/src/run.ts`, ECHO)));
+        await Promise.all(listed.map(async (_, index) => put(`copy-${index}/src/run.ts`, ECHO)));
         await put("list.json", JSON.stringify([...listed, { id: "x@builtin", scope: "user" }]));
         await claude('[ "$*" = "plugin list --json" ] && cat "$HOME/list.json"');
     }
 
     // Quoted into one line, as the contract does.
-    function shell(argv: readonly string[]): Promise<HostRunResult> {
+    async function shell(argv: readonly string[]): Promise<HostRunResult> {
         const line = argv.map((word) => shellQuote(word)).join(" ");
         const bin = join(home, ".local/bin");
         const env = { HOME: home, PATH: [bin, process.env.PATH].join(delimiter) };
@@ -554,12 +555,13 @@ console.log(JSON.stringify({ schema: "${HOST_ANSWER_SCHEMA}", op, ok: false, rea
     }
 
     const contract: HostContract = {
-        run: (_, argv) => shell(argv),
+        run: async (_, argv) => shell(argv),
         copyTo: async (_, local, remote) => {
             await put(remote, await readFile(local, "utf8"));
             return { kind: "succeeded" };
         },
-        copyFrom: () => Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
+        copyFrom: async () =>
+            Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
     };
 
     async function asked(fields: Partial<HostAsker>, request: HostRequest = STATUS) {
@@ -573,7 +575,7 @@ console.log(JSON.stringify({ schema: "${HOST_ANSWER_SCHEMA}", op, ok: false, rea
             : reply;
     }
 
-    const checkout = () => Promise.resolve({ ok: true, value: null } as const);
+    const checkout = async () => Promise.resolve({ ok: true, value: null } as const);
 
     it("finds the user-scope install of the loop's marketplace, whatever its version", async () => {
         await install(
@@ -619,7 +621,7 @@ console.log(JSON.stringify({ schema: "${HOST_ANSWER_SCHEMA}", op, ok: false, rea
     it("knows that nothing started on a host with no bun", async () => {
         const bare: HostContract = {
             ...contract,
-            run: (_, argv) => shell(["env", "PATH=/usr/bin:/bin", ...argv]),
+            run: async (_, argv) => shell(["env", "PATH=/usr/bin:/bin", ...argv]),
         };
 
         const reply = await askHost(asker(bare, { runner: "src/run.ts" }), "studio", LEAVE);

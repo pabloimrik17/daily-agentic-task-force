@@ -7,7 +7,7 @@ import { listRecords } from "../attempts/state.ts";
 import { LOCK_POLL_MS, lockClock } from "../attempts/test-fixtures.ts";
 import { capacityStep } from "../capacity/step.ts";
 import { eligibleHosts } from "../dispatch/eligible.ts";
-import { type DispatchData, dispatchStep } from "../dispatch/step.ts";
+import { dispatchStep, type DispatchData } from "../dispatch/step.ts";
 import { selecting } from "../dispatch/launch-fixtures.ts";
 import { ATTEMPT, dispatched, pointersOf } from "../dispatch/test-fixtures.ts";
 import { answers } from "../hosts/request-fixtures.ts";
@@ -16,19 +16,19 @@ import { main } from "../run.ts";
 import type { RunContext, Step } from "../runner.ts";
 import {
     holdPrerequisites,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { STAGES } from "../stages/registry.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
 import {
-    type Answering,
-    type Edges,
     LAUNCHED,
     loopEdges,
     loopFile,
     noAttempts,
+    type Answering,
+    type Edges,
 } from "./dispatch-fixtures.ts";
 
 let machine: SelectWorkspace;
@@ -168,7 +168,7 @@ describe("The clock of a run that waited", () => {
         await main(["--loop", "--apply"], {
             ...deps,
             now: clock.now,
-            wait: (ms, stop) => (ms === LOCK_POLL_MS ? clock.wait(ms) : deps.wait(ms, stop)),
+            wait: async (ms, stop) => (ms === LOCK_POLL_MS ? clock.wait(ms) : deps.wait(ms, stop)),
         });
         await freed;
         const [pointer] = await pointersOf(machine.state);
@@ -191,7 +191,7 @@ describe("Ordered steps stop at the first non-advance", () => {
     });
 
     it("does not launch when dispatch does not advance", async () => {
-        const failing: Step = { ...select, run: () => Promise.resolve(selecting(undefined)) };
+        const failing: Step = { ...select, run: async () => Promise.resolve(selecting(undefined)) };
         const steps = [reconcileStep, capacityStep, failing, dispatchStep, launchStep];
         const { ran, launches, created } = await loop({ steps });
         expect(ran[0]?.at(-1)).toBe("dispatch");
@@ -259,7 +259,7 @@ describe("The loop's memory of the hosts", () => {
         ]);
         expect(run.launches).toEqual(["studio", "laptop"]);
         const told = run.reports[1]?.steps.find(({ step }) => step === "dispatch")?.data;
-        expect((told as DispatchData).others.map(({ why }) => why).join()).toMatch(
+        expect((told as DispatchData).others.map(({ why }) => why).join(",")).toMatch(
             /studio.*launch failed.*wt: no space left/,
         );
         expect(await pointersOf(machine.state)).toMatchObject([
@@ -292,6 +292,6 @@ describe("The loop's memory of the hosts", () => {
         });
         expect(run.launches).toEqual(["studio"]);
         expect(placed(run)[1]?.[0]).toBe("no host can take linear:DOT-9");
-        expect(placed(run)[1]?.join()).toMatch(/studio.*version unreadable/);
+        expect(placed(run)[1]?.join(",")).toMatch(/studio.*version unreadable/);
     });
 });

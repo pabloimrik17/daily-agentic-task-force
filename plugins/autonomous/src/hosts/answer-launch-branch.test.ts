@@ -12,9 +12,9 @@ import {
     locatedReader,
     REPOSITORY,
     selectContext,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { STAGES } from "../stages/registry.ts";
 import { answerHostRequest } from "./answer.ts";
@@ -37,9 +37,9 @@ afterEach(async () => {
 
 const succeed =
     <T>(value: T) =>
-    () =>
+    async () =>
         Promise.resolve({ ok: true as const, value });
-const fail = (error: string) => () => Promise.resolve({ ok: false as const, error });
+const fail = (error: string) => async () => Promise.resolve({ ok: false as const, error });
 
 // A closed attempt this host made of DOT-9, on a branch its title does not derive.
 async function earlier(

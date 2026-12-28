@@ -15,7 +15,7 @@ function fakeExec(
     handler: (args: string[], input: string | undefined) => ExecResult,
 ): Exec & { calls: { args: string[]; input: string | undefined }[] } {
     const calls: { args: string[]; input: string | undefined }[] = [];
-    const exec = (args: string[], input?: string) => {
+    const exec = async (args: string[], input?: string) => {
         calls.push({ args, input });
         return Promise.resolve(handler(args, input));
     };

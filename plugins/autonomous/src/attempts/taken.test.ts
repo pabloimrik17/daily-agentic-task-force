@@ -22,11 +22,11 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
     let labels = [...script.labels];
     let stale = labels;
     let lag = 0;
-    let wrote = false;
+    let didWrite = false;
     const written = () => {
         stale = labels;
         lag = script.staleReads ?? 0;
-        wrote = true;
+        didWrite = true;
     };
     const current = () => {
         if (lag === 0) {
@@ -35,7 +35,7 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
         lag -= 1;
         return stale;
     };
-    const refuse = (): Promise<never> => Promise.reject(new Error("not expected"));
+    const refuse = async (): Promise<never> => Promise.reject(new Error("not expected"));
     return {
         calls,
         source,
@@ -47,9 +47,9 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
         recolourLabel: refuse,
         ...inertDocumentMethods,
         ...inertStateMethods,
-        readTask: (id): Promise<TrackerResult<TrackerTask>> => {
+        readTask: async (id): Promise<TrackerResult<TrackerTask>> => {
             calls.push(`readTask:${id}`);
-            const error = script.readError ?? (wrote ? script.readErrorAfterWrite : undefined);
+            const error = script.readError ?? (didWrite ? script.readErrorAfterWrite : undefined);
             if (error !== undefined) {
                 return Promise.resolve({ ok: false, error });
             }
@@ -67,7 +67,7 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
                 },
             });
         },
-        addLabel: (id, label) => {
+        addLabel: async (id, label) => {
             calls.push(`addLabel:${id}:${label}`);
             if (script.addError !== undefined) {
                 return Promise.resolve({ ok: false, error: script.addError });
@@ -76,7 +76,7 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
             labels = script.dropsOnAdd === true ? labels : [...labels, label];
             return Promise.resolve({ ok: true, value: undefined });
         },
-        removeLabel: (id, label) => {
+        removeLabel: async (id, label) => {
             calls.push(`removeLabel:${id}:${label}`);
             if (script.removeError !== undefined) {
                 return Promise.resolve({ ok: false, error: script.removeError });

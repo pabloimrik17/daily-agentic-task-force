@@ -1,7 +1,7 @@
 // What a host answers to a `launch` request it could do its part of.
 
 import type { LaunchData } from "../attempts/launch.ts";
-import { type Json, ParseError, string } from "../validate.ts";
+import { ParseError, string, type Json } from "../validate.ts";
 import {
     field,
     list,
@@ -9,8 +9,8 @@ import {
     only,
     ROOT,
     shape,
-    type ValueReader,
     valuesOf,
+    type ValueReader,
 } from "./request-json.ts";
 import { attemptIdOf, attemptState } from "./request-task.ts";
 
@@ -62,22 +62,25 @@ const text: ValueReader<string> = (value, path) => {
 export function launchReport(root: Json): LaunchReport {
     const outcome = launchOutcome(root, "outcome", ROOT);
     switch (outcome) {
-        case "launched":
+        case "launched": {
             only(root, ["ok", "outcome", "attempt", "warnings"]);
             return {
                 outcome,
                 attempt: field(launchedAttempt)(root, "attempt", ROOT),
                 warnings: list(text)(root, "warnings", ROOT),
             };
-        case "waits":
+        }
+        case "waits": {
             only(root, ["ok", "outcome", "waited", "reason"]);
             return {
                 outcome,
                 waited: hostWait(root, "waited", ROOT),
                 reason: string(root, "reason", ROOT),
             };
-        case "busy":
+        }
+        case "busy": {
             only(root, ["ok", "outcome"]);
             return { outcome };
+        }
     }
 }

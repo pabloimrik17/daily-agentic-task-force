@@ -8,13 +8,13 @@ import { basename } from "node:path";
 import type { AutonomousConfig } from "../config.ts";
 import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
-import type { TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts";
+import type { Trackers, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { Exec } from "../exec.ts";
 import {
     dispatchedName,
+    followDispatched,
     type Followed,
     type FollowedHost,
-    followDispatched,
     type HeldAttempt,
 } from "../dispatch/follow.ts";
 import { readPointers } from "../dispatch/pointers.ts";
@@ -29,20 +29,20 @@ import { removeCleanWorkspace } from "../workspace/clean.ts";
 import { hostElsewhere } from "../select/host-checks.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageId } from "../stages/stage.ts";
-import { exists, isCurrentFindings } from "../transition/receipt.ts";
-import { inTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
+import { doesFileExist, isCurrentFindings } from "../transition/receipt.ts";
+import { isInTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
 import {
+    doesHoldTask,
+    isTaskRecord,
+    OPEN_STATES,
+    taskKey,
     type AttemptId,
     type AttemptRecord,
     type AttemptSession,
     type AttemptState,
-    holdsTask,
-    isTaskRecord,
-    OPEN_STATES,
-    taskKey,
 } from "./record.ts";
 import { renderReconcile } from "./reconcile-render.ts";
-import { type MarkerOutcome, readMarker } from "./result.ts";
+import { readMarker, type MarkerOutcome } from "./result.ts";
 import {
     attemptDir,
     capturePath,
@@ -146,7 +146,7 @@ function result(
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 // This machine's own attempts.
@@ -203,19 +203,19 @@ async function takenBy(
     records: readonly AttemptRecord[],
 ): Promise<{ taken: AttemptRecord[]; leftOpen: AttemptId[] }> {
     const { task } = ctx.args;
-    let keep: (record: AttemptRecord) => boolean = () => true;
-    if (inTaskLoop(ctx.args) && task !== undefined) {
-        keep = (record) => isTaskRecord(record, task);
+    let shouldKeep: (record: AttemptRecord) => boolean = () => true;
+    if (isInTaskLoop(ctx.args) && task !== undefined) {
+        shouldKeep = (record) => isTaskRecord(record, task);
     } else {
         // An unreadable task loop directory is listed apart and follows nothing.
         const followed = new Set((await liveTaskLoops(ctx.io.state)).live.map((loop) => loop.task));
         if (followed.size > 0) {
-            keep = ({ task: each }) => !followed.has(taskKey(each.source, each.id));
+            shouldKeep = ({ task: each }) => !followed.has(taskKey(each.source, each.id));
         }
     }
-    const taken = records.filter(keep);
-    const left = records.filter((record) => !keep(record));
-    return { taken, leftOpen: left.filter(holdsTask).map(({ id }) => id) };
+    const taken = records.filter(shouldKeep);
+    const left = records.filter((record) => !shouldKeep(record));
+    return { taken, leftOpen: left.filter(doesHoldTask).map(({ id }) => id) };
 }
 
 function carriedIds(
@@ -223,25 +223,25 @@ function carriedIds(
     leftOpen: readonly AttemptId[],
 ): Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere" | "outsideLoop"> {
     const named = records
-        .filter((record) => record.named === true && holdsTask(record))
+        .filter((record) => record.named === true && doesHoldTask(record))
         .map(({ id }) => id);
     const dispatchedHere = records.flatMap((record) =>
-        record.dispatch !== undefined && holdsTask(record)
+        record.dispatch !== undefined && doesHoldTask(record)
             ? [{ attempt: record.id, loopMachine: record.dispatch.loopMachine }]
             : [],
     );
     const outsideLoop = records
-        .filter((record) => record.outsideLoop === true && holdsTask(record))
+        .filter((record) => record.outsideLoop === true && doesHoldTask(record))
         .map(({ id }) => id);
     return {
-        ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
-        ...(named.length === 0 ? {} : { named }),
-        ...(dispatchedHere.length === 0 ? {} : { dispatchedHere }),
-        ...(outsideLoop.length === 0 ? {} : { outsideLoop }),
+        ...(leftOpen.length > 0 && { leftOpen: [...leftOpen] }),
+        ...(named.length > 0 && { named }),
+        ...(dispatchedHere.length > 0 && { dispatchedHere }),
+        ...(outsideLoop.length > 0 && { outsideLoop }),
     };
 }
 
-function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
+async function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "pending") {
         return reconcilePending(r, record);
     }
@@ -254,7 +254,7 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "completed" && record.cleanup !== null) {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
-    return Promise.resolve(leftAsIs(record));
+    return leftAsIs(record);
 }
 
 export function leftAsIs(record: AttemptRecord): Reconciled {
@@ -286,7 +286,7 @@ function reported(
     return {
         attempt: {
             id: before.id,
-            ...(before.session === null ? {} : { manager: before.session.manager }),
+            ...(before.session !== null && { manager: before.session.manager }),
             before: before.state,
             state: after.state,
             session: null,
@@ -334,10 +334,9 @@ interface RecordedSession {
 
 function recordedSession(r: Reconciler, record: AttemptRecord): RecordedSession | null {
     const { session } = record;
-    if (session === null || session.id === null) {
-        return null;
-    }
-    return { id: session.id, sessions: r.sessions(session.manager) };
+    return session === null || session.id === null
+        ? null
+        : { id: session.id, sessions: r.sessions(session.manager) };
 }
 
 const noSession = (record: AttemptRecord) => `record in state ${record.state} names no session`;
@@ -524,7 +523,7 @@ async function laterFailure(dir: string): Promise<string | null> {
 // Design D11: an ended round needs the persistence receipt and a publish receipt whose digest is
 // the record's; what a transition would wait for, so a finished round never leaves a record unpublished.
 async function receiptsFailure(dir: string): Promise<string | null> {
-    if (!(await exists(receiptPath(dir)))) {
+    if (!(await doesFileExist(receiptPath(dir)))) {
         return `round ended without a persistence receipt (${basename(receiptPath(dir))})`;
     }
     const published = await readPublishReceipt(dir);
@@ -543,8 +542,8 @@ type Decision = "finalise" | "completing" | "retain" | "observe";
 
 // Spec "Finalisation" and "Retained attempts": a busy agent is never finalised,
 // and an observed state never completes an attempt by itself.
-function decide(observed: Observed, holds: boolean): Decision {
-    if (holds) {
+function decide(observed: Observed, isTaskHeld: boolean): Decision {
+    if (isTaskHeld) {
         return observed.busy ? "completing" : "finalise";
     }
     return observed.state === "open" ? "observe" : "retain";
@@ -553,8 +552,8 @@ function decide(observed: Observed, holds: boolean): Decision {
 // Spec "Attempts of unimplemented stages": an attempt of a stage with no
 // implementation here belongs to a build that has one: it is only observed,
 // never retained or finalised, so that build can still finish it.
-function decideFor(record: AttemptRecord, observed: Observed, holds: boolean): Decision {
-    return STAGES.has(record.stage) ? decide(observed, holds) : "observe";
+function decideFor(record: AttemptRecord, observed: Observed, isTaskHeld: boolean): Decision {
+    return STAGES.has(record.stage) ? decide(observed, isTaskHeld) : "observe";
 }
 
 const DRY_ACTIONS: Record<Decision, ReconcileAction> = {
@@ -580,13 +579,12 @@ async function observeRecorded(
         return { ok: false, failure: failed(record, noSession(record)) };
     }
     const seen = await recorded.sessions.observe(recorded.id);
-    if (!seen.ok) {
-        return { ok: false, failure: failed(record, seen.error) };
-    }
-    return { ok: true, ...recorded, observed: seen.value };
+    return seen.ok
+        ? { ok: true, ...recorded, observed: seen.value }
+        : { ok: false, failure: failed(record, seen.error) };
 }
 
-function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
+async function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
     return observed.state === "gone"
         ? Promise.resolve({ ok: true, value: undefined })
         : sessions.remove(id);
@@ -737,14 +735,14 @@ async function removeMergedWorkspace(
 
 // Written before the session is removed, so a crash after the removal still
 // leaves the pointer; a gone session reports no id and the earlier one stays.
-function saveConversation(
+async function saveConversation(
     r: Reconciler,
     record: AttemptRecord,
     observed: Observed,
 ): Promise<AttemptRecord> {
     const { session } = record;
     if (session === null) {
-        return Promise.resolve(record);
+        return record;
     }
     const agentSessionId = observed.agentSessionId ?? session.agentSessionId;
     return save(r, record, { session: { ...session, agentSessionId } });
@@ -752,10 +750,13 @@ function saveConversation(
 
 async function releaseTaken(r: Reconciler, record: AttemptRecord): Promise<AttemptRecord> {
     const removed = await removeTaken(r.trackers[record.task.source], record.task.id);
-    if (!removed.ok) {
-        return save(r, record, { cleanup: { pending: true, error: removed.error } });
-    }
-    return save(r, record, { cleanup: null, taken: { ...record.taken, removed: r.at } });
+    return save(
+        r,
+        record,
+        removed.ok
+            ? { cleanup: null, taken: { ...record.taken, removed: r.at } }
+            : { cleanup: { pending: true, error: removed.error } },
+    );
 }
 
 async function reconcileCleanup(
@@ -782,13 +783,17 @@ async function reconcileCleanup(
     }
     const after = await releaseTaken(r, record);
     const kept = await removeOwedWorkspace(r, record, seen.observed);
-    return after.cleanup === null
-        ? reported(record, after, { session, action: "cleanup-cleared", detail: joined(kept) })
-        : reported(record, after, {
-              session,
-              action: "cleanup-pending",
-              detail: joined([after.cleanup.error, ...kept]),
-          });
+    return reported(
+        record,
+        after,
+        after.cleanup === null
+            ? { session, action: "cleanup-cleared", detail: joined(kept) }
+            : {
+                  session,
+                  action: "cleanup-pending",
+                  detail: joined([after.cleanup.error, ...kept]),
+              },
+    );
 }
 
 // A merge whose session removal failed at its finalisation still owes its workspace, removed once
@@ -812,8 +817,8 @@ function summarise(
     carried: Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere" | "outsideLoop">,
 ): StepResult<ReconcileData> {
     const attempts = done.map((entry) => entry.attempt);
-    const ids = (keep: (entry: Reconciled) => boolean) =>
-        done.filter(keep).map((entry) => entry.attempt.id);
+    const ids = (shouldKeep: (entry: Reconciled) => boolean) =>
+        done.filter(shouldKeep).map((entry) => entry.attempt.id);
     const data: ReconcileData = {
         attempts,
         retained: ids(({ record }) => record.state === "retained"),
@@ -824,10 +829,9 @@ function summarise(
         errors: done.flatMap((entry) => (entry.error === null ? [] : [entry.error])),
         ...carried,
     };
-    if (data.errors.length > 0) {
-        return result("not-evaluable", data.errors, data);
-    }
-    return result("advance", counts(data, ctx.args.apply), data);
+    return data.errors.length > 0
+        ? result("not-evaluable", data.errors, data)
+        : result("advance", counts(data, ctx.args.apply), data);
 }
 
 export const reconcileStep: Step<ReconcileData> = {
@@ -873,7 +877,7 @@ const NONE_FOLLOWED: Followed = { attempts: [], hosts: [], failures: [] };
 function withHosts(
     local: StepResult<ReconcileData>,
     followed: Result<Followed>,
-    apply: boolean,
+    shouldApply: boolean,
 ): StepResult<ReconcileData> {
     const { attempts, hosts, failures } = followed.ok ? followed.value : NONE_FOLLOWED;
     const unsettled = followed.ok ? failures : [followed.error];
@@ -884,11 +888,11 @@ function withHosts(
         ...local.data,
         attempts: [...local.data.attempts, ...attempts],
         errors: [...local.data.errors, ...failures],
-        ...(hosts.length === 0 ? {} : { hosts }),
+        ...(hosts.length > 0 && { hosts }),
     };
     const told = hosts.flatMap(hostReasons);
     if (local.outcome === "advance" && unsettled.length === 0) {
-        return result("advance", [...counts(data, apply), ...told], data);
+        return result("advance", [...counts(data, shouldApply), ...told], data);
     }
     const own = local.outcome === "advance" ? [] : local.reasons;
     return result("not-evaluable", [...own, ...unsettled, ...told], data);
@@ -922,25 +926,25 @@ const COUNTED: readonly [ReconcileAction, (count: number) => string, string][] =
     ["cleanup-cleared", (n) => `${plural(n, "cleanup")} cleared`, "would-clear a cleanup"],
 ];
 
-function counts(data: ReconcileData, apply: boolean): string[] {
+function counts(data: ReconcileData, shouldApply: boolean): string[] {
     const { attempts } = data;
     const observed = attempts.filter((attempt) => attempt.session !== null).length;
     const reasons = observed > 0 ? [`${plural(observed, "attempt")} observed`] : [];
     for (const [action, done, would] of COUNTED) {
         const count = attempts.filter((attempt) => attempt.action === action).length;
         if (count > 0) {
-            reasons.push(apply ? done(count) : `${count} ${would}`);
+            reasons.push(shouldApply ? done(count) : `${count} ${would}`);
         }
     }
     reasons.push(...lists(data));
-    if (attempts.every(unchanged)) {
+    if (attempts.every(isUnchanged)) {
         reasons.push("nothing changed");
     }
     return reasons;
 }
 
 // A cleared cleanup changes the record but not its state.
-function unchanged(attempt: ReconciledAttempt): boolean {
+function isUnchanged(attempt: ReconciledAttempt): boolean {
     return attempt.state === attempt.before && attempt.action !== "cleanup-cleared";
 }
 

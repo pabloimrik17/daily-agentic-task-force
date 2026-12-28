@@ -3,7 +3,7 @@
 // non-numeric number stops the run naming the row. Nothing is guessed.
 // Row numbers are the sheet's own: row 1 is the header.
 
-import { type Entry, ESTADOS, type Estado, SHEET_HEADER, type TrackingSheet } from "../domain.ts";
+import { ESTADOS, SHEET_HEADER, type Entry, type Estado, type TrackingSheet } from "../domain.ts";
 import { normaliseTicker } from "../ticker.ts";
 
 export type SheetParse = { ok: true; sheet: TrackingSheet } | { ok: false; error: string };
@@ -22,12 +22,11 @@ const fail = (error: string): { ok: false; error: string } => ({ ok: false, erro
 
 function parseEstado(estado: unknown, row: number): Cell<Estado> {
     const text = typeof estado === "string" ? estado.trim() : estado;
-    if (typeof text === "string" && isEstado(text)) {
-        return { ok: true, value: text };
-    }
-    return fail(
-        `tracking sheet row ${row} has an unknown Estado ${show(estado ?? "")}; expected one of ${ESTADOS.join(", ")}`,
-    );
+    return typeof text === "string" && isEstado(text)
+        ? { ok: true, value: text }
+        : fail(
+              `tracking sheet row ${row} has an unknown Estado ${show(estado ?? "")}; expected one of ${ESTADOS.join(", ")}`,
+          );
 }
 
 function parseNumber(cell: unknown, label: string, row: number): Cell<number | null> {
@@ -72,13 +71,13 @@ function parseRow(cells: unknown[], row: number): Cell<Entry> {
 const isBlankRow = (cells: unknown[]): boolean =>
     SHEET_HEADER.every((_, column) => isBlank(cells[column]));
 
-const headerMatches = (header: unknown[]): boolean =>
+const doesHeaderMatch = (header: unknown[]): boolean =>
     header.length === SHEET_HEADER.length &&
     SHEET_HEADER.every((name, index) => header[index] === name);
 
 export function parseSheet(values: unknown[][]): SheetParse {
     const header = values[0] ?? [];
-    if (!headerMatches(header)) {
+    if (!doesHeaderMatch(header)) {
         return fail(
             `tracking sheet header must be ${JSON.stringify(SHEET_HEADER)}, found ${JSON.stringify(header)}`,
         );

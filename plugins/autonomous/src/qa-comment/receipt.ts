@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { writeJsonAtomic } from "../attempts/state.ts";
 import { digestOf, readReceiptFile } from "../publish/receipt.ts";
 import type { Result } from "../result.ts";
-import { type Json, number, object, ParseError, rejectUnknownKeys, string } from "../validate.ts";
+import { number, object, ParseError, rejectUnknownKeys, string, type Json } from "../validate.ts";
 
 export const QA_FILE = "qa.json";
 
@@ -28,7 +28,7 @@ export interface QaReceipt {
     publishedAt: string; // ISO 8601
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 function parseReceipt(input: unknown): QaReceipt {
     const root = object(input, "$");
@@ -56,7 +56,7 @@ function parseReceipt(input: unknown): QaReceipt {
 }
 
 // Null when the directory holds no receipt: the attempt's QA comment was never published.
-export function readQaReceipt(dir: string): Promise<Result<QaReceipt | null>> {
+export async function readQaReceipt(dir: string): Promise<Result<QaReceipt | null>> {
     return readReceiptFile(join(dir, QA_RECEIPT_FILE), QA_RECEIPT_SCHEMA, parseReceipt);
 }
 

@@ -2,10 +2,10 @@ import type { AttemptId } from "../attempts/record.ts";
 import type { ReconciledAttempt } from "../attempts/reconcile.ts";
 import { candidate, workTask } from "../select/test-fixtures.ts";
 import {
-    type CompareRequest,
-    type DiscardRequest,
     HOST_ANSWER_SCHEMA,
     HOST_REQUEST_SCHEMA,
+    type CompareRequest,
+    type DiscardRequest,
     type LaunchRequest,
     type StatusAnswer,
     type StatusRequest,
@@ -108,14 +108,14 @@ export function status(changes: Partial<StatusAnswer> = {}): StatusAnswer {
 
 export function followed(
     changes: Partial<ReconciledAttempt>,
-    cleanupPending = false,
+    isCleanupPending = false,
 ): LaunchStatus {
     const attempt = { ...ATTEMPT_VIEW, ...changes };
     return {
         launch: "launch-1",
         kind: "attempt",
         attempt,
-        cleanupPending,
+        cleanupPending: isCleanupPending,
         error: null,
         session: true,
     };

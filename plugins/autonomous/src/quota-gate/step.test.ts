@@ -98,7 +98,7 @@ describe("quota gate decision: wait", () => {
         const result = await gate(
             limits({
                 [ACCOUNT]: provider({
-                    session: resource(40, 3_600, 18_000, 40),
+                    session: resource(40, 3600, 18_000, 40),
                     weekly: weekly(30),
                 }),
             }),
@@ -172,7 +172,9 @@ describe("quota gate decision: not evaluable from the account data", () => {
 
     it("is not evaluable when OpenUsage cannot be read", async () => {
         const result = await quotaGateStep.run(
-            context(() => Promise.resolve({ ok: false, error: "openusage CLI not found on PATH" })),
+            context(async () =>
+                Promise.resolve({ ok: false, error: "openusage CLI not found on PATH" }),
+            ),
         );
         expect(result.outcome).toBe("not-evaluable");
         expect(result.reasons).toEqual(["openusage CLI not found on PATH"]);
@@ -215,7 +217,7 @@ describe("quota gate decision: not evaluable from a window", () => {
     });
 
     it.each([
-        ["limit = 0", resource(0, 7_200, 18_000, 0)],
+        ["limit = 0", resource(0, 7200, 18_000, 0)],
         ["used = -5", session(-5)],
         ["windowSeconds = 0", { ...session(20), windowSeconds: 0 }],
     ])("is not evaluable when a window is invalid (%s)", async (invalid, s) => {
@@ -337,7 +339,7 @@ describe("quota gate decision: windows past their reset time", () => {
 });
 
 describe("quota gate decision: output after a non-zero exit", () => {
-    const run = (stdout: string, stderr: string, code = 4) =>
+    const run = async (stdout: string, stderr: string, code = 4) =>
         quotaGateStep.run(context(exitExec(stdout, stderr, code)));
 
     it("is not evaluable when nothing was fetched yet, naming the exit and stderr", async () => {
@@ -381,7 +383,7 @@ describe("quota gate step: the active account", () => {
     });
 
     it("is not evaluable when the login cannot be read, still listing the accounts", async () => {
-        const result = await gate(limits({ [ACCOUNT]: capacity(), [WORK]: capacity() }), () =>
+        const result = await gate(limits({ [ACCOUNT]: capacity(), [WORK]: capacity() }), async () =>
             Promise.resolve({ ok: false, error: "claude CLI not found on PATH" }),
         );
         expect(result.outcome).toBe("not-evaluable");

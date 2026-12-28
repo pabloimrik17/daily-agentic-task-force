@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { StepResult } from "../runner.ts";
 import type { JudgementAnswer } from "./judgement.ts";
 import type { Derivation } from "./rules.ts";
-import { type LabelTriageData, labelTriageStep } from "./step.ts";
-import { triageContext, fakeJudgement, task, trackers } from "./test-fixtures.ts";
+import { labelTriageStep, type LabelTriageData } from "./step.ts";
+import { fakeJudgement, task, trackers, triageContext } from "./test-fixtures.ts";
 import type { MarkRecord, TriageRecord } from "./write.ts";
 
 function record(

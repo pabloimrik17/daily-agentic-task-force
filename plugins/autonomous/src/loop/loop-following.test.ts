@@ -20,7 +20,7 @@ import { followed, status } from "../hosts/request-fixtures.ts";
 import type { StatusAnswer } from "../hosts/request.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { copyPath, writeCopy } from "../update/fixtures/fake-cache.ts";
 import { NOW } from "./test-fixtures.ts";
 
@@ -39,7 +39,7 @@ afterEach(() => {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
 const UNREACHABLE: HostRunResult = { kind: "unreachable", reason: "studio: no Rex server" };
 
@@ -68,7 +68,7 @@ async function run(
     };
     const clock = lockClock(NOW, (elapsed) => polled?.(elapsed, stop));
     let waits = 0;
-    const deps: MainDeps = {
+    const dependencies: MainDependencies = {
         now: clock.now,
         env: {
             AUTONOMOUS_CONFIG: configPath,
@@ -95,7 +95,7 @@ async function run(
         plannotatorIn: () => refused,
         stdout: (text) => out.push(text),
         stderr: () => undefined,
-        wait: (ms) => {
+        wait: async (ms) => {
             if (ms === LOCK_POLL_MS) {
                 return clock.wait(ms);
             }
@@ -112,7 +112,7 @@ async function run(
         hostContract: contract,
         steps: [reconcileStep, capacityStep],
     };
-    await main([...argv, "--json"], deps);
+    await main([...argv, "--json"], dependencies);
     return { asked: requests, out };
 }
 

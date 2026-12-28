@@ -3,7 +3,7 @@
 
 import type { CapacityData } from "../capacity/step.ts";
 import type { StepResult } from "../runner.ts";
-import { sameHost } from "./eligible.ts";
+import { isSameHost } from "./eligible.ts";
 import type { HostRef } from "./pointers.ts";
 
 // As the `capacity` step counted them, by host; an attempt of a run outside the loop is not one.
@@ -20,7 +20,8 @@ export function openAttempts(results: readonly StepResult[]): (host: HostRef) =>
     return (host) =>
         host.kind === "local"
             ? here
-            : elsewhere.filter(({ host: label }) => sameHost(host, { kind: "host", label })).length;
+            : elsewhere.filter(({ host: label }) => isSameHost(host, { kind: "host", label }))
+                  .length;
 }
 
 // `able` as `eligibleHosts` gives it: this machine first, then the order of the `hosts` block.

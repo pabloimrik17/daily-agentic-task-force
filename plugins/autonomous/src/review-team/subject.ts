@@ -11,7 +11,7 @@ import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import type { Subject } from "./types.ts";
 
-interface SubjectDeps {
+interface SubjectDependencies {
     git: Exec;
     gh: Exec;
     repoRoot: string;
@@ -44,21 +44,23 @@ async function pullRequestBase(gh: Exec): Promise<string | undefined> {
 
 async function defaultBranch(git: Exec): Promise<Result<string>> {
     const head = await stdoutOf(git, ["symbolic-ref", "refs/remotes/origin/HEAD"]);
-    if (!head.ok) {
-        return { ok: false, error: `no base given, no open pull request, and ${head.error}` };
-    }
-    return { ok: true, value: head.value.replace(/^refs\/remotes\/origin\//, "") };
+    return head.ok
+        ? { ok: true, value: head.value.replace(/^refs\/remotes\/origin\//, "") }
+        : { ok: false, error: `no base given, no open pull request, and ${head.error}` };
 }
 
-async function resolveBase(deps: SubjectDeps, given?: string): Promise<Result<Base>> {
+async function resolveBase(
+    dependencies: SubjectDependencies,
+    given?: string,
+): Promise<Result<Base>> {
     if (given !== undefined) {
         return { ok: true, value: { base: given, baseSource: "given" } };
     }
-    const fromPullRequest = await pullRequestBase(deps.gh);
+    const fromPullRequest = await pullRequestBase(dependencies.gh);
     if (fromPullRequest !== undefined) {
         return { ok: true, value: { base: fromPullRequest, baseSource: "pull-request" } };
     }
-    const fallback = await defaultBranch(deps.git);
+    const fallback = await defaultBranch(dependencies.git);
     return fallback.ok
         ? { ok: true, value: { base: fallback.value, baseSource: "default-branch" } }
         : fallback;
@@ -77,8 +79,8 @@ async function mergeBaseWith(git: Exec, base: string, head: string): Promise<Res
 // The path of `dir` from the repository root, when `dir` is inside the repository.
 export function insideRepository(root: string, dir: string): string | undefined {
     const path = relative(root, dir);
-    const outside = path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
-    return path === "" || outside ? undefined : path;
+    const isOutside = path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+    return path === "" || isOutside ? undefined : path;
 }
 
 // `literal`, so a directory name holding `*`, `?` or `[` is not read as a glob.
@@ -110,6 +112,7 @@ function entryDigest(root: string, name: string): string {
         return `link\0${name}\0${readlinkSync(path)}`;
     }
     if (stat.isFile()) {
+        // eslint-disable-next-line no-bitwise -- file permission bits are a bit mask
         const mode = (stat.mode & 0o111) === 0 ? "-" : "x";
         const contents = createHash("sha256").update(readFileSync(path)).digest("hex");
         return `file\0${name}\0${mode}\0${contents}`;
@@ -193,24 +196,27 @@ async function headState(
     };
 }
 
-export async function resolveSubject(deps: SubjectDeps, base?: string): Promise<Result<Subject>> {
-    const resolved = await resolveBase(deps, base);
+export async function resolveSubject(
+    dependencies: SubjectDependencies,
+    base?: string,
+): Promise<Result<Subject>> {
+    const resolved = await resolveBase(dependencies, base);
     if (!resolved.ok) {
         return resolved;
     }
     // One observation of HEAD: the merge base is derived from that commit.
-    const state = await headState(deps.git, deps.leaveOut);
+    const state = await headState(dependencies.git, dependencies.leaveOut);
     if (!state.ok) {
         return state;
     }
-    const mergeBase = await mergeBaseWith(deps.git, resolved.value.base, state.value.head);
+    const mergeBase = await mergeBaseWith(dependencies.git, resolved.value.base, state.value.head);
     if (!mergeBase.ok) {
         return mergeBase;
     }
     return {
         ok: true,
         value: {
-            repo: basename(deps.repoRoot),
+            repo: basename(dependencies.repoRoot),
             branch: state.value.branch,
             ...resolved.value,
             mergeBase: mergeBase.value,

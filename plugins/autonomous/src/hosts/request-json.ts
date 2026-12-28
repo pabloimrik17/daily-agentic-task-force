@@ -5,11 +5,11 @@
 import {
     array,
     choice,
-    type Json,
     object,
     ParseError,
     rejectUnknownKeys,
     string,
+    type Json,
 } from "../validate.ts";
 
 type FieldReader<T> = (parent: Json, key: string, path: string) => T;
@@ -28,12 +28,12 @@ export function valuesOf<T extends string>(values: Record<T, true>): FieldReader
 }
 
 export function guarded<T extends string>(
-    guard: (value: string) => value is T,
+    isValid: (value: string) => value is T,
     what: string,
 ): FieldReader<T> {
     return (parent, key, path) => {
         const value = string(parent, key, path);
-        if (!guard(value)) {
+        if (!isValid(value)) {
             throw new ParseError(`${path}.${key} "${value}" is not ${what}`);
         }
         return value;
@@ -63,7 +63,7 @@ export function filled(parent: Json, key: string, path: string): string {
     return value;
 }
 
-export function onlyTrue(parent: Json, key: string, path: string): true {
+export function isRequiredTrue(parent: Json, key: string, path: string): true {
     if (parent[key] !== true) {
         throw new ParseError(`${path}.${key} must be true`);
     }

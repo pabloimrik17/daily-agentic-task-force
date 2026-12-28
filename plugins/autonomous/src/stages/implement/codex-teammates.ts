@@ -8,7 +8,7 @@ import { readOpenUsage } from "../../quota-gate/openusage.ts";
 import type { OpenUsageProvider } from "../../quota-gate/parse.ts";
 import type { Check } from "../openspec-stage.ts";
 import type { StageEnv, TeammatesIo } from "../stage.ts";
-import { type CatalogueRow, TEAMMATES_CONTEXT_KEY, type Teammates } from "../teammates.ts";
+import { TEAMMATES_CONTEXT_KEY, type CatalogueRow, type Teammates } from "../teammates.ts";
 import { codexHome, isFreePlan, isPaidPlan, planFromAuthFile } from "./codex-plan.ts";
 import {
     CLAUDE_CATALOGUE_DIR,
@@ -32,7 +32,7 @@ type Plan = { ok: true; source: string } | { ok: false; why: string };
 const FREE_PLAN: Plan = { ok: false, why: "the Codex plan is free" };
 const UNKNOWN_PLAN: Plan = { ok: false, why: "the Codex plan is unknown, so it is not paid" };
 
-async function codexOnPath(io: TeammatesIo): Promise<boolean> {
+async function isCodexOnPath(io: TeammatesIo): Promise<boolean> {
     const path = io.env["PATH"];
     const directories = path === undefined ? [] : path.split(delimiter).map((dir) => dir || ".");
     for (const directory of directories) {
@@ -106,13 +106,14 @@ async function codexOffer(
     homeDir: string,
 ): Promise<Offer> {
     if (codex.mode === "off") return notOffered("teammates.codex.mode is off");
-    if (!(await codexOnPath(io))) return notOffered("the codex binary is not on PATH");
+    if (!(await isCodexOnPath(io))) return notOffered("the codex binary is not on PATH");
     const home = codexHome(io.env, homeDir);
     const plan = await codexPlan(io, home, codex.minWeeklyRemainingPercent);
     if (!plan.ok) return notOffered(plan.why);
     const models = codexRowsFromModelsCache(await io.readFile(join(home, "models_cache.json")));
-    if ("error" in models) return notOffered(`Codex ${models.error}`);
-    return { offered: true, reason: `offered: a paid plan from ${plan.source}`, rows: models.rows };
+    return "error" in models
+        ? notOffered(`Codex ${models.error}`)
+        : { offered: true, reason: `offered: a paid plan from ${plan.source}`, rows: models.rows };
 }
 
 async function claudeCatalogue(io: TeammatesIo, homeDir: string): Promise<CatalogueRow[]> {
@@ -142,8 +143,11 @@ async function detectTeammates({ teammates, home }: StageEnv): Promise<Teammates
         return { codex: offer, catalogue: { claude: claudeRows(undefined), codex: [] } };
     }
     const { config, io } = teammates;
-    const offer = await settled(() => codexOffer(config, io, home), notOffered("detection failed"));
-    const claude = await settled(() => claudeCatalogue(io, home), claudeRows(undefined));
+    const offer = await settled(
+        async () => codexOffer(config, io, home),
+        notOffered("detection failed"),
+    );
+    const claude = await settled(async () => claudeCatalogue(io, home), claudeRows(undefined));
     const { offered, reason } = offer;
     return {
         codex: { offered, reason },
@@ -180,8 +184,8 @@ export function localTeammatesIo(
     return {
         openusage,
         env,
-        readFile: (path) => readFile(path, "utf8").catch(() => undefined),
-        listDirectory: (path) => readdir(path).catch(() => undefined),
+        readFile: async (path) => readFile(path, "utf8").catch(() => undefined),
+        listDirectory: async (path) => readdir(path).catch(() => undefined),
         isExecutable: isExecutableFile,
     };
 }

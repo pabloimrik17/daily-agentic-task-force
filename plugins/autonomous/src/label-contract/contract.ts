@@ -30,7 +30,7 @@ const UNGROUPED_LABELS = [
     BUG_LABEL,
     BY_AUTONOMOUS_LABEL,
 ] as const;
-const HIDDEN_FROM_JUDGES: readonly string[] = [BUG_LABEL, BY_AUTONOMOUS_LABEL];
+const HIDDEN_FROM_JUDGES: ReadonlySet<string> = new Set([BUG_LABEL, BY_AUTONOMOUS_LABEL]);
 
 export type Scope = (typeof SCOPE_LABELS)[number];
 export type AutonomyLabel = (typeof AUTONOMY_LABELS)[number];
@@ -117,7 +117,7 @@ export function isUngroupedLabel(name: string): name is UngroupedLabel {
 }
 
 export function labelsForJudge(taskLabels: readonly string[]): string[] {
-    return taskLabels.filter((label) => !HIDDEN_FROM_JUDGES.includes(label));
+    return taskLabels.filter((label) => !HIDDEN_FROM_JUDGES.has(label));
 }
 
 export function isScope(value: string): value is Scope {

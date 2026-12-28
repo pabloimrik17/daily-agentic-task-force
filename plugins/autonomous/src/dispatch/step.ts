@@ -1,17 +1,17 @@
 // The dispatch step: which host runs the unit `select` chose, among those that can take it. It
 // reads what this machine keeps of the task, writes nothing and calls no host.
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { AutonomousConfig } from "../config.ts";
 import { plural } from "../label-triage/render.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { SelectData, SelectedUnit } from "../select/types.ts";
 import { errorText } from "../update/copy.ts";
-import { type HostEligibility, refusalText, sameHost } from "./eligible.ts";
+import { isSameHost, refusalText, type HostEligibility } from "./eligible.ts";
 import { listedOthers } from "./iteration-hosts.ts";
 import { firstInOrder, openAttempts } from "./order.ts";
-import { type HostRef, readPointers, taskHost } from "./pointers.ts";
+import { readPointers, taskHost, type HostRef } from "./pointers.ts";
 
 export interface DispatchData {
     task: TaskKey | null;
@@ -28,7 +28,7 @@ const LOCAL: HostRef = { kind: "local" };
 export const ONLY_WITH_APPLY = "the other hosts are asked only with --apply";
 
 // An iteration of the loop, a dry one included, with hosts listed.
-export function dispatches({ args, config }: Pick<RunContext, "args" | "config">): boolean {
+export function doesDispatch({ args, config }: Pick<RunContext, "args" | "config">): boolean {
     return args.loop && args.task === undefined && config.ok && config.config.hosts.length > 0;
 }
 
@@ -50,7 +50,7 @@ function turnOf(listed: AutonomousConfig["hosts"]): (host: HostRef) => number {
         if (host.kind === "local") {
             return -1;
         }
-        const index = listed.findIndex(({ label }) => sameHost(host, { kind: "host", label }));
+        const index = listed.findIndex(({ label }) => isSameHost(host, { kind: "host", label }));
         return index === -1 ? listed.length : index;
     };
 }
@@ -59,17 +59,22 @@ type Open = (host: HostRef) => number;
 
 const attempts = (count: number) => `${plural(count, "open attempt")} of this loop`;
 
-function whyChosen(chosen: HostRef, others: readonly HostRef[], open: Open, held: boolean): string {
-    const local = chosen.kind === "local";
-    if (held) {
-        return `its earlier attempts are ${local ? "here" : "there"}`;
+function whyChosen(
+    chosen: HostRef,
+    others: readonly HostRef[],
+    open: Open,
+    isHeld: boolean,
+): string {
+    const isLocal = chosen.kind === "local";
+    if (isHeld) {
+        return `its earlier attempts are ${isLocal ? "here" : "there"}`;
     }
     if (others.length === 0) {
         return "no other host can take it";
     }
     return others.every((host) => open(host) > open(chosen))
         ? `it has the fewest open attempts of this loop, ${open(chosen)}`
-        : `no other host has fewer than its ${attempts(open(chosen))}, and ${local ? "this machine" : "the first listed"} wins a tie`;
+        : `no other host has fewer than its ${attempts(open(chosen))}, and ${isLocal ? "this machine" : "the first listed"} wins a tie`;
 }
 
 type Others = DispatchData["others"];
@@ -84,14 +89,14 @@ const ownMachines = (labels: readonly string[] = []): Others =>
 // chosen.
 function withComputers(others: Others, chosen: HostRef | null, hosts: RunContext["hosts"]): Others {
     const firstOf = (host: HostRef): HostRef => {
-        const listed = hosts?.find(({ label }) => sameHost(host, { kind: "host", label }));
+        const listed = hosts?.find(({ label }) => isSameHost(host, { kind: "host", label }));
         const computer = listed?.inventory?.computer;
         return typeof computer === "object" ? { kind: "host", label: computer.sameAs } : host;
     };
     return others.map(({ host, why }) => {
         const first = firstOf(host);
-        const twin = sameHost(first, host) ? chosen : first;
-        return twin === null || sameHost(twin, host) || !sameHost(firstOf(twin), first)
+        const twin = isSameHost(first, host) ? chosen : first;
+        return twin === null || isSameHost(twin, host) || !isSameHost(firstOf(twin), first)
             ? { host, why }
             : { host, why: `${why}; it is the same computer as ${nameOf(twin)}` };
     });
@@ -101,7 +106,7 @@ function chooseHost(
     selected: SelectedUnit,
     hostEligibility: HostEligibility,
     { open, turn }: { open: Open; turn: (host: HostRef) => number },
-    held: boolean,
+    isHeld: boolean,
     { hosts, ownHosts }: Pick<RunContext, "hosts" | "ownHosts">,
 ): StepResult<DispatchData> {
     const task = taskKey(selected.source, selected.id);
@@ -126,7 +131,7 @@ function chooseHost(
         const reasons = [`no host can take ${task}`, ...others.map(({ why }) => why)];
         return result("wait", reasons, { ...EMPTY, task, others });
     }
-    const why = whyChosen(chosen, passed, open, held);
+    const why = whyChosen(chosen, passed, open, isHeld);
     const reason = `${task} goes to ${nameOf(chosen)} because ${why}`;
     return result("advance", [reason], { task, host: chosen, why, others });
 }

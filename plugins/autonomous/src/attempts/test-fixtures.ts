@@ -61,7 +61,7 @@ function show(argument: unknown): string {
 
 // Logs "<method> <args joined by space>" (objects as JSON), then delegates to
 // the scripted method or fails with "<method> was not expected".
-function invoke<A extends unknown[], T>(
+async function invoke<A extends unknown[], T>(
     calls: string[],
     method: string,
     args: A,
@@ -79,13 +79,13 @@ export function fakeSessions(
     const calls = script.calls ?? [];
     return {
         calls,
-        create: (spec) => invoke(calls, "create", [spec], script.create),
-        start: (id) => invoke(calls, "start", [id], script.start),
-        observe: (id) => invoke(calls, "observe", [id], script.observe),
-        placement: (project) => invoke(calls, "placement", [project], script.placement),
-        find: (query) => invoke(calls, "find", [query], script.find),
-        capture: (id, lines) => invoke(calls, "capture", [id, lines], script.capture),
-        remove: (id) => invoke(calls, "remove", [id], script.remove),
+        create: async (spec) => invoke(calls, "create", [spec], script.create),
+        start: async (id) => invoke(calls, "start", [id], script.start),
+        observe: async (id) => invoke(calls, "observe", [id], script.observe),
+        placement: async (project) => invoke(calls, "placement", [project], script.placement),
+        find: async (query) => invoke(calls, "find", [query], script.find),
+        capture: async (id, lines) => invoke(calls, "capture", [id, lines], script.capture),
+        remove: async (id) => invoke(calls, "remove", [id], script.remove),
     };
 }
 
@@ -108,9 +108,9 @@ export function fakeWorkspace(
     const calls: string[] = [];
     return {
         calls,
-        prepare: (repository, branch) =>
+        prepare: async (repository, branch) =>
             invoke(calls, "prepare", [repository, branch], script.prepare),
-        release: (repository, branch) =>
+        release: async (repository, branch) =>
             invoke(calls, "release", [repository, branch], script.release),
     };
 }
@@ -120,7 +120,7 @@ export const LOCK_POLL_MS = 250;
 // The clock of a test that waits for the run lock, moved only by its waits and by `passTo`. Each
 // poll of the lock counts as 5 s, so a wait of 5 minutes is 60 real tries of the lock and not
 // 1,200; `onPoll` hears the time passed so far, always a multiple of 5 s.
-const POLL_STEP_MS = 5_000;
+const POLL_STEP_MS = 5000;
 
 export function lockClock(start: Date, onPoll: (elapsedMs: number) => void = () => {}) {
     let elapsed = 0;
@@ -130,7 +130,7 @@ export function lockClock(start: Date, onPoll: (elapsedMs: number) => void = () 
         passTo: (elapsedMs: number) => {
             elapsed = Math.max(elapsed, elapsedMs);
         },
-        wait: (ms: number) => {
+        wait: async (ms: number) => {
             if (ms !== LOCK_POLL_MS) {
                 return Promise.reject(new Error(`not a poll of the run lock: ${ms} ms`));
             }

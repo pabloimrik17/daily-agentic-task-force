@@ -7,7 +7,7 @@
 import type { StockLink, StonksConfig, WatchlistItem, WatchlistRead } from "../domain.ts";
 import { normaliseTicker, parseListing } from "../ticker.ts";
 import { array, object, string } from "../validate.ts";
-import { guard, type ReadResult, unreadable, validateEnvelope } from "./envelope.ts";
+import { guard, unreadable, validateEnvelope, type ReadResult } from "./envelope.ts";
 import { absoluteHref, listingFromHref } from "./sws-portfolio.ts";
 
 const COUNTER = /(\d+)\s*\/\s*(\d+)/;
@@ -69,9 +69,8 @@ export function parseWatchlist(
             items.push(item.value);
         }
         const count = Number(counter[1]);
-        if (items.length !== count) {
-            return unreadable(`watchlist shows ${count} stocks but ${items.length} rows were read`);
-        }
-        return { ok: true, value: { title, items, count, capacity: Number(counter[2]) } };
+        return items.length === count
+            ? { ok: true, value: { title, items, count, capacity: Number(counter[2]) } }
+            : unreadable(`watchlist shows ${count} stocks but ${items.length} rows were read`);
     });
 }

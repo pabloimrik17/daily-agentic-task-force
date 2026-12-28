@@ -15,12 +15,12 @@ export interface RegistryEntry {
     severity: (typeof SEVERITY_TABLES)[ReviewerId];
 }
 
-function teammate(id: ReviewerId, angle: string, required = false): RegistryEntry {
+function teammate(id: ReviewerId, angle: string, isRequired = false): RegistryEntry {
     return {
         id,
         angle,
         kind: "teammate",
-        required,
+        required: isRequired,
         brief: `${id}.md`,
         tool: "claude-code",
         severity: SEVERITY_TABLES[id],

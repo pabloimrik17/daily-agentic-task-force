@@ -1,14 +1,14 @@
 import type { RunContext, Step, StepOutcome, StepResult } from "../runner.ts";
 import {
-    type AccountReport,
     evaluateAccount,
+    type AccountReport,
     type OtherResource,
     type WindowReport,
 } from "./decide.ts";
-import { type HostQuota, readHostQuotas } from "./hosts.ts";
+import { readHostQuotas, type HostQuota } from "./hosts.ts";
 import { readLogin } from "./login.ts";
 import { renderQuotaGate } from "./render.ts";
-import { type Account, listAccounts, selectAccount } from "./select.ts";
+import { listAccounts, selectAccount, type Account } from "./select.ts";
 import type { QuotaAccount } from "./source.ts";
 
 // Another account whose own data would advance; null `email` when its source carries none.
@@ -89,9 +89,8 @@ async function evaluateLocal(ctx: RunContext): Promise<StepResult<QuotaGateData>
         accounts: selection.accounts,
         windows: evaluation.windows,
         otherResources: evaluation.otherResources,
-        ...(evaluation.outcome === "wait"
-            ? capacityElsewhere(read.accounts, selection.account, ctx.now)
-            : {}),
+        ...(evaluation.outcome === "wait" &&
+            capacityElsewhere(read.accounts, selection.account, ctx.now)),
     });
 }
 

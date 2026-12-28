@@ -6,8 +6,8 @@ import { ATTEMPT, noneOf } from "../dispatch/test-fixtures.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import { answers, status } from "../hosts/request-fixtures.ts";
 import {
-    type HostRequest,
     parseHostRequest,
+    type HostRequest,
     type StatusAnswer,
     type StatusRequest,
 } from "../hosts/request.ts";
@@ -23,7 +23,7 @@ import {
     session,
     weekly,
 } from "../quota-gate/test-fixtures.ts";
-import type { MainDeps } from "../run.ts";
+import type { MainDeps as MainDependencies } from "../run.ts";
 import type { Step } from "../runner.ts";
 import { fakeChezmoi, locatedReader, type SelectWorkspace } from "../select/test-fixtures.ts";
 import type { WorkTask } from "../select/types.ts";
@@ -49,8 +49,8 @@ export const LAUNCHED = {
 export const noAttempts = ({ launches }: StatusRequest): StatusAnswer =>
     status({ launches: noneOf(launches) });
 
-const succeed = <T>(value: T) => Promise.resolve({ ok: true as const, value });
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const succeed = async <T>(value: T) => Promise.resolve({ ok: true as const, value });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
 const printed = (value: object): HostRunResult => ({
     kind: "succeeded",
@@ -63,7 +63,7 @@ export type Answering = (label: string, request: HostRequest) => object | HostRu
 // Hosts that the inventory finds in, and that answer each request with what `answering` gives.
 function fakeHosts(answering: Answering) {
     const requests: { label: string; request: HostRequest }[] = [];
-    const none = () => Promise.resolve({ kind: "error" as const, reason: "unused" });
+    const none = async () => Promise.resolve({ kind: "error" as const, reason: "unused" });
     const answer = (label: string, text: string): HostRunResult => {
         const parsed = parseHostRequest(text);
         if (parsed.kind !== "request") {
@@ -74,7 +74,7 @@ function fakeHosts(answering: Answering) {
         return "kind" in reply ? reply : printed(reply);
     };
     const contract: HostContract = {
-        run: (label, argv) =>
+        run: async (label, argv) =>
             Promise.resolve(
                 argv.some((word) => word.includes("--host-request"))
                     ? answer(label, argv.at(-1)!)
@@ -111,19 +111,19 @@ export function loopEdges(machine: SelectWorkspace, copyDir: string, edges: Edge
     const { contract, requests } = fakeHosts(answering);
     const created: string[] = [];
     const sessions = fakeSessions({
-        placement: () => succeed("Repo"),
-        create: ({ attempt }) => {
+        placement: async () => succeed("Repo"),
+        create: async ({ attempt }) => {
             created.push(attempt);
             return succeed({ id: "session-here", group: "Repo" });
         },
-        start: () => succeed(undefined),
+        start: async () => succeed(undefined),
     });
     const workspace = fakeWorkspace({
-        prepare: () => succeed({ path: join(machine.root, "wt"), created: true }),
+        prepare: async () => succeed({ path: join(machine.root, "wt"), created: true }),
     });
     let waited = 0;
     const out: string[] = [];
-    const deps: MainDeps = {
+    const dependencies: MainDependencies = {
         now: () => NOW,
         env: {
             AUTONOMOUS_CONFIG: file,
@@ -131,7 +131,7 @@ export function loopEdges(machine: SelectWorkspace, copyDir: string, edges: Edge
             AUTONOMOUS_HOST_RUNNER: RUNNER,
             HOME: join(machine.state, "absent-home"),
         },
-        quota: openUsageSource((args) => {
+        quota: openUsageSource(async (args) => {
             const used = spent?.(waited + 1) === true ? 100 : 30;
             const claude = provider({ session: session(20), weekly: weekly(used) });
             return fakeExec(limits({ claude }))(args);
@@ -147,15 +147,15 @@ export function loopEdges(machine: SelectWorkspace, copyDir: string, edges: Edge
         workspace: () => workspace,
         naming: refused,
         // Built before the mocked prerequisites, which read nothing.
-        pullRequests: () => ({}) as ReturnType<MainDeps["pullRequests"]>,
-        context: () => ({}) as ReturnType<MainDeps["context"]>,
+        pullRequests: () => ({}) as ReturnType<MainDependencies["pullRequests"]>,
+        context: () => ({}) as ReturnType<MainDependencies["context"]>,
         openspec: refused,
         openspecIn: () => refused,
         git: refused,
         plannotatorIn: () => refused,
         stdout: (text) => out.push(text),
         stderr: (text) => out.push(text),
-        wait: () => {
+        wait: async () => {
             waited += 1;
             if (waited === iterations) {
                 controller.abort("received SIGTERM");
@@ -167,9 +167,9 @@ export function loopEdges(machine: SelectWorkspace, copyDir: string, edges: Edge
         claude: refused,
         copyDir,
         hostContract: contract,
-        ...(steps === undefined ? {} : { steps }),
+        ...(steps !== undefined && { steps }),
     };
-    return { deps, requests, created, workspace, out };
+    return { deps: dependencies, requests, created, workspace, out };
 }
 
 export function loopFile(machine: SelectWorkspace, name: "loop.log" | "loop.notices"): string {

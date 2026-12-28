@@ -8,16 +8,16 @@ import {
     buildPrompt,
     claudeJudgement,
     interpretAnswers,
+    JUDGEMENT_SCHEMA,
     type JudgementAnswer,
     type JudgementRequest,
-    JUDGEMENT_SCHEMA,
 } from "./judgement.ts";
 
 function fakeExec(
     handler: (args: string[], input: string | undefined) => ExecResult,
 ): Exec & { calls: { args: string[]; input: string | undefined }[] } {
     const calls: { args: string[]; input: string | undefined }[] = [];
-    const exec = (args: string[], input?: string) => {
+    const exec = async (args: string[], input?: string) => {
         calls.push({ args, input });
         return Promise.resolve(handler(args, input));
     };
@@ -80,7 +80,7 @@ function succeeding(
 
 describe("buildPrompt", () => {
     it("embeds criteria.md verbatim", () => {
-        const criteria = readFileSync(new URL("./criteria.md", import.meta.url), "utf8");
+        const criteria = readFileSync(new URL("criteria.md", import.meta.url), "utf8");
 
         expect(buildPrompt(REQUEST.tasks)).toContain(criteria);
     });

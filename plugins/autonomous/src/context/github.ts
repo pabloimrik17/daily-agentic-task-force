@@ -3,13 +3,13 @@
 import type { Exec } from "../exec.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import {
-    type AuthoredComment,
     authoredComments,
     runJson,
+    type AuthoredComment,
 } from "../label-triage/trackers/cli-json.ts";
-import { array, type Json, number, object, string } from "../validate.ts";
+import { array, number, object, string, type Json } from "../validate.ts";
 import { ISSUE_URL, splitId } from "../select/readers/github.ts";
-import { absent, emptyContext } from "./shared.ts";
+import { emptyContext, isAbsent } from "./shared.ts";
 import type { ContextLink, ContextReader, RelatedTask, TaskContext } from "./types.ts";
 
 const FIELDS = "createdAt,comments,subIssues,parent,closedByPullRequestsReferences";
@@ -26,7 +26,7 @@ function relatedTask(value: unknown, path: string, repository: string): RelatedT
 }
 
 function children(root: Json, repository: string, notes: string[]): RelatedTask[] {
-    if (absent(root.subIssues)) {
+    if (isAbsent(root.subIssues)) {
         notes.push("github: sub-issues were not read");
         return [];
     }
@@ -35,13 +35,14 @@ function children(root: Json, repository: string, notes: string[]): RelatedTask[
 }
 
 function parent(root: Json, repository: string): TaskContext["parent"] {
-    if (absent(root.parent)) return null;
-    return { ...relatedTask(root.parent, "$.parent", repository), description: null };
+    return isAbsent(root.parent)
+        ? null
+        : { ...relatedTask(root.parent, "$.parent", repository), description: null };
 }
 
 // gh prints a closing pull request with its number, repository and url but no title.
 function pullRequests(root: Json, notes: string[]): ContextLink[] {
-    if (absent(root.closedByPullRequestsReferences)) {
+    if (isAbsent(root.closedByPullRequestsReferences)) {
         notes.push("github: linked pull requests were not read");
         return [];
     }
@@ -61,8 +62,9 @@ function pullRequests(root: Json, notes: string[]): ContextLink[] {
 
 // A deleted account leaves a comment with a null author.
 function login(comment: Json, path: string): string | null {
-    if (absent(comment.author)) return null;
-    return string(object(comment.author, `${path}.author`), "login", `${path}.author`);
+    return isAbsent(comment.author)
+        ? null
+        : string(object(comment.author, `${path}.author`), "login", `${path}.author`);
 }
 
 function comments(root: Json): AuthoredComment[] {

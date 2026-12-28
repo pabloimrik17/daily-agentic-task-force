@@ -15,12 +15,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
     activePath,
     beginRun,
-    ensureDir,
     endRun,
+    ensureDir,
     handoffPath,
     previousPath,
-    reauthOfferedPath,
     readActiveRun,
+    reauthOfferedPath,
     resolveStateDir,
     runDir,
     stagedPath,
@@ -37,6 +37,7 @@ afterEach(() => {
     rmSync(stateDir, { recursive: true, force: true });
 });
 
+// eslint-disable-next-line no-bitwise -- file permission bits are a bit mask
 const mode = (path: string) => statSync(path).mode & 0o777;
 const t0 = new Date("2026-10-04T21:19:00Z");
 
@@ -146,6 +147,8 @@ describe("endRun", () => {
         beginRun({ stateDir, mode: "full", now: t0 });
         endRun(stateDir);
         expect(readActiveRun({ stateDir, now: t0 })).toBeNull();
-        expect(() => endRun(stateDir)).not.toThrow();
+        expect(() => {
+            endRun(stateDir);
+        }).not.toThrow();
     });
 });

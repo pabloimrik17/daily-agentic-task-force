@@ -3,7 +3,7 @@
 // Code adds or drops elsewhere does not stop the gate.
 
 import type { Exec, ExecResult } from "../exec.ts";
-import { boolean, object, ParseError } from "../validate.ts";
+import { isFieldTrue, object, ParseError } from "../validate.ts";
 
 type LoginRead = { ok: true; email: string } | { ok: false; error: string };
 
@@ -21,10 +21,9 @@ function unreadable(detail: string): LoginRead {
 }
 
 function loginOf(status: Record<string, unknown>): LoginRead {
-    if (!boolean(status, "loggedIn", "$")) {
-        return { ok: false, error: `Claude Code has no login: ${COMMAND} reports loggedIn false` };
-    }
-    return emailOf(status);
+    return isFieldTrue(status, "loggedIn", "$")
+        ? emailOf(status)
+        : { ok: false, error: `Claude Code has no login: ${COMMAND} reports loggedIn false` };
 }
 
 function emailOf(status: Record<string, unknown>): LoginRead {

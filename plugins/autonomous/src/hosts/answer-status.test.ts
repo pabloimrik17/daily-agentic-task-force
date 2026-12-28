@@ -36,12 +36,12 @@ import {
     fakeChezmoi,
     fakePullRequests,
     locatedReader,
-    type PullRequestFacts,
     REPOSITORY,
     selectContext,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type PullRequestFacts,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import type { WorkReader, WorkTask } from "../select/types.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
@@ -50,8 +50,8 @@ import { writeCopy } from "../update/fixtures/fake-cache.ts";
 import { answerHostRequest } from "./answer.ts";
 import { ATTEMPT, STATUS, TASK } from "./request-fixtures.ts";
 import {
-    type AnswerTo,
     parseHostAnswer,
+    type AnswerTo,
     type StatusAnswer,
     type StatusRequest,
 } from "./request.ts";
@@ -76,9 +76,9 @@ afterEach(async () => {
 
 const succeed =
     <T>(value: T) =>
-    () =>
+    async () =>
         Promise.resolve({ ok: true as const, value });
-const fail = (error: string) => () => Promise.resolve({ ok: false as const, error });
+const fail = (error: string) => async () => Promise.resolve({ ok: false as const, error });
 
 const seen = (changes: Partial<Observed> = {}): Observed => ({
     state: "open",
@@ -120,7 +120,8 @@ const keep = async (...records: AttemptRecord[]) => {
     }
 };
 
-const recorded = (id: AttemptId = ATTEMPT) => readRecord(recordPath(attemptDir(machine.state, id)));
+const recorded = async (id: AttemptId = ATTEMPT) =>
+    readRecord(recordPath(attemptDir(machine.state, id)));
 
 const task = (stage: string, changes: Partial<WorkTask> = {}) =>
     workTask("linear", TASK.id, ["personal", "AFK", stage], { title: "A task", ...changes });
@@ -156,7 +157,7 @@ function host(options: Machine = {}) {
         chezmoi: fakeChezmoi(options.chezmoi ?? { machineType: "work" }, calls),
         config: options.config?.(config()) ?? config(),
         pullRequests: fakePullRequests(calls, options.pullRequests),
-        git: options.git ?? (() => Promise.resolve({ ok: true, stdout: "" })),
+        git: options.git ?? (async () => Promise.resolve({ ok: true, stdout: "" })),
         args: { apply: true },
     });
     const ctx: RunContext = {
@@ -166,7 +167,7 @@ function host(options: Machine = {}) {
             sessions: () => resolverOf(sessions),
             login: fakeLogin(ANA),
             quota: openUsageSource(fakeExec(CAPACITY)),
-            ...(options.trackers === undefined ? {} : { trackers: options.trackers }),
+            ...(options.trackers !== undefined && { trackers: options.trackers }),
         },
     };
     const answer = async (request: StatusRequest = STATUS): Promise<AnswerTo<StatusRequest>> => {
@@ -405,7 +406,7 @@ describe("The status call reconciles on the host", () => {
             pullRequests: {
                 any: { number: 12, url: "https://example.test/12", title: "x", state: "MERGED" },
             },
-            git: (args) => {
+            git: async (args) => {
                 git.push(args.join(" "));
                 return Promise.resolve({ ok: true, stdout: "" });
             },
@@ -494,7 +495,7 @@ describe("one part that fails", () => {
         );
         const { ask } = host({
             sessions: {
-                observe: (id) =>
+                observe: async (id) =>
                     id === "session-7"
                         ? Promise.resolve({ ok: true, value: seen() })
                         : Promise.resolve({ ok: false, error: "rex: no server" }),
@@ -513,7 +514,7 @@ describe("one part that fails", () => {
     it("tells what reconciling an attempt throws as that attempt's error", async () => {
         await keep(dispatched());
         const { ask } = host({
-            sessions: { observe: () => Promise.reject(new Error("no space left")) },
+            sessions: { observe: async () => Promise.reject(new Error("no space left")) },
         });
 
         expect((await ask()).launches).toMatchObject([
@@ -578,7 +579,7 @@ describe("one part that fails", () => {
         await keep(ended(), endedElsewhere());
         const other = workTask("linear", "DOT-7", ["personal", "AFK", "verify"]);
         const reader = locatedReader("linear", [task("verify"), other], []);
-        const details: WorkReader["details"] = (given) =>
+        const details: WorkReader["details"] = async (given) =>
             given.some(({ id }) => id === "DOT-9")
                 ? Promise.resolve({ ok: false, error: "issue view: exit code 3" })
                 : reader.details(given);
@@ -629,10 +630,10 @@ describe("one part that fails", () => {
                 history: [{ state: "created", at }],
             });
         const github =
-            (enabled: boolean, ...repos: string[]) =>
+            (isEnabled: boolean, ...repos: string[]) =>
             (own: AutonomousConfig): AutonomousConfig => ({
                 ...own,
-                sources: { ...own.sources, github: { enabled, repos } },
+                sources: { ...own.sources, github: { enabled: isEnabled, repos } },
             });
         const leftOut = (detail: string) => ({
             task: HELD,
@@ -642,12 +643,12 @@ describe("one part that fails", () => {
         });
         const NOT_LISTED = leftOut("sources.github.repos does not list acme/shop");
 
-        beforeEach(() =>
+        beforeEach(async () =>
             keep(held("verify", "2026-01-01T10:00:00Z"), held("qa", "2026-01-02T10:00:00Z")),
         );
 
         it("GitHub repository not listed: says so, once, with the stage of its latest attempt, and reads no tracker", async () => {
-            const list = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }));
+            const list = vi.fn(async () => Promise.resolve({ ok: true as const, value: [] }));
             const { ask } = host({
                 config: github(true, "acme/other"),
                 readers: [{ ...locatedReader("github", [], []), list }],
@@ -701,7 +702,7 @@ describe("one part that fails", () => {
 
     it("tells the waiting tasks when judging them throws", async () => {
         await keep(ended());
-        const list = () => Promise.reject(new Error("no space left"));
+        const list = async () => Promise.reject(new Error("no space left"));
         const { ask } = host({ readers: [{ ...locatedReader("linear", [], []), list }] });
 
         expect((await ask()).tasks).toMatchObject([

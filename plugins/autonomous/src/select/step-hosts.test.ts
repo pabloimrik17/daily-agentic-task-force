@@ -38,8 +38,8 @@ import {
     REPOSITORY,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
 import type { ReviewBotsWait, SelectionExec, WorkTask } from "./types.ts";
 
@@ -105,7 +105,7 @@ interface Run {
 
 const ITERATION = { loop: true, apply: true };
 
-function select(tasks: WorkTask[], run: Run = {}) {
+async function select(tasks: WorkTask[], run: Run = {}) {
     const { hosts, machine = "personal", quota = "advance", slots, askHost } = run;
     const calls: string[] = [];
     const ctx = selectContext({
@@ -116,12 +116,12 @@ function select(tasks: WorkTask[], run: Run = {}) {
         results: [...(slots === undefined ? [] : [slots]), gate(quota)],
         args: run.args ?? ITERATION,
         config: { ...config(), hosts: (run.listed ?? []).map((label) => ({ label })) },
-        ...(run.selection === undefined ? {} : { selection: run.selection }),
+        ...(run.selection !== undefined && { selection: run.selection }),
     });
     return selectStep.run({
         ...ctx,
-        ...(hosts === undefined ? {} : { hosts }),
-        ...(askHost === undefined ? {} : { askHost }),
+        ...(hosts !== undefined && { hosts }),
+        ...(askHost !== undefined && { askHost }),
     });
 }
 
@@ -670,7 +670,7 @@ describe("Runs that do not dispatch", () => {
         const pointers = await pointersOf(workspace.state);
         const found = await selectCandidates([personalDot9], {
             config: config(),
-            details: (tasks) => Promise.resolve({ ok: true, value: [...tasks] }),
+            details: async (tasks) => Promise.resolve({ ok: true, value: [...tasks] }),
             named: true,
             hosts: hostChecks([], pointers, null),
         });
@@ -904,7 +904,7 @@ describe("Comparison without local quota", () => {
     // Answers every request with `reply`, keeping which host was asked what.
     function asking(reply: (label: string) => HostReply<CompareRequest>) {
         const asked: { label: string; request: HostRequest }[] = [];
-        const askHost = ((label: string, request: HostRequest) => {
+        const askHost = (async (label: string, request: HostRequest) => {
             asked.push({ label, request });
             return Promise.resolve(reply(label));
         }) as NonNullable<RunContext["askHost"]>;

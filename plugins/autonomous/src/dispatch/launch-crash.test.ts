@@ -10,11 +10,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { launchStep } from "../attempts/launch.ts";
 import { reconcileStep } from "../attempts/reconcile.ts";
 import { listRecords } from "../attempts/state.ts";
-import { fakeSessions, fakeWorkspace, resolverOf, tempState } from "../attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    resolverOf,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import { answerHostRequest } from "../hosts/answer.ts";
 import { askHost, type HostAsker } from "../hosts/ask.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
-import { type HostRequest, parseHostRequest } from "../hosts/request.ts";
+import { parseHostRequest, type HostRequest } from "../hosts/request.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import { DEAD } from "../loop/test-fixtures.ts";
 import {
@@ -22,9 +27,9 @@ import {
     holdPrerequisites,
     locatedReader,
     selectContext,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { STAGES } from "../stages/registry.ts";
@@ -39,7 +44,7 @@ let studio: SelectWorkspace;
 let copyDir: string;
 
 beforeEach(async () => {
-    loop = tempState();
+    loop = temporaryState();
     studio = selectWorkspace();
     copyDir = await writeCopy(studio.state, "3.9.0");
     mkdirSync(join(studio.root, "worktree"));
@@ -52,8 +57,8 @@ afterEach(async () => {
     await rm(loop, { recursive: true, force: true });
 });
 
-const succeed = <T>(value: T) => Promise.resolve({ ok: true as const, value });
-const fail = (error: string) => Promise.resolve({ ok: false as const, error });
+const succeed = async <T>(value: T) => Promise.resolve({ ok: true as const, value });
+const fail = async (error: string) => Promise.resolve({ ok: false as const, error });
 
 // Where the host stops, after the action before it.
 type HostStop =
@@ -66,35 +71,36 @@ type HostStop =
 function makeStudio() {
     const sessions = new Map<string, SessionSpec>();
     let stop: HostStop | null = null;
-    const at = (point: HostStop) => stop === point;
+    const isStoppedAt = (point: HostStop) => stop === point;
     const tasks = [workTask("linear", "DOT-9", ["personal", "AFK", "implement"])];
     const tracked = trackers([], { linear: tasks });
     const addLabel = tracked.linear.addLabel.bind(tracked.linear);
-    tracked.linear.addLabel = (...given) =>
-        at("after its record") ? fail("stopped") : addLabel(...given);
+    tracked.linear.addLabel = async (...given) =>
+        isStoppedAt("after its record") ? fail("stopped") : addLabel(...given);
     vi.spyOn(STAGES.get("implement")!, "prompt").mockImplementation(() => {
-        if (at("after taken")) {
+        if (isStoppedAt("after taken")) {
             throw new Error("stopped");
         }
         return "the prompt";
     });
     const manager = fakeSessions({
-        placement: () => succeed("Repo"),
-        create: (spec) => {
+        placement: async () => succeed("Repo"),
+        create: async (spec) => {
             const id = `session-${sessions.size + 1}`;
             sessions.set(id, spec);
-            return at("after its session was created, unrecorded")
+            return isStoppedAt("after its session was created, unrecorded")
                 ? fail("stopped")
                 : succeed({ id, group: "Repo" });
         },
-        start: () => (at("after its session was recorded") ? fail("stopped") : succeed(undefined)),
-        find: ({ attempt }) =>
+        start: async () =>
+            isStoppedAt("after its session was recorded") ? fail("stopped") : succeed(undefined),
+        find: async ({ attempt }) =>
             succeed(
                 [...sessions]
                     .filter(([, spec]) => spec.attempt === attempt)
                     .map(([id]) => ({ id })),
             ),
-        observe: () =>
+        observe: async () =>
             succeed({
                 state: "open",
                 status: "running",
@@ -102,15 +108,15 @@ function makeStudio() {
                 needsHuman: false,
                 agentSessionId: null,
             }),
-        capture: () => succeed("the pane"),
-        remove: (id) => {
+        capture: async () => succeed("the pane"),
+        remove: async (id) => {
             sessions.delete(id);
             return succeed(undefined);
         },
     });
     const workspace = fakeWorkspace({
-        prepare: () =>
-            at("before its record")
+        prepare: async () =>
+            isStoppedAt("before its record")
                 ? fail("stopped")
                 : succeed({ path: join(studio.root, "worktree"), created: true }),
     });
@@ -127,12 +133,12 @@ function makeStudio() {
         ...base,
         io: {
             ...base.io,
-            login: () => fail("no login"),
-            quota: { read: () => fail("no quota") },
+            login: async () => fail("no login"),
+            quota: { read: async () => fail("no quota") },
             sessions: () => resolverOf(manager),
             workspace: () => workspace,
-            naming: () => fail("no model"),
-            advice: () => fail("no model"),
+            naming: async () => fail("no model"),
+            advice: async () => fail("no model"),
         },
     };
     return {
@@ -146,7 +152,7 @@ function makeStudio() {
                     ctx,
                     now: () => ctx.now,
                     copyDir,
-                    openspecIn: () => () => fail("unused"),
+                    openspecIn: () => async () => fail("unused"),
                 }),
             ),
     };
@@ -159,10 +165,12 @@ type Launching = (carry: () => Promise<HostRunResult>) => Promise<HostRunResult>
 
 const DROPPED: HostRunResult = { kind: "unreachable", reason: "studio: connection lost" };
 
-class LoopDied extends Error {}
+class LoopDied extends Error {
+    override name = "LoopDied";
+}
 
 function contractTo(host: Studio, launching: Launching): HostContract {
-    const unused = () => Promise.resolve({ kind: "error" as const, reason: "unused" });
+    const unused = async () => Promise.resolve({ kind: "error" as const, reason: "unused" });
     return {
         run: async (_label, argv) => {
             const text = argv.at(-1)!;
@@ -187,18 +195,22 @@ function askerTo(host: Studio, launching: Launching): HostAsker {
         contract: contractTo(host, launching),
         runner: "/opt/autonomous/src/run.ts",
         inventory: [hostIn("studio")],
-        marketplace: () => Promise.reject(new Error("unused")),
+        marketplace: async () => Promise.reject(new Error("unused")),
         version: "3.9.0",
     };
 }
 
 // The launch of an iteration that sent DOT-9 to `studio`; null when the loop's process died in it.
-async function launch(host: Studio, launching: Launching = (carry) => carry(), dies = false) {
+async function launch(
+    host: Studio,
+    launching: Launching = async (carry) => carry(),
+    shouldDie = false,
+) {
     const asker = askerTo(host, launching);
     // `askHost` turns whatever its call throws into a reply, so the loop dies around it.
     const ask = async <R extends HostRequest>(label: string, request: R) => {
         const reply = await askHost(asker, label, request);
-        if (dies) {
+        if (shouldDie) {
             throw new LoopDied();
         }
         return reply;
@@ -215,7 +227,7 @@ async function launch(host: Studio, launching: Launching = (carry) => carry(), d
 
 // The start of the next iteration, in this process or another: only the disk carries over.
 async function follow(host: Studio) {
-    const asker = askerTo(host, () => Promise.reject(new Error("no launch here")));
+    const asker = askerTo(host, async () => Promise.reject(new Error("no launch here")));
     const settings = { ...config(), hosts: [{ label: "studio" }] };
     const hosts = await askHosts(
         asker,
@@ -231,10 +243,11 @@ async function follow(host: Studio) {
 
 // A person's `--discard linear:DOT-9` on the loop's machine.
 async function discard(host: Studio) {
-    const asker = askerTo(host, () => Promise.reject(new Error("no launch here")));
+    const asker = askerTo(host, async () => Promise.reject(new Error("no launch here")));
     const asking = {
         state: loop,
-        ask: <R extends HostRequest>(label: string, request: R) => askHost(asker, label, request),
+        ask: async <R extends HostRequest>(label: string, request: R) =>
+            askHost(asker, label, request),
     };
     return discardOnHost("linear:DOT-9", false, asking, new Date("2026-09-23T12:00:00.000Z"));
 }
@@ -286,7 +299,7 @@ describe("A launch whose answer is lost", () => {
 
     it("Never launched", async () => {
         const host = makeStudio();
-        const lost = await launch(host, () => Promise.resolve(DROPPED));
+        const lost = await launch(host, async () => Promise.resolve(DROPPED));
         expect(lost?.outcome).toBe("not-evaluable");
         expect(await openOnes()).toHaveLength(1);
         await expectOneSessionFollowed(host, 0);
@@ -315,7 +328,7 @@ describe("A launch whose answer is lost", () => {
 
     it("the launch still runs there when the next iteration asks", async () => {
         const host = makeStudio();
-        await launch(host, () => Promise.resolve(DROPPED));
+        await launch(host, async () => Promise.resolve(DROPPED));
         const lock = join(studio.state, "run.lock");
         const owner = { pid: process.pid, startedAt: "2026-01-01T10:00:00.000Z" };
         writeFileSync(lock, JSON.stringify(owner));
@@ -330,13 +343,13 @@ describe("A launch whose answer is lost", () => {
 describe("The loop dies", () => {
     it("after it wrote the pointer, before the host heard of the launch", async () => {
         const host = makeStudio();
-        expect(await launch(host, () => Promise.resolve(DROPPED), true)).toBeNull();
+        expect(await launch(host, async () => Promise.resolve(DROPPED), true)).toBeNull();
         await expectOneSessionFollowed(host, 0);
     });
 
     it("after the host launched, before the attempt was saved", async () => {
         const host = makeStudio();
-        expect(await launch(host, (carry) => carry(), true)).toBeNull();
+        expect(await launch(host, async (carry) => carry(), true)).toBeNull();
         expect(await openOnes()).toMatchObject([{ attempt: null }]);
         await expectOneSessionFollowed(host, 1);
     });
@@ -351,7 +364,7 @@ describe("The loop dies", () => {
         const host = makeStudio();
         const prerequisites = vi.spyOn(STAGES.get("implement")!, "prerequisites");
         prerequisites.mockResolvedValue({ ok: false, reason: "no proposal" });
-        expect(await launch(host, (carry) => carry(), true)).toBeNull();
+        expect(await launch(host, async (carry) => carry(), true)).toBeNull();
         expect(await openOnes()).toHaveLength(1);
         prerequisites.mockResolvedValue({ ok: true, context: {} });
         await expectOneSessionFollowed(host, 0);

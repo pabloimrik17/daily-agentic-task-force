@@ -16,29 +16,28 @@ import { acquireLoopLock } from "../attempts/lock.ts";
 import { exitCodeFor, type RunReport } from "../report.ts";
 import { rootHeldLine } from "../update/check.ts";
 import type { UpdateCheck } from "../update/types.ts";
-import { type FailingAttempts, failingAttemptNotices } from "./failing-attempts.ts";
+import { failingAttemptNotices, type FailingAttempts } from "./failing-attempts.ts";
 import {
     appendLog,
     appendNotices,
     appendStuck,
     readStuck,
     startFiles,
-    type StuckEntry,
     writeLoopArgs,
+    type StuckEntry,
 } from "./files.ts";
 import {
-    type HostMemory,
+    areHostsListed,
     hostMemory,
-    hostsListed,
-    type LoopHosts,
     takeInventory,
+    type HostMemory,
+    type LoopHosts,
 } from "./host-inventory.ts";
 import {
     heldNotice,
     inventoryLogEntry,
     inventoryNotices,
     iterationNotices,
-    type LockWait,
     noLoopNotice,
     replacedReason,
     restartNotice,
@@ -53,9 +52,10 @@ import {
     updateSkippedDetail,
     waitingLogLine,
     waitingNotice,
+    type LockWait,
 } from "./notices.ts";
 import type { Wait } from "./signals.ts";
-import { type SilentHosts, silentHostNotices } from "./silent-hosts.ts";
+import { silentHostNotices, type SilentHosts } from "./silent-hosts.ts";
 import type { StepObserver } from "./step-observer.ts";
 import type { FormatTime } from "./time.ts";
 
@@ -99,7 +99,11 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const REPLACED_STOP_MS = 13 * DAY_MS;
 
-type Announcement = { kind: "restart" | "held"; installed: string | null; at: Date };
+interface Announcement {
+    kind: "restart" | "held";
+    installed: string | null;
+    at: Date;
+}
 
 // Design D6: one per loop, so a restarted loop starts from nothing.
 interface LoopMemory extends HostMemory {
@@ -137,7 +141,7 @@ function stepObserver(io: LoopIo, memory: LoopMemory): StepObserver {
                 io.stdout(line);
             }
         },
-        ended: (step, outcome, ms) =>
+        ended: async (step, outcome, ms) =>
             appendLog(io.state, stepEndedLogLine(io.now(), step, outcome, ms, io.json)),
     };
 }
@@ -149,18 +153,15 @@ async function tellWaiting(io: LoopIo, wait: LockWait): Promise<void> {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 function isDue(io: LoopIo, memory: LoopMemory, now: Date): boolean {
     const minutes = io.updateMinutes();
-    if (minutes <= 0) {
-        return false;
-    }
-    return (
-        memory.lastCheck === null ||
-        now.getTime() - memory.lastCheck.getTime() >= minutes * MINUTE_MS
-    );
+    return minutes <= 0
+        ? false
+        : memory.lastCheck === null ||
+              now.getTime() - memory.lastCheck.getTime() >= minutes * MINUTE_MS;
 }
 
 function updateEntry(io: LoopIo, update: LoopUpdate): string {
@@ -187,10 +188,10 @@ async function runCheck(io: LoopIo, memory: LoopMemory): Promise<UpdateCheck | n
 }
 
 function failureLines(check: UpdateCheck, memory: LoopMemory): string[] {
-    const failed = check.outcome === "failed";
-    const tell = failed && !memory.failed;
-    memory.failed = failed;
-    return tell ? [updateFailedDetail(check.line)] : [];
+    const hasFailed = check.outcome === "failed";
+    const shouldTell = hasFailed && !memory.failed;
+    memory.failed = hasFailed;
+    return shouldTell ? [updateFailedDetail(check.line)] : [];
 }
 
 function skippedLines(check: UpdateCheck, memory: LoopMemory): string[] {
@@ -228,16 +229,16 @@ const ANNOUNCED: Partial<Record<UpdateCheck["outcome"], Announcement["kind"]>> =
 
 // A pending hold waits for a person whatever the outcome: an off, skipped or failed check that
 // carries one is told with its root's held text.
-function unsettledHold(check: UpdateCheck): boolean {
+function hasUnsettledHold(check: UpdateCheck): boolean {
     return check.outcome !== "held" && check.holds.length > 0;
 }
 
 function kindOf(check: UpdateCheck): Announcement["kind"] | undefined {
-    return unsettledHold(check) ? "held" : ANNOUNCED[check.outcome];
+    return hasUnsettledHold(check) ? "held" : ANNOUNCED[check.outcome];
 }
 
 function heldText(check: UpdateCheck): string {
-    return unsettledHold(check) ? rootHeldLine(check) : check.line;
+    return hasUnsettledHold(check) ? rootHeldLine(check) : check.line;
 }
 
 // Told again only for another kind or installed version, or a day after the last time.
@@ -251,10 +252,11 @@ function announcement(check: UpdateCheck, memory: LoopMemory, at: Date, time: st
         return [];
     }
     memory.announced = next;
-    if (kind === "held") {
-        return [heldNotice(time, heldText(check))];
-    }
-    return [restartNotice(time, check.running.version ?? "unknown", next.installed ?? "unknown")];
+    return [
+        kind === "held"
+            ? heldNotice(time, heldText(check))
+            : restartNotice(time, check.running.version ?? "unknown", next.installed ?? "unknown"),
+    ];
 }
 
 interface CheckNotices {
@@ -363,7 +365,7 @@ async function iteration(
     const report = await io.iterate(
         stepObserver(io, memory),
         stop,
-        (wait) => tellWaiting(io, wait),
+        async (wait) => tellWaiting(io, wait),
         memory,
     );
     if (report === null) {
@@ -426,10 +428,9 @@ async function removal(
     const replaced = mark ?? memory.firstOther;
     const leftMs =
         replaced === null ? Infinity : replaced.getTime() + REPLACED_STOP_MS - at.getTime();
-    if (leftMs > 0) {
-        return { reason: null, waitMs: Math.min(interval, leftMs) };
-    }
-    return { reason: replacedReason(io.version, mark !== null), waitMs: interval };
+    return leftMs > 0
+        ? { reason: null, waitMs: Math.min(interval, leftMs) }
+        : { reason: replacedReason(io.version, mark !== null), waitMs: interval };
 }
 
 // A stop request ends the wait at once, and an iteration's wait for the run lock too; once an
@@ -469,7 +470,7 @@ async function run(io: LoopIo): Promise<number> {
         await writeLoopArgs(io.state, io.args, io.root);
         const stop = io.stopSignal();
         const started = io.now();
-        await tell(io, [startNotice(io.formatTime(started), hostsListed(io.hosts))]);
+        await tell(io, [startNotice(io.formatTime(started), areHostsListed(io.hosts))]);
         await appendLog(io.state, startLogLine(started, io.json));
         const reason = await repeat(io, stop);
         await tell(io, [stopNotice(io.formatTime(io.now()), reason)]);

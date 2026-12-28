@@ -9,7 +9,7 @@ const data = (fields: Record<string, unknown>): string =>
 
 const stdoutExec =
     (stdout: string, calls: string[][] = []): Exec =>
-    (args) => {
+    async (args) => {
         calls.push(args);
         return Promise.resolve({ ok: true, stdout });
     };
@@ -51,7 +51,7 @@ describe("readMachineScope", () => {
     });
 
     it("passes a failing exec through under chezmoi data", async () => {
-        const exec: Exec = () =>
+        const exec: Exec = async () =>
             Promise.resolve({ ok: false, error: "chezmoi CLI not found on PATH" });
         expect(await readMachineScope(exec)).toEqual({
             ok: false,

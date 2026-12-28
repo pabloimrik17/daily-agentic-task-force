@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { launchStep } from "../attempts/launch.ts";
 import { listRecords, writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { HostReply } from "../hosts/ask.ts";
 import { answers } from "../hosts/request-fixtures.ts";
 import { failedAnswer, type HostRequest, type LaunchRequest } from "../hosts/request.ts";
@@ -21,7 +21,7 @@ import { ATTEMPT, dispatched, pointersOf } from "./test-fixtures.ts";
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -82,7 +82,7 @@ describe("The time left of a run that waited for the run lock", () => {
     const now = new Date("2026-10-18T12:00:00.000Z");
     const launchWith = async (leftMs: number) => {
         const asked: string[] = [];
-        const ask: Asking["ask"] = (label) => {
+        const ask: Asking["ask"] = async (label) => {
             asked.push(label);
             return Promise.resolve(LAUNCHED as never);
         };
@@ -206,7 +206,9 @@ describe("The loop's pointer to a dispatched attempt", () => {
     });
 
     it("stays open when the attempt cannot be saved, and the step says so", async () => {
-        const lockDown = () => chmodSync(join(state, "dispatched"), 0o555);
+        const lockDown = () => {
+            chmodSync(join(state, "dispatched"), 0o555);
+        };
         const { outcome, reasons, data } = await launch(LAUNCHED, {}, undefined, lockDown);
         chmodSync(join(state, "dispatched"), 0o755);
         expect(outcome).toBe("not-evaluable");

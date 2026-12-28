@@ -23,20 +23,22 @@ describe("SWS portfolio read", () => {
     it("derives tickers from the holding links only", () => {
         const result = parseSwsPortfolio(fixture("sws-portfolio"), RUN);
         expect(result.ok).toBe(true);
-        if (result.ok) {
-            expect(result.value.tickers).toEqual(["ACME", "HOOL", "CRUX", "GLBX", "FFIX"]);
-            expect(result.value.count).toBe(5);
-            expect(result.value.links.map((link) => link.listing)).toEqual([
-                { exchange: "NYSE", ticker: "ACME" },
-                { exchange: "Nasdaq", ticker: "HOOL" },
-                { exchange: "Nasdaq", ticker: "CRUX" },
-                { exchange: "NYSE", ticker: "GLBX" },
-                { exchange: "lse", ticker: "FFIX" },
-            ]);
-            expect(result.value.links[0]?.href).toBe(
-                "https://simplywall.st/stocks/us/software/nyse-acme/acme-corp",
-            );
+        if (!result.ok) {
+            return;
         }
+
+        expect(result.value.tickers).toEqual(["ACME", "HOOL", "CRUX", "GLBX", "FFIX"]);
+        expect(result.value.count).toBe(5);
+        expect(result.value.links.map((link) => link.listing)).toEqual([
+            { exchange: "NYSE", ticker: "ACME" },
+            { exchange: "Nasdaq", ticker: "HOOL" },
+            { exchange: "Nasdaq", ticker: "CRUX" },
+            { exchange: "NYSE", ticker: "GLBX" },
+            { exchange: "lse", ticker: "FFIX" },
+        ]);
+        expect(result.value.links[0]?.href).toBe(
+            "https://simplywall.st/stocks/us/software/nyse-acme/acme-corp",
+        );
     });
 
     it("counts a holding linked twice once", () => {
@@ -151,17 +153,19 @@ describe("Watchlist read", () => {
     it("reads exchange-qualified items, count and capacity", () => {
         const result = parseWatchlist(fixture("watchlist"), RUN, CONFIG);
         expect(result.ok).toBe(true);
-        if (result.ok) {
-            expect(result.value.title).toBe("Trader Picks");
-            expect(result.value.count).toBe(4);
-            expect(result.value.capacity).toBe(50);
-            expect(result.value.items.map((item) => item.listing)).toEqual([
-                { exchange: "NYSE", ticker: "ACME" },
-                { exchange: "Nasdaq", ticker: "HOOL" },
-                { exchange: "Nasdaq", ticker: "CRUX" },
-                { exchange: "NYSE", ticker: "GLBX" },
-            ]);
+        if (!result.ok) {
+            return;
         }
+
+        expect(result.value.title).toBe("Trader Picks");
+        expect(result.value.count).toBe(4);
+        expect(result.value.capacity).toBe(50);
+        expect(result.value.items.map((item) => item.listing)).toEqual([
+            { exchange: "NYSE", ticker: "ACME" },
+            { exchange: "Nasdaq", ticker: "HOOL" },
+            { exchange: "Nasdaq", ticker: "CRUX" },
+            { exchange: "NYSE", ticker: "GLBX" },
+        ]);
     });
 
     it("reads an ETF row linked under /etfs/ with no uniqueSymbol", () => {
@@ -206,10 +210,12 @@ describe("Watchlist read", () => {
     it("is unreadable when another watchlist is open, naming both names", () => {
         const result = parseWatchlist(fixture("watchlist-other-name"), RUN, CONFIG);
         expect(result.ok).toBe(false);
-        if (!result.ok && result.error.kind === "unreadable") {
-            expect(result.error.message).toContain("Someone Else");
-            expect(result.error.message).toContain("Trader Picks");
+        if (result.ok || result.error.kind !== "unreadable") {
+            return;
         }
+
+        expect(result.error.message).toContain("Someone Else");
+        expect(result.error.message).toContain("Trader Picks");
     });
 });
 
@@ -316,10 +322,12 @@ describe("Result from another run", () => {
     it("is rejected naming the other run", () => {
         const result = parseSwsPortfolio(fixture("sws-portfolio"), "run-other");
         expect(result.ok).toBe(false);
-        if (!result.ok && result.error.kind === "unreadable") {
-            expect(result.error.message).toContain(RUN);
-            expect(result.error.message).toContain("run-other");
+        if (result.ok || result.error.kind !== "unreadable") {
+            return;
         }
+
+        expect(result.error.message).toContain(RUN);
+        expect(result.error.message).toContain("run-other");
     });
 
     it("is rejected when the collector is not the expected one", () => {
@@ -365,23 +373,25 @@ describe("Dropdown rows (design D11)", () => {
     it("reads ACME's expanded listings under the company's name", () => {
         const result = parseDropdown(fixture("dropdown-acme"), RUN);
         expect(result.ok).toBe(true);
-        if (result.ok) {
-            expect(result.value.map((row) => row.listing)).toEqual([
-                { exchange: "TSX", ticker: "ACME" },
-                { exchange: "BASE", ticker: "ACME" },
-                { exchange: "BMV", ticker: "ACME.N" },
-                { exchange: "DB", ticker: "AC3" },
-                { exchange: "LSE", ticker: "0ACM" },
-                { exchange: "NYSE", ticker: "ACME" },
-                { exchange: "SWX", ticker: "ACME" },
-                { exchange: "NEOE", ticker: "ACMC" },
-            ]);
-            expect(result.value[5]).toEqual({
-                index: 5,
-                label: "Acme Corp",
-                listing: { exchange: "NYSE", ticker: "ACME" },
-            });
+        if (!result.ok) {
+            return;
         }
+
+        expect(result.value.map((row) => row.listing)).toEqual([
+            { exchange: "TSX", ticker: "ACME" },
+            { exchange: "BASE", ticker: "ACME" },
+            { exchange: "BMV", ticker: "ACME.N" },
+            { exchange: "DB", ticker: "AC3" },
+            { exchange: "LSE", ticker: "0ACM" },
+            { exchange: "NYSE", ticker: "ACME" },
+            { exchange: "SWX", ticker: "ACME" },
+            { exchange: "NEOE", ticker: "ACMC" },
+        ]);
+        expect(result.value[5]).toEqual({
+            index: 5,
+            label: "Acme Corp",
+            listing: { exchange: "NYSE", ticker: "ACME" },
+        });
     });
 
     it("reads CRUX with no US listing", () => {

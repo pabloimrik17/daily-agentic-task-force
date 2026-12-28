@@ -4,9 +4,9 @@ import {
     checkLimits,
     COMMENT_LIMIT_CHARS,
     IMAGE_LIMIT_BYTES,
+    MAX_ATTACHMENTS,
     type LimitFile,
     type LimitInput,
-    MAX_ATTACHMENTS,
 } from "./limits.ts";
 import { HOME, qaRecord as record, scenario } from "./test-fixtures.ts";
 

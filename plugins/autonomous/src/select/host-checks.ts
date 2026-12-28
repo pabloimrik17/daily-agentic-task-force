@@ -1,20 +1,20 @@
 // What the other hosts change in the exclusions of a task: an attempt open on one of them, the host
 // that holds its earlier attempts, and whether any host can take it now.
 
-import { type AttemptRecord, taskKey, type TaskRef } from "../attempts/record.ts";
+import { taskKey, type AttemptRecord, type TaskRef } from "../attempts/record.ts";
 import type { AutonomousConfig, Scope } from "../config.ts";
 import {
+    doesSomeHostHaveRepository,
     eligibleHosts,
+    isSameHost,
     iterationScopes,
     maybeRepository,
-    type HostEligibility,
     refusalText,
-    sameHost,
-    someHasRepository,
+    type HostEligibility,
 } from "../dispatch/eligible.ts";
 import type { AnsweredHost } from "../dispatch/host-entries.ts";
 import { firstInOrder } from "../dispatch/order.ts";
-import { type HostRef, openPointers, type Pointer, taskHost } from "../dispatch/pointers.ts";
+import { openPointers, taskHost, type HostRef, type Pointer } from "../dispatch/pointers.ts";
 import type { HostExclusion, HostTask } from "../hosts/request-host-task.ts";
 import type { ExclusionVerdict } from "./excluded.ts";
 import { acceptedScopes } from "./machine-scope.ts";
@@ -31,24 +31,24 @@ export interface Dispatching {
 
 export interface HostChecks {
     // An attempt this machine's loop dispatched and that is still open.
-    openAttempt(task: TaskRef): ExclusionVerdict | null;
+    openAttempt: (task: TaskRef) => ExclusionVerdict | null;
     // What the host of the task's attempts says of it, in place of this machine's own checks: null
     // inside when nothing stops it there. Null when this machine makes the checks.
-    held(unit: Unit): { exclusion: ExclusionVerdict | null } | null;
+    held: (unit: Unit) => { exclusion: ExclusionVerdict | null } | null;
     // The task has no host, and one that is in has its repository.
-    repositorySomewhere(unit: Unit): boolean;
+    repositorySomewhere: (unit: Unit) => boolean;
     // Why each host that has the task's repository, or gave no list to tell, does not count; none
     // for a task with a host.
-    maybeRepository(unit: Unit, listed: AutonomousConfig["hosts"]): string[];
+    maybeRepository: (unit: Unit, listed: AutonomousConfig["hosts"]) => string[];
     // Dispatch would send the task to another host, which then checks its prerequisites.
-    leaves(unit: Unit): boolean;
+    leaves: (unit: Unit) => boolean;
     // No host can take the task; null while one can, and in a run that does not dispatch.
-    unplaced(unit: Unit): ExclusionVerdict | null;
+    unplaced: (unit: Unit) => ExclusionVerdict | null;
     scopes: (machine: Scope) => readonly Scope[];
-    hostEligibility(unit: Unit): HostEligibility | null; // null in a run that does not dispatch
+    hostEligibility: (unit: Unit) => HostEligibility | null; // null in a run that does not dispatch
 }
 
-const sameTask = (a: TaskRef, b: TaskRef) => a.source === b.source && a.id === b.id;
+const isSameTask = (a: TaskRef, b: TaskRef) => a.source === b.source && a.id === b.id;
 
 const hostOut = (detail: string): ExclusionVerdict => ({ reason: "host-out", detail });
 
@@ -64,13 +64,15 @@ function openOn({ attempt, host, stage, state, task }: Pointer): ExclusionVerdic
             elsewhere: true,
         };
     }
-    const pendingCleanup = state === "completed";
-    const now = pendingCleanup ? "completed with a pending cleanup" : (state ?? "open");
+    const isPendingCleanup = state === "completed";
+    const now = isPendingCleanup ? "completed with a pending cleanup" : (state ?? "open");
     return {
         reason: "open-attempt",
         detail: `attempt ${attempt} is ${now} on ${host}`,
         elsewhere: true,
-        ...(state === null ? {} : { attempt: { id: attempt, state, pendingCleanup } }),
+        ...(state !== null && {
+            attempt: { id: attempt, state, pendingCleanup: isPendingCleanup },
+        }),
     };
 }
 
@@ -79,14 +81,17 @@ function excludedThere(label: string, exclusion: HostExclusion): ExclusionVerdic
     switch (exclusion.reason) {
         case "repository":
         case "repository-prerequisites":
-        case "merged":
+        case "merged": {
             return { ...exclusion, detail: `${label}: ${exclusion.detail}` };
-        case "waiting-for-review-bots":
+        }
+        case "waiting-for-review-bots": {
             return exclusion.wait.draft === "marked-ready"
                 ? { ...exclusion, host: label }
                 : exclusion;
-        default:
+        }
+        default: {
             return exclusion;
+        }
     }
 }
 
@@ -100,7 +105,7 @@ function answeredFor(
     if (tasks === null) {
         return hostOut(`${label} checked no task: another run there held its run lock`);
     }
-    const told = tasks.find((each) => sameTask(each.task, task));
+    const told = tasks.find((each) => isSameTask(each.task, task));
     if (told?.check.kind === "unreadable") {
         return hostOut(`${label} cannot check the task: ${told.check.error}`);
     }
@@ -156,7 +161,7 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
                 return null;
             }
             const refused = hostEligibility(unit).refused.find(({ host }) =>
-                sameHost(host, holder),
+                isSameHost(host, holder),
             );
             if (refused?.out === true) {
                 return { exclusion: hostOut(refusalText(refused)) };
@@ -164,11 +169,11 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
             if (holder.kind === "local") {
                 return null;
             }
-            const tasks = hosts.find(({ host }) => sameHost(host, holder))?.tasks ?? null;
+            const tasks = hosts.find(({ host }) => isSameHost(host, holder))?.tasks ?? null;
             return { exclusion: answeredFor(unit, holder.label, tasks, refused) };
         },
         repositorySomewhere: ({ task }) =>
-            holderOf(task) === null && someHasRepository(task, hosts),
+            holderOf(task) === null && doesSomeHostHaveRepository(task, hosts),
         maybeRepository: ({ task, stage }, listed) =>
             holderOf(task) === null ? maybeRepository(task, stage, hosts, listed) : [],
         leaves: (unit) => firstInOrder(hostEligibility(unit).able, open)?.kind === "host",
@@ -196,8 +201,8 @@ function holderIn(
 ): HolderOf {
     return (task) => {
         const holder = taskHost(task, records, pointers);
-        const here = own.some((label) => holder && sameHost(holder, { kind: "host", label }));
-        return here ? { kind: "local" } : holder;
+        const isHere = own.some((label) => holder && isSameHost(holder, { kind: "host", label }));
+        return isHere ? { kind: "local" } : holder;
     };
 }
 
@@ -224,7 +229,7 @@ export function hostChecks(
     const holderOf = holderIn(records, pointers, own);
     return {
         openAttempt(task) {
-            const pointer = open.find((each) => sameTask(each.task, task));
+            const pointer = open.find((each) => isSameTask(each.task, task));
             return pointer === undefined ? null : openOn(pointer);
         },
         ...(dispatching === null ? staying(holderOf) : going(dispatching, holderOf)),

@@ -9,12 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { dispatched } from "../dispatch/test-fixtures.ts";
 import { updatePointer } from "../dispatch/pointers.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import {
     holdPrerequisites,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
 import { LAUNCHED, loopEdges } from "./dispatch-fixtures.ts";
@@ -36,7 +36,7 @@ afterEach(async () => {
     await machine.remove();
 });
 
-const endedThere = () =>
+const endedThere = async () =>
     updatePointer(machine.state, "launch-1", { state: "completed", open: false });
 
 // `labels` is read again by each iteration; `between` runs in the wait after each one, and the
@@ -48,7 +48,7 @@ async function taskLoop(labels: () => string[], between?: (wait: number) => Prom
         answering: () => LAUNCHED,
     });
     let waits = 0;
-    const wait: MainDeps["wait"] = async (ms, signal) => {
+    const wait: MainDependencies["wait"] = async (ms, signal) => {
         waits += 1;
         await between?.(waits);
         await deps.wait(ms, signal);
@@ -78,10 +78,12 @@ describe("a task loop whose task's host is another machine", () => {
         const { waits, reason, launched } = await taskLoop(
             () => labels,
             async (wait) => {
-                if (wait === 2) {
-                    await endedThere();
-                    labels = ["personal", "AFK", "code-review"];
+                if (wait !== 2) {
+                    return;
                 }
+
+                await endedThere();
+                labels = ["personal", "AFK", "code-review"];
             },
         );
         expect(reason).toMatch(/^linear:DOT-9 .*\bstudio\b/);

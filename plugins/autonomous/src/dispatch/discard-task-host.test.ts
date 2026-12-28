@@ -10,12 +10,12 @@ import {
     fakeWorkspace,
     record,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../attempts/test-fixtures.ts";
 import { answerHostRequest } from "../hosts/answer.ts";
 import { AT, TASK } from "../hosts/request-fixtures.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { taskHost } from "./pointers.ts";
 import { ATTEMPT, dispatched, pointersOf } from "./test-fixtures.ts";
 
@@ -26,8 +26,8 @@ let hostState: string;
 
 // The launch made its attempt on `studio`, and its answer never came.
 beforeEach(async () => {
-    state = tempState();
-    hostState = tempState();
+    state = temporaryState();
+    hostState = temporaryState();
     writeFileSync(join(state, "config.json"), JSON.stringify(config()));
     await dispatched(state, { attempt: null });
 });
@@ -37,7 +37,7 @@ afterEach(() => {
     rmSync(hostState, { recursive: true, force: true });
 });
 
-function onStudio(changes: Partial<AttemptRecord> = {}): Promise<void> {
+async function onStudio(changes: Partial<AttemptRecord> = {}): Promise<void> {
     return writeRecord(
         hostState,
         record({
@@ -58,12 +58,12 @@ interface Studio {
 }
 
 // A discard given on the loop's machine, which `studio` answers from its own state directory.
-function discardFromHere({ session, trackerError }: Studio): Promise<number> {
+async function discardFromHere({ session, trackerError }: Studio): Promise<number> {
     const seen = { status: "idle", busy: false, needsHuman: false, agentSessionId: null };
     const sessions = fakeSessions({
-        observe: () => Promise.resolve({ ok: true, value: { ...seen, state: session } }),
-        capture: () => Promise.resolve({ ok: true, value: "the pane" }),
-        remove: () => Promise.resolve({ ok: true, value: undefined }),
+        observe: async () => Promise.resolve({ ok: true, value: { ...seen, state: session } }),
+        capture: async () => Promise.resolve({ ok: true, value: "the pane" }),
+        remove: async () => Promise.resolve({ ok: true, value: undefined }),
     });
     const base = triageContext({
         config: config(),
@@ -74,7 +74,7 @@ function discardFromHere({ session, trackerError }: Studio): Promise<number> {
             trackerError === undefined ? {} : { linear: { readErrors: { "DOT-9": trackerError } } },
         ),
     });
-    const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+    const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
     const io = {
         ...base.io,
         state: hostState,
@@ -82,7 +82,7 @@ function discardFromHere({ session, trackerError }: Studio): Promise<number> {
         workspace: () => fakeWorkspace({}),
     };
     const now = () => new Date(AT);
-    const deps = {
+    const dependencies = {
         now,
         env: {
             AUTONOMOUS_CONFIG: join(state, "config.json"),
@@ -104,8 +104,8 @@ function discardFromHere({ session, trackerError }: Studio): Promise<number> {
             },
         },
         steps: [],
-    } as unknown as MainDeps;
-    return main(DISCARD, deps);
+    } as unknown as MainDependencies;
+    return main(DISCARD, dependencies);
 }
 
 const hostOfTask = async () => taskHost(TASK, [], await pointersOf(state));

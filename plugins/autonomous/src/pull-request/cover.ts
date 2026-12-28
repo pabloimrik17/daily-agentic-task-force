@@ -20,16 +20,18 @@ function section(definition: string, heading: string): string | null {
 
 // The first paragraph, cut so the result with its ellipsis is at most MAX_FALLBACK characters.
 function firstParagraph(description: string): string {
-    const paragraph = (description.trim().split(/\n\s*\n/)[0] ?? "").trim();
-    if (paragraph.length <= MAX_FALLBACK) return paragraph;
-    return `${paragraph.slice(0, MAX_FALLBACK - 1).trimEnd()}…`;
+    const paragraph = (description.trim().split(/\n\s*\n/, 1)[0] ?? "").trim();
+    return paragraph.length <= MAX_FALLBACK
+        ? paragraph
+        : `${paragraph.slice(0, MAX_FALLBACK - 1).trimEnd()}…`;
 }
 
 function body(description: string | null): string[] {
     if (description === null || description.trim() === "") return [];
     const definition = definitionOf(description);
-    if (definition === null) return [firstParagraph(description)];
-    return SECTIONS.flatMap((heading) => section(definition, heading) ?? []);
+    return definition === null
+        ? [firstParagraph(description)]
+        : SECTIONS.flatMap((heading) => section(definition, heading) ?? []);
 }
 
 export function cover(task: WorkTask, parent: TaskLink | null): string {

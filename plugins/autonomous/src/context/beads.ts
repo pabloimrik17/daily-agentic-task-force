@@ -3,8 +3,8 @@
 import type { BeadsConfig } from "../config.ts";
 import type { Exec } from "../exec.ts";
 import { authoredComments, runJson } from "../label-triage/trackers/cli-json.ts";
-import { array, type Json, object, optional, ParseError, string } from "../validate.ts";
-import { absent, emptyContext, nullableString } from "./shared.ts";
+import { array, object, optional, ParseError, string, type Json } from "../validate.ts";
+import { emptyContext, isAbsent, nullableString } from "./shared.ts";
 import type { ContextReader, RelatedTask, TaskContext } from "./types.ts";
 
 interface Edge {
@@ -14,7 +14,7 @@ interface Edge {
 }
 
 function list(entry: Json, key: string, path: string): unknown[] {
-    return absent(entry[key]) ? [] : array(entry[key], `${path}.${key}`);
+    return isAbsent(entry[key]) ? [] : array(entry[key], `${path}.${key}`);
 }
 
 function edges(entry: Json, key: string, path: string): Edge[] {
@@ -68,8 +68,8 @@ function parseContext(value: unknown): TaskContext {
 export function beadsContext(exec: Exec, config: BeadsConfig): ContextReader {
     return {
         source: "beads",
-        read(task) {
-            return runJson(
+        read: async (task) =>
+            runJson(
                 exec,
                 `bd show ${task.id} --json --include-comments --include-dependents`,
                 [
@@ -82,7 +82,6 @@ export function beadsContext(exec: Exec, config: BeadsConfig): ContextReader {
                     "--include-dependents",
                 ],
                 parseContext,
-            );
-        },
+            ),
     };
 }

@@ -63,7 +63,7 @@ function viewOf(identifier: string) {
 // Answers each call with the issues it names, as issue view does: an object for one issue and an
 // array for several.
 function viewer(arrange = (views: ReturnType<typeof viewOf>[]) => views) {
-    return vi.fn<Exec>((args) => {
+    return vi.fn<Exec>(async (args) => {
         const views = args.slice(2, -2).map(viewOf);
         const printed = views.length === 1 ? views[0] : arrange(views);
         return Promise.resolve({ ok: true, stdout: JSON.stringify(printed) });

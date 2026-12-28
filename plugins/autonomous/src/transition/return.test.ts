@@ -10,7 +10,7 @@ import {
     writeJsonAtomic,
     writeRecord,
 } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { READ_BACK_MISMATCH } from "../label-triage/write.ts";
@@ -55,7 +55,7 @@ interface Options {
 }
 
 async function arrange(labels: string[], options: Options = {}): Promise<Arranged> {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id = ATTEMPT, source = "linear", taskId = "DOT-121" } = options;
     const stage = id.split(":").at(-2) as AttemptRecord["stage"];
@@ -78,7 +78,7 @@ async function arrange(labels: string[], options: Options = {}): Promise<Arrange
     return { state, calls, fakes: trackers(calls, { [source]: listed }) };
 }
 
-const run = ({ state, fakes }: Arranged, id: AttemptId = ATTEMPT) =>
+const run = async ({ state, fakes }: Arranged, id: AttemptId = ATTEMPT) =>
     runReturn(id, { config: config(), trackers: fakes, state, now: () => AT }, STARTED);
 
 const writes = (calls: readonly string[]) =>
@@ -184,7 +184,7 @@ describe("Return mode", () => {
         const arranged = await arrange(["personal", "AFK", "proposal"]);
         arranged.fakes.linear = {
             ...arranged.fakes.linear,
-            removeLabel: () =>
+            removeLabel: async () =>
                 Promise.resolve({ ok: false, error: "linear issue update DOT-121: network down" }),
         };
         const report = await run(arranged);
@@ -216,7 +216,7 @@ describe("Return mode", () => {
         const arranged = await arrange(["personal", "AFK", "proposal"]);
         arranged.fakes.linear = {
             ...arranged.fakes.linear,
-            addLabel: () => Promise.resolve({ ok: true, value: undefined }),
+            addLabel: async () => Promise.resolve({ ok: true, value: undefined }),
         };
         const waits: number[] = [];
         const report = await runReturn(
@@ -226,7 +226,7 @@ describe("Return mode", () => {
                 trackers: arranged.fakes,
                 state: arranged.state,
                 now: () => AT,
-                wait: (ms) => {
+                wait: async (ms) => {
                     waits.push(ms);
                     return Promise.resolve();
                 },
@@ -447,7 +447,7 @@ describe("Return mode: the state follows the return", () => {
             ...fakes,
             beads: {
                 ...fakes.beads,
-                readStates: () =>
+                readStates: async () =>
                     Promise.resolve({
                         ok: true,
                         value: [
@@ -455,7 +455,7 @@ describe("Return mode: the state follows the return", () => {
                             { name: "closed", finished: true, phase: null },
                         ],
                     }),
-                writeState: (id: string, state: string) => {
+                writeState: async (id: string, state: string) => {
                     calls.push(`beads:writeState:${id}:${state}`);
                     return Promise.resolve(
                         writeError === undefined
@@ -467,7 +467,7 @@ describe("Return mode: the state follows the return", () => {
         };
     }
 
-    const returnBeads = (arranged: Arranged, writeError?: string) =>
+    const returnBeads = async (arranged: Arranged, writeError?: string) =>
         runReturn(
             BEADS_ATTEMPT,
             {
@@ -533,7 +533,7 @@ describe("Return mode: the state follows the return", () => {
                     ...failing,
                     beads: {
                         ...failing.beads,
-                        addLabel: () =>
+                        addLabel: async () =>
                             Promise.resolve({ ok: false, error: "bd label add: offline" }),
                     },
                 },

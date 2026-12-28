@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { exitCodeFor } from "../report.ts";
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { digestOf } from "../publish/receipt.ts";
 import { startAttempt } from "../persist/test-fixtures.ts";
@@ -21,7 +21,6 @@ import {
     COMMIT,
     fakeQaPort,
     HOME,
-    type PortScript,
     PR_URL,
     pushedGit,
     qaRecord as record,
@@ -33,6 +32,7 @@ import {
     THREE,
     THREE_FILES,
     writeQaFiles,
+    type PortScript,
 } from "./test-fixtures.ts";
 
 const STARTED = new Date("2026-11-29T10:00:00.000Z");
@@ -55,7 +55,7 @@ interface Setup extends PortScript {
 }
 
 async function setup(options: Setup = {}) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id, dir } = await startAttempt(state, {
         stage: options.stage ?? "qa",
@@ -67,15 +67,15 @@ async function setup(options: Setup = {}) {
     const log: string[] = [];
     const git: string[] = [];
     const port = fakeQaPort(log, options);
-    const deps = {
+    const dependencies = {
         config: config(),
         state,
         pullRequests: () => port,
         git: pushedGit(git, options.ahead),
         home: HOME,
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
     };
-    const run = () => runQaComment(id, deps, STARTED);
+    const run = async () => runQaComment(id, dependencies, STARTED);
     return { id, dir, run, log, git, port, digest: bytes === null ? "" : digestOf(bytes) };
 }
 
@@ -83,7 +83,16 @@ const posts = (log: readonly string[]) => log.filter((call) => call.startsWith("
 
 const lockOf = (dir: string) => join(dir, "qa-comment.lock");
 
-const FORBIDDEN = ["ready", "edit", "comment", "review", "reply", "resolve", "dismiss", "push"];
+const FORBIDDEN = new Set([
+    "ready",
+    "edit",
+    "comment",
+    "review",
+    "reply",
+    "resolve",
+    "dismiss",
+    "push",
+]);
 
 describe("QA comment mode", () => {
     it("QA comment published: publishes, reads back, writes the receipt and advances", async () => {
@@ -611,7 +620,7 @@ describe("Publishing the QA comment leaves the pull request a draft", () => {
     it("Draft kept: no ready, edit, delete, review or other comment call", async () => {
         const { run, log } = await setup();
         await run();
-        expect(log.filter((call) => FORBIDDEN.includes(call))).toEqual([]);
+        expect(log.filter((call) => FORBIDDEN.has(call))).toEqual([]);
         expect([...new Set(log)].sort()).toEqual([
             "checkAttach",
             "commentAttached 3",
@@ -626,20 +635,22 @@ describe("Publishing the QA comment leaves the pull request a draft", () => {
 describe("QA comment mode: wrap-up replays", () => {
     const WRAP = "linear:DOT-121:wrap-up:1";
     const registry = STAGES as Map<StageId, Stage>;
-    let added = false;
+    let wasAdded = false;
     beforeAll(() => {
-        if (!registry.has("wrap-up")) {
-            registry.set("wrap-up", { ...registry.get("qa")!, id: "wrap-up", emoji: "🎁" });
-            added = true;
+        if (registry.has("wrap-up")) {
+            return;
         }
+
+        registry.set("wrap-up", { ...registry.get("qa")!, id: "wrap-up", emoji: "🎁" });
+        wasAdded = true;
     });
     afterAll(() => {
-        if (added) {
+        if (wasAdded) {
             registry.delete("wrap-up");
         }
     });
 
-    const replaying = (options: Setup = {}) =>
+    const replaying = async (options: Setup = {}) =>
         setup({ stage: "wrap-up", qa: replayRecord(), files: REPLAY_FILES, ...options });
 
     it("Replay published: one comment names the attempt, the receipt is in its directory and the pull request is left as it is", async () => {
@@ -652,7 +663,7 @@ describe("QA comment mode: wrap-up replays", () => {
             receipt: join(dir, QA_RECEIPT_FILE),
         });
         expect(posts(log)).toEqual(["commentAttached 2"]);
-        expect(log.filter((call) => FORBIDDEN.includes(call))).toEqual([]);
+        expect(log.filter((call) => FORBIDDEN.has(call))).toEqual([]);
         const receipt = await readQaReceipt(dir);
         expect(receipt.ok ? receipt.value?.attempt : null).toBe(WRAP);
         const listed = await port.commentRecords(7);

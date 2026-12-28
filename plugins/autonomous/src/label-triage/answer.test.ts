@@ -238,7 +238,7 @@ describe("answers to triage questions: Apply answers to triage questions, Labels
             "beads:addLabel:X-12:proposal",
             "beads:readTask:X-12",
             "linear:addLabel:DOT-1:HITL",
-            ...Array<string>(6).fill("linear:readTask:DOT-1"),
+            ...new Array<string>(6).fill("linear:readTask:DOT-1"),
         ]);
     });
 });
@@ -593,7 +593,7 @@ describe("answers to triage questions: An answer removes the mark", () => {
         });
         given.beads = {
             ...given.beads,
-            removeLabel: (id, name) => {
+            removeLabel: async (id, name) => {
                 calls.push(`beads:removeLabel:${id}:${name}`);
                 return Promise.resolve({ ok: false, error: "bd label remove: boom" });
             },
@@ -624,12 +624,12 @@ describe("answers to triage questions: the state follows the stage an answer wri
         ...given,
         beads: {
             ...given.beads,
-            readStates: () =>
+            readStates: async () =>
                 Promise.resolve({
                     ok: true as const,
                     value: [{ name: "open", finished: false, phase: "unstarted" as const }],
                 }),
-            writeState: (id: string, state: string) => {
+            writeState: async (id: string, state: string) => {
                 calls.push(`beads:writeState:${id}:${state}`);
                 return Promise.resolve(
                     writeError === undefined

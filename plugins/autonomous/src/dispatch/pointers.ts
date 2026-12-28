@@ -6,20 +6,20 @@ import { join } from "node:path";
 
 import {
     ATTEMPT_STATES,
+    isTaskRecord,
+    parseAttemptId,
     type AttemptId,
     type AttemptRecord,
     type AttemptState,
     type AttemptTask,
-    isTaskRecord,
-    parseAttemptId,
     type TaskRef,
 } from "../attempts/record.ts";
 import { parseTask, writeJsonAtomic } from "../attempts/state.ts";
 import type { Result } from "../result.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
-    boolean,
     choice,
+    isFieldTrue,
     object,
     ParseError,
     rejectUnknownKeys,
@@ -68,8 +68,8 @@ function parsePointer(launch: string, input: unknown): Pointer {
     const task = parseTask(object(root.task, "$.task"), "$.task");
     const stage = choice(root, "stage", "$", STAGE_IDS);
     const attempt = parseAttempt(root, task, stage);
-    const session = boolean(root, "session", "$");
-    if (session && attempt === null) {
+    const isSession = isFieldTrue(root, "session", "$");
+    if (isSession && attempt === null) {
         throw new ParseError("$.session needs $.attempt");
     }
     const at = string(root, "at", "$");
@@ -83,8 +83,8 @@ function parsePointer(launch: string, input: unknown): Pointer {
         stage,
         at,
         attempt,
-        open: boolean(root, "open", "$"),
-        session,
+        open: isFieldTrue(root, "open", "$"),
+        session: isSession,
         state: root.state === null ? null : choice(root, "state", "$", ATTEMPT_STATES),
     };
 }
@@ -102,18 +102,18 @@ async function write(state: string, pointer: Pointer): Promise<Pointer> {
     return checked;
 }
 
-export function createPointer(
+export async function createPointer(
     state: string,
     asked: Pick<Pointer, "host" | "task" | "stage">,
-    deps: { newId: () => string; now: () => Date },
+    dependencies: { newId: () => string; now: () => Date },
 ): Promise<Pointer> {
     const { host, task, stage } = asked;
     return write(state, {
-        launch: deps.newId(),
+        launch: dependencies.newId(),
         host,
         task: { source: task.source, id: task.id, title: task.title },
         stage,
-        at: deps.now().toISOString(),
+        at: dependencies.now().toISOString(),
         attempt: null,
         open: true,
         session: false,
@@ -133,7 +133,7 @@ async function readPointer(state: string, name: string): Promise<Pointer> {
     try {
         return parsePointer(name.slice(0, -".json".length), JSON.parse(text));
     } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = Error.isError(error) ? error.message : String(error);
         throw new Error(`dispatched pointer ${name} does not match ${SCHEMA}: ${reason}`, {
             cause: error,
         });
@@ -163,7 +163,7 @@ export async function readPointers(state: string): Promise<Result<Pointer[]>> {
             : { ok: false, error: `cannot list the dispatched pointers: ${code}` };
     }
     const files = names.filter((name) => name.endsWith(".json")).sort();
-    const settled = await Promise.allSettled(files.map((name) => readPointer(state, name)));
+    const settled = await Promise.allSettled(files.map(async (name) => readPointer(state, name)));
     const [first, ...others] = settled.filter((result) => result.status === "rejected");
     if (first !== undefined) {
         const more = others.length === 0 ? "" : `; ${others.length} more cannot be read`;

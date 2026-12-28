@@ -143,10 +143,12 @@ export function countTasks(tasks: string): { total: number; unchecked: number } 
     let unchecked = 0;
     for (const line of tasks.split("\n")) {
         const match = TASK_LINE.exec(line);
-        if (match !== null) {
-            total += 1;
-            unchecked += isDone(match) ? 0 : 1;
+        if (match === null) {
+            continue;
         }
+
+        total += 1;
+        unchecked += isDone(match) ? 0 : 1;
     }
     return { total, unchecked };
 }

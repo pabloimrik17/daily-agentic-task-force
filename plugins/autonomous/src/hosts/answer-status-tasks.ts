@@ -2,11 +2,11 @@
 // --apply, so a draft it waits on is marked ready and a merge made by hand is finished.
 
 import {
-    type AttemptRecord,
-    type AttemptTask,
-    holdsTask,
+    doesHoldTask,
     isTaskRecord,
     taskKey,
+    type AttemptRecord,
+    type AttemptTask,
 } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { AutonomousConfig } from "../config.ts";
@@ -112,11 +112,12 @@ async function judgeAll(
         config,
         followed: (await liveTaskLoops(ctx.io.state)).live,
         records,
-        ...(folders.ok ? { workspace: repositoryChecks(folders.paths) } : {}),
+        ...(folders.ok && { workspace: repositoryChecks(folders.paths) }),
         ...waitChecks(ctx, config, askAgainMinutes, records),
     };
     const inTurn = atMost(JUDGED_AT_ONCE);
-    const judgeOne: JudgeOne = (reader, task) => inTurn(() => judge(reader, task, checks, folders));
+    const judgeOne: JudgeOne = async (reader, task) =>
+        inTurn(async () => judge(reader, task, checks, folders));
     const readers = ctx.io.work(config);
     const judged = await Promise.all(
         [...new Set(waiting.map(({ source }) => source))].map(async (source) => {
@@ -156,8 +157,8 @@ function atMost(limit: number): <T>(work: () => Promise<T>) => Promise<T> {
 // Each task once, however many attempts it had.
 function withNoneOpen(records: readonly AttemptRecord[]): AttemptTask[] {
     const tasks = new Map(records.map(({ task }) => [taskKey(task.source, task.id), task]));
-    return [...tasks.values()].filter(
-        (task) => !records.some((each) => isTaskRecord(each, task) && holdsTask(each)),
+    return [...tasks.values()].filter((task) =>
+        records.every((each) => !(isTaskRecord(each, task) && doesHoldTask(each))),
     );
 }
 
@@ -187,7 +188,7 @@ async function judgeListed(
         return unread(waiting, `${reader.source}: ${listed.error}`);
     }
     const held = listed.value.filter((task) => waiting.some(({ id }) => id === task.id));
-    const judged = await Promise.all(held.map((task) => judgeOne(reader, task)));
+    const judged = await Promise.all(held.map(async (task) => judgeOne(reader, task)));
     return judged.filter((task) => task !== null);
 }
 
@@ -259,15 +260,20 @@ function hostExclusion(excluded: Excluded): HostExclusion | null {
         case "repository":
         case "repository-prerequisites":
         case "waiting-for-replies":
-        case "waiting-for-review":
+        case "waiting-for-review": {
             return { reason, detail };
-        case "waiting-for-review-bots":
+        }
+        case "waiting-for-review-bots": {
             return { reason, wait: wait! };
-        case "merged":
+        }
+        case "merged": {
             return { reason, detail, retry };
-        case "asked-later":
+        }
+        case "asked-later": {
             return { reason, until: until! };
-        default:
+        }
+        default: {
             return null;
+        }
     }
 }

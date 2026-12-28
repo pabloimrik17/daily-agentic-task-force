@@ -18,13 +18,13 @@ describe("advice.judge strictness", () => {
     it("rejects an unknown key, naming its path", () => {
         const result = parseConfig(input({ model: "sonnet", effort: "medium", extra: true }));
         expect(result.ok).toBe(false);
-        expect(result.ok === false && result.error).toContain("$.advice.judge.extra");
+        expect(!result.ok && result.error).toContain("$.advice.judge.extra");
     });
 
     it("is rejected naming advice.judge.effort when the judge sets only that key", () => {
         const result = parseConfig(input({ effort: "fast" }));
         expect(result.ok).toBe(false);
-        expect(result.ok === false && result.error).toContain("$.advice.judge.effort");
+        expect(!result.ok && result.error).toContain("$.advice.judge.effort");
     });
 });
 
@@ -56,6 +56,6 @@ describe("advice.judge fills key by key", () => {
 
     it("still rejects a present model that is empty, naming its path", () => {
         const result = parseConfig(input({ model: "" }));
-        expect(result.ok === false && result.error).toContain("$.advice.judge.model");
+        expect(!result.ok && result.error).toContain("$.advice.judge.model");
     });
 });

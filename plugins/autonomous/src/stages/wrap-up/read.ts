@@ -5,10 +5,10 @@ import type { BotStatus } from "../../review-bots/classify.ts";
 import { readWrapUp } from "../../review-bots/read.ts";
 import type { WrapUpReport } from "../../review-bots/wrap-up-report.ts";
 import { settledRound } from "../external-review/read.ts";
-import { type BranchChange, readBranchChange } from "../openspec-change.ts";
-import { type Check, contextValue } from "../openspec-stage.ts";
+import { readBranchChange, type BranchChange } from "../openspec-change.ts";
+import { contextValue, type Check } from "../openspec-stage.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stage.ts";
-import { type QaTested, readQaTested } from "./qa-tested.ts";
+import { readQaTested, type QaTested } from "./qa-tested.ts";
 
 export const WRAP_UP_KEY = "wrapUp";
 

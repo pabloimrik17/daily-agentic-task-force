@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AttemptId } from "../attempts/record.ts";
-import { type HeaderInput, renderDiscardEntry, renderHeader } from "./header.ts";
+import { renderDiscardEntry, renderHeader, type HeaderInput } from "./header.ts";
 
 const attempt = "linear:DOT-121:grill-me:1" as AttemptId;
 
@@ -31,24 +31,24 @@ describe("renderHeader", () => {
     });
 
     it("omits the agent arguments of a record from before this capability", () => {
-        const facts = renderHeader({ ...base, agentArgs: null }).split("\n")[3];
+        const facts = renderHeader({ ...base, agentArgs: null }).split("\n", 4)[3];
         expect(facts).toBe(
             "`HITL` · 2026-11-13 10:02 → 10:40 UTC (38 min) · answered `HITL` · 1 commit (`a1b2c3d`)",
         );
     });
 
     it("says there are no commits", () => {
-        const facts = renderHeader({ ...base, commits: [] }).split("\n")[3];
+        const facts = renderHeader({ ...base, commits: [] }).split("\n", 4)[3];
         expect(facts).toMatch(/ · no commits$/);
     });
 
     it("omits the answer when there is no transition.json", () => {
-        const facts = renderHeader({ ...base, answer: null }).split("\n")[3];
+        const facts = renderHeader({ ...base, answer: null }).split("\n", 4)[3];
         expect(facts).not.toContain("answered");
     });
 
     it("omits the autonomy when the task has none", () => {
-        const facts = renderHeader({ ...base, autonomy: null }).split("\n")[3];
+        const facts = renderHeader({ ...base, autonomy: null }).split("\n", 4)[3];
         expect(facts).toMatch(/^`--model opus --effort high` · /);
     });
 
@@ -60,6 +60,7 @@ describe("renderHeader", () => {
     it("says the agent moved the task, with no answer, when by is agent", () => {
         const facts = renderHeader({ ...base, answer: ["implement"], answeredBy: "agent" }).split(
             "\n",
+            4,
         )[3];
         expect(facts).toContain(" · moved to `implement` by the agent, with no answer · ");
         expect(facts).not.toContain("answered");
@@ -71,7 +72,7 @@ describe("renderHeader", () => {
             stage: "proposal",
             answer: ["return"],
             answeredBy: "agent",
-        }).split("\n")[3];
+        }).split("\n", 4)[3];
         expect(facts).toContain(
             " · returned to the grill (`grill-me`) by the agent, with no answer · ",
         );
@@ -107,7 +108,7 @@ describe("renderHeader", () => {
     });
 
     it("gives only the end when the start is not recorded", () => {
-        const facts = renderHeader({ ...base, start: null }).split("\n")[3];
+        const facts = renderHeader({ ...base, start: null }).split("\n", 4)[3];
         expect(facts).toContain("ended 2026-11-13 10:40 UTC");
         expect(facts).not.toContain("min)");
     });

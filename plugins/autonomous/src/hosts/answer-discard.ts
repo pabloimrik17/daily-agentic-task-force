@@ -3,14 +3,14 @@
 import {
     DISCARD_SCHEMA,
     discardAttempt,
-    type DiscardReport,
     unconfiguredDiscard,
     withDefaults,
+    type DiscardReport,
 } from "../attempts/discard.ts";
 import { attemptOfLaunch } from "../attempts/record.ts";
 import { attemptDir, listRecords, readRecord, recordPath } from "../attempts/state.ts";
 import type { AnsweringHost } from "./answering-host.ts";
-import { type AnswerTo, type DiscardRequest, HOST_ANSWER_SCHEMA } from "./request.ts";
+import { HOST_ANSWER_SCHEMA, type AnswerTo, type DiscardRequest } from "./request.ts";
 
 // Called with the run lock held.
 export async function answerDiscard(
@@ -34,7 +34,7 @@ async function discard(
     if (made === null) {
         return { session: false, report: withDefaults(notFound(launch, ctx.now), defaulted) };
     }
-    const deps = {
+    const dependencies = {
         state: io.state,
         sessions: io.sessions(config),
         workspace: io.workspace(config),
@@ -43,7 +43,7 @@ async function discard(
         now,
     };
     const args = { ...ctx.args, discard: made.id, releaseWorkspace };
-    const report = withDefaults(await discardAttempt(args, deps, ctx.now), defaulted);
+    const report = withDefaults(await discardAttempt(args, dependencies, ctx.now), defaulted);
     // Of the attempt, as `status` tells it: this discard may have found its session already gone,
     // or found one that the launch had not recorded.
     const { session } = await readRecord(recordPath(attemptDir(io.state, made.id)));

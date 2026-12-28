@@ -8,7 +8,7 @@ import type { HostState } from "../hosts/inventory.ts";
 import { HOST_REQUEST_SCHEMA, type StatusAnswer, type StatusRequest } from "../hosts/request.ts";
 import { resolveRunnerSettings } from "../runner-settings.ts";
 import type { HostEntry } from "./eligible.ts";
-import { openPointers, type Pointer, readPointers } from "./pointers.ts";
+import { openPointers, readPointers, type Pointer } from "./pointers.ts";
 
 // Each reason names the host.
 export type StatusReply =
@@ -61,7 +61,7 @@ export function listedOthers(
     listed: AutonomousConfig["hosts"],
     own: readonly string[] = [],
 ): AutonomousConfig["hosts"] {
-    return listed.filter(({ label }) => !own.some((each) => keyOf(each) === keyOf(label)));
+    return listed.filter(({ label }) => own.every((each) => keyOf(each) !== keyOf(label)));
 }
 
 type Known = Omit<IterationHost, "status">;
@@ -123,14 +123,14 @@ export async function askHosts(
         config.merge.askAgainIterations * resolveRunnerSettings(args, load).intervalMinutes.value;
     const hosts = known.map((host): IterationHost => {
         const launches = host.pointers.map(({ launch }) => launch);
-        const asked = canComeIn(host) || launches.length > 0;
+        const isAsked = canComeIn(host) || launches.length > 0;
         const request = {
             schema: HOST_REQUEST_SCHEMA,
             op: "status",
             launches,
             askAgainMinutes,
         } as const;
-        return { ...host, status: asked ? askStatus(asker, host.label, request) : null };
+        return { ...host, status: isAsked ? askStatus(asker, host.label, request) : null };
     });
     return hosts.length === 0 ? undefined : hosts;
 }

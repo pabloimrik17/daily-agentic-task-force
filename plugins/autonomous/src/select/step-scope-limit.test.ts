@@ -8,8 +8,8 @@ import {
     locatedReader,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
 import { selectStep } from "./step.ts";
 
@@ -28,7 +28,7 @@ afterEach(async () => {
 describe("select: the limit of failed choices on a work machine", () => {
     it("four work choices fail and a personal candidate remains: the report keeps the last round's split, the personal candidate set aside as lower scope tier", async () => {
         const workIds = ["W-1", "W-2", "W-3", "W-4"];
-        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(({ task }) =>
+        vi.spyOn(grillMeStage, "prerequisites").mockImplementation(async ({ task }) =>
             Promise.resolve(
                 workIds.includes(task.id)
                     ? { ok: false, reason: `${task.id} lacks a skill` }

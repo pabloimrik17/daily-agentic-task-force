@@ -2,9 +2,9 @@
 // `reconcile`, as it left them, per kind of slot, and compares them with the limits.
 // It writes nothing and holds an iteration back only when every kind is full.
 
-import { type AttemptId, OPEN_STATES, parseAttemptId } from "../attempts/record.ts";
+import { OPEN_STATES, parseAttemptId, type AttemptId } from "../attempts/record.ts";
 import type { ReconcileData } from "../attempts/reconcile.ts";
-import { type Dispatched, dispatchedName } from "../dispatch/follow.ts";
+import { dispatchedName, type Dispatched } from "../dispatch/follow.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { resolveRunnerSettings, type Setting, type SettingSource } from "../runner-settings.ts";
 import { renderCapacity } from "./render.ts";
@@ -52,7 +52,7 @@ function kindOf(
     { value, source }: Setting,
 ): KindCapacity {
     const forOthers = dispatchedHere.filter(({ attempt }) => ids.includes(attempt));
-    const here = ids.filter((id) => !forOthers.some(({ attempt }) => attempt === id));
+    const here = ids.filter((id) => forOthers.every(({ attempt }) => attempt !== id));
     const counted = here.filter((id) => !named.includes(id));
     const outside = counted.filter((id) => outsideLoop.includes(id));
     const occupied = counted.length + dispatched.length;
@@ -61,10 +61,10 @@ function kindOf(
         limit: value,
         source,
         attempts: counted,
-        ...(outside.length === 0 ? {} : { outsideLoop: outside }),
-        ...(dispatched.length === 0 ? {} : { dispatched }),
+        ...(outside.length > 0 && { outsideLoop: outside }),
+        ...(dispatched.length > 0 && { dispatched }),
         named: here.filter((id) => named.includes(id)),
-        ...(forOthers.length === 0 ? {} : { dispatchedHere: forOthers }),
+        ...(forOthers.length > 0 && { dispatchedHere: forOthers }),
         full: occupied >= value,
     };
 }
@@ -106,15 +106,14 @@ function summary(label: string, kind: KindCapacity): string {
 
 export const capacityStep: Step<CapacityData | null> = {
     id: CAPACITY,
-    run(ctx: RunContext) {
+    // eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this path has nothing to await
+    async run(ctx: RunContext) {
         if (!ctx.config.ok) {
-            return Promise.resolve(result("not-evaluable", [ctx.config.error], null));
+            return result("not-evaluable", [ctx.config.error], null);
         }
         const reconcile = ctx.results.find((r) => r.step === "reconcile");
         if (reconcile === undefined) {
-            return Promise.resolve(
-                result("not-evaluable", ["the reconcile step has not run"], null),
-            );
+            return result("not-evaluable", ["the reconcile step has not run"], null);
         }
         const reconciled = reconcile.data as ReconcileData;
         const open = openIds(reconciled);
@@ -138,18 +137,13 @@ export const capacityStep: Step<CapacityData | null> = {
             summary("merge slots", data.merge),
         ];
         // Spec slot-limits "Only the loop is bound": a task loop's iteration is never held back.
-        if (
-            ctx.args.loop &&
+        return ctx.args.loop &&
             ctx.args.task === undefined &&
             data.grill.full &&
             data.work.full &&
             data.merge.full
-        ) {
-            return Promise.resolve(
-                result("wait", [`every kind of slot is full: ${sums.join(", ")}`], data),
-            );
-        }
-        return Promise.resolve(result("advance", sums, data));
+            ? result("wait", [`every kind of slot is full: ${sums.join(", ")}`], data)
+            : result("advance", sums, data);
     },
     render: renderCapacity,
 };

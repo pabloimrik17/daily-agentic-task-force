@@ -10,16 +10,16 @@ import { readFileSync } from "node:fs";
 import { claudePrint, parseMessage } from "../claude-print.ts";
 import type { Source } from "../config.ts";
 import type { Exec } from "../exec.ts";
-import { DECIDED_GROUPS, type DecidedGroup, optionsFor } from "../label-contract/contract.ts";
+import { DECIDED_GROUPS, optionsFor, type DecidedGroup } from "../label-contract/contract.ts";
 import {
     array,
-    type Json,
     number,
     object,
     optional,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import type { Derivation } from "./rules.ts";
 
@@ -60,7 +60,7 @@ interface NotJudged {
     reason: string;
 }
 
-const CRITERIA = readFileSync(new URL("./criteria.md", import.meta.url), "utf8");
+const CRITERIA = readFileSync(new URL("criteria.md", import.meta.url), "utf8");
 
 const INSTRUCTIONS = `Judge each task below. For every group listed in a task's \`groups\`, return:
 
@@ -200,9 +200,9 @@ export function interpretAnswers(
 function interpretTask(
     task: JudgementTask,
     found: JudgementAnswer | undefined,
-    duplicated: boolean,
+    isDuplicated: boolean,
 ): { ok: true; derivations: Derivation[] } | { ok: false; reason: string } {
-    if (duplicated) {
+    if (isDuplicated) {
         return { ok: false, reason: "duplicate answer" };
     }
     if (!found) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseQaMarker, renderQaMarker } from "./marker.ts";
-import { DIGEST, QA_ATTEMPT as ATTEMPT } from "./test-fixtures.ts";
+import { QA_ATTEMPT as ATTEMPT, DIGEST } from "./test-fixtures.ts";
 
 describe("The hidden marker of a QA comment", () => {
     it("Marker of an attempt: renders a hidden autonomous:qa v1 marker naming the attempt and the digest", () => {

@@ -3,7 +3,7 @@
 
 import type { Scope } from "../config.ts";
 import { askFor, type Asking } from "../dispatch/ask-for.ts";
-import { sameHost } from "../dispatch/eligible.ts";
+import { isSameHost } from "../dispatch/eligible.ts";
 import { hostEntries } from "../dispatch/host-entries.ts";
 import { listedOthers } from "../dispatch/iteration-hosts.ts";
 import { firstInOrder, openAttempts } from "../dispatch/order.ts";
@@ -57,8 +57,8 @@ function hostSelection(ask: Asking["ask"], host: string): SelectionExec {
 }
 
 const NOWHERE: Comparison = {
-    selection: () =>
-        Promise.resolve({ ok: false, error: "no host with quota can compare the candidates" }),
+    // eslint-disable-next-line @typescript-eslint/require-await -- a Comparison is async; this one answers without asking a host
+    selection: async () => ({ ok: false, error: "no host with quota can compare the candidates" }),
 };
 
 // Without quota here, a host that can take some of the candidates compares them, so none of them
@@ -75,7 +75,7 @@ export function comparisonOf(
         const able = candidates.flatMap((candidate) => hostEligibility(candidate)?.able ?? []);
         const hosts = dispatching.hosts
             .map(({ host }) => host)
-            .filter((host) => able.some((each) => sameHost(each, host)));
+            .filter((host) => able.some((each) => isSameHost(each, host)));
         const chosen = firstInOrder(hosts, dispatching.open);
         return chosen?.kind === "host" && ctx.askHost !== undefined
             ? { selection: hostSelection(ctx.askHost, chosen.label), host: chosen.label }

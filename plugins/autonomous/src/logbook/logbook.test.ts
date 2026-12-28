@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { type AttemptId, type AttemptRecord } from "../attempts/record.ts";
+import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
 import {
     attemptDir,
     logbookEntryPath,
@@ -13,7 +13,10 @@ import {
     transitionedPath,
     writeRecord,
 } from "../attempts/state.ts";
-import { record as startedAttempt, tempState } from "../attempts/test-fixtures.ts";
+import {
+    record as startedAttempt,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { PullRequest, PullRequests } from "../pull-request/port.ts";
@@ -23,8 +26,8 @@ import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import { checkBody, MAX_WORDS } from "./body.ts";
-import { type LogDeps, runLog } from "./logbook.ts";
-import { LOGGED_SCHEMA, logbookMarker } from "./marker.ts";
+import { runLog, type LogDeps as LogDependencies } from "./logbook.ts";
+import { logbookMarker, LOGGED_SCHEMA } from "./marker.ts";
 import { LOG_SCHEMA, renderLogJson, renderLogText, unconfiguredLog } from "./report.ts";
 
 const STARTED = new Date("2026-11-13T10:40:30.000Z");
@@ -98,36 +101,36 @@ function fakePort(script: PortScript = {}): FakePort {
     const calls: string[] = [];
     const stored = [...(script.comments ?? [])];
     let lag = { reads: 0, shows: [...stored] };
-    const act = <T>(method: keyof PullRequests, args: unknown[], work: () => T) => {
+    const act = async <T>(method: keyof PullRequests, args: unknown[], work: () => T) => {
         calls.push([method, ...args.map(String)].join(" "));
         const error = script.failures?.[method];
         const result: Result<T> =
             error === undefined ? { ok: true, value: work() } : { ok: false, error };
         return Promise.resolve(result);
     };
-    const refuse = (method: keyof PullRequests) => () =>
+    const refuse = (method: keyof PullRequests) => async () =>
         act(method, [], () => {
             throw new Error(`${method} was not expected`);
         });
     const port: PullRequests = {
-        defaultBranch: () => act("defaultBranch", [], () => "main"),
-        find: (branch) =>
+        defaultBranch: async () => act("defaultBranch", [], () => "main"),
+        find: async (branch) =>
             act("find", [branch], () => (script.open === undefined ? OPEN : script.open)),
         findAny: refuse("findAny"),
         ahead: refuse("ahead"),
-        commitsSince: (base, since) =>
+        commitsSince: async (base, since) =>
             act("commitsSince", [base, since], () => script.commits ?? []),
         emptyCommit: refuse("emptyCommit"),
         addLabels: refuse("addLabels"),
         push: refuse("push"),
         open: refuse("open"),
         edit: refuse("edit"),
-        comment: (number, file) =>
+        comment: async (number, file) =>
             act("comment", [number, file], () => {
                 lag = { reads: script.lag ?? 0, shows: [...stored] };
                 stored.push(readFileSync(file, "utf8"));
             }),
-        comments: (number) =>
+        comments: async (number) =>
             act("comments", [number], () => {
                 if (lag.reads <= 0) {
                     return [...stored];
@@ -167,7 +170,7 @@ interface Arrangement {
 }
 
 async function arrange(options: Arrangement = {}) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const attempt = options.record ?? grillAttempt();
     await writeRecord(state, attempt);
@@ -195,7 +198,7 @@ async function arrange(options: Arrangement = {}) {
         options.readError === undefined ? {} : { "DOT-121": options.readError };
     const fake = fakePort(options.port);
     const waits: number[] = [];
-    const deps: LogDeps = {
+    const dependencies: LogDependencies = {
         config: config(),
         state,
         trackers: trackers(calls, { linear: listed }, { linear: { readErrors } }),
@@ -204,17 +207,22 @@ async function arrange(options: Arrangement = {}) {
             return fake.port;
         },
         home: HOME,
-        wait: (ms) => {
+        wait: async (ms) => {
             waits.push(ms);
             return Promise.resolve();
         },
     };
-    return { dir, fake, waits, run: (id: AttemptId = attempt.id) => runLog(id, deps, STARTED) };
+    return {
+        dir,
+        fake,
+        waits,
+        run: async (id: AttemptId = attempt.id) => runLog(id, dependencies, STARTED),
+    };
 }
 
 const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8")) as unknown;
 
-const factsOf = (comments: readonly string[]) => comments[0]?.split("\n")[3];
+const factsOf = (comments: readonly string[]) => comments[0]?.split("\n", 4)[3];
 
 describe("log: one publication per attempt at a time", () => {
     it("publishes nothing while another publication holds the attempt's lock", async () => {
@@ -578,15 +586,15 @@ describe("log: The logbook entry links to the QA comment", () => {
     // A QA that ran leaves its transition recorded before the entry; a blocked one leaves none.
     async function arrangeQa(
         body: string,
-        published = true,
+        isPublished = true,
         answer: Arrangement["answer"] | null = ["external-review"],
     ) {
         const arranged = await arrange({
             record: grillAttempt({ id: QA_ID, stage: "qa" }),
             body,
-            ...(answer === null ? {} : { answer, by: "agent" as const }),
+            ...(answer !== null && { answer, by: "agent" as const }),
         });
-        if (published) {
+        if (isPublished) {
             await writeQaReceipt(arranged.dir, {
                 schema: QA_RECEIPT_SCHEMA,
                 attempt: QA_ID,
@@ -674,13 +682,13 @@ describe("log: Wrap-up entries", () => {
     const WRAP_ID = "linear:DOT-121:wrap-up:1" as AttemptId;
     const COMMENT = "https://github.com/owner/repo/pull/42#issuecomment-2002";
 
-    async function arrangeWrap(body: string, published: boolean, answer = true) {
+    async function arrangeWrap(body: string, isPublished: boolean, hasAnswer = true) {
         const arranged = await arrange({
             record: grillAttempt({ id: WRAP_ID, stage: "wrap-up" }),
             body,
-            ...(answer ? { answer: ["ready-to-merge"] as const, by: "agent" as const } : {}),
+            ...(hasAnswer && { answer: ["ready-to-merge"] as const, by: "agent" as const }),
         });
-        if (published) {
+        if (isPublished) {
             await writeQaReceipt(arranged.dir, {
                 schema: QA_RECEIPT_SCHEMA,
                 attempt: WRAP_ID,

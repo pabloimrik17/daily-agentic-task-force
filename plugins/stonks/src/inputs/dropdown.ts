@@ -5,7 +5,7 @@
 import type { DropdownRow } from "../domain.ts";
 import { parseListing } from "../ticker.ts";
 import { array, number, object, string } from "../validate.ts";
-import { guard, type ReadResult, validateEnvelope } from "./envelope.ts";
+import { guard, validateEnvelope, type ReadResult } from "./envelope.ts";
 
 export function parseDropdown(envelope: unknown, runId: string): ReadResult<DropdownRow[]> {
     const checked = validateEnvelope(envelope, "dropdown", runId);

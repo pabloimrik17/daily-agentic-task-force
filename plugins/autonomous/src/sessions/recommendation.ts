@@ -1,6 +1,6 @@
 import type { StageId } from "../stages/stage.ts";
 import { isTransitionStage, transitionRow } from "../transition/table.ts";
-import { type Json, object } from "../validate.ts";
+import { object, type Json } from "../validate.ts";
 import { ADVICE_EFFORTS, ADVICE_MODELS, normaliseReason } from "./advice.ts";
 
 export const RECOMMENDATION_SCHEMA = "autonomous.recommendation.v1";
@@ -39,7 +39,7 @@ function cut(text: string, show: (kept: string) => string): string {
         return show(text);
     }
     // A code point above U+FFFF at the last kept unit is a surrogate pair across the cut.
-    const end = (text.codePointAt(QUOTE_MAX - 1) ?? 0) > 0xffff ? QUOTE_MAX - 1 : QUOTE_MAX;
+    const end = (text.codePointAt(QUOTE_MAX - 1) ?? 0) > 0xff_ff ? QUOTE_MAX - 1 : QUOTE_MAX;
     return `${show(text.slice(0, end))}…`;
 }
 
@@ -99,8 +99,7 @@ export function parseRecommendation(text: string, attemptStage: StageId): Parsed
     if (UNSEEN.test(reason)) {
         faults.push(fault(root, "reason", "a non-empty string"));
     }
-    if (faults.length > 0 || stage === null || model === null || effort === null) {
-        return { ok: false, faults };
-    }
-    return { ok: true, value: { stage, model, effort, reason } };
+    return faults.length > 0 || stage === null || model === null || effort === null
+        ? { ok: false, faults }
+        : { ok: true, value: { stage, model, effort, reason } };
 }

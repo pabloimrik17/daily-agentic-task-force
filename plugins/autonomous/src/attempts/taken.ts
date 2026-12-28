@@ -20,7 +20,7 @@ async function confirmed(
         return { ok: false, error: write.error, labels: null };
     }
     const read = await readUntil(
-        () => tracker.readTask(id),
+        async () => tracker.readTask(id),
         (task) => contradicts(task.labels) === null,
     );
     if (!read.ok) {
@@ -44,7 +44,7 @@ export async function addLabel(tracker: Tracker, id: string, label: string): Pro
     );
 }
 
-export function addTaken(tracker: Tracker, id: string): Promise<LabelWrite> {
+export async function addTaken(tracker: Tracker, id: string): Promise<LabelWrite> {
     return addLabel(tracker, id, TAKEN);
 }
 

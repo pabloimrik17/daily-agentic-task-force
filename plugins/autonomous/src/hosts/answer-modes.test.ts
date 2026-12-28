@@ -9,7 +9,7 @@ import {
     fakeWorkspace,
     record,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../attempts/test-fixtures.ts";
 import type { ConfigLoad } from "../config.ts";
 import type { Exec, ExecResult } from "../exec.ts";
@@ -23,7 +23,7 @@ import { NO_TOOLS, PULL_REQUEST, stateInReview, workTools } from "../transition/
 import { readTransitioned } from "../transition/transitioned.ts";
 import { answerHostRequest } from "./answer.ts";
 import { ANSWER, ATTEMPT, COMPARE, DISCARD, LAUNCH, LEAVE, TASK } from "./request-fixtures.ts";
-import { type AnswerTo, type HostRequest, parseHostAnswer } from "./request.ts";
+import { parseHostAnswer, type AnswerTo, type HostRequest } from "./request.ts";
 
 const LATER = new Date("2026-01-01T10:00:07.000Z");
 const UNCONFIGURED: ConfigLoad = { ok: false, path: "config.json", error: "not valid JSON" };
@@ -32,18 +32,20 @@ let state: string;
 const directories: string[] = [];
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     directories.push(state);
 });
 
 afterEach(async () => {
     const made = directories.splice(0);
-    await Promise.all(made.map((directory) => rm(directory, { recursive: true, force: true })));
+    await Promise.all(
+        made.map(async (directory) => rm(directory, { recursive: true, force: true })),
+    );
 });
 
 const succeed =
     <T>(value: T) =>
-    () =>
+    async () =>
         Promise.resolve({ ok: true as const, value });
 
 interface Machine {
@@ -70,7 +72,7 @@ function host({ labels = [], tools = NO_TOOLS, ...options }: Machine = {}) {
         args: { apply: true },
         git: tools.git,
         pullRequests: tools.pullRequests,
-        ...(options.claude === undefined ? {} : { selection: claudeSelection(options.claude) }),
+        ...(options.claude !== undefined && { selection: claudeSelection(options.claude) }),
     });
     const sessions = fakeSessions({
         calls,
@@ -117,7 +119,7 @@ const dispatched = (changes: Partial<AttemptRecord> = {}): AttemptRecord =>
         dispatch: { launch: LAUNCH.launch, loopMachine: LAUNCH.loopMachine },
         ...changes,
     });
-const readAttempt = () => readRecord(recordPath(attemptDir(state, ATTEMPT)));
+const readAttempt = async () => readRecord(recordPath(attemptDir(state, ATTEMPT)));
 
 describe("discard", () => {
     const noPullRequest = {
@@ -197,7 +199,7 @@ describe("discard", () => {
     it("tells the failure that stopped it, and leaves the attempt", async () => {
         await writeRecord(state, dispatched());
         const { ask } = host({
-            sessions: { remove: () => Promise.resolve({ ok: false, error: "rex failed" }) },
+            sessions: { remove: async () => Promise.resolve({ ok: false, error: "rex failed" }) },
         });
 
         expect(await ask(DISCARD)).toMatchObject({

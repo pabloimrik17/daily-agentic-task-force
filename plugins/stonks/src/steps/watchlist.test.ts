@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { CONFIG_SCHEMA, type Directive, REPORT_SCHEMA, type Report } from "../domain.ts";
+import { CONFIG_SCHEMA, REPORT_SCHEMA, type Directive, type Report } from "../domain.ts";
 import { renderMarkdown } from "../report/markdown.ts";
 import {
     beginRun,
@@ -18,7 +18,7 @@ import {
 import type { RunnerResult } from "../inputs/sheet-gws.ts";
 import type { RunMode } from "../domain.ts";
 import { browserSteps } from "./browser.ts";
-import { type StepContext, UsageError } from "./types.ts";
+import { UsageError, type Step, type StepContext } from "./types.ts";
 import { watchlistSteps } from "./watchlist.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "watchlist");
@@ -64,7 +64,7 @@ function open(mode: RunMode = "full", values: unknown = fixture("values.json")) 
     const ctx: StepContext = {
         env: { STONKS_CONFIG: configPath, STONKS_STATE_DIR: stateDir },
         now: () => NOW,
-        sheetRunner: () => Promise.resolve(result),
+        sheetRunner: async () => Promise.resolve(result),
     };
     return ctx;
 }
@@ -130,18 +130,21 @@ const action = (kind: string): Record<string, unknown> => ({
     data: { done: true },
 });
 
-const call = (ctx: StepContext, step: string, ...args: string[]) => {
-    const entry = watchlistSteps[step] ?? browserSteps[step];
+function stepNamed(name: string): Step {
+    const entry = watchlistSteps[name] ?? browserSteps[name];
     if (entry === undefined) {
-        throw new Error(`no step ${step}`);
+        throw new Error(`no step ${name}`);
     }
-    return entry.step(ctx, args);
-};
+    return entry.step;
+}
+
+const call = async (ctx: StepContext, step: string, ...args: string[]) =>
+    stepNamed(step)(ctx, args);
 
 const stateOf = (): Record<string, unknown> =>
     JSON.parse(readFileSync(planPath(stateDir, runId), "utf8")) as Record<string, unknown>;
 
-const isStop = (directive: Directive): string =>
+const stopReason = (directive: Directive): string =>
     directive.kind === "stop" ? directive.reason : "not a stop";
 
 describe("watchlist-plan", () => {
@@ -215,7 +218,7 @@ describe("watchlist-plan", () => {
         rmSync(reportPath(stateDir, runId));
         capture("watchlist", watchlist(["HOOL"]));
         const out = await call(ctx, "watchlist-plan");
-        expect(isStop(out.directive)).toContain("phase 1 has not run");
+        expect(stopReason(out.directive)).toContain("phase 1 has not run");
         expect(existsSync(planPath(stateDir, runId))).toBe(false);
     });
 
@@ -230,7 +233,7 @@ describe("watchlist-plan", () => {
         );
         capture("watchlist", watchlist(["HOOL"]));
         const paused = await call(ctx, "watchlist-plan");
-        expect(isStop(paused.directive)).toContain("sigue");
+        expect(stopReason(paused.directive)).toContain("sigue");
         expect(existsSync(planPath(stateDir, runId))).toBe(false);
 
         writePrivate(resumedPath(stateDir, runId), "{}\n");
@@ -266,13 +269,13 @@ describe("watchlist-plan", () => {
         const ctx = open("sources");
         capture("watchlist", watchlist(["HOOL"]));
         const out = await call(ctx, "watchlist-plan");
-        expect(isStop(out.directive)).toContain("--only sources");
+        expect(stopReason(out.directive)).toContain("--only sources");
     });
 
     it("stops naming the collector when there is no watchlist read", async () => {
         const ctx = open();
         const out = await call(ctx, "watchlist-plan");
-        expect(isStop(out.directive)).toContain("run `collector watchlist`");
+        expect(stopReason(out.directive)).toContain("run `collector watchlist`");
     });
 
     it("asks for a login on a login wall", async () => {
@@ -394,7 +397,7 @@ describe("watchlist-resolve", () => {
         const ctx = open();
         await planAdditions(ctx, ["GLBX", "STRK"]);
         const out = await call(ctx, "watchlist-resolve", "HOOL");
-        expect(isStop(out.directive)).toContain("run `collector dropdown`");
+        expect(stopReason(out.directive)).toContain("run `collector dropdown`");
     });
 
     it("stops on a dropdown read older than the last watchlist read", async () => {
@@ -402,7 +405,7 @@ describe("watchlist-resolve", () => {
         capture("dropdown", fixture("dropdown-hool.json"));
         await planAdditions(ctx, ["GLBX", "STRK"]);
         const out = await call(ctx, "watchlist-resolve", "HOOL");
-        expect(isStop(out.directive)).toContain("no read since the search for HOOL");
+        expect(stopReason(out.directive)).toContain("no read since the search for HOOL");
     });
 
     it("stops on the dropdown read an earlier resolve used", async () => {
@@ -413,7 +416,7 @@ describe("watchlist-resolve", () => {
         await call(ctx, "watchlist-resolve", "ZORGX");
         // The HOOL row of ZORGX's results must not select HOOL.
         const out = await call(ctx, "watchlist-resolve", "HOOL");
-        expect(isStop(out.directive)).toContain("no read since the search for HOOL");
+        expect(stopReason(out.directive)).toContain("no read since the search for HOOL");
         expect(stateOf().selected).toBeNull();
     });
 
@@ -428,7 +431,7 @@ describe("watchlist-resolve", () => {
     it("stops without a plan", async () => {
         const ctx = open();
         const out = await call(ctx, "watchlist-resolve", "HOOL");
-        expect(isStop(out.directive)).toContain("watchlist-plan");
+        expect(stopReason(out.directive)).toContain("watchlist-plan");
     });
 });
 
@@ -458,7 +461,7 @@ describe("watchlist-verify", () => {
         capture("click-row", action("click-row"));
         capture("watchlist", watchlist(["GLBX", "HOOL", "CRUX"]));
         const out = await call(ctx, "watchlist-verify");
-        const reason = isStop(out.directive);
+        const reason = stopReason(out.directive);
         expect(reason).toContain("CRUX was added instead of STRK");
     });
 
@@ -468,7 +471,7 @@ describe("watchlist-verify", () => {
         capture("remove-from-menu", action("remove-from-menu"));
         capture("watchlist", watchlist(["HOOL", "CRUX"]));
         const out = await call(ctx, "watchlist-verify");
-        expect(isStop(out.directive)).toContain("missing: GLBX");
+        expect(stopReason(out.directive)).toContain("missing: GLBX");
         expect(stateOf().done).toEqual([]);
     });
 
@@ -477,7 +480,7 @@ describe("watchlist-verify", () => {
         await planAdditions(ctx, ["ACME", "HOOL", "CRUX", "GLBX"]);
         capture("remove-from-menu", action("remove-from-menu"));
         const out = await call(ctx, "watchlist-verify");
-        expect(isStop(out.directive)).toContain("no fresh watchlist read");
+        expect(stopReason(out.directive)).toContain("no fresh watchlist read");
     });
 
     it("learns the listing of a verified addition", async () => {
@@ -516,7 +519,7 @@ describe("watchlist-verify", () => {
         });
         capture("watchlist", read);
         const out = await call(ctx, "watchlist-verify");
-        expect(isStop(out.directive)).toBe("tsx:STRK was added instead of NYSE:STRK");
+        expect(stopReason(out.directive)).toBe("tsx:STRK was added instead of NYSE:STRK");
         expect(stateOf().done).toEqual([]);
         expect(readFileSync(listingsPath(stateDir), "utf8")).not.toContain("tsx-strk");
     });
@@ -526,14 +529,14 @@ describe("watchlist-verify", () => {
         await planAdditions(ctx, ["GLBX", "HOOL"]);
         capture("watchlist", watchlist(["GLBX", "HOOL", "STRK"]));
         const out = await call(ctx, "watchlist-verify");
-        expect(isStop(out.directive)).toContain("no listing was selected for STRK");
+        expect(stopReason(out.directive)).toContain("no listing was selected for STRK");
     });
 
     it("stops when nothing is pending", async () => {
         const ctx = open();
         await planAdditions(ctx, ["GLBX", "HOOL", "STRK"]);
         const out = await call(ctx, "watchlist-verify");
-        expect(isStop(out.directive)).toContain("no change is pending");
+        expect(stopReason(out.directive)).toContain("no change is pending");
     });
 });
 
@@ -575,7 +578,7 @@ describe("action watchlist-row-menu", () => {
             ["2", PATH.CRUX],
         ]) {
             const out = await call(ctx, "action", "watchlist-row-menu", ...row);
-            expect(isStop(out.directive)).toBe(ACME_REFUSAL);
+            expect(stopReason(out.directive)).toBe(ACME_REFUSAL);
             expect(out.markdown).not.toContain("```js");
         }
     });
@@ -591,7 +594,7 @@ describe("action watchlist-row-menu", () => {
             ["3", PATH.GLBX],
         ]) {
             const out = await call(ctx, "action", "watchlist-row-menu", ...row);
-            expect(isStop(out.directive)).toBe(ACME_REFUSAL);
+            expect(stopReason(out.directive)).toBe(ACME_REFUSAL);
             expect(out.markdown).not.toContain("```js");
         }
     });
@@ -603,13 +606,13 @@ describe("action watchlist-row-menu", () => {
         const next = await call(ctx, "action", "watchlist-row-menu", "1", PATH.CRUX);
         expect(next.directive).toEqual({ kind: "done" });
         const done = await call(ctx, "action", "watchlist-row-menu", "0", PATH.ACME);
-        expect(isStop(done.directive)).toContain("the plan's next removal is CRUX at row 1");
+        expect(stopReason(done.directive)).toContain("the plan's next removal is CRUX at row 1");
     });
 
     it("refuses without a plan", async () => {
         const ctx = open();
         const out = await call(ctx, "action", "watchlist-row-menu", "0", PATH.ACME);
-        expect(isStop(out.directive)).toBe(
+        expect(stopReason(out.directive)).toBe(
             "no watchlist plan in this run; run `watchlist-plan` before action watchlist-row-menu",
         );
     });
@@ -618,7 +621,7 @@ describe("action watchlist-row-menu", () => {
         const ctx = open();
         await planAdditions(ctx, ["GLBX", "HOOL"]);
         const out = await call(ctx, "action", "watchlist-row-menu", "0", PATH.GLBX);
-        expect(isStop(out.directive)).toBe(
+        expect(stopReason(out.directive)).toBe(
             "no removal is pending; a row menu opens only for the plan's next removal",
         );
         expect(out.markdown).not.toContain("```js");
@@ -627,7 +630,9 @@ describe("action watchlist-row-menu", () => {
     it("keeps a malformed row a usage error", async () => {
         const ctx = open();
         await planAdditions(ctx, ["ACME", "HOOL", "CRUX", "GLBX"]);
-        expect(() => call(ctx, "action", "watchlist-row-menu", "0")).toThrow(UsageError);
+        await expect(stepNamed("action")(ctx, ["watchlist-row-menu", "0"])).rejects.toThrow(
+            UsageError,
+        );
     });
 });
 
@@ -696,7 +701,7 @@ describe("watchlist-final", () => {
             `stonks-report-path: ${reportPath(stateDir, runId)}`,
         );
         // The block is the one the report renders.
-        const section = renderMarkdown(merged).split("## Watchlist")[1] ?? "";
+        const section = renderMarkdown(merged).split("## Watchlist", 2)[1] ?? "";
         expect(out.markdown).toContain(`## Watchlist${section.trimEnd()}`);
     });
 
@@ -715,7 +720,7 @@ describe("watchlist-final", () => {
         await planAdditions(ctx, ["ACME", "HOOL", "CRUX", "GLBX"]);
         capture("watchlist", watchlist(["GLBX", "HOOL", "ACME"]));
         const out = await call(ctx, "watchlist-final");
-        expect(isStop(out.directive)).toBe(
+        expect(stopReason(out.directive)).toBe(
             "the plan's next change, remove ACME, is not verified; run " +
                 `\`action watchlist-row-menu 0 ${PATH.ACME}\` and the steps after it before watchlist-final`,
         );
@@ -729,7 +734,7 @@ describe("watchlist-final", () => {
         await planAdditions(ctx, ["GLBX", "HOOL"]);
         capture("watchlist", watchlist(["GLBX", "HOOL"]));
         const out = await call(ctx, "watchlist-final");
-        expect(isStop(out.directive)).toBe(
+        expect(stopReason(out.directive)).toBe(
             "the plan's next change, add STRK, is not verified; run `watchlist-search STRK` " +
                 "and the steps after it before watchlist-final",
         );
@@ -769,6 +774,6 @@ describe("watchlist-final", () => {
         const ctx = open();
         await planAdditions(ctx, ["GLBX", "HOOL", "STRK"]);
         const out = await call(ctx, "watchlist-final");
-        expect(isStop(out.directive)).toContain("no fresh watchlist read");
+        expect(stopReason(out.directive)).toContain("no fresh watchlist read");
     });
 });

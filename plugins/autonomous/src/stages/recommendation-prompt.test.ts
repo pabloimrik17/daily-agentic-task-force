@@ -7,7 +7,7 @@ import {
     recommendationLines,
     writeRecommendation,
 } from "./recommendation-prompt.ts";
-import { inOrder } from "./test-fixtures.ts";
+import { isInOrder } from "./test-fixtures.ts";
 
 const PATH = "/state/attempts/linear/DOT-121/verify/1/recommendation.json";
 const text = recommendationLines(PATH, { stage: "verify" }, null).join("\n");
@@ -66,7 +66,7 @@ describe("What the reason holds", () => {
 describe("A refused recommendation never blocks a stage", () => {
     it("correct and rerun, then delete and run once more, never a blocker nor a failed run", () => {
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "correct the file as the report says and run persist mode again",
                 "a second time, delete the file and run persist mode once more",
                 "never a blocker and never counts as a failed run of persist mode",

@@ -7,7 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttemptRecord } from "../attempts/record.ts";
 import { reconcileStep } from "../attempts/reconcile.ts";
 import { writeRecord } from "../attempts/state.ts";
-import { fakeSessions, record, resolverOf, tempState } from "../attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    record,
+    resolverOf,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import { capacityStep } from "../capacity/step.ts";
 import type { ReconciledAttempt } from "../attempts/reconcile.ts";
 import { followed, status } from "../hosts/request-fixtures.ts";
@@ -33,7 +38,7 @@ const LAUNCH = "launch-1";
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -48,7 +53,7 @@ function context(hosts?: IterationHost[], sessions: SessionManager = fakeSession
     });
     return {
         ...base,
-        ...(hosts === undefined ? {} : { hosts }),
+        ...(hosts !== undefined && { hosts }),
         io: { ...base.io, state, sessions: () => resolverOf(sessions) },
     };
 }
@@ -60,7 +65,7 @@ async function steps(ctx: RunContext) {
 }
 
 // An iteration in which `studio` answers for its one pointer.
-const heard = (pointer: Pointer, launch: LaunchStatus) =>
+const heard = async (pointer: Pointer, launch: LaunchStatus) =>
     steps(context([iterationHost("studio", [pointer], answered({ launches: [launch] }))]));
 
 const FINALISED: Partial<ReconciledAttempt> = {
@@ -161,7 +166,7 @@ describe("Dispatched attempts in reconcile", () => {
         await writeRecord(state, record());
         const pointer = await dispatched(state);
         const sessions = fakeSessions({
-            observe: () => Promise.resolve({ ok: false, error: "aoe: not found" }),
+            observe: async () => Promise.resolve({ ok: false, error: "aoe: not found" }),
         });
         const reply = answered({ launches: [followed(FINALISED)] });
         const { reconcile } = await steps(
@@ -177,7 +182,7 @@ describe("Attempt ids that repeat across hosts", () => {
     const local = (changes: Partial<AttemptRecord>) =>
         record({ id: ATTEMPT, task: elsewhere("DOT-9"), stage: "implement", ...changes });
     const observing = fakeSessions({
-        observe: () =>
+        observe: async () =>
             Promise.resolve({
                 ok: true,
                 value: {
@@ -331,14 +336,14 @@ describe("Which attempts reconcile takes", () => {
         const dispatch = { launch: LAUNCH, loopMachine: "laptop" };
         await writeRecord(state, record({ dispatch }));
         const sessions = fakeSessions({
-            observe: () => Promise.resolve({ ok: false, error: "observed" }),
+            observe: async () => Promise.resolve({ ok: false, error: "observed" }),
         });
         await steps(context(undefined, sessions));
         expect(sessions.calls).toEqual(["observe ef3fde3ca69c4b8b"]);
     });
 });
 
-const turn = () => new Promise((resolve) => setImmediate(resolve));
+const turn = async () => new Promise((resolve) => setImmediate(resolve));
 
 describe("The calls run side by side", () => {
     it("ends at 40 seconds with one host at 4 and another at 40", async () => {
@@ -346,9 +351,11 @@ describe("The calls run side by side", () => {
         const started = Date.now();
         const seconds: Record<string, number> = { laptop: 4, studio: 40 };
         const { contract, requests } = answeringHosts(
-            (label) =>
+            async (label) =>
                 new Promise((resolve) => {
-                    const answer = () => resolve(status({ launches: [] }));
+                    const answer = () => {
+                        resolve(status({ launches: [] }));
+                    };
                     setTimeout(answer, (seconds[label] ?? 0) * 1000);
                 }),
         );
@@ -357,7 +364,7 @@ describe("The calls run side by side", () => {
                 contract,
                 runner: "/opt/autonomous/src/run.ts",
                 inventory: [hostIn("laptop"), hostIn("studio")],
-                marketplace: () => Promise.reject(new Error("unused")),
+                marketplace: async () => Promise.reject(new Error("unused")),
                 version: "3.9.0",
             },
             {
@@ -371,16 +378,16 @@ describe("The calls run side by side", () => {
         while (requests.length < 2) {
             await turn();
         }
-        let ended = false;
+        let isEnded = false;
         const elapsed = reconcileStep.run(context(hosts)).then(() => {
-            ended = true;
+            isEnded = true;
             return Date.now() - started;
         });
         await vi.advanceTimersByTimeAsync(39_999);
         for (let turns = 0; turns < 50; turns++) {
             await turn();
         }
-        expect(ended).toBe(false);
+        expect(isEnded).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
         expect(await elapsed).toBe(40_000);
     });

@@ -13,18 +13,18 @@ import {
     lockClock,
     record,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../attempts/test-fixtures.ts";
 import { answerHostRequest } from "../hosts/answer.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import type { HostRequest } from "../hosts/request.ts";
 import { answers, AT, ATTEMPT, LEFT, TASK } from "../hosts/request-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { selectContext } from "../select/test-fixtures.ts";
 import type { GuardTools } from "../transition/guards.ts";
 import { PULL_REQUEST, stateInReview, workTools } from "../transition/test-fixtures.ts";
-import { createPointer, type Pointer, readPointers, updatePointer } from "./pointers.ts";
+import { createPointer, readPointers, updatePointer, type Pointer } from "./pointers.ts";
 
 const NOW = new Date("2026-10-18T12:00:00.000Z");
 const STUDIO_LAUNCH = "0b7f4a1e-2c1d-4f0a-9a57-1f6f0d3c9b10";
@@ -32,7 +32,7 @@ const STUDIO_LAUNCH = "0b7f4a1e-2c1d-4f0a-9a57-1f6f0d3c9b10";
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     writeFileSync(join(state, "config.json"), JSON.stringify(config()));
 });
 
@@ -64,7 +64,7 @@ function machine(
     const writes: string[] = [];
     const signals: number[] = [];
     const hostContract: Partial<HostContract> = {
-        run: (label, argv) => {
+        run: async (label, argv) => {
             const request = JSON.parse(argv.at(-1) ?? "") as HostRequest;
             asked.push({ label, request });
             return Promise.resolve(reply(request));
@@ -77,9 +77,11 @@ function machine(
         needsHuman: false,
         agentSessionId: null,
     } as const;
-    const sessions = fakeSessions({ observe: () => Promise.resolve({ ok: true, value: gone }) });
-    const refused = () => Promise.resolve({ ok: false, error: "unused" });
-    const deps = {
+    const sessions = fakeSessions({
+        observe: async () => Promise.resolve({ ok: true, value: gone }),
+    });
+    const refused = async () => Promise.resolve({ ok: false, error: "unused" });
+    const dependencies = {
         now: () => NOW,
         env: {
             AUTONOMOUS_CONFIG: join(state, "config.json"),
@@ -98,7 +100,7 @@ function machine(
         stdout: (text: string) => out.push(text),
         stderr: (text: string) => err.push(text),
         // The loop ends at the first look after its signal.
-        wait: () => {
+        wait: async () => {
             rmSync(join(state, "loop.lock"), { force: true });
             return Promise.resolve();
         },
@@ -106,9 +108,16 @@ function machine(
         copyDir: state,
         hostContract,
         steps: [],
-        ...(clock === undefined ? {} : { now: clock.now, wait: clock.wait }),
-    } as unknown as MainDeps;
-    return { run: (...argv: string[]) => main(argv, deps), asked, out, err, writes, signals };
+        ...(clock !== undefined && { now: clock.now, wait: clock.wait }),
+    } as unknown as MainDependencies;
+    return {
+        run: async (...argv: string[]) => main(argv, dependencies),
+        asked,
+        out,
+        err,
+        writes,
+        signals,
+    };
 }
 
 interface Dispatched {
@@ -143,7 +152,7 @@ async function pointer(): Promise<Pointer | undefined> {
 }
 
 // An attempt of the task on the loop's machine.
-function local(stage: "implement" | "verify", changes: Parameters<typeof record>[0] = {}) {
+async function local(stage: "implement" | "verify", changes: Parameters<typeof record>[0] = {}) {
     const id: AttemptId = `linear:DOT-9:${stage}:1`;
     return writeRecord(
         state,
@@ -425,8 +434,8 @@ describe("Transition of a task on another host", () => {
     it("Leaving QA from the loop's machine", async () => {
         await dispatched({ stage: "qa", open: false });
         const { run, asked, out, writes } = machine((request) => {
-            const approving = request.op === "transition" && request.action === "answer";
-            return succeeded(approving ? answered("applied", "qa → external-review") : LEFT);
+            const isApproving = request.op === "transition" && request.action === "answer";
+            return succeeded(isApproving ? answered("applied", "qa → external-review") : LEFT);
         });
 
         expect(await run(...TRANSITION, "--from", "qa")).toBe(0);
@@ -735,9 +744,9 @@ function studio(hostState: string, labels: string[], tools: GuardTools) {
         agentSessionId: null,
     } as const;
     const sessions = fakeSessions({
-        observe: () => Promise.resolve({ ok: true, value: open }),
-        capture: () => Promise.resolve({ ok: true, value: "the pane" }),
-        remove: () => Promise.resolve({ ok: true, value: undefined }),
+        observe: async () => Promise.resolve({ ok: true, value: open }),
+        capture: async () => Promise.resolve({ ok: true, value: "the pane" }),
+        remove: async () => Promise.resolve({ ok: true, value: undefined }),
     });
     const io = {
         ...base.io,
@@ -771,7 +780,7 @@ describe("The two machines together", () => {
 
     // The attempt runs on `studio`, and the loop's machine has its pointer.
     async function running() {
-        const hostState = tempState();
+        const hostState = temporaryState();
         made.push(hostState);
         await dispatched();
         await writeRecord(
@@ -808,10 +817,10 @@ describe("The two machines together", () => {
     it("keeps the pointer open when the answer to a discard is lost, and says so if asked again", async () => {
         const { reply, stateThere } = await running();
         const before = await pointer();
-        let lost = true;
+        let isLost = true;
         const { run, out } = machine(async (request) => {
             const answer = await reply(request);
-            return lost ? { kind: "timed-out", reason: "studio: run sh did not end" } : answer;
+            return isLost ? { kind: "timed-out", reason: "studio: run sh did not end" } : answer;
         });
 
         expect(await run(...DISCARD)).toBe(3);
@@ -820,7 +829,7 @@ describe("The two machines together", () => {
         expect(await stateThere()).toBe("discarded");
         expect(await pointer()).toEqual(before);
 
-        lost = false;
+        isLost = false;
         expect(await run(...DISCARD)).toBe(3);
 
         expect(out[1]).toContain(`attempt ${ATTEMPT} is already discarded`);

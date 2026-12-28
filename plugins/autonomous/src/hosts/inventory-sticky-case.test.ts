@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { HostContract, HostRunResult } from "./contract.ts";
-import { type InventoryInput, makeInventory } from "./inventory.ts";
+import { makeInventory, type InventoryInput } from "./inventory.ts";
 
 function v2Host(calls: string[]): HostContract {
     const answer: HostRunResult = {
@@ -10,12 +10,12 @@ function v2Host(calls: string[]): HostContract {
         stderr: "",
     };
     return {
-        run: (label, argv) => {
+        run: async (label, argv) => {
             calls.push(`${label}: ${argv.join(" ")}`);
             return Promise.resolve(answer);
         },
-        copyTo: () => Promise.resolve({ kind: "error", reason: "no copy" }),
-        copyFrom: () => Promise.resolve({ kind: "error", reason: "no copy" }),
+        copyTo: async () => Promise.resolve({ kind: "error", reason: "no copy" }),
+        copyFrom: async () => Promise.resolve({ kind: "error", reason: "no copy" }),
     };
 }
 

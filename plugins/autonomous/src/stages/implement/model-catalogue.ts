@@ -6,8 +6,9 @@ import { isRecord, parseJson } from "./loose-json.ts";
 export const CLAUDE_CATALOGUE_DIR = ".claude/cache/model-catalog";
 
 function stringsOf(value: unknown): string[] {
-    if (!Array.isArray(value)) return [];
-    return value.filter((item): item is string => typeof item === "string" && item !== "");
+    return Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === "string" && item !== "")
+        : [];
 }
 
 export function codexRowsFromModelsCache(
@@ -34,8 +35,7 @@ export function codexRowsFromModelsCache(
         if (efforts.length === 0) continue;
         rows.push({ model: slug, efforts });
     }
-    if (rows.length === 0) return { error: "models cache lists no model" };
-    return { rows };
+    return rows.length === 0 ? { error: "models cache lists no model" } : { rows };
 }
 
 function fallbackRows(): CatalogueRow[] {
@@ -60,8 +60,9 @@ function mainRow(model: unknown): CatalogueRow | undefined {
     if (!isRecord(runtime)) return undefined;
     const family = runtime["family"];
     const efforts = stringsOf(runtime["effort_levels"]);
-    if (typeof family !== "string" || family === "" || efforts.length === 0) return undefined;
-    return { model: family, efforts };
+    return typeof family !== "string" || family === "" || efforts.length === 0
+        ? undefined
+        : { model: family, efforts };
 }
 
 function mergeRow(rows: CatalogueRow[], row: CatalogueRow): void {

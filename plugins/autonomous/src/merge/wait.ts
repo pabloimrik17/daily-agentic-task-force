@@ -5,9 +5,9 @@
 import { access } from "node:fs/promises";
 
 import {
+    isTaskRecord,
     type AttemptRecord,
     type AttemptWorkspace,
-    isTaskRecord,
     type TaskRef,
 } from "../attempts/record.ts";
 import { attemptDir } from "../attempts/state.ts";
@@ -61,14 +61,14 @@ function latestRecord(
 // The worktree may be gone, so the repository is where the lookup runs.
 async function mergedByHand(
     task: TaskRef,
-    deps: MergeWaitDeps,
+    dependencies: MergeWaitDeps,
 ): Promise<Result<MergeVerdict | null>> {
-    const latest = latestRecord(deps.records, task);
+    const latest = latestRecord(dependencies.records, task);
     if (latest === undefined) {
         return { ok: true, value: null };
     }
     const { repository, branch } = latest.workspace;
-    const found = await deps.pullRequests(repository).findAny(branch);
+    const found = await dependencies.pullRequests(repository).findAny(branch);
     if (!found.ok) {
         return {
             ok: false,
@@ -79,8 +79,8 @@ async function mergedByHand(
         return { ok: true, value: null };
     }
     const merged = `pull request #${found.value.number} is merged`;
-    const finished = deps.apply
-        ? await finish(task, latest.workspace, deps)
+    const finished = dependencies.apply
+        ? await finish(task, latest.workspace, dependencies)
         : { detail: "run with --apply to finish the task" };
     return {
         ok: true,
@@ -92,12 +92,12 @@ async function mergedByHand(
 async function finish(
     task: TaskRef,
     workspace: AttemptWorkspace,
-    deps: MergeWaitDeps,
+    dependencies: MergeWaitDeps,
 ): Promise<{ detail: string; retry?: true }> {
     const done = await finishMergedTask({
-        tracker: deps.tracker(task.source),
+        tracker: dependencies.tracker(task.source),
         id: task.id,
-        wait: deps.wait,
+        wait: dependencies.wait,
     });
     if (!done.ok) {
         return {
@@ -105,7 +105,7 @@ async function finish(
             retry: true,
         };
     }
-    const removal = await removeWorkspace(workspace, deps.git);
+    const removal = await removeWorkspace(workspace, dependencies.git);
     return { detail: `the task is closed and no longer carries ready-to-merge${removal}` };
 }
 
@@ -115,8 +115,8 @@ async function removeWorkspace(workspace: AttemptWorkspace, git: Exec): Promise<
     try {
         await access(workspace.path);
     } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        return missing ? "" : `; workspace ${workspace.path} kept: ${(error as Error).message}`;
+        const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
+        return isMissing ? "" : `; workspace ${workspace.path} kept: ${(error as Error).message}`;
     }
     const removal = await removeCleanWorkspace(git, workspace);
     return removal.removed ? `; workspace ${workspace.path} removed` : `; ${removal.note}`;
@@ -124,13 +124,13 @@ async function removeWorkspace(workspace: AttemptWorkspace, git: Exec): Promise<
 
 async function askedLater(
     task: TaskRef,
-    deps: MergeWaitDeps,
+    dependencies: MergeWaitDeps,
 ): Promise<Result<MergeVerdict | null>> {
-    const latest = latestRecord(deps.records, task, "ready-to-merge");
+    const latest = latestRecord(dependencies.records, task, "ready-to-merge");
     if (latest === undefined) {
         return { ok: true, value: null };
     }
-    const read = await readTransitioned(attemptDir(deps.state, latest.id));
+    const read = await readTransitioned(attemptDir(dependencies.state, latest.id));
     if (!read.ok) {
         return read;
     }
@@ -142,14 +142,16 @@ async function askedLater(
     if (Number.isNaN(at)) {
         return { ok: false, error: `the answer of ${latest.id} has no valid time: ${answered.at}` };
     }
-    const until = new Date(at + deps.askAgainIterations * deps.intervalMinutes * MINUTE_MS);
-    return { ok: true, value: deps.now < until ? { kind: "asked-later", until } : null };
+    const until = new Date(
+        at + dependencies.askAgainIterations * dependencies.intervalMinutes * MINUTE_MS,
+    );
+    return { ok: true, value: dependencies.now < until ? { kind: "asked-later", until } : null };
 }
 
 // The merge by hand first: a task asked later and merged within the wait is merged, not waiting.
-export function mergeCheck(deps: MergeWaitDeps): MergeCheck {
+export function mergeCheck(dependencies: MergeWaitDeps): MergeCheck {
     return async (task) => {
-        const merged = await mergedByHand(task, deps);
-        return !merged.ok || merged.value !== null ? merged : askedLater(task, deps);
+        const merged = await mergedByHand(task, dependencies);
+        return merged.ok && merged.value === null ? askedLater(task, dependencies) : merged;
     };
 }

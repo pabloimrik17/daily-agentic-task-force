@@ -5,24 +5,24 @@ import { existsSync } from "node:fs";
 
 import { blankDiscard, type DiscardReport, type ToldDiscard } from "../attempts/discard.ts";
 import {
-    type AttemptId,
-    holdsTask,
+    doesHoldTask,
     isTaskRecord,
     parseAttemptId,
     parseTaskRef,
     taskKey,
+    type AttemptId,
 } from "../attempts/record.ts";
 import { attemptDir, listRecords, recordPath } from "../attempts/state.ts";
 import { HOST_REQUEST_SCHEMA } from "../hosts/request.ts";
 import { askFor, type Asking, type HostedReport } from "./ask-for.ts";
-import { openPointers, type Pointer, readPointers, updatePointer } from "./pointers.ts";
+import { openPointers, readPointers, updatePointer, type Pointer } from "./pointers.ts";
 
 interface Named {
     id: AttemptId | null; // null when the reference is a task
     task: { source: string; id: string };
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 function parseNamed(reference: string): Named | null {
     const attempt = parseAttemptId(reference);
@@ -33,7 +33,7 @@ function parseNamed(reference: string): Named | null {
     return task === null ? null : { id: null, task };
 }
 
-function names({ id, task }: Named, pointer: Pointer): boolean {
+function doesNamePointer({ id, task }: Named, pointer: Pointer): boolean {
     return id === null
         ? pointer.task.source === task.source && pointer.task.id === task.id
         : pointer.attempt === id;
@@ -59,7 +59,7 @@ function notHere(reference: string, pointers: readonly Pointer[], state: string)
         (pointer) =>
             pointer.attempt === null &&
             pointer.stage === stage &&
-            names({ id: null, task }, pointer),
+            doesNamePointer({ id: null, task }, pointer),
     );
     if (unanswered === undefined) {
         return null;
@@ -72,7 +72,7 @@ function notHere(reference: string, pointers: readonly Pointer[], state: string)
 // iteration writes the pointers too.
 export async function discardOnHost(
     reference: string,
-    releaseWorkspace: boolean,
+    shouldReleaseWorkspace: boolean,
     { state, ask }: Asking,
     startedAt: Date,
 ): Promise<HostedReport<ToldDiscard> | null> {
@@ -88,7 +88,7 @@ export async function discardOnHost(
     if (!read.ok) {
         return refused([read.error]);
     }
-    const pointers = openPointers(read.value).filter((pointer) => names(named, pointer));
+    const pointers = openPointers(read.value).filter((pointer) => doesNamePointer(named, pointer));
     const [pointer] = pointers;
     if (pointer === undefined) {
         const reason = notHere(reference, read.value, state);
@@ -97,7 +97,7 @@ export async function discardOnHost(
     let local: AttemptId[];
     try {
         local = (await listRecords(state))
-            .filter((record) => isTaskRecord(record, pointer.task) && holdsTask(record))
+            .filter((record) => isTaskRecord(record, pointer.task) && doesHoldTask(record))
             .map((record) => record.id)
             .filter((id) => named.id === null || id === named.id);
     } catch (error) {
@@ -112,7 +112,7 @@ export async function discardOnHost(
             [...local, ...remote],
         );
     }
-    const report = await askDiscard(pointer, releaseWorkspace, { state, ask }, startedAt);
+    const report = await askDiscard(pointer, shouldReleaseWorkspace, { state, ask }, startedAt);
     return { host: pointer.host, report };
 }
 
@@ -120,9 +120,9 @@ const noneOpen = (host: string) =>
     `${host} has no such open attempt; the loop's next iteration settles it here`;
 
 // The repeat names the attempt: by then the task may have a new one.
-function mayBeDone({ host, attempt }: Pointer, releaseWorkspace: boolean): string {
+function mayBeDone({ host, attempt }: Pointer, shouldReleaseWorkspace: boolean): string {
     const what = `${host} may have discarded it all the same, so what was removed is not known: the loop's next iteration settles it here`;
-    const release = releaseWorkspace ? " --release-workspace" : "";
+    const release = shouldReleaseWorkspace ? " --release-workspace" : "";
     return attempt === null
         ? what
         : `${what}; to repeat it: --apply --discard ${attempt}${release}`;
@@ -130,7 +130,7 @@ function mayBeDone({ host, attempt }: Pointer, releaseWorkspace: boolean): strin
 
 async function askDiscard(
     pointer: Pointer,
-    releaseWorkspace: boolean,
+    shouldReleaseWorkspace: boolean,
     { state, ask }: Asking,
     startedAt: Date,
 ): Promise<ToldDiscard> {
@@ -145,7 +145,7 @@ async function askDiscard(
         schema: HOST_REQUEST_SCHEMA,
         op: "discard",
         launch,
-        releaseWorkspace,
+        releaseWorkspace: shouldReleaseWorkspace,
     });
     if (!asked.ok) {
         const report = undone(asked.reasons);
@@ -153,7 +153,7 @@ async function askDiscard(
             ? {
                   ...report,
                   removed: null,
-                  reasons: [...asked.reasons, mayBeDone(pointer, releaseWorkspace)],
+                  reasons: [...asked.reasons, mayBeDone(pointer, shouldReleaseWorkspace)],
               }
             : report;
     }
@@ -176,14 +176,14 @@ async function askDiscard(
 async function close(
     state: string,
     { launch }: Pointer,
-    session: boolean,
+    hasSession: boolean,
     report: DiscardReport,
 ): Promise<DiscardReport> {
     const { attempt } = report;
     try {
         await updatePointer(state, launch, {
-            ...(attempt === null ? {} : { attempt }),
-            ...(session ? { session: true } : {}),
+            ...(attempt !== null && { attempt }),
+            ...(hasSession && { session: true }),
             state: "discarded",
             open: false,
         });

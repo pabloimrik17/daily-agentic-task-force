@@ -26,7 +26,7 @@ describe("taskLoopEnd: a stage label conflict while the task's own attempt runs"
         ]);
         const checked = await selectCandidates([moving], {
             config: config(),
-            details: (listed) => Promise.resolve({ ok: true, value: [...listed] }),
+            details: async (listed) => Promise.resolve({ ok: true, value: [...listed] }),
         });
         if (!checked.ok) {
             throw new Error(checked.error);

@@ -8,8 +8,8 @@ import type {
     Estado,
     IbkrRead,
     Position,
-    TraderTrailing,
     TrackingSheet,
+    TraderTrailing,
 } from "../domain.ts";
 import { checkB } from "./b.ts";
 import { checkC } from "./c.ts";

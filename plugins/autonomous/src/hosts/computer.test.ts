@@ -34,7 +34,7 @@ interface Os {
 }
 
 // The line as a host or the loop's machine runs it, with its operating system faked.
-function computerOf(
+async function computerOf(
     env: Record<string, string>,
     os: Os = { ioreg: IOREG },
 ): Promise<string | null> {
@@ -49,7 +49,7 @@ function computerOf(
     if (os.machineId !== undefined) {
         writeFileSync(machineId, `${os.machineId}\n`);
     }
-    const sh: Exec = (args) => {
+    const sh: Exec = async (args) => {
         const faked = args.map((arg) =>
             arg.replace("/usr/sbin/ioreg", ioreg).replace("/etc/machine-id", machineId),
         );
@@ -58,7 +58,7 @@ function computerOf(
                 env: { PATH: "/usr/bin:/bin", ...env },
                 encoding: "utf8",
             });
-            return Promise.resolve({ ok: true, stdout });
+            return await Promise.resolve({ ok: true, stdout });
         } catch (error) {
             return Promise.resolve({ ok: false, error: String(error) });
         }

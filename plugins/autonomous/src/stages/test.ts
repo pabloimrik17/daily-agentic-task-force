@@ -18,7 +18,8 @@ const AGENT_ARGS: Record<SessionTool, string[]> = {
 export const testStage: Stage = {
     id: "test",
     emoji: "🧪",
-    prerequisites: () => Promise.resolve({ ok: true, context: {} }),
+    // eslint-disable-next-line @typescript-eslint/require-await -- a stage check is async; this one has nothing to await
+    prerequisites: async () => ({ ok: true, context: {} }),
     agentArgs: (tool) => [...AGENT_ARGS[tool]],
     prompt: (input) => renderPrompt(input, INSTRUCTIONS),
     completed: () => true,

@@ -7,25 +7,25 @@ import type { TaskKey } from "../../attempts/record.ts";
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import {
     BLOCKED_TITLE,
-    type Blocked,
     blockedSection,
-    type Closing,
     closingSection,
     contextSection,
     contextValue,
     NO_FORCE_PUSH,
     ON_FAILURE,
     openspecPrompt,
-    type Paths,
     promptAutonomy,
     promptPaths,
     publicRepository,
     pullRequestOf,
-    type Section,
     summarySection,
+    type Blocked,
+    type Closing,
+    type Paths,
+    type Section,
 } from "../openspec-stage.ts";
 import { CHECK_TITLE, checkLines, lastDefinitionOf } from "../obsolescence-prompt.ts";
-import { type Recommends, SETTLE_REFUSAL, writeRecommendation } from "../recommendation-prompt.ts";
+import { SETTLE_REFUSAL, writeRecommendation, type Recommends } from "../recommendation-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 
 export { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY } from "../openspec-stage.ts";

@@ -9,7 +9,7 @@ import { ADVERSARIAL_REVIEW_SKILL, loadPluginSkill } from "./plugin-skill.ts";
 const SKILL_FILE = new URL("../../skills/adversarial-review/SKILL.md", import.meta.url);
 
 function collapse(text: string): string {
-    return text.replace(/\s+/g, " ");
+    return text.replaceAll(/\s+/g, " ");
 }
 
 let body: string;

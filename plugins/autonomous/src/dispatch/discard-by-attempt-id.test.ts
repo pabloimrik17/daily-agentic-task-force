@@ -4,18 +4,18 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { HostRequest } from "../hosts/request.ts";
 import { AT, TASK } from "../hosts/request-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { updatePointer } from "./pointers.ts";
 import { ATTEMPT, dispatched, pointersOf } from "./test-fixtures.ts";
 
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     writeFileSync(join(state, "config.json"), JSON.stringify(config()));
 });
 
@@ -28,7 +28,7 @@ function machine() {
     const discards: string[] = [];
     const calls: string[] = [];
     const out: string[] = [];
-    const deps = {
+    const dependencies = {
         now: () => new Date(AT),
         env: {
             AUTONOMOUS_CONFIG: join(state, "config.json"),
@@ -44,7 +44,7 @@ function machine() {
         stderr: (text: string) => out.push(text),
         copyDir: state,
         hostContract: {
-            run: (label: string, argv: readonly string[]) => {
+            run: async (label: string, argv: readonly string[]) => {
                 const request = JSON.parse(argv.at(-1) ?? "") as HostRequest;
                 if (request.op === "discard") {
                     discards.push(`${label} ${request.launch}`);
@@ -53,8 +53,9 @@ function machine() {
             },
         },
         steps: [],
-    } as unknown as MainDeps;
-    const discard = (reference: string) => main(["--apply", "--discard", reference], deps);
+    } as unknown as MainDependencies;
+    const discard = async (reference: string) =>
+        main(["--apply", "--discard", reference], dependencies);
     const moves = () => calls.filter((call) => /:(?:add|remove)Label:/.test(call));
     return { discard, discards, out, moves };
 }
@@ -64,7 +65,7 @@ async function endedThere(): Promise<void> {
     await updatePointer(state, launch, { state: "completed", open: false });
 }
 
-const unanswered = () => dispatched(state, { attempt: null });
+const unanswered = async () => dispatched(state, { attempt: null });
 
 const THERE = `attempt ${ATTEMPT} is on studio`;
 const UNANSWERED =

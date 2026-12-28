@@ -3,9 +3,9 @@
 import { access } from "node:fs/promises";
 
 import {
+    isTaskRecord,
     type AttemptRecord,
     type AttemptWorkspace,
-    isTaskRecord,
     type TaskRef,
 } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
@@ -20,20 +20,20 @@ import type {
     PullRequestState,
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { type PullRequestChecks, pullRequestChecks } from "../review-bots/classify.ts";
+import { pullRequestChecks, type PullRequestChecks } from "../review-bots/classify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import {
-    type BranchChange,
     findBranchChange,
     readBranchChange,
+    type BranchChange,
 } from "../stages/openspec-change.ts";
 import {
-    type HeadOf,
     quietBeforeHeadReasons,
     uncommentedReasons,
     unpublishedReasons,
+    type HeadOf,
 } from "./receipt.ts";
-import { type TransitionStage, transitionRow } from "./table.ts";
+import { transitionRow, type TransitionStage } from "./table.ts";
 
 export interface GuardTools {
     git: Exec; // run with `-C <directory>`
@@ -55,7 +55,7 @@ interface TaskCount {
     total: number;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const message = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 // The reasons that stop a task leaving the stage; none for a stage the table does not guard. An
 // unchecked task is one only for an AFK task: the approval question of a HITL task lists it
@@ -289,7 +289,7 @@ export async function workspaceOf(state: string, ref: TaskRef): Promise<Result<A
 // Only wrap-up archives: a task leaving it has its change read
 // active or archived, and an unchecked task does not refuse it, but a change every task of which is
 // checked must be archived. The other stages need one active change.
-function changeReason(
+async function changeReason(
     from: TransitionStage,
     workspace: AttemptWorkspace,
     tools: GuardTools,
@@ -363,10 +363,9 @@ function countOf(stdout: string, name: string): Result<TaskCount> {
         | { completedTasks?: unknown; totalTasks?: unknown }
         | undefined;
     const { completedTasks, totalTasks } = entry ?? {};
-    if (typeof completedTasks !== "number" || typeof totalTasks !== "number") {
-        return { ok: false, error: `openspec list reports no task count for the change ${name}` };
-    }
-    return { ok: true, value: { completed: completedTasks, total: totalTasks } };
+    return typeof completedTasks === "number" && typeof totalTasks === "number"
+        ? { ok: true, value: { completed: completedTasks, total: totalTasks } }
+        : { ok: false, error: `openspec list reports no task count for the change ${name}` };
 }
 
 async function uncommittedChanges(path: string, git: Exec): Promise<string | null> {

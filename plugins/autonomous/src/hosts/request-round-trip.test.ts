@@ -7,34 +7,34 @@ import detail from "../select/readers/fixtures/linear-view.json";
 import { linearWorkReader } from "../select/readers/linear.ts";
 import { candidate } from "../select/test-fixtures.ts";
 import {
+    HOST_ANSWER_SCHEMA,
+    parseHostAnswer,
+    parseHostRequest,
     type AnswerTo,
     type CompareAnswer,
     type DiscardAnswer,
-    HOST_ANSWER_SCHEMA,
     type HostRequest,
     type LaunchAnswer,
-    parseHostAnswer,
-    parseHostRequest,
     type StatusAnswer,
 } from "./request.ts";
 import type { HostExclusion } from "./request-host-task.ts";
 import {
-    ATTEMPT,
-    TASK,
-    AT,
-    answers,
-    STATUS,
-    LAUNCH,
-    DISCARD,
-    LEAVE,
     ANSWER,
-    COMPARE,
+    answers,
+    AT,
+    ATTEMPT,
     ATTEMPT_VIEW,
-    status,
-    followed,
-    waiting,
+    COMPARE,
+    DISCARD,
     excluded,
+    followed,
+    LAUNCH,
+    LEAVE,
     LEFT,
+    STATUS,
+    status,
+    TASK,
+    waiting,
 } from "./request-fixtures.ts";
 
 function expectRequest(request: HostRequest): void {
@@ -273,7 +273,7 @@ describe("round trip of each operation", () => {
                 removed: { session: true, taken: true, workspace: false },
                 reasons: ["session removed"],
                 notes: ["discard entry not published"],
-                ...(config === undefined ? {} : { config }),
+                ...(config !== undefined && { config }),
             },
         };
         expectAnswer(DISCARD, answer);

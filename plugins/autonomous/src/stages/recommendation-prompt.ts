@@ -1,6 +1,6 @@
 import { RECOMMENDATION_REASON_MAX, RECOMMENDATION_SCHEMA } from "../sessions/recommendation.ts";
 import { ADVICE_EFFORTS, ADVICE_MODELS } from "../sessions/advice.ts";
-import { type TransitionStage, transitionRow } from "../transition/table.ts";
+import { transitionRow, type TransitionStage } from "../transition/table.ts";
 import type { StageId } from "./stage.ts";
 
 const TITLE = "Session recommendation";

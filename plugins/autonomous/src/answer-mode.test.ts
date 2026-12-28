@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { type AnswerHandler, answeringSteps, applyAnswers } from "./answer-mode.ts";
+import { answeringSteps, applyAnswers, type AnswerHandler } from "./answer-mode.ts";
 import type { Answer } from "./args.ts";
 import { config, trackers } from "./label-triage/test-fixtures.ts";
 import { runTriagePush } from "./label-triage/triage-push.ts";
-import { readUnpushed } from "./label-triage/unpushed.ts";
-import { main, type MainDeps } from "./run.ts";
+import { hasUnpushed } from "./label-triage/unpushed.ts";
+import { main, type MainDeps as MainDependencies } from "./run.ts";
 import type { AnswerContext, AnswerRecord, AnswerStatus, Step } from "./runner.ts";
 
 const STARTED = new Date("2026-10-17T09:00:00Z");
@@ -29,7 +29,7 @@ function handler(id: string, status: AnswerStatus = "applied") {
     const calls: Answer[][] = [];
     const made: AnswerHandler = {
         id,
-        answer: (answers) => {
+        answer: async (answers) => {
             calls.push([...answers]);
             return Promise.resolve(answers.map((given) => recordOf(given, status)).reverse());
         },
@@ -75,7 +75,7 @@ describe("applyAnswers routing", () => {
         const seen: AnswerContext[] = [];
         const spy: AnswerHandler = {
             id: "transition",
-            answer: (answers, ctx) => {
+            answer: async (answers, ctx) => {
                 seen.push(ctx);
                 return Promise.resolve(answers.map((given) => recordOf(given, "applied")));
             },
@@ -137,7 +137,10 @@ describe("applyAnswers routing", () => {
     });
 
     it("throws when a handler returns no record for an answer", async () => {
-        const silent: AnswerHandler = { id: "label-triage", answer: () => Promise.resolve([]) };
+        const silent: AnswerHandler = {
+            id: "label-triage",
+            answer: async () => Promise.resolve([]),
+        };
 
         await expect(
             applyAnswers([silent], [answer("label-triage:1", "HITL")], CTX, STARTED),
@@ -148,13 +151,13 @@ describe("applyAnswers routing", () => {
 describe("answeringSteps", () => {
     const step = (id: string, answers?: Step["answer"]): Step => ({
         id,
-        run: () => Promise.reject(new Error(`${id} ran`)),
+        run: async () => Promise.reject(new Error(`${id} ran`)),
         render: () => "",
-        ...(answers === undefined ? {} : { answer: answers }),
+        ...(answers !== undefined && { answer: answers }),
     });
 
     it("keeps only the steps that take answers, in step order", () => {
-        const takes = () => Promise.resolve([]);
+        const takes = async () => Promise.resolve([]);
         const handlers = answeringSteps([
             step("reconcile"),
             step("label-triage", takes),
@@ -167,7 +170,7 @@ describe("answeringSteps", () => {
 
     it("yields handlers that route like any other", async () => {
         const [handled] = answeringSteps([
-            step("label-triage", (answers) =>
+            step("label-triage", async (answers) =>
                 Promise.resolve(answers.map((given) => recordOf(given, "applied"))),
             ),
         ]);
@@ -190,12 +193,14 @@ describe("main --answer and the record of unpushed answers", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-answer-record-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const unused = (): never => {
         throw new Error("unused");
     };
-    const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+    const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
     let counter = 0;
 
     // The label-triage step takes the answers and gives each the status listed for its id.
@@ -204,9 +209,9 @@ describe("main --answer and the record of unpushed answers", () => {
         const state = join(dir, `state-${counter}`);
         const step: Step = {
             id: "label-triage",
-            run: () => Promise.reject(new Error("a step ran")),
+            run: async () => Promise.reject(new Error("a step ran")),
             render: () => "",
-            answer: (given) =>
+            answer: async (given) =>
                 Promise.resolve(
                     given.map((one) =>
                         recordOf(one, answers.find(([id]) => id === one.id)?.[1] ?? "failed"),
@@ -214,7 +219,7 @@ describe("main --answer and the record of unpushed answers", () => {
                 ),
         };
         const err: string[] = [];
-        const d: MainDeps = {
+        const d: MainDependencies = {
             now: () => STARTED,
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state },
             quota: { read: refused },
@@ -236,7 +241,7 @@ describe("main --answer and the record of unpushed answers", () => {
             plannotatorIn: () => refused,
             stdout: () => {},
             stderr: (text) => err.push(text),
-            wait: () => Promise.resolve(),
+            wait: async () => Promise.resolve(),
             stopSignal: () => new AbortController().signal,
             signalLoop: () => {},
             claude: refused,
@@ -245,7 +250,7 @@ describe("main --answer and the record of unpushed answers", () => {
         };
         const argv = ["--apply", ...answers.flatMap(([id]) => ["--answer", `${id}=AFK`])];
         await main(argv, d);
-        return { set: await readUnpushed(state), err };
+        return { set: await hasUnpushed(state), err };
     }
 
     it("Beads answer applied: sets the record", async () => {

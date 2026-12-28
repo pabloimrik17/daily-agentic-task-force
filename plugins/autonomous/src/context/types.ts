@@ -32,7 +32,7 @@ export interface TaskContext {
 
 export interface ContextReader {
     source: Source;
-    read(task: WorkTask): Promise<TrackerResult<TaskContext>>; // an error names the command that failed
+    read: (task: WorkTask) => Promise<TrackerResult<TaskContext>>; // an error names the command that failed
 }
 
 type ContextReaders = Record<Source, ContextReader>;

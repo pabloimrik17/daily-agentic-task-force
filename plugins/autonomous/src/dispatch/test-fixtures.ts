@@ -1,10 +1,10 @@
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import type { HostState } from "../hosts/inventory.ts";
-import { type HostRequest, parseHostRequest, type StatusAnswer } from "../hosts/request.ts";
+import { parseHostRequest, type HostRequest, type StatusAnswer } from "../hosts/request.ts";
 import { ATTEMPT, status, TASK } from "../hosts/request-fixtures.ts";
 import type { LaunchStatus } from "../hosts/request-status.ts";
 import type { IterationHost, StatusReply } from "./iteration-hosts.ts";
-import { createPointer, type Pointer, readPointers, updatePointer } from "./pointers.ts";
+import { createPointer, readPointers, updatePointer, type Pointer } from "./pointers.ts";
 
 export { ATTEMPT };
 
@@ -83,10 +83,11 @@ const succeeded = (stdout: string): HostRunResult => ({ kind: "succeeded", stdou
 // status command as one that is in.
 export function answeringHosts(tell: (label: string, launches: string[]) => Told | Promise<Told>) {
     const requests: { label: string; request: HostRequest }[] = [];
-    const unused = () => Promise.resolve({ kind: "error" as const, reason: "no copies here" });
+    const unused = async () =>
+        Promise.resolve({ kind: "error" as const, reason: "no copies here" });
     const contract: HostContract = {
         run: async (label, argv) => {
-            if (!argv.some((word) => word.includes("--host-request"))) {
+            if (argv.every((word) => !word.includes("--host-request"))) {
                 return succeeded(HOST_STATUS);
             }
             const parsed = parseHostRequest(argv.at(-1) ?? "");

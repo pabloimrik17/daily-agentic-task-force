@@ -110,7 +110,7 @@ describe("parseRecommendation", () => {
         ]);
     });
 
-    it.each(["", " \n\t ", "\u0007\u009B"])("refuses the empty reason %j", (reason) => {
+    it.each(["", " \n\t ", "\u{7}\u{9B}"])("refuses the empty reason %j", (reason) => {
         expect(faultsOf({ ...VALID, reason })).toEqual([
             `$.reason must be a non-empty string (got ${JSON.stringify(reason)})`,
         ]);
@@ -157,7 +157,7 @@ describe("parseRecommendation", () => {
     });
 
     it("reads a reason as one line without control characters", () => {
-        expect(reasonOf("  Two\r\nlines,\u001B[31m one\u0000\ttab\u007F. \n")).toBe(
+        expect(reasonOf("  Two\r\nlines,\u{1B}[31m one\0\ttab\u{7F}. \n")).toBe(
             "Two lines,[31m one tab.",
         );
     });

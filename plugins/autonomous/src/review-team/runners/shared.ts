@@ -9,8 +9,8 @@ import { join } from "node:path";
 import type { Exec } from "../../exec.ts";
 import { parseReviewerFile } from "../schema.ts";
 import {
-    type DroppedEntry,
     FINDING_SCHEMA,
+    type DroppedEntry,
     type Plan,
     type PlannedReviewer,
     type RawItem,
@@ -50,7 +50,7 @@ export function skippedFile(
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 // Times `decide`, turns a crash into a skip, and validates what it returns with the same parser
@@ -78,9 +78,9 @@ export async function runTimed(
         durationMs,
         items: verdict.items,
         // Written only when non-empty.
-        ...(verdict.dropped === undefined || verdict.dropped.length === 0
-            ? {}
-            : { dropped: verdict.dropped }),
+        ...(!(verdict.dropped === undefined || verdict.dropped.length === 0) && {
+            dropped: verdict.dropped,
+        }),
     };
     const parsed = parseReviewerFile(file);
     return parsed.ok

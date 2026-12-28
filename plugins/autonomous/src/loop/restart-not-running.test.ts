@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { LoopFlags } from "./loop-args.ts";
 import { restartLoop, type RestartIo } from "./restart.ts";
 import { NOW } from "./test-fixtures.ts";
@@ -25,7 +25,7 @@ const NONE: LoopFlags = {
 
 describe("restartLoop with no live loop (DOT-182 decision 8)", () => {
     it("points to /autonomous:loop --apply, exits 2 and installs, signals and starts nothing", async () => {
-        const state = tempState();
+        const state = temporaryState();
         STATES.push(state);
         const out: string[] = [];
         const err: string[] = [];
@@ -34,14 +34,14 @@ describe("restartLoop with no live loop (DOT-182 decision 8)", () => {
         const io: RestartIo = {
             state,
             now: () => NOW,
-            wait: () => Promise.resolve(),
+            wait: async () => Promise.resolve(),
             stdout: (text) => out.push(text),
             stderr: (text) => err.push(text),
             signal: (pid) => {
                 signals.push(pid);
             },
             given: NONE,
-            updateCheck: () => {
+            updateCheck: async () => {
                 checks.push(1);
                 return Promise.reject(new Error("no update check expected"));
             },

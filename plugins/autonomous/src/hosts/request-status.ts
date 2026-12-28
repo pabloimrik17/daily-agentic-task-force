@@ -6,17 +6,17 @@ import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import type { StepOutcome } from "../runner.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
 import {
-    boolean,
-    type Json,
+    isFieldTrue,
     object,
     optional,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import type { HostStatus } from "./host-status.ts";
-import { type HostTask, hostTask } from "./request-host-task.ts";
+import { hostTask, type HostTask } from "./request-host-task.ts";
 import {
     field,
     filled,
@@ -25,8 +25,8 @@ import {
     nullable,
     present,
     shape,
-    type ValueReader,
     valuesOf,
+    type ValueReader,
 } from "./request-json.ts";
 import { attemptIdOf, attemptState, scope } from "./request-task.ts";
 
@@ -77,9 +77,9 @@ export function statusReport(root: Json, path: string, requested: readonly strin
 // `{ ok: true, <value> }` or `{ ok: false, reason }`: the reason, or null for the caller to read on.
 function checked(value: unknown, path: string, key: string): { root: Json; reason: string | null } {
     const root = object(value, path);
-    const ok = boolean(root, "ok", path);
-    rejectUnknownKeys(root, ["ok", ok ? key : "reason"], path);
-    return { root, reason: ok ? null : string(root, "reason", path) };
+    const isOk = isFieldTrue(root, "ok", path);
+    rejectUnknownKeys(root, ["ok", isOk ? key : "reason"], path);
+    return { root, reason: isOk ? null : string(root, "reason", path) };
 }
 
 const scopeCheck: ValueReader<HostStatus["scope"]> = (value, path) => {
@@ -122,9 +122,9 @@ const launchStatus: ValueReader<LaunchStatus> = (value, path) => {
         launch,
         kind,
         attempt: field(reconciledAttempt)(root, "attempt", path),
-        cleanupPending: boolean(root, "cleanupPending", path),
+        cleanupPending: isFieldTrue(root, "cleanupPending", path),
         error: text(root, "error", path),
-        session: boolean(root, "session", path),
+        session: isFieldTrue(root, "session", path),
     };
 };
 
@@ -190,14 +190,14 @@ const session: ValueReader<Session> = (value, path) => {
     return {
         state: sessionState(root, "state", path),
         status: string(root, "status", path),
-        busy: boolean(root, "busy", path),
-        needsHuman: boolean(root, "needsHuman", path),
+        busy: isFieldTrue(root, "busy", path),
+        needsHuman: isFieldTrue(root, "needsHuman", path),
     };
 };
 
 const marker: ValueReader<NonNullable<ReconciledAttempt["marker"]>> = (value, path) => {
     const root = object(value, path);
-    if (boolean(root, "ok", path)) {
+    if (isFieldTrue(root, "ok", path)) {
         rejectUnknownKeys(root, ["ok"], path);
         return { ok: true };
     }

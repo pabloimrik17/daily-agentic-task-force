@@ -12,9 +12,9 @@ import type { RunReport } from "../report.ts";
 import { main } from "../run.ts";
 import {
     holdPrerequisites,
-    type SelectWorkspace,
     selectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import type { WorkTask } from "../select/types.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";

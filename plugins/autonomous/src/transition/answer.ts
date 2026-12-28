@@ -13,15 +13,15 @@ import { isMergeAnswer, LATER } from "../merge/value.ts";
 import type { Wait } from "../read-back.ts";
 import type { AnswerContext, AnswerRecord } from "../runner.ts";
 import { applyTransition, list, type Settlement } from "./apply.ts";
-import { type GuardTools, guardsOnLeaving } from "./guards.ts";
+import { guardsOnLeaving, type GuardTools } from "./guards.ts";
 import { parseTransitionId, TRANSITION } from "./mode.ts";
 import {
-    accepts,
     APPROVAL_VALUES,
     AUTONOMY_OPTIONS,
+    doesRowAccept,
     rowOf,
-    type StageRow,
     stageAutonomy,
+    type StageRow,
     type TransitionStage,
 } from "./table.ts";
 import { awaitedDetails } from "./receipt.ts";
@@ -121,7 +121,7 @@ function route(routing: Routing): Promise<Settlement> | Settlement {
     if (invalid !== null) {
         return { status: "rejected", detail: invalid };
     }
-    if (row === null || !accepts(row, value)) {
+    if (row === null || !doesRowAccept(row, value)) {
         return { status: "skipped", detail: `already moved on: stage ${list(stageOf(before))}` };
     }
     return row.asks === "merge" ? answerMerge(routing) : transition({ ...routing, row });
@@ -189,8 +189,8 @@ async function leaveRecord(settled: Settlement, answering: Answering): Promise<S
 
 function answeredValue(values: readonly string[]): string | null {
     const [value] = values;
-    const valid = value !== undefined && (VALUES.includes(value) || isMergeAnswer(value));
-    return values.length === 1 && valid ? value : null;
+    const isValid = value !== undefined && (VALUES.includes(value) || isMergeAnswer(value));
+    return values.length === 1 && isValid ? value : null;
 }
 
 const stageOf = (labels: readonly string[]) => labels.filter(isStageLabel);

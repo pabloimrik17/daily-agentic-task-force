@@ -22,7 +22,7 @@ function reader() {
     return { exec, work: beadsWorkReader(exec, config) };
 }
 
-function listedFrom(entries: unknown[]) {
+async function listedFrom(entries: unknown[]) {
     const exec = vi
         .fn<Exec>()
         .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(entries) })

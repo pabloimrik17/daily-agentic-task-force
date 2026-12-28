@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { StageId } from "../stages/stage.ts";
 import { findRecommendation } from "./received.ts";
-import { type AttemptRecord, attemptId, type AttemptState, type TaskRef } from "./record.ts";
+import { attemptId, type AttemptRecord, type AttemptState, type TaskRef } from "./record.ts";
 import { attemptDir, receiptPath, recommendationPath } from "./state.ts";
-import { record, tempState } from "./test-fixtures.ts";
+import { record, tempState as temporaryState } from "./test-fixtures.ts";
 
 const TASK: TaskRef = { source: "linear", id: "DOT-109" };
 const NONE = { recommendation: null, fault: null };
@@ -16,7 +16,7 @@ const NONE = { recommendation: null, fault: null };
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(async () => {
@@ -65,7 +65,7 @@ async function attempt(stage: StageId, n: number, left: Left): Promise<AttemptRe
     });
 }
 
-const find = (records: AttemptRecord[], stage: StageId) =>
+const find = async (records: AttemptRecord[], stage: StageId) =>
     findRecommendation(state, records, TASK, stage);
 
 const from = (id: string, leftBy: StageId) => ({
@@ -205,7 +205,7 @@ describe("findRecommendation", () => {
 });
 
 describe("findRecommendation: one that cannot be read", () => {
-    const earlier = () => attempt("implement", 1, { minute: 1, recommends: "verify" });
+    const earlier = async () => attempt("implement", 1, { minute: 1, recommends: "verify" });
     const PREFIX = "the recommendation of linear:DOT-109:verify:1 is not used: ";
 
     it("Damaged file: ends the lookup with its fault, although an earlier one matches", async () => {
@@ -232,11 +232,12 @@ describe("findRecommendation: one that cannot be read", () => {
         const file = recommendationPath(attemptDir(state, newest.id));
         execFileSync("mkfifo", [file]); // reading it waits for a writer that never comes
         const waiting = new Promise<"still waiting">((done) => {
-            setTimeout(done, 1_000, "still waiting");
+            setTimeout(done, 1000, "still waiting");
         });
 
         try {
-            const found = await Promise.race([find([await earlier(), newest], "verify"), waiting]);
+            const records = [await earlier(), newest];
+            const found = await Promise.race([find(records, "verify"), waiting]);
 
             expect(found).toEqual({
                 recommendation: null,
@@ -244,6 +245,7 @@ describe("findRecommendation: one that cannot be read", () => {
             });
         } finally {
             // Frees a read that still waits. Unlike O_WRONLY, it does not fail when none does.
+            // eslint-disable-next-line no-bitwise -- open flags are a bit mask
             closeSync(openSync(file, constants.O_RDWR | constants.O_NONBLOCK));
         }
     });
@@ -291,7 +293,7 @@ describe("findRecommendation: one that cannot be read", () => {
     });
 
     it("the fault is one line of 300 characters at most, without control characters", async () => {
-        const text = JSON.stringify({ model: `\u009b2J\n${"x".repeat(1_000)}` });
+        const text = JSON.stringify({ model: `\u{9B}2J\n${"x".repeat(1000)}` });
         const records = [await attempt("verify", 1, { minute: 1, text })];
 
         const { fault } = await find(records, "verify");

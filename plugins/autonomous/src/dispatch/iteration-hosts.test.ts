@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { HostState } from "../hosts/inventory.ts";
 import { status } from "../hosts/request-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
@@ -15,7 +15,7 @@ import { answeringHosts, dispatched, hostIn, hostOut, noneOf } from "./test-fixt
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -33,7 +33,7 @@ async function asking(
             contract: fake.contract,
             runner: null,
             inventory,
-            marketplace: () => Promise.resolve({ ok: true, value: "datf" }),
+            marketplace: async () => Promise.resolve({ ok: true, value: "datf" }),
             version: "3.9.0",
         },
         { config: { ...config(), hosts: listed.map((label) => ({ label })) }, defaulted: [] },

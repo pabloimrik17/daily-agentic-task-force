@@ -1,11 +1,11 @@
 // The tasks and attempts that a host request and its answer name.
 
 import {
+    isSource,
+    parseAttemptId,
     type AttemptId,
     type AttemptState,
     type AttemptTask,
-    isSource,
-    parseAttemptId,
     type TaskRef,
 } from "../attempts/record.ts";
 import {
@@ -22,13 +22,13 @@ import type {
     WorkTask,
 } from "../select/types.ts";
 import {
-    boolean,
-    type Json,
+    isFieldTrue,
     number,
     optional,
     ParseError,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import {
     field,
@@ -38,8 +38,8 @@ import {
     nullable,
     present,
     shape,
-    type ValueReader,
     valuesOf,
+    type ValueReader,
 } from "./request-json.ts";
 
 export const source = guarded(isSource, "a source");
@@ -116,7 +116,7 @@ const workTask: ValueReader<WorkTask> = (value, path) => {
         labels: stringArray(task, "labels", path),
         status: string(task, "status", path),
         updatedAt: string(task, "updatedAt", path),
-        closed: boolean(task, "closed", path),
+        closed: isFieldTrue(task, "closed", path),
         priority: text(task, "priority", path),
         blocks: stringArray(task, "blocks", path),
         blockedBy: stringArray(task, "blockedBy", path),
@@ -124,7 +124,7 @@ const workTask: ValueReader<WorkTask> = (value, path) => {
         childCount: nullable(number)(task, "childCount", path),
         project: text(task, "project", path),
         repository: text(task, "repository", path),
-        bug: boolean(task, "bug", path),
+        bug: isFieldTrue(task, "bug", path),
         url: optional(task, "url", path, text),
         parent: optional(task, "parent", path, nullable(field(taskLink))),
     });

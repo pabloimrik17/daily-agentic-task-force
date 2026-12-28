@@ -16,13 +16,13 @@ const BRANCH = "feature/DOT-199-add-the-obsolescence-check";
 describe("the lagging stage label with an unstaged submodule change and ignore=all", () => {
     const directories = temporaryDirectories("lagging-er2-f3");
 
-    afterEach(() => directories.removeAll());
+    afterEach(async () => directories.removeAll());
 
     function environment(repository: string) {
         const base = stageEnv();
         const pullRequests = {
-            defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
-            findAny: () => Promise.resolve({ ok: true, value: null }),
+            defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+            findAny: async () => Promise.resolve({ ok: true, value: null }),
         } as unknown as PullRequests;
         return stageEnv({
             repository,
@@ -58,7 +58,7 @@ describe("the lagging stage label with an unstaged submodule change and ignore=a
         ]);
         gitSync(["-C", directory, "commit", "-q", "-m", "add submodule"]);
         gitSync(["-C", directory, "push", "-q", "origin", `${BRANCH}:main`]);
-        gitSync(["-C", directory + "/vendor", "checkout", "-q", "HEAD~1"]);
+        gitSync(["-C", `${directory}/vendor`, "checkout", "-q", "HEAD~1"]);
         ignore(directory);
         return directory;
     }
@@ -73,9 +73,9 @@ describe("the lagging stage label with an unstaged submodule change and ignore=a
     });
 
     it("lags when diff.ignoreSubmodules=all hides a moved submodule", async () => {
-        const directory = repositoryWithMovedSubmodule((repo) =>
-            gitSync(["-C", repo, "config", "diff.ignoreSubmodules", "all"]),
-        );
+        const directory = repositoryWithMovedSubmodule((repository) => {
+            gitSync(["-C", repository, "config", "diff.ignoreSubmodules", "all"]);
+        });
 
         const result = await laggingLabel(environment(directory), "proposal");
 
@@ -84,9 +84,9 @@ describe("the lagging stage label with an unstaged submodule change and ignore=a
     });
 
     it("lags when submodule.vendor.ignore=all hides a moved submodule", async () => {
-        const directory = repositoryWithMovedSubmodule((repo) =>
-            gitSync(["-C", repo, "config", "submodule.vendor.ignore", "all"]),
-        );
+        const directory = repositoryWithMovedSubmodule((repository) => {
+            gitSync(["-C", repository, "config", "submodule.vendor.ignore", "all"]);
+        });
 
         const result = await laggingLabel(environment(directory), "proposal");
 

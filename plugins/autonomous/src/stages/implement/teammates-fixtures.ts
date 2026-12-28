@@ -18,7 +18,7 @@ export interface TeammatesSetup {
 function fakeTeammatesIo(setup: TeammatesSetup, calls: string[]): TeammatesIo {
     const { files = {}, directories = {}, executables = [`${BIN}/codex`] } = setup;
     return {
-        openusage: (args) => {
+        openusage: async (args) => {
             calls.push(`openusage ${args.join(" ")}`);
             return Promise.resolve(
                 setup.openusage === undefined
@@ -27,15 +27,15 @@ function fakeTeammatesIo(setup: TeammatesSetup, calls: string[]): TeammatesIo {
             );
         },
         env: { PATH: `/elsewhere:${BIN}`, ...setup.env },
-        readFile: (path) => {
+        readFile: async (path) => {
             calls.push(`read ${path}`);
             return Promise.resolve(files[path]);
         },
-        listDirectory: (path) => {
+        listDirectory: async (path) => {
             calls.push(`list ${path}`);
             return Promise.resolve(directories[path]);
         },
-        isExecutable: (path) => {
+        isExecutable: async (path) => {
             calls.push(`executable ${path}`);
             return Promise.resolve(executables.includes(path));
         },
@@ -54,11 +54,11 @@ export function teammatesEnv(
 }
 
 // `used` is a percentage. `null` simulates an absent weekly window.
-export function codexAccount(plan: string | undefined, used: number | null, stale = false) {
+export function codexAccount(plan: string | undefined, used: number | null, isStale = false) {
     return provider(used === null ? {} : { weekly: weekly(used) }, {
         displayName: "Codex",
         plan,
-        stale,
+        stale: isStale,
     });
 }
 

@@ -6,11 +6,11 @@ import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { comparableName, humanise } from "../comparable-name.ts";
-import { type Exec, execCommand } from "../exec.ts";
+import { execCommand, type Exec } from "../exec.ts";
 import { run, runJson } from "../label-triage/trackers/cli-json.ts";
 import type { Result } from "../result.ts";
 import { shellQuote } from "../shell-quote.ts";
-import { array, type Json, object, string } from "../validate.ts";
+import { array, object, string, type Json } from "../validate.ts";
 import type {
     ListedSession,
     Observed,
@@ -182,10 +182,7 @@ async function show(exec: Exec, profile: string | null, id: string): Promise<Res
         argv(profile, ["session", "show"], [id, "--json"]),
         parseShow,
     );
-    if (!result.ok && result.error.includes(NOT_FOUND)) {
-        return { ok: true, value: GONE };
-    }
-    return result;
+    return !result.ok && result.error.includes(NOT_FOUND) ? { ok: true, value: GONE } : result;
 }
 
 async function create(
@@ -264,7 +261,7 @@ export function aoeManager(exec: Exec, profile: string | null): SessionManager {
         }
         return group;
     };
-    const take = (project: string): Promise<Result<string>> => {
+    const take = async (project: string): Promise<Result<string>> => {
         const group = placed.get(project);
         placed.delete(project);
         return group === undefined
@@ -274,14 +271,15 @@ export function aoeManager(exec: Exec, profile: string | null): SessionManager {
     return {
         placement: place,
         create: async (spec) => create(exec, profile, spec, await take(spec.project)),
-        start: (id) =>
+        start: async (id) =>
             run(exec, `aoe session start ${id}`, argv(profile, ["session", "start"], [id])),
-        observe: (id) => show(exec, profile, id),
-        find: (query) => find(exec, profile, query),
-        capture: (id, lines) => capture(exec, profile, id, lines),
+        observe: async (id) => show(exec, profile, id),
+        find: async (query) => find(exec, profile, query),
+        capture: async (id, lines) => capture(exec, profile, id, lines),
         // `--purge`: AoE's trash keeps a removed session listed as `error`. Never
         // `--delete-worktree`: the workspace belongs to the workspace manager.
-        remove: (id) => run(exec, `aoe remove ${id}`, argv(profile, ["remove"], [id, "--purge"])),
+        remove: async (id) =>
+            run(exec, `aoe remove ${id}`, argv(profile, ["remove"], [id, "--purge"])),
     };
 }
 

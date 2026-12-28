@@ -8,7 +8,7 @@ import { execFailing, execPrinting, linearTask, valueOf } from "./test-fixtures.
 
 function reading(output: unknown, comments: Awaited<ReturnType<ReadComments>>) {
     const exec = execPrinting(output);
-    return { exec, reader: linearContext(exec, () => Promise.resolve(comments)) };
+    return { exec, reader: linearContext(exec, async () => Promise.resolve(comments)) };
 }
 
 const GRILL = "autonomous · grill-me · linear:DEMO-110:grill-me:1 · stage summary saved";
@@ -78,7 +78,7 @@ describe("linearContext", () => {
     });
 
     it("Tracker read fails: names the context command when the query fails", async () => {
-        const reader = linearContext(execFailing("linear failed: boom"), () =>
+        const reader = linearContext(execFailing("linear failed: boom"), async () =>
             Promise.resolve({ ok: true, value: [] }),
         );
         expect(await reader.read(linearTask)).toEqual({

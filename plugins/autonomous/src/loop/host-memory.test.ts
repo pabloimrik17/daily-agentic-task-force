@@ -9,11 +9,11 @@ import type { LaunchReport } from "../hosts/request-launch.ts";
 import { answers, COMPARE, LAUNCH } from "../hosts/request-fixtures.ts";
 import { failedAnswer, type HostRequest, type LaunchRequest } from "../hosts/request.ts";
 import {
-    type HostMemory,
     hostMemory,
     rememberedHosts,
     rememberingAsk,
     takeInventory,
+    type HostMemory,
 } from "./host-inventory.ts";
 
 const HOST_STATUS = JSON.stringify({
@@ -33,14 +33,14 @@ function memoryOf(...hosts: HostState[]): HostMemory {
 // An inventory in which every host probed is in; the labels it probed.
 async function inventory(memory: HostMemory, stop = new AbortController().signal) {
     const probed: string[] = [];
-    const unused = () => Promise.resolve({ kind: "error" as const, reason: "unused" });
+    const unused = async () => Promise.resolve({ kind: "error" as const, reason: "unused" });
     const hosts = await takeInventory(
         {
             listed: () => [{ label: "studio" }, { label: "laptop" }],
-            marketplace: () => Promise.reject(new Error("unused")),
+            marketplace: async () => Promise.reject(new Error("unused")),
             runner: RUNNER,
             contract: {
-                run: (label) => {
+                run: async (label) => {
                     probed.push(label);
                     return Promise.resolve({ kind: "succeeded", stdout: HOST_STATUS, stderr: "" });
                 },
@@ -56,9 +56,10 @@ async function inventory(memory: HostMemory, stop = new AbortController().signal
     return { hosts, probed: probed.toSorted() };
 }
 
-const replying = (reply: unknown): Asking["ask"] => (() => Promise.resolve(reply)) as Asking["ask"];
+const replying = (reply: unknown): Asking["ask"] =>
+    (async () => Promise.resolve(reply)) as Asking["ask"];
 
-const launch = (memory: HostMemory, reply: HostReply<LaunchRequest>, label = "studio") =>
+const launch = async (memory: HostMemory, reply: HostReply<LaunchRequest>, label = "studio") =>
     rememberingAsk(memory, replying(reply))(label, LAUNCH);
 
 const said = (report: LaunchReport): HostReply<LaunchRequest> => ({
@@ -170,8 +171,12 @@ describe("Prerequisites that a host cannot read", () => {
         task: { source: "linear", id },
         stage,
     });
-    const ask = (memory: HostMemory, request: LaunchRequest, reply = UNREAD, label = "studio") =>
-        rememberingAsk(memory, replying(reply))(label, request);
+    const ask = async (
+        memory: HostMemory,
+        request: LaunchRequest,
+        reply = UNREAD,
+        label = "studio",
+    ) => rememberingAsk(memory, replying(reply))(label, request);
     const aside = (memory: HostMemory) =>
         seen(memory).map((host) => (host.waits ?? []).map(({ task }) => task.id));
 

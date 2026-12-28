@@ -5,26 +5,26 @@ import { candidate, workTask } from "../select/test-fixtures.ts";
 import {
     HOST_ANSWER_SCHEMA,
     HOST_REQUEST_SCHEMA,
-    type HostAnswer,
     parseHostAnswer,
     parseHostRequest,
+    type HostAnswer,
 } from "./request.ts";
 import {
-    TASK,
-    AT,
-    asks,
-    answers,
-    STATUS,
-    LAUNCH,
-    DISCARD,
-    LEAVE,
     ANSWER,
+    answers,
+    asks,
+    AT,
     COMPARE,
-    status,
-    followed,
+    DISCARD,
     excluded,
-    waiting,
+    followed,
+    LAUNCH,
+    LEAVE,
     LEFT,
+    STATUS,
+    status,
+    TASK,
+    waiting,
 } from "./request-fixtures.ts";
 
 const invalid = (error: string) => ({

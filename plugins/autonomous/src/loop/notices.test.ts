@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ReconcileData } from "../attempts/reconcile.ts";
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { Scope, Source } from "../config.ts";
 import type { DispatchData } from "../dispatch/step.ts";
 import { ATTEMPT } from "../hosts/request-fixtures.ts";
@@ -17,8 +17,8 @@ import type { Excluded, SelectData } from "../select/types.ts";
 import { runSteps, type Step, type StepResult } from "../runner.ts";
 import { timeFormatter } from "./time.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
-import { readNotices, type StuckEntry, UNREAD_ONCE } from "./files.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
+import { readNotices, UNREAD_ONCE, type StuckEntry } from "./files.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
 import {
     heldNotice,
     inventoryLogEntry,
@@ -839,7 +839,7 @@ describe("a notice is one line", () => {
     });
 
     it("drops the control characters of a reason, so no escape sequence reaches the relay", () => {
-        const reason = "cannot read \x1b[31m/repo\x1b[0m\tprerequisites\x07";
+        const reason = "cannot read \u{1B}[31m/repo\u{1B}[0m\tprerequisites\u{7}";
         const unread = stopStep("select", "not-evaluable", [reason]);
         const [summary] = iterationNotices(report("not-evaluable", [unread]), [], TIMES);
         expect(summary).toBe(
@@ -888,7 +888,7 @@ describe("update notices", () => {
 
     it("keeps an update line on one plain line", () => {
         const lines = [
-            updateFailedDetail("update check failed: exit 1\n\x1b[31mfatal\x1b[0m"),
+            updateFailedDetail("update check failed: exit 1\n\u{1B}[31mfatal\u{1B}[0m"),
             heldNotice("11:00", "update 2.7.0 → 2.8.0 waits for you: a\r\nb"),
         ];
         expect(lines).toEqual([
@@ -961,12 +961,12 @@ describe("step notices and log lines", () => {
     });
 
     it("holds no escape character or line break in a step line", () => {
-        const dirty = { text: "a\x1b[31mb\nc", separator: " · " } as const;
+        const dirty = { text: "a\u{1B}[31mb\nc", separator: " · " } as const;
         const lines = [
-            startNotice("10:05\x1b"),
-            stepNotice("10:05", "st\x1bep\n", dirty),
-            stepStartedLogLine(at, "st\x1bep", dirty, false),
-            stepEndedLogLine(at, "st\x1bep\n", "advance", 5, false),
+            startNotice("10:05\u{1B}"),
+            stepNotice("10:05", "st\u{1B}ep\n", dirty),
+            stepStartedLogLine(at, "st\u{1B}ep", dirty, false),
+            stepEndedLogLine(at, "st\u{1B}ep\n", "advance", 5, false),
         ];
         for (const line of lines) {
             expect(line).not.toMatch(/\p{Cc}/u);
@@ -1048,14 +1048,14 @@ describe("inventory notices", () => {
 
     it("holds no escape character or line break in any inventory line (no control sequences)", () => {
         const dirty: HostState = {
-            label: "lap\x1btop",
+            label: "lap\u{1B}top",
             state: "out",
             reason: "version unreadable",
-            detail: "--host-status failed: \x1b[31mno such file\nat line 2",
+            detail: "--host-status failed: \u{1B}[31mno such file\nat line 2",
         };
         const lines = [
             startNotice("10:37", true),
-            ...inventoryNotices("10:38", [{ ...studio, email: "a\x1b@b" }, dirty], "~/a\x1bb"),
+            ...inventoryNotices("10:38", [{ ...studio, email: "a\u{1B}@b" }, dirty], "~/a\u{1B}b"),
             ...inventoryLogEntry(new Date(0), [dirty], null, false).split("\n"),
         ];
         expect(lines).toHaveLength(6);
@@ -1257,7 +1257,7 @@ describe("the notices of a loop with hosts listed", () => {
     let state: string;
 
     beforeEach(() => {
-        state = tempState();
+        state = temporaryState();
     });
 
     afterEach(() => {
@@ -1272,7 +1272,7 @@ describe("the notices of a loop with hosts listed", () => {
             state,
             json: true,
             now: () => new Date("2026-11-14T10:43:00.000Z"),
-            wait: () => {
+            wait: async () => {
                 waits += 1;
                 if (waits === iterations) {
                     controller.abort("received SIGTERM");
@@ -1289,15 +1289,15 @@ describe("the notices of a loop with hosts listed", () => {
             args: [],
             version: null,
             updateMinutes: () => 0,
-            updateCheck: () => Promise.reject(new Error("unused")),
-            orphanedAt: () => Promise.resolve(null),
+            updateCheck: async () => Promise.reject(new Error("unused")),
+            orphanedAt: async () => Promise.resolve(null),
         });
         return (await readNotices(state)).slice(1, -1);
     }
 
     it("Host asleep for three iterations: one line for the first and one for the fourth", async () => {
         let iteration = 0;
-        const lines = await noticesOf(() => {
+        const lines = await noticesOf(async () => {
             iteration += 1;
             const host = followedHost(iteration < 4 ? { unanswered: ASLEEP } : { open: [] });
             return Promise.resolve(report("advance", [reconciled([], [host])]));
@@ -1317,7 +1317,8 @@ describe("the notices of a loop with hosts listed", () => {
         const work = stuckTask("X-12", { scope: "work" });
         const accepted: Scope[][] = [["personal"], ["personal", "work"], ["personal", "work"]];
         const lines = await noticesOf(
-            () => Promise.resolve(report("wait", [selectedWith(accepted.shift() ?? [], [work])])),
+            async () =>
+                Promise.resolve(report("wait", [selectedWith(accepted.shift() ?? [], [work])])),
             3,
         );
         expect(lines.map((line) => line.includes("⚠ stuck beads:X-12"))).toEqual([
@@ -1338,7 +1339,7 @@ describe("the notices of a loop with hosts listed", () => {
         };
         const step = (id: string, data: unknown = null): Step => ({
             id,
-            run: () => Promise.resolve({ ...stopStep(id, "advance", []), data }),
+            run: async () => Promise.resolve({ ...stopStep(id, "advance", []), data }),
             render: () => "",
         });
         const steps = [
@@ -1403,7 +1404,7 @@ describe("waiting line", () => {
     });
 
     it("holds no escape character or line break from the holder", () => {
-        const dirty = { ...wait, holder: "the\x1b loop\nof\x9b one" };
+        const dirty = { ...wait, holder: "the\u{1B} loop\nof\u{9B} one" };
         const lines = [
             waitingNotice("16:07", dirty, formatTime),
             waitingLogLine(at, dirty, false),

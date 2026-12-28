@@ -114,7 +114,7 @@ export function attemptOfLaunch(
 
 // Open, or completed with a cleanup still owed (spec "Open attempts"); a stale
 // cleanup on a discarded or aborted record (legacy data) never holds the task.
-export function holdsTask(record: AttemptRecord): boolean {
+export function doesHoldTask(record: AttemptRecord): boolean {
     return (
         OPEN_STATES.includes(record.state) ||
         (record.state === "completed" && record.cleanup !== null)
@@ -142,10 +142,7 @@ export function parseTaskRef(value: string): TaskRef | null {
     }
     const source = value.slice(0, colon);
     const id = value.slice(colon + 1);
-    if (!isSource(source) || id === "") {
-        return null;
-    }
-    return { source, id };
+    return !isSource(source) || id === "" ? null : { source, id };
 }
 
 // `<source>:<task>:<stage>:<n>`; null when the value is a task reference or malformed.

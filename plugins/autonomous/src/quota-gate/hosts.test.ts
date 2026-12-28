@@ -23,7 +23,7 @@ const SPENT = answered({
     quota: { outcome: "wait", reason: "weekly window exhausted" },
 });
 
-function gate(hosts: IterationHost[] | undefined, openUsage = account(100)) {
+async function gate(hosts: IterationHost[] | undefined, openUsage = account(100)) {
     const ctx = context(openUsage);
     return quotaGateStep.run(hosts === undefined ? ctx : { ...ctx, hosts });
 }
