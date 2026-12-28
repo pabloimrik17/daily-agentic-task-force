@@ -15,8 +15,7 @@ The shapes were seen in `twg` 1.6.2, on reads of public repositories. Every valu
 | `pr-query-superseded.json`       | derived   |
 | `pr-query-partial-empty.json`    | derived   |
 | `pr-get-draft.json`              | seen      |
-| `comments.json`                  | synthetic |
-| `comments-cut.json`              | synthetic |
+| `pr-get-comments.json`           | seen      |
 | `pr-create.json`                 | synthetic |
 | `error-not-found.json`           | seen      |
 | `error-rate-limit.json`          | derived   |
@@ -32,6 +31,9 @@ The shapes were seen in `twg` 1.6.2, on reads of public repositories. Every valu
 - The repository and the commit of a source are both `null` when the repository is gone.
 - A commit hash has 12 characters.
 - `pull-requests get` prints the pull request with `comment_count`, and `_comments` is empty, whatever the count, without `--comments`.
+- With `--comments`, `_comments` is every comment, oldest first: those on a line of the diff, which alone have `inline`, and the deleted ones, whose text is empty. `comment_count` counts those that are not deleted. Both held on every pull request tried, up to 225 comments.
+- A section of `pull-requests get` that cannot be read is empty, and `_failures` names it; the exit code is 0 and nothing says partial. It was seen for the commits only.
+- `pull-requests comment query` prints a bare list, cut at `--limit` with no sign of it, so the adapter does not use it.
 - `twg --version` prints the three numbers alone.
 - A failed command prints its error as JSON on stdout and exits with 1; the status of HTTP is `error.statusCode`. An unknown flag prints nothing on stdout, and an invalid value exits with 2.
 - A partial answer has `"partial": true` beside its data, and exit code 3. It was seen only in commands that the adapter does not run.
@@ -42,7 +44,8 @@ The shapes were seen in `twg` 1.6.2, on reads of public repositories. Every valu
 - Whether `pull-requests create` adds the repository's default reviewers. Bitbucket's documentation says that it adds them to every new pull request, and no flag of `twg` to avoid it is known.
 - A pull request that is superseded: none was seen.
 - A partial answer with exit code 0.
-- The listing of `comments.json` and `comments-cut.json`, with a `size`: `pull-requests comment query` prints a bare list.
+- What `_failures` says when the comments themselves cannot be read, and whether `comment_count` still counts them.
+- Whether a pending comment is listed or counted.
 - The answers to a missing login, a rate limit and an error of the server: their codes, status and exit codes.
 
 ## Replacing a fixture with a recorded one

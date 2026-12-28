@@ -30,7 +30,7 @@ import type {
     PullRequestSummary,
 } from "./port.ts";
 
-// `twg` lowers it to 50 for a query, without a word.
+// `twg` lowers it to 50, without a word.
 const LIMIT = 100;
 
 // Far more than one branch has: past it, the command does not go by `--page`.
@@ -107,22 +107,28 @@ const readSummary = (data: Json): PullRequestSummary => {
     };
 };
 
+interface Entry {
+    json: Json;
+    path: string;
+}
+
+const entriesIn = (data: Json, key: string): Entry[] =>
+    array(data[key], `output.${key}`).map((value, index) => {
+        const path = `output.${key}[${index}]`;
+        return { json: object(value, path), path };
+    });
+
 interface Listing {
-    entries: { json: Json; path: string }[];
+    entries: Entry[];
     size: number | undefined; // how many there are in every page together
-    pageLength: number | undefined;
     more: boolean; // it says that a page follows
 }
 
 const readListing = (data: Json): Listing => {
     const path = "output";
     return {
-        entries: array(data.values, `${path}.values`).map((value, index) => {
-            const entry = `${path}.values[${index}]`;
-            return { json: object(value, entry), path: entry };
-        }),
+        entries: entriesIn(data, "values"),
         size: optional(data, "size", path, number),
-        pageLength: optional(data, "pagelen", path, number),
         more: optional(data, "hasNextPage", path, isFieldTrue) === true,
     };
 };
@@ -135,10 +141,7 @@ interface Lookup {
 
 // Whatever `--source` matched: the branch's exact name, in the repository itself. The repository of a
 // deleted fork is null, and so is its commit.
-const isOwn = (
-    { json, path }: Listing["entries"][number],
-    { fullName, branch }: Lookup,
-): boolean => {
+const isOwn = ({ json, path }: Entry, { fullName, branch }: Lookup): boolean => {
     const at = `${path}.source`;
     const source = child(json, "source", path);
     const from =
@@ -190,17 +193,30 @@ const dateOf = (json: Json, path: string): number => {
     return at;
 };
 
-// A page of comments cannot be asked for, so the one answer has to show that it is all of them.
-const readComments = (data: Json): Answer<string[]> => {
-    const { entries, size, pageLength = 0, more } = readListing(data);
-    const count = entries.length;
-    const isWhole = !more && (size === undefined ? pageLength > count : size === count);
-    if (!isWhole) {
-        const error = `the listing may be cut: it holds ${count} comments and no sign that they are all`;
-        return { ok: false, error };
+// Anything there but an empty list counts as a failure.
+const hasFailedSection = ({ _failures = [] }: Json): boolean =>
+    !Array.isArray(_failures) || _failures.length > 0;
+
+// Why the comments of a pull request may not be all of them, or null. The count leaves out the
+// deleted ones, which are in the list. A section that could not be read is empty, and nothing but
+// `_failures` tells; which section that is cannot be told for sure, so an empty list never counts then.
+const commentsProblem = (data: Json, listed: number, kept: number): string | null => {
+    const count = number(data, "comment_count", "output");
+    if (kept !== count) {
+        return `it lists ${kept} and counts ${count}`;
     }
-    const general = entries
-        .filter(({ json, path }) => !isFieldTrue(json, "deleted", path) && !json.inline)
+    return listed === 0 && hasFailedSection(data) ? "a section of the answer failed" : null;
+};
+
+const readComments = (data: Json): Answer<string[]> => {
+    const entries = entriesIn(data, "_comments");
+    const kept = entries.filter(({ json, path }) => !isFieldTrue(json, "deleted", path));
+    const problem = commentsProblem(data, entries.length, kept.length);
+    if (problem !== null) {
+        return { ok: false, error: `the comments cannot be read whole: ${problem}` };
+    }
+    const general = kept
+        .filter(({ json }) => !json.inline)
         .map(({ json, path }) => ({
             id: number(json, "id", path),
             at: dateOf(json, path),
@@ -349,9 +365,8 @@ export const bitbucketPullRequests = (
             );
         },
         async comments(pullNumber) {
-            const command = `pull-requests comment query ${pullNumber}`;
-            const args = about(command, "--limit", String(LIMIT));
-            return read(label(command), args, dataIn(readComments));
+            const command = `pull-requests get ${pullNumber}`;
+            return read(label(command), about(command, "--comments"), dataIn(readComments));
         },
     };
     return { ...core, ...unsupported };

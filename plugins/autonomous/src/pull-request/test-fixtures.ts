@@ -90,13 +90,8 @@ interface TwgCall {
     options: FakeTwgOptions;
 }
 
-const listingOf = (
-    values: unknown[],
-    { args, options }: TwgCall,
-    most: number,
-    page = 1,
-): object => {
-    const length = Math.min(Number(required(args, "--limit")), options.pageLimit ?? most);
+const listingOf = (values: unknown[], { args, options }: TwgCall, page: number): object => {
+    const length = Math.min(Number(required(args, "--limit")), options.pageLimit ?? PAGE_LIMIT);
     const shown = { values: values.slice((page - 1) * length, page * length), page };
     if (options.unmarked === true) return shown;
     const hasNextPage = page * length < values.length;
@@ -127,16 +122,14 @@ const pullRequestJson = (
     };
 };
 
-// The newest first, unlike what the port gives.
+// The oldest first.
 const commentsJson = ({ comments }: HeldPullRequest): object[] =>
-    comments
-        .map((raw, index) => ({
-            id: 101 + index,
-            content: { raw },
-            deleted: false,
-            created_on: new Date(Date.UTC(2026, 0, 5, 10, index)).toISOString(),
-        }))
-        .toReversed();
+    comments.map((raw, index) => ({
+        id: 101 + index,
+        content: { raw },
+        deleted: false,
+        created_on: new Date(Date.UTC(2026, 0, 5, 10, index)).toISOString(),
+    }));
 
 const TWG_COMMANDS: Record<string, (call: TwgCall) => unknown> = {
     "repo get": ({ held, fullName }) => ({
@@ -151,14 +144,15 @@ const TWG_COMMANDS: Record<string, (call: TwgCall) => unknown> = {
             .filter(({ state }) => state === (flag(args, "--state") ?? "OPEN"));
         // Asked for no page, it prints the bare list, with no sign of what it leaves out.
         return args.includes("--page")
-            ? listingOf(listed, call, PAGE_LIMIT, Number(required(args, "--page")))
+            ? listingOf(listed, call, Number(required(args, "--page")))
             : listed.slice(0, Number(required(args, "--limit")));
     },
     // It counts the comments, and lists none that were not asked for.
-    "pull-requests get": ({ held, fullName, operand }) => ({
-        ...pullRequestJson(pullRequestIn(held, operand), fullName),
-        _comments: [],
-    }),
+    "pull-requests get"({ held, fullName, operand, args }) {
+        const pullRequest = pullRequestIn(held, operand);
+        const _comments = args.includes("--comments") ? commentsJson(pullRequest) : [];
+        return { ...pullRequestJson(pullRequest, fullName), _comments };
+    },
     // What the three writes print is not known: here each one prints the bare resource it wrote.
     "pull-requests create"({ held, fullName, args }) {
         const created: HeldPullRequest = {
@@ -188,10 +182,11 @@ const TWG_COMMANDS: Record<string, (call: TwgCall) => unknown> = {
     "pull-requests comment create"({ held, args }) {
         const pullRequest = pullRequestIn(held, flag(args, "--pull-request"));
         pullRequest.comments.push(textIn(args, "--text-file"));
-        return commentsJson(pullRequest)[0];
+        return commentsJson(pullRequest).at(-1);
     },
-    "pull-requests comment query": (call) =>
-        listingOf(commentsJson(pullRequestIn(call.held, call.operand)), call, 100),
+    // A bare list, cut at the limit with no sign of it: one that reads it takes the cut for the whole.
+    "pull-requests comment query": ({ held, args, operand }) =>
+        commentsJson(pullRequestIn(held, operand)).slice(0, Number(required(args, "--limit"))),
 };
 
 // Those that the adapter may give; one that is not here is a mistake of its, and `twg` refuses it.
@@ -200,7 +195,7 @@ const COMMON_FLAGS = ["--workspace", "--repo", "-o", "--output-summary"];
 const TWG_FLAGS: Record<string, readonly string[]> = {
     "repo get": [],
     "pull-requests query": ["--source", "--state", "--limit", "--page"],
-    "pull-requests get": [],
+    "pull-requests get": ["--comments"],
     "pull-requests create": ["--draft", "--source", "--dest", "--title", "--description-file"],
     "pull-requests update": ["--pull-request", "--title", "--description-file", "--ready"],
     "pull-requests comment create": ["--pull-request", "--text-file"],

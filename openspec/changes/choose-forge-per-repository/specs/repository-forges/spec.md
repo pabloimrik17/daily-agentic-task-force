@@ -144,9 +144,9 @@ A forge read SHALL answer that something does not exist only when the forge answ
 - **WHEN** the answer is JSON without the list that was asked for
 - **THEN** the read failed
 
-#### Scenario: Listing cut at its limit
+#### Scenario: Listing of comments that is not whole
 
-- **WHEN** a listing of comments that cannot be paged returns as many as its limit
+- **WHEN** a listing of comments does not hold as many as the forge counts
 - **THEN** the read failed, and log mode publishes nothing
 
 ### Requirement: Finding the pull request of a branch

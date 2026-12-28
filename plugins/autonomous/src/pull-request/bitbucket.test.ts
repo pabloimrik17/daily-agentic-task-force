@@ -12,13 +12,12 @@ import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { runLog } from "../logbook/logbook.ts";
 import type { HeldPullRequest } from "./contract.ts";
 import type { ForgeCause } from "./failures.ts";
-import comments from "./fixtures/bitbucket/comments.json";
-import commentsCut from "./fixtures/bitbucket/comments-cut.json";
 import authRequired from "./fixtures/bitbucket/error-auth-required.json";
 import notFound from "./fixtures/bitbucket/error-not-found.json";
 import rateLimit from "./fixtures/bitbucket/error-rate-limit.json";
 import server from "./fixtures/bitbucket/error-server.json";
 import created from "./fixtures/bitbucket/pr-create.json";
+import commentsGet from "./fixtures/bitbucket/pr-get-comments.json";
 import draftGet from "./fixtures/bitbucket/pr-get-draft.json";
 import declined from "./fixtures/bitbucket/pr-query-declined.json";
 import empty from "./fixtures/bitbucket/pr-query-empty.json";
@@ -127,8 +126,7 @@ describe("every command", () => {
     it("names the repository, asks for whole JSON and runs outside the checkout", async () => {
         const { port, commands, directories } = setup(([, topic, command]) => {
             if (topic === "repo") return repositoryGet;
-            if (command === "comment") return comments;
-            return command === "query" ? empty : draftGet;
+            return command === "query" ? empty : commentsGet;
         });
         await port.defaultBranch();
         await port.findAny(BRANCH);
@@ -328,47 +326,83 @@ describe("an answer about one resource", () => {
     });
 });
 
+const [GENERAL] = commentsGet._comments;
+const dated = (id: number, day: number): object => ({
+    ...GENERAL,
+    id,
+    created_on: `2026-01-0${day}T10:00:00.000000+00:00`,
+    content: { raw: String(id) },
+});
+
 describe("the comments", () => {
-    const [GENERAL] = comments.values;
-    const many = (count: number): unknown[] => Array.from({ length: count }, () => GENERAL);
+    const many = (count: number): unknown[] =>
+        Array.from({ length: count }, (_, index) => ({ ...GENERAL, id: 1000 + index }));
+    const removed = { ...GENERAL, id: 1, deleted: true, content: { raw: "" } };
+    // The pull request with `change` in it, whose comments are asked for.
+    const reading = (change: object): ReturnType<typeof setup> =>
+        setup(() => ({ ...commentsGet, ...change }));
 
     it("are the general ones, oldest first, with their markers", async () => {
-        const { port, commands } = setup(() => comments);
+        const { port, commands, forges } = setup(() => commentsGet);
         const read = await port.comments(7);
         const [first = "", ...rest] = read.ok ? read.value : [];
         expect(first).toMatch(/^<!-- autonomous:logbook beads:x-12:proposal:1 -->\n## Proposal\n/);
         expect(rest).toEqual(["Looks good after the last change."]);
-        expect(commands[0]).toContain("--limit");
-        expect(commands[0]).not.toContain("--page");
+        expect(forges.failures()).toEqual([]);
+        expect(commands.map((args) => args.slice(0, 4).join(" "))).toEqual([
+            "bitbucket pull-requests get 7",
+        ]);
+        expect(commands[0]).toContain("--comments");
     });
 
-    it("of the same moment go by their id", async () => {
-        const values = [2, 1].map((id) => ({ ...GENERAL, id, content: { raw: String(id) } }));
-        const { port } = setup(() => listing(values));
-        expect(await port.comments(7)).toEqual({ ok: true, value: ["1", "2"] });
+    it("go by their date, and those of the same moment by their id", async () => {
+        const _comments = [dated(1, 6), dated(4, 5), dated(3, 5)];
+        const { port } = reading({ comment_count: 3, _comments });
+        expect(await port.comments(7)).toEqual({ ok: true, value: ["3", "4", "1"] });
     });
 
     it.each([
-        ["the size", { size: 100 }],
-        ["a page that is not full", { pagelen: 101 }],
-    ])("are all there by %s", async (_sign, rest) => {
-        const { port } = setup(() => listing(many(100), rest));
-        expect(await port.comments(7)).toMatchObject({ ok: true });
+        ["with none", []],
+        ["with only a deleted one", [removed]],
+    ])("are none, and no failure, on a pull request %s", async (_case, _comments) => {
+        const { port, forges } = reading({ comment_count: 0, _comments });
+        expect(await port.comments(7)).toEqual({ ok: true, value: [] });
+        expect(forges.failures()).toEqual([]);
+    });
+
+    it.each([99, 100, 101, 1000])("are read whole when they are %i", async (count) => {
+        const { port } = reading({ comment_count: count, _comments: [removed, ...many(count)] });
+        expect(await port.comments(7)).toMatchObject({ ok: true, value: { length: count } });
+    });
+
+    const failures = [{ source: "bitbucket", operation: "pull request commits", statusCode: 404 }];
+
+    // Seen for the commits; the count shows that the comments are whole.
+    it("are read when another section of the pull request could not be", async () => {
+        const { port, forges } = reading({ _failures: failures });
+        expect(await port.comments(7)).toMatchObject({ ok: true, value: { length: 2 } });
+        expect(forges.failures()).toEqual([]);
     });
 
     it.each<[string, unknown]>([
-        ["a size past the list", commentsCut],
-        ["a full page and no size", listing(many(100), { pagelen: 100 })],
-        ["a page cut below the limit asked for", listing(many(50), { pagelen: 50 })],
-        ["no sign at all", listing(many(3), {})],
-        ["no sign and no comment", listing([], {})],
-        ["a next page", listing(many(3), { pagelen: 100, hasNextPage: true })],
-    ])("are a failed read with %s", async (_case, answer) => {
+        ["fewer than the count", { ...commentsGet, comment_count: 4 }],
+        ["more than the count", { ...commentsGet, comment_count: 2 }],
+        ["as many as the count only with the deleted ones", { ...commentsGet, comment_count: 5 }],
+        ["none, though the count says some", { ...commentsGet, _comments: [] }],
+        ["without a count", { ...commentsGet, comment_count: undefined }],
+        ["none, without a count", { ...commentsGet, comment_count: undefined, _comments: [] }],
+        ["not there", { ...commentsGet, comment_count: 0, _comments: undefined }],
+        ["no list", { ...commentsGet, comment_count: 0, _comments: null }],
+        [
+            "none, beside a section that could not be read",
+            { ...commentsGet, comment_count: 0, _comments: [], _failures: failures },
+        ],
+        ["in a partial answer", { ...commentsGet, partial: true }],
+        ["in an answer that refuses", { ...commentsGet, ok: false }],
+        ["in a bare list", commentsGet._comments],
+    ])("are a failed read when they are %s", async (_case, answer) => {
         const { port, forges } = setup(() => answer);
-        expect(await port.comments(7)).toEqual({
-            ok: false,
-            error: expect.stringContaining("the listing may be cut") as string,
-        });
+        expect(await port.comments(7)).toEqual(FAILED);
         expect(forges.failures()).toEqual([expect.objectContaining({ cause: "repository" })]);
     });
 });
@@ -431,13 +465,28 @@ describe("log mode on Bitbucket", () => {
         expect(held.comments[1]).toMatch(/^\n\[\/\/\]: # \(autonomous:logbook .*\)\n\n/);
     });
 
-    it("publishes nothing when the comments may be cut", async () => {
-        const { held, run } = await logging(101);
-        expect(await run()).toMatchObject({
-            entry: "none",
-            reasons: [expect.stringContaining("the listing may be cut") as string],
-        });
-        expect(held.comments).toHaveLength(101);
+    // `twg` cuts a list of comments at its limit, 100 for the adapter, with no sign of it.
+    it.each([98, 99, 100, 101])(
+        "publishes an entry after %i comments, and finds it again",
+        async (count) => {
+            const { held, run } = await logging(count);
+            expect(await run()).toMatchObject({ entry: "published", reasons: [] });
+            expect(await run()).toMatchObject({ entry: "existing", reasons: [] });
+            expect(held.comments).toHaveLength(count + 1);
+        },
+    );
+
+    it("publishes nothing when a comment is missing from those it reads", async () => {
+        const { branch } = record({ id }).workspace;
+        const own = { ...ENTRY, source: { ...ENTRY?.source, branch: { name: branch } } };
+        const { port, commands, forges } = setup((args) =>
+            args[2] === "query" ? listing([own]) : { ...commentsGet, comment_count: 4 },
+        );
+        const { run } = await logging(1, port);
+        const { entry, reasons } = await run();
+        expect(entry).toBe("none");
+        expect(reasons).toEqual([forges.failures()[0]?.reason]);
+        expect(commands.map((args) => args[2])).toEqual(["query", "get"]);
     });
 
     it("says to run twg setup bitbucket when the login is missing", async () => {
@@ -719,6 +768,7 @@ describe("a listing in pages of two", () => {
         const port = forges.pullRequests(REPOSITORY);
         expect(await port.find(BRANCH)).toMatchObject({ ok: true, value: { number: 5 } });
         expect(commands).toHaveLength(unmarked ? 5 : 4);
-        expect(await port.comments(7)).toEqual(FAILED);
+        // Its pages hold no comment.
+        expect(await port.comments(7)).toEqual({ ok: true, value: ["a", "b", "c"] });
     });
 });
