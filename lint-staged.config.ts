@@ -12,18 +12,14 @@ function toRelativePath(filename: string): string {
     return path.relative(process.cwd(), filename).replaceAll("\\", "/");
 }
 
-/** lint-staged splits commands with string-argv, which has no escapes: quote with the character the path lacks. */
+/** lint-staged splits commands with string-argv, which has no escapes: a ' in a path is written '"'"'. */
 function quoted(filename: string): string {
     if (!existsSync(filename)) {
         throw new Error(
             String.raw`lint-staged passed a path that does not exist (it rewrites "\" in names): ${filename}`,
         );
     }
-    const quote = filename.includes("'") ? '"' : "'";
-    if (filename.includes(quote)) {
-        throw new Error(`Cannot pass a path containing both ' and " to lint-staged: ${filename}`);
-    }
-    return `${quote}${filename}${quote}`;
+    return `'${filename.replaceAll("'", `'"'"'`)}'`;
 }
 
 /** `command` with the matching staged files appended as absolute paths (never read as options), or no task when none match. */
