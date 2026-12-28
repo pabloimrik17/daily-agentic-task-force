@@ -165,6 +165,7 @@ describe("loop.args.json", () => {
 
         expect(await readLoopArgs(state)).toBeNull();
     });
+
     it("reads the recorded root, and null when none is", async () => {
         await writeFile(
             join(state, "loop.args.json"),
