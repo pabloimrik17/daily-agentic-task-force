@@ -309,7 +309,7 @@ describe("A worktree that is gone in the middle of an operation", () => {
 
             expect(await reading(clones)).toEqual({
                 ok: false,
-                reason: `the directory of the worktree ${worktree} of ${BRANCH} is gone; run \`git worktree prune\` in ${clones.here}`,
+                reason: `the directory of the worktree ${worktree} of ${BRANCH} is gone; in ${clones.here}, if you moved it, run \`git worktree repair <new path>\`, or, if it was deleted, run \`git worktree prune\``,
             });
 
             gitSync(["-C", clones.here, "worktree", "prune"]);
@@ -326,7 +326,7 @@ describe("A worktree that is gone in the middle of an operation", () => {
 
         expect(await reading(clones)).toEqual({
             ok: false,
-            reason: `the worktree ${worktree} of ${BRANCH} is locked and its directory is gone; bring it back, or run \`git worktree unlock ${worktree}\` and \`git worktree prune\` in ${clones.here}`,
+            reason: `the worktree ${worktree} of ${BRANCH} is locked and its directory is gone; bring it back, or in ${clones.here}, if you moved it, run \`git worktree repair <new path>\`, or, if it was deleted, run \`git worktree unlock ${worktree}\` and \`git worktree prune\``,
         });
 
         gitSync(["-C", clones.here, "worktree", "unlock", worktree]);

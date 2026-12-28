@@ -5806,10 +5806,15 @@ A person releases a stuck task by removing what excludes it:
       `the branch <branch> exists neither on this machine nor on GitHub; push it from the machine that has it, or move the task back to an earlier stage`.
     - Several matches:
       `several branches match <task id>: <branches>; delete or rename the ones that are not the task's`.
-    - Its worktree's directory is gone:
-      ``the directory of the worktree <path> of <branch> is gone; run `git worktree prune` in <repository>``,
+    - Its worktree's directory is gone, deleted or moved without Git:
+      ``the directory of the worktree <path> of <branch> is gone; in <repository>, if you moved it, run `git worktree repair <new path>`, or, if it was deleted, run `git worktree prune` ``,
       or, when the worktree is locked,
-      ``the worktree <path> of <branch> is locked and its directory is gone; bring it back, or run `git worktree unlock <path>` and `git worktree prune` in <repository>``.
+      ``the worktree <path> of <branch> is locked and its directory is gone; bring it back, or in <repository>, if you moved it, run `git worktree repair <new path>`, or, if it was deleted, run `git worktree unlock <path>` and `git worktree prune` ``.
+      A prune of a moved worktree loses what was staged there. When the directory
+      is still there without its `.git` file, the reason says `has no .git file`
+      instead of `is gone`, and
+      `if you did not, move or remove that directory, then` instead of
+      `if it was deleted,`.
     - It is in the repository's main worktree, whose Git directory is elsewhere
       (`git clone --separate-git-dir`), so wt would open the wrong directory:
       ``the main worktree of <repository> is on <branch>, and wt cannot find its directory, because the setting core.worktree does not give it; run `git config core.worktree "$PWD"` in the top directory of that worktree``.
@@ -5822,7 +5827,9 @@ A person releases a stuck task by removing what excludes it:
       or
       `` the worktree <path> has a bisect of <branch> in progress; end it there with `git bisect reset` ``.
     - A worktree on a branch whose local ref was deleted:
-      ``the worktree <path> is on <branch>, which has no commit on this machine; switch it to another branch with `git switch -c <new branch>`, then, unless it is the main worktree, move it with `git worktree move <path> <new path>`, which keeps its files``.
+      ``the worktree <path> is on <branch>, which has no commit on this machine; switch it to another branch with `git switch -c <new branch>`, then, unless it is the main worktree, move it with `git worktree move <path> <new path>`, which keeps its files, or, if Git refuses because it has an initialised submodule, save what you need, its commits and the submodule's included, and remove it with `git worktree remove --force <path>` ``.
+      When the worktree is locked, `move it` becomes
+      ``unlock it with `git worktree unlock <path>` and move it``.
 - **Lagging stage label:** a task in `grill-me` or `proposal` whose branch, or
   the uncommitted changes of its workspace, change a file other than a
   `GLOSSARY.md`, `GLOSSARY-MAP.md`, `CONTEXT.md` or `CONTEXT-MAP.md` at any

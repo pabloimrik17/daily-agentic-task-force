@@ -2,6 +2,8 @@
 // launch has to do to continue it. It changes no local branch and no worktree; the fetch moves only
 // remote-tracking refs.
 
+import { existsSync } from "node:fs";
+
 import type { Exec } from "../exec.ts";
 import { plural } from "../label-triage/render.ts";
 import type { Result } from "../result.ts";
@@ -133,11 +135,24 @@ export function missingBranch(branch: string): BranchRefusal {
     );
 }
 
+// A worktree moved by hand looks like a deleted one, and a prune would lose its index. A directory
+// left without `.git` would be in the way of the new worktree after the prune.
 function goneReason(branch: string, { path, locked }: Holder, repository: string): string {
-    const prune = `\`git worktree prune\` in ${repository}`;
-    return locked
-        ? `the worktree ${path} of ${branch} is locked and its directory is gone; bring it back, or run \`git worktree unlock ${path}\` and ${prune}`
-        : `the directory of the worktree ${path} of ${branch} is gone; run ${prune}`;
+    const left = existsSync(path);
+    const lost = left ? "has no .git file" : "is gone";
+    const problem = locked
+        ? `the worktree ${path} of ${branch} is locked and its directory ${lost}; bring it back, or`
+        : `the directory of the worktree ${path} of ${branch} ${lost};`;
+    const otherwise = left
+        ? "if you did not, move or remove that directory, then"
+        : "if it was deleted,";
+    const unlock = locked ? `\`git worktree unlock ${path}\` and ` : "";
+    return `${problem} in ${repository}, if you moved it, run \`git worktree repair <new path>\`, or, ${otherwise} run ${unlock}\`git worktree prune\``;
+}
+
+function deletedBranchReason(branch: string, { path, locked }: Holder): string {
+    const unlock = locked ? `unlock it with \`git worktree unlock ${path}\` and ` : "";
+    return `the worktree ${path} is on ${branch}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, ${unlock}move it with \`git worktree move ${path} <new path>\`, which keeps its files, or, if Git refuses because it has an initialised submodule, save what you need, its commits and the submodule's included, and remove it with \`git worktree remove --force ${path}\``;
 }
 
 // With `extensions.worktreeConfig`, a `core.worktree` set without `--worktree` would send every
@@ -166,9 +181,7 @@ async function unusable(
             return `the worktree ${holder.path} has a bisect of ${name} in progress; end it there with \`git bisect reset\``;
         case "present":
             // Creating the branch now would show everything GitHub has as undone in that worktree.
-            return local === null
-                ? `the worktree ${holder.path} is on ${name}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${holder.path} <new path>\`, which keeps its files`
-                : null;
+            return local === null ? deletedBranchReason(name, holder) : null;
         case undefined:
             return null;
     }

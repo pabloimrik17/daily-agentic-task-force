@@ -78,7 +78,7 @@ describe("A branch held by an unusable worktree is refused", () => {
 
         expect(await reading(clones, worktree)).toEqual({
             ok: false,
-            reason: `the directory of the worktree ${worktree} of ${BRANCH} is gone; run \`git worktree prune\` in ${clones.here}`,
+            reason: `the directory of the worktree ${worktree} of ${BRANCH} is gone; in ${clones.here}, if you moved it, run \`git worktree repair <new path>\`, or, if it was deleted, run \`git worktree prune\``,
         });
 
         gitSync(["-C", clones.here, "worktree", "prune"]);
@@ -92,7 +92,7 @@ describe("A branch held by an unusable worktree is refused", () => {
 
         expect(await reading(clones, worktree)).toEqual({
             ok: false,
-            reason: `the worktree ${worktree} of ${BRANCH} is locked and its directory is gone; bring it back, or run \`git worktree unlock ${worktree}\` and \`git worktree prune\` in ${clones.here}`,
+            reason: `the worktree ${worktree} of ${BRANCH} is locked and its directory is gone; bring it back, or in ${clones.here}, if you moved it, run \`git worktree repair <new path>\`, or, if it was deleted, run \`git worktree unlock ${worktree}\` and \`git worktree prune\``,
         });
 
         gitSync(["-C", clones.here, "worktree", "unlock", worktree]);
@@ -135,7 +135,9 @@ describe("A branch held by an unusable worktree is refused", () => {
 
         expect(await reading(clones, worktree)).toMatchObject({
             ok: false,
-            reason: expect.stringContaining("is gone; run `git worktree prune`") as string,
+            reason: expect.stringMatching(
+                / is gone; .* if it was deleted, run `git worktree prune`$/,
+            ) as string,
         });
     });
 
@@ -228,7 +230,7 @@ describe("A branch held by an unusable worktree is refused", () => {
 
         expect(await reading(clones, worktree)).toEqual({
             ok: false,
-            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${worktree} <new path>\`, which keeps its files`,
+            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${worktree} <new path>\`, which keeps its files, or, if Git refuses because it has an initialised submodule, save what you need, its commits and the submodule's included, and remove it with \`git worktree remove --force ${worktree}\``,
         });
     });
 
@@ -239,7 +241,7 @@ describe("A branch held by an unusable worktree is refused", () => {
 
         expect(await reading(clones, worktree)).toEqual({
             ok: false,
-            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${worktree} <new path>\`, which keeps its files`,
+            reason: `the worktree ${worktree} is on ${BRANCH}, which has no commit on this machine; switch it to another branch with \`git switch -c <new branch>\`, then, unless it is the main worktree, move it with \`git worktree move ${worktree} <new path>\`, which keeps its files, or, if Git refuses because it has an initialised submodule, save what you need, its commits and the submodule's included, and remove it with \`git worktree remove --force ${worktree}\``,
         });
     });
 });
