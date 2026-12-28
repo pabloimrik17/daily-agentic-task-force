@@ -601,12 +601,19 @@ async function inferFor(
         : wait(inferred.reason, "repository");
 }
 
+// A scope that cannot be read refuses nothing.
+const isScopeRefused = async (ctx: RunContext, task: WorkTask): Promise<boolean> => {
+    const read = await readMachineScope(ctx.io.chezmoi);
+    return read.ok && !acceptedScopes(read.scope).includes(scopeOf(task));
+};
+
 // Before the stage's waits, which read the forge: an operation it lacks would read as a wait that
 // never ends (design D3 of choose-forge-per-repository). A repository that is not inferred is left
 // to the preconditions.
 const unsupportedForge = async (
     ctx: RunContext,
     config: AutonomousConfig,
+    unit: Unit,
     { task, stage }: Candidate,
 ): Promise<ExclusionVerdict | null> => {
     const repository = await inferFor(config.workspace.root, task);
@@ -617,6 +624,11 @@ const unsupportedForge = async (
     const held = await forgeSupport(ctx.io.forges, ctx.args.stage ?? stage, path);
     if (held.ok) {
         return null;
+    }
+    // The loop that asked hears of the scope first, as where the forge holds (spec host-dispatch,
+    // "Scope changed on the host").
+    if (unit.asked !== undefined && (await isScopeRefused(ctx, task))) {
+        return { reason: "scope-not-accepted" };
     }
     const reason = held.unreadable ? "unreadable-prerequisites" : "repository-prerequisites";
     return { reason, detail: held.reason };
@@ -655,7 +667,7 @@ async function readUnit(
         details: async (listed) => reader.details(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
-        support: async (found) => unsupportedForge(ctx, config, found),
+        support: async (found) => unsupportedForge(ctx, config, unit, found),
         ...slots(ctx),
         ...waits,
         hosts: hosts.value,

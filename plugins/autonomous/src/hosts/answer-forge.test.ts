@@ -158,6 +158,16 @@ describe("status: a forge failure on the host", () => {
     });
 });
 
+it("status: does not read a forge again once it failed, within one answer", async () => {
+    // More than are judged at once: only the reads already under way at the first failure run.
+    const ids = Array.from({ length: 8 }, (_, index) => `DOT-${index + 1}`);
+    const tasks = ids.map((id) => inStage(id, "external-review", "widgets"));
+    const { told, gh } = await checks(tasks, { gh: () => OFFLINE });
+
+    expect(told).toEqual(ids.map((id) => [id, UNREAD]));
+    expect(gh.length).toBeLessThanOrEqual(4);
+});
+
 it("status: excludes a stage that Bitbucket does not support, and runs no command", async () => {
     const { told, gh, twg } = await checks([inStage("DOT-1", "external-review", "scratch")]);
     const detail = "external-review is not supported on Bitbucket yet";
@@ -190,6 +200,19 @@ describe("launch asked of a host", () => {
             outcome: "waits",
             waited: "prerequisites",
             reason: "code-review is not supported on Bitbucket yet",
+        });
+        expect([...gh, ...twg]).toEqual([]);
+    });
+
+    it("answers the scope first when the forge does not support the stage either", async () => {
+        const labels = ["work", "AFK", "code-review"];
+        const task = workTask("linear", "DOT-9", labels, { project: "scratch" });
+        const { answer, gh, twg } = await ask({ ...LAUNCH, stage: "code-review" }, [task]);
+
+        expect(answer).toMatchObject({
+            outcome: "waits",
+            waited: "excluded",
+            reason: "linear:DOT-9 is excluded: scope not accepted on this machine",
         });
         expect([...gh, ...twg]).toEqual([]);
     });
