@@ -192,6 +192,19 @@ Decided while verifying, with no human asked:
 - **The main spec of ready-to-merge** needed a delta. It said that the stage declares no repository prerequisites, which the forge check of D3 would contradict once the change is archived. The delta excepts that check, shared by every stage but `test`. The stage itself still declares none.
 - **A forge failure that sets no accepted task aside** gets no detail line and no `· <n> forge failure` count in the summary line, though the report gives it. The reason of a `nothing to launch` line counts tasks of every scope, so it can still name the failure. So a merge that only a closed or `no-loop` task needs can stay unfinished with no notice. A line with 0 tasks would tell a `personal` machine of a failure that only a `work` task met, and would use up the single telling before the failure holds work back. The owner confirmed this behaviour after the verification.
 
+### D14. What the owner decided about other hosts
+
+Decided by the owner, after the verification:
+
+- **A forge failure on another host can make a task stuck.** A host that answers a launch with a forge failure counts as one whose prerequisites could not be read. After two in a row that host cannot take the task at that stage until the next inventory, outside the limit of three. When no other host can take it either, the task is stuck and named with its host. The rule that a forge failure never makes a task stuck is about the loop's own machine.
+
+What follows from the code and stays so:
+
+- **A forge failure while a host answers `status`** leaves the task excluded as its host is out, with the host and the reason. It is not stuck, and it does not count towards the two launches. A draft that the host marked ready just before is told as waiting for review bots, with the failure as the reason.
+- **The `⚠ forge failure` line and its count** are about the loop's own machine. A failure on another host shows as the reason of the launch that waited, of the host that is out, or of the stuck task.
+- **A host needs `twg` signed in** to run Bitbucket tasks. The inventory does not check it.
+- **The loop and its hosts need this change together.** `forge-failure` is a new answer to a launch. A loop without this change cannot read it and puts the host out as `launch failed`; a host without it asks `gh` about a Bitbucket repository. The inventory brings the installed hosts to the target version, or leaves them out. With `AUTONOMOUS_HOST_RUNNER` it installs nothing, so the person updates the copy on each host.
+
 ## Risks / Trade-offs
 
 - [The JSON of `twg` differs from the fixtures] → Strict parsing makes it a failed read that sets aside Bitbucket tasks only. The forge check runs before the merge.
@@ -206,7 +219,7 @@ Decided while verifying, with no human asked:
 
 ## Migration Plan
 
-A minor release. No state file changes shape: `loop.stuck` gains entries that an earlier version ignores, and a rollback needs nothing. Machines without Bitbucket repositories need nothing new.
+A minor release. No state file changes shape: `loop.stuck` gains entries that an earlier version ignores, so a rollback needs no change to it. Machines without Bitbucket repositories need nothing new. A loop with hosts needs the same version on each of them, after a rollback too (D14).
 
 ## Assumptions
 

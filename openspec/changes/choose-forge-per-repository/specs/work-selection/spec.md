@@ -31,6 +31,15 @@ When a forge read of the step is a forge failure, every task that would otherwis
 - **WHEN** a forge failure excludes the last candidates
 - **THEN** the step is `wait`, and its reasons give the count of tasks excluded as forge failure
 
+### Requirement: Forge failures belong to one machine
+
+"Tasks set aside for a forge failure", with its rule that no task is stuck, SHALL hold only for the forge reads of the machine the step runs on. A forge failure on another host SHALL have the effect that "A launch that waits on a host" and "A task whose host is out is excluded" in the `host-dispatch` spec give it. When that host marked the task's draft ready before the failure, the task SHALL be excluded as waiting for review bots, with the failure as the reason.
+
+#### Scenario: Failure of another host
+
+- **WHEN** `studio` answered two launches in a row of `linear:DOT-9` with a forge failure and no other host can take the task
+- **THEN** the task is excluded as prerequisites and stuck, not as forge failure, and the step gives no forge failure for it
+
 ### Requirement: Every forge read of the step follows the rule
 
 The rule SHALL hold for the prerequisites of a chosen or remembered task, for the lookup of a pull request merged by hand, and for the waits of external review and wrap-up. A task excluded for another reason that comes first SHALL keep it. A closed task whose lookup fails SHALL be left out, and the next run SHALL look again.

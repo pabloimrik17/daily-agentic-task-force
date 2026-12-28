@@ -43,6 +43,7 @@ No flag, configuration key, exit code or report schema version changes. Not brea
 - `stage-logbook`: the `bug` label only where the forge has labels.
 - `obsolescence-check`: a failed forge read of the lagging label check is a forge failure.
 - `ready-to-merge-stage`: it needs a repository whose forge is known and supports it.
+- `host-dispatch`: a forge failure in a launch on another host counts as a prerequisite that could not be read there, outside the limit of three.
 
 ## Impact
 
