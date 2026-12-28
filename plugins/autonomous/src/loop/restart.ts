@@ -11,7 +11,7 @@ import { parseArgs } from "../args.ts";
 import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
 import { taskKey } from "../attempts/record.ts";
 import { CLI_TIMEOUT_MS } from "../exec.ts";
-import { shellQuote } from "../shell-quote.ts";
+import { shellQuote, shellWord } from "../shell-quote.ts";
 import { rootHeldLine } from "../update/check.ts";
 import { pendingHolds, readAcceptedHolds, readDeclaredHolds } from "../update/holds.ts";
 import type { UpdateCheck } from "../update/types.ts";
@@ -122,9 +122,7 @@ async function ended(io: RestartIo, left: number): Promise<boolean> {
 // The line is run in a shell: a word with a character the shell reads (a GitHub id's `#`) is quoted.
 function startLine(root: string, flags: LoopFlags): string {
     const script = shellQuote(join(root, "src", "run.ts"));
-    const words = loopFlags(flags).map((word) =>
-        /^[\w.:/=@-]+$/.test(word) ? word : shellQuote(word),
-    );
+    const words = loopFlags(flags).map(shellWord);
     return `start: bun ${script} --loop ${words.join(" ")}`;
 }
 

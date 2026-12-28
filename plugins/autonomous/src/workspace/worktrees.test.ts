@@ -13,7 +13,7 @@ import {
     readGit,
     takeBranch,
 } from "./clone-fixtures.ts";
-import { parseWorktrees } from "./worktrees.ts";
+import { gitOutput, parseWorktrees } from "./worktrees.ts";
 
 const BRANCH = "feature/DOT-9-old-title";
 
@@ -255,6 +255,18 @@ it("a main worktree whose Git directory is a folder inside it is used: wt finds 
 
     expect(await reading(clones, main)).toMatchObject({
         plan: { action: "fast-forward", worktree: main },
+    });
+});
+
+describe("gitOutput", () => {
+    it("names the failed command with each path as one shell word", async () => {
+        const git = () => Promise.resolve({ ok: false as const, error: "git failed: broken" });
+
+        await expect(
+            gitOutput(git, "/r/main", ["ls-files", "--", ":(literal,icase)my notes.md"]),
+        ).rejects.toThrow(
+            "cannot run `git ls-files -- ':(literal,icase)my notes.md'` in /r/main: git failed: broken",
+        );
     });
 });
 

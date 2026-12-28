@@ -5,6 +5,7 @@ import { lstat, readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import type { Exec } from "../exec.ts";
+import { shellWord } from "../shell-quote.ts";
 
 const ABSENT = new Set(["ENOENT", "ENOTDIR"]);
 
@@ -24,7 +25,8 @@ export async function ifPresent<T>(reading: Promise<T>): Promise<T | null> {
 export async function gitOutput(git: Exec, directory: string, args: string[]): Promise<string> {
     const run = await git(["-C", directory, ...args]);
     if (!run.ok) {
-        throw new Error(`cannot run \`git ${args.join(" ")}\` in ${directory}: ${run.error}`);
+        const command = `git ${args.map(shellWord).join(" ")}`;
+        throw new Error(`cannot run \`${command}\` in ${directory}: ${run.error}`);
     }
     return run.stdout;
 }

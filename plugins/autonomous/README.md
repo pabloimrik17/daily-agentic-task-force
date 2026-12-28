@@ -10453,11 +10453,11 @@ branch on this machine and on GitHub. A task that goes to
 [another host](#dispatch) is read there, in that host's repository, and not here.
 
 **The fetch.** It is
-`git fetch --prune --no-tags origin +refs/heads/*:refs/remotes/origin/*`, so it
-takes every branch of the repository, also without `--apply`. It changes only
-remote-tracking refs: it updates them and removes those of branches deleted on
-GitHub. No local branch and no worktree changes. `select` fetches a repository at
-most once per step, for the tasks it checks and for the [waits](#the-wait) of
+`git fetch --prune --no-tags origin '+refs/heads/*:refs/remotes/origin/*'`,
+so it takes every branch of the repository, also without `--apply`. It changes
+only remote-tracking refs: it updates them and removes those of branches deleted
+on GitHub. No local branch and no worktree changes. `select` fetches a repository
+at most once per step, for the tasks it checks and for the [waits](#the-wait) of
 tasks with no attempt record here, and `launch` fetches again. A fetch that fails
 is tried once more, unless it ran out of time. A failed fetch or read never
 counts as a missing branch: it makes the prerequisites unreadable.
