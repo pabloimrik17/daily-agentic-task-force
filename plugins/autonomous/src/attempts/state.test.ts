@@ -16,6 +16,8 @@ import {
     parseRecord,
     promptPath,
     readRecord,
+    receivedRecommendationPath,
+    recommendationPath,
     recordPath,
     resolveStateDir,
     resultPath,
@@ -562,6 +564,32 @@ describe("writeRecord and readRecord: the advice file", () => {
         await expect(readRecord(recordPath(dir))).rejects.toThrow(
             `advice file ${advicePath(dir)} does not match ${ADVICE_SCHEMA}`,
         );
+    });
+});
+
+describe("the recommendation files", () => {
+    it("sit at the top of the attempt's directory", () => {
+        expect(recommendationPath("/a")).toBe("/a/recommendation.json");
+        expect(receivedRecommendationPath("/a")).toBe("/a/received-recommendation.json");
+    });
+
+    it("does not stop listRecords reading every attempt when both are damaged", async () => {
+        const written = [
+            record(),
+            record({
+                id: "linear:DOT-109:test:2",
+                attempt: 2,
+            }),
+        ];
+        for (const attempt of written) {
+            await writeRecord(state, attempt);
+            const dir = attemptDir(state, attempt.id);
+            await writeFile(recommendationPath(dir), "{ not json");
+            // A directory, so that opening it at all would fail.
+            await mkdir(receivedRecommendationPath(dir));
+        }
+
+        expect(await listRecords(state)).toEqual(written);
     });
 });
 

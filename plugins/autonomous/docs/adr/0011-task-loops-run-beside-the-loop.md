@@ -46,7 +46,8 @@ order it chooses, and never selects a task that a live task loop follows.
   occupy no slot.
 - The loop and the task loops take turns with the run lock, and a pass of the
   loop can hold it for minutes while it judges tasks. A task loop that finds it
-  held tries again a minute later instead of waiting its whole interval.
+  held first waits up to 5 minutes, and tries again a minute after a wait that
+  ran out instead of waiting its whole interval.
 - Each task loop runs its own update check, and the session that relays it
   restarts it with its task
   ([ADR 0010](0010-the-relaying-session-restarts-the-loop.md)).

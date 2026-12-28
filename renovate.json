@@ -64,6 +64,12 @@
             "matchPackageNames": ["markdownlint", "markdownlint-cli"],
             "groupName": "markdownlint engine, CLI and schema",
             "separateMajorMinor": false
+        },
+        {
+            "description": "CI follows the mise version frozen on the hosts and is moved by hand",
+            "matchManagers": ["github-actions"],
+            "matchDepNames": ["jdx/mise"],
+            "enabled": false
         }
     ],
     "customManagers": [

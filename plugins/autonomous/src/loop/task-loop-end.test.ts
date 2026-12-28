@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ReconciledAttempt } from "../attempts/reconcile.ts";
 import type { AttemptId } from "../attempts/record.ts";
+import type { Dispatched } from "../dispatch/follow.ts";
 import type { RunReport } from "../report.ts";
 import type { StepResult } from "../runner.ts";
 import type { Excluded, Exclusion } from "../select/types.ts";
@@ -244,6 +245,62 @@ describe("taskLoopEnd: unreadable prerequisites (design D4)", () => {
             ),
         ).toBeNull();
         expect(end(unreadable(), memory)).toBeNull();
+    });
+});
+
+describe("taskLoopEnd: a host that is another machine, with the iteration stopped before launch", () => {
+    const detail =
+        "the task's attempts are on studio, and only the loop with --apply launches there";
+    const THERE: Dispatched = {
+        launch: "launch-1",
+        task: REF,
+        stage: "implement",
+        attempt: IMPLEMENT,
+        state: "started",
+        needsHuman: false,
+    };
+    const gate = (outcome: "wait" | "not-evaluable" = "wait") =>
+        stopStep("quota-gate", outcome, ["weekly window at 100%"]);
+
+    // reconcile as it reports the task's host, with what is still open there.
+    function heldThere(open: Dispatched[] = [], attempts: ReconciledAttempt[] = []) {
+        const unanswered = { kind: "not-asked" as const, reason: "no host is asked" };
+        const hosts = [{ host: "studio", unanswered, errors: [], notes: [], open }];
+        const step = reconciled(attempts, open.length === 0 ? undefined : hosts);
+        step.data.taskHost = { host: "studio", detail };
+        return step;
+    }
+
+    it.each(["wait", "not-evaluable"] as const)("ends when the quota gate is %s", (outcome) => {
+        expect(end(report(outcome, [heldThere(), gate(outcome)]))).toBe(`${REF} ${detail}`);
+    });
+
+    it.each<[string, Partial<Dispatched>]>([
+        ["an attempt open there", {}],
+        ["a launch there that is not settled", { attempt: null, state: null }],
+        ["a cleanup pending there", { state: "completed" }],
+    ])("waits on %s", (_, changes) => {
+        expect(end(report("wait", [heldThere([{ ...THERE, ...changes }]), gate()]))).toBeNull();
+    });
+
+    it("waits on an attempt open here", () => {
+        expect(end(report("wait", [heldThere([], [own()]), gate()]))).toBeNull();
+    });
+
+    it("waits when reconcile did not run through", () => {
+        const failed = { ...heldThere(), outcome: "not-evaluable" as const };
+        expect(end(report("not-evaluable", [failed, gate()]))).toBeNull();
+    });
+
+    it("waits when capacity is what stopped the iteration", () => {
+        const capacity = stopStep("capacity", "not-evaluable", ["the slots cannot be counted"]);
+        expect(end(report("not-evaluable", [heldThere(), capacity]))).toBeNull();
+    });
+
+    it("leaves the end to launch when it ran", () => {
+        const blocked = excludedAs("blocked", "DOT-119", "blocked by DOT-119");
+        const passed = stopStep("quota-gate", "advance", []);
+        expect(end(report("wait", [heldThere(), passed, blocked]))).toBeNull();
     });
 });
 

@@ -51,6 +51,7 @@ it("leaves a replacement lock that another run is still creating", async () => {
     expect(await acquireLock(state, 4242, NOW)).toEqual({
         ok: false,
         error: `another run holds ${file}`,
+        held: { name: "another run", since: null },
     });
     expect(await readFile(file, "utf8")).toBe("");
 });

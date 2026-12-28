@@ -1717,3 +1717,53 @@ describe("parseArgs --host-status", () => {
         expect(USAGE).toContain("run.ts --host-status");
     });
 });
+
+describe("parseArgs --host-request", () => {
+    const REQUEST = '{"schema":"autonomous.host-request.v1","op":"status"}';
+    const ALONE = "--host-request cannot be combined with any other flag";
+
+    it.each([REQUEST, "/tmp/request.json"])("reads %s alone, as given", (value) => {
+        expect(parseArgs(["--host-request", value])).toEqual(accepted({ hostRequest: value }));
+    });
+
+    it.each([[["--host-request"]], [["--host-request", ""]], [["--host-request", "--apply"]]])(
+        "requires a value: %j",
+        (argv) => {
+            expect(parseArgs(argv)).toEqual({
+                ok: false,
+                error: "--host-request requires a JSON request or a path to one",
+            });
+        },
+    );
+
+    it("is given once", () => {
+        expect(parseArgs(["--host-request", REQUEST, "--host-request", REQUEST])).toEqual({
+            ok: false,
+            error: "--host-request given more than once",
+        });
+    });
+
+    it.each([
+        [["--apply"]],
+        [["--json"]],
+        [["--force"]],
+        [["--loop"]],
+        [["--task", "linear:DOT-9"]],
+        [["--session-manager", "rex"]],
+        [["--apply", "--discard", "linear:DOT-9"]],
+        [["--update-check"]],
+    ])("Combined with another flag: rejects it with %j", (others) => {
+        expect(parseArgs(["--host-request", REQUEST, ...others])).toEqual({
+            ok: false,
+            error: ALONE,
+        });
+    });
+
+    it("cannot be combined with --host-status", () => {
+        expect(parseArgs(["--host-request", REQUEST, "--host-status"]).ok).toBe(false);
+    });
+
+    it("names the mode in the usage text", () => {
+        expect(USAGE).toContain("run.ts --host-request <json|path>");
+    });
+});

@@ -10,9 +10,9 @@
 import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import {
-    BUG_LABEL,
     DECIDED_GROUPS,
     GROUPS,
+    labelsForJudge,
     TRIAGE_LABEL,
     type DecidedGroup,
     type Group,
@@ -91,6 +91,7 @@ function result(
 
 export const labelTriageStep: Step<LabelTriageData> = {
     id: LABEL_TRIAGE,
+    runsDespite: ["select", "dispatch", "launch"],
     async run(ctx) {
         if (!ctx.config.ok) {
             return result("not-evaluable", [ctx.config.error], EMPTY);
@@ -441,8 +442,7 @@ async function readForJudgement(
             source: task.source,
             title: task.title,
             description,
-            // Hide the `bug` label; on Beads and GitHub the bug mark is the type, not a label.
-            labels: task.labels.filter((label) => label !== BUG_LABEL),
+            labels: labelsForJudge(task.labels),
             groups: candidates.get(detection) ?? [],
         });
     }

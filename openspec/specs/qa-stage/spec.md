@@ -531,7 +531,7 @@ The prompt SHALL give the agent the code review's rules on the change's artifact
 
 ### Requirement: The QA closing order
 
-The prompt SHALL tell the agent to end the stage in this order: confirm the checks pass and every commit is pushed; run publish mode; write the record `qa.json` and run the QA comment mode; write `stage-summary.md` and run persist mode; run the transition, naming `qa`; write `logbook-entry.md` and run log mode; write the result marker. A command's end is not the end of the turn: the agent ends its turn only to wait for the human or after the marker.
+The prompt SHALL tell the agent to end the stage in this order: confirm the checks pass and every commit is pushed; run publish mode; write the record `qa.json` and run the QA comment mode; write `stage-summary.md` and `recommendation.json`, a recommendation for `external-review`, and run persist mode; run the transition, naming `qa`; write `logbook-entry.md` and run log mode; write the result marker. A command's end is not the end of the turn: the agent ends its turn only to wait for the human or after the marker.
 
 #### Scenario: Commands named
 
@@ -547,6 +547,11 @@ The prompt SHALL tell the agent to end the stage in this order: confirm the chec
 
 - **WHEN** the QA comment mode fails in an `AFK` attempt
 - **THEN** the prompt tells the agent to follow the blocked path and to run no transition
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a QA prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `external-review`, before the persist command
 
 ### Requirement: The QA logbook section and stage summary
 

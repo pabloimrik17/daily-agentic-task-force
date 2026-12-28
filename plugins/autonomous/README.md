@@ -11,13 +11,21 @@ steps, in this order:
    limits (see [Slots and the `capacity` step](#slots-and-the-capacity-step)).
 3. `quota-gate` decides whether the [active account](#the-active-account) has
    quota to spend.
-4. `label-triage` reports the tasks missing a label of the contract and, with
+4. `select` chooses the next work unit and explains the choice (see
+   [The `select` step](#the-select-step)).
+5. `launch` starts one managed session for the selected unit (see
+   [The `launch` step](#the-launch-step)).
+6. `label-triage` reports the tasks missing a label of the contract and, with
    `--apply`, writes the labels it is confident about (see
    [The `label-triage` step](#the-label-triage-step)).
-5. `select` chooses the next work unit and explains the choice (see
-   [The `select` step](#the-select-step)).
-6. `launch` starts one managed session for the selected unit (see
-   [The `launch` step](#the-launch-step)).
+
+An iteration of the loop with hosts listed runs one more step, `dispatch`,
+between `select` and `launch`: it chooses the machine that runs the unit (see
+[Dispatch](#dispatch)).
+
+A run stops at the first step that does not advance. The one exception is
+`label-triage`, which still runs when that step is `select`, `dispatch` or
+`launch`.
 
 With `--apply`, a run can also end with questions for the human, which
 `/autonomous:run` asks and applies in one round (see
@@ -54,7 +62,8 @@ detect a change: version 2 names the label groups `scope`, `autonomy` and
 The plugin's terms (step, stage, work unit, machine scope, taken task,
 candidate, attempt, managed session, stage contract, workspace, result marker,
 retained attempt, pending cleanup, run lock, handoff, question, round, answer
-mode, update check, loop restart, update hold, task loop) are defined in [`GLOSSARY.md`](GLOSSARY.md).
+mode, update check, loop restart, update hold, task loop, session
+recommendation) are defined in [`GLOSSARY.md`](GLOSSARY.md).
 [ADR 0001](docs/adr/0001-properties-persist-stages-replace.md) records the
 label model of DOT-110: properties persist, stages replace. The
 [label contract](#the-label-contract) implements it, and the
@@ -132,7 +141,9 @@ records why a task for after the merge stays an ordinary checkbox.
   read), authenticated with `linear auth login` (credentials in the macOS
   keychain, or `LINEAR_API_KEY`). No official Linear CLI exists.
 - [`chezmoi`](https://www.chezmoi.io) on `PATH`. The `select` step reads the
-  machine scope from `chezmoi data`; without it, that step is `not-evaluable`.
+  machine scope from `chezmoi data`, and so does `launch` for a task supplied
+  with `--task` that its candidate checks admit; without it, that step or that
+  `launch` is `not-evaluable`.
 - [`claude`](https://claude.com/product/claude-code) 2.1.283 or later, for
   `-p`, `--model`, `--effort`, `--output-format json`, `--json-schema`,
   `--safe-mode`, `--tools`, `--strict-mcp-config` and
@@ -185,11 +196,9 @@ records why a task for after the merge stays an ordinary checkbox.
 - With Rex, Claude Code must already trust the workspace root: see
   [Trust of the workspace](#trust-of-the-workspace).
 - `wt` (worktrunk) on `PATH`, verified against 0.77.0. It prepares and releases the workspaces.
-- A host listed in [`hosts`](#optional-blocks) needs Rex reachable from the
-  loop's machine, the plugin installed at user scope from the same marketplace
-  as the loop's own install, `bun`, `chezmoi`, OpenUsage and a Claude login. The
-  loop installs no tool and adds no marketplace on a host. See
-  [The host inventory](#the-host-inventory).
+- A host listed in [`hosts`](#optional-blocks) needs what a launch needs on any
+  machine, and Rex reachable from the loop's machine. The loop prepares nothing
+  there. See [What a host needs](#what-a-host-needs).
 - The QA tools, optional, and checked by the QA session itself once its QA plan
   says which it needs; they never fail the stage's prerequisites (see [QA
   tools](#qa-tools)). The declared list starts with what works today:
@@ -208,7 +217,8 @@ Every CLI's output is validated by hand; there are still no runtime
 dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
 300 s, the session naming of `launch`, which allows 10 s per call, and its
-session advice, which allows 60 s. Preparing a workspace is bounded by 120 s. A
+session advice, which allows 60 s. Preparing a workspace is bounded by 120 s, and
+each request to another host by [its own limit](#requests-to-a-host). A
 call that exceeds its limit counts as failed.
 A call given no input reads end of input on stdin, so it never waits for input
 until its limit.
@@ -240,6 +250,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]
 bun src/run.ts --update-check [--apply] [--accept-hold <id>[,<id>]...] [--json]
 bun src/run.ts --host-status
+bun src/run.ts --host-request <json|path>
 bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]
 bun src/run.ts --stop-loop [--task <source>:<id>]
 bun src/run.ts --notices <n> [--task <source>:<id>]
@@ -287,6 +298,7 @@ step runner.
 | `--update-check`                    | [The update check](#the-update-check) as a mode of its own: run one check, print its outcome line, then `root:` and a directory, and exit with 0 whatever the outcome. Only combines with `--apply`, `--json` and `--accept-hold`. Run by `/autonomous:loop --apply` and `/autonomous:loop-restart`. Turned off by `runner.updateCheckMinutes: 0`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `--accept-hold <id>[,<id>]...`      | With `--update-check`, accept the [update holds](#update-holds) with those ids that are pending, and record them in the state directory. Requires `--update-check` and `--apply`. Given once, with no empty id. A command passes it only on a person's answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `--host-status`                     | [The host status mode](#the-host-status-mode): print one JSON object with the plugin version, the Claude login, the machine scope and the quota gate's outcome of this machine, and exit with 0. Combines with no other flag. Run on each listed host by the [host inventory](#the-host-inventory)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--host-request <json\|path>`       | Internal: the loop's machine runs it on a listed host, and no person needs it. Carry out one [request](#requests-to-a-host), given as JSON or as a path to it, print one JSON answer and exit with 0. Combines with no other flag                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `--restart-loop`                    | [Restart the live loop](#restarting-it) on the installed version, with the arguments it recorded. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval`, `--session-manager` and `--task`; each of those given replaces the recorded one, and `--task` restarts only that [task loop](#the-task-loop). Run by `/autonomous:loop-restart`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 The script can also be run directly, which is what a shell should branch on:
@@ -310,14 +322,18 @@ unattended way is [the loop](#the-loop), which needs no `--no-handoff`.
 
 For `/autonomous:run [--force] [--json] [--apply] [--no-handoff]`:
 
-| Code | Outcome                                                                                                                                                                                                                                                                                                                                                |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0    | `advance` — every step advanced                                                                                                                                                                                                                                                                                                                        |
-| 2    | `wait` — a step says to wait (for example, a window exhausted, or no task is selectable)                                                                                                                                                                                                                                                               |
-| 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run holds the [run lock](#the-run-lock) |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                    |
+| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                            |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — every step advanced                                                                                                                                                                                                                                                                                                                                                    |
+| 2    | `wait` — a step says to wait (for example, a window exhausted, or no task is selectable)                                                                                                                                                                                                                                                                                           |
+| 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run still holds the [run lock](#the-run-lock) after the wait for it |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                |
 
-The same codes apply with `--task`. A run that finds the lock held runs no
+The outcome is that of the first step that did not advance. A `label-triage`
+that runs after a `select`, `dispatch` or `launch` that did not advance does not
+change it.
+
+The same codes apply with `--task`. A run whose wait for the lock ran out runs no
 step: it prints a report with no steps, outcome `not-evaluable` and, after the
 header, the line `lock: <error>` (in JSON, the report's `lock` field,
 `{ "error": "<error>" }`), and exits 3.
@@ -364,19 +380,19 @@ For `/autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]`:
 
 For `/autonomous:run --apply --transition <source>:<task> [--from <stage>] [--json]`:
 
-| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — a handoff was emitted (the merge question included), or an `AFK` task in `proposal` was moved to `implement`, in `implement` to `verify`, in `verify` to `code-review`, in `code-review` to `qa`, in `qa` to `external-review`, in `external-review` to `wrap-up`, or in `wrap-up` to `ready-to-merge`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| 3    | `not-evaluable` — the task is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` and `ready-to-merge`, or not in the stage `--from` names, its source is disabled, it could not be read, a task in `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` has no single autonomy, an open attempt of the stage the task is leaving has no persistence receipt, an open code review or QA attempt has no current publish receipt, an open QA attempt has no current QA comment receipt, an open external review or wrap-up attempt has no current publish receipt of a quiet round, an open wrap-up attempt has no current QA comment receipt for its replay or a failed replayed scenario, the merge guards of a task in `wrap-up` or `ready-to-merge` failed or could not be read, the guards on leaving `implement`, `verify`, `code-review`, `qa` or `external-review` refused it, a check of the head commit refused a transition that enters or leaves `external-review`, marking the pull request ready failed, an `AFK` transition was not applied, or the configuration could not be loaded |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0    | `advance` — a handoff was emitted (the merge question included), or an `AFK` task in `proposal` was moved to `implement`, in `implement` to `verify`, in `verify` to `code-review`, in `code-review` to `qa`, in `qa` to `external-review`, in `external-review` to `wrap-up`, or in `wrap-up` to `ready-to-merge`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 3    | `not-evaluable` — the task is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` and `ready-to-merge`, or not in the stage `--from` names, its source is disabled, it could not be read, a task in `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` has no single autonomy, an open attempt of the stage the task is leaving has no persistence receipt, an open code review or QA attempt has no current publish receipt, an open QA attempt has no current QA comment receipt, an open external review or wrap-up attempt has no current publish receipt of a quiet round, an open wrap-up attempt has no current QA comment receipt for its replay or a failed replayed scenario, the merge guards of a task in `wrap-up` or `ready-to-merge` failed or could not be read, the guards on leaving `implement`, `verify`, `code-review`, `qa` or `external-review` refused it, a check of the head commit refused a transition that enters or leaves `external-review`, marking the pull request ready failed, an `AFK` transition was not applied, the task's host did not answer or could not carry it out, or the configuration could not be loaded |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 For `/autonomous:run --apply --persist <attempt-id> [--json]`:
 
-| Code | Outcome                                                                                                                                  |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — the comment (and, for a grill, the definition) was written and read back, and the receipt was written                        |
-| 3    | `not-evaluable` — a precondition failed, a write or a read-back failed, or the configuration could not be loaded; no receipt was written |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                      |
+| Code | Outcome                                                                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — the comment (and, for a grill, the definition) was written and read back, and the receipt was written                                                                                  |
+| 3    | `not-evaluable` — a precondition failed (an invalid or unreadable `recommendation.json` included), a write or a read-back failed, or the configuration could not be loaded; no receipt was written |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                |
 
 For `/autonomous:run --apply --pull-request <attempt-id> [--title <title>] [--json]`:
 
@@ -428,11 +444,11 @@ For `/autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <
 
 For `/autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]`:
 
-| Code | Outcome                                                                                                                                                   |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — the attempt was discarded                                                                                                                     |
-| 3    | `not-evaluable` — it could not be: the attempt was not found or is ambiguous, a removal failed, the configuration could not be loaded or the lock is held |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                       |
+| Code | Outcome                                                                                                                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — the attempt was discarded                                                                                                                                                                                                              |
+| 3    | `not-evaluable` — it could not be: the attempt was not found or is ambiguous, a removal failed, the host that holds the attempt did not answer, is busy or failed, the configuration could not be loaded or the lock was still held after the wait |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                |
 
 ## The handoff
 
@@ -457,7 +473,8 @@ AskUserQuestion call, not a setting), and `remaining`, the number of
 contributed questions left out. Questions are taken in step order and, within
 a step, in that step's own order. A question left out by that limit, or
 contributed to a run that emits no handoff, still appears in its step's own
-report.
+report. `label-triage` runs after `launch`, so one report can carry a launch and
+a handoff.
 
 Each question carries:
 
@@ -555,8 +572,8 @@ copy it runs from, a read of its files that runs no `claude` command. No flag
 sets it, and when the configuration does not load, the shipped default applies.
 
 A check that installs holds the [run lock](#the-run-lock), so a manual run and a
-check never install at once. A check that finds the lock held is skipped; the
-loop tries again after its next iteration.
+check never install at once. The loop's check that finds the lock held does not
+wait: it is skipped, and the loop tries again after its next iteration.
 
 ### The `--update-check` mode
 
@@ -662,8 +679,9 @@ of every iteration starts (see [Start and step lines](#start-and-step-lines)). I
 a runner error, and 3 when another loop is alive or the copy it runs from
 declares a pending update hold; the message on standard error names that loop
 or the hold. Only one loop runs per state directory; [task loops](#the-task-loop) run beside it. A manual
-`/autonomous:run` may run between two iterations, and an iteration that starts
-while a manual run holds the run lock is `not-evaluable`.
+`/autonomous:run` may run between two iterations. An iteration that starts
+while a manual run holds the run lock [waits for it](#the-run-lock), and is
+`not-evaluable` only when it is still held after 5 minutes.
 
 **The loop outlives the session.** A loop started from an agent session is a
 background task of that session, and it keeps running after the session is
@@ -714,6 +732,8 @@ rounds and without the update check, and the dry iteration does not run `--triag
 Without `--apply`, `--loop` runs exactly one iteration that writes nothing,
 prints its report as a run does, and exits with the code of its outcome (see
 [Exit codes](#exit-codes)). It takes no loop lock and writes no log or notice.
+It waits for the [run lock](#the-run-lock) like a run started by hand, with its
+deadline after a wait.
 
 ```bash
 bun plugins/autonomous/src/run.ts --loop
@@ -722,14 +742,14 @@ bun plugins/autonomous/src/run.ts --loop
 ### What keeps it going
 
 An iteration ending in `advance`, `wait` or `not-evaluable` does not stop the
-loop: an exhausted quota, an unreachable tracker, full slots or a run lock held
-by a manual run all end in the next iteration after the interval. The loop
+loop: an exhausted quota, an unreachable tracker, full slots or a run lock still
+held after the wait all end in the next iteration after the interval. The loop
 stops only on a runner error or when its process is asked to stop.
 
 An iteration never waits for an answer. When `label-triage` leaves a scope or
-autonomy group for the human, the iteration marks the task `triage-me` and goes
-on: a marked task is not judged again and is never selected, so the same doubt
-costs one judgement (see [Marking](#marking-the-tasks-left-for-the-human)). The
+autonomy group for the human, the iteration marks the task `triage-me` and
+leaves it: a marked task is not judged again and is never selected, so the same
+doubt costs one judgement (see [Marking](#marking-the-tasks-left-for-the-human)). The
 questions of marked tasks wait for the next `/autonomous:loop --apply` or
 `/autonomous:run --triage-questions`.
 
@@ -805,16 +825,157 @@ is only the loop's own sighting, so the line is hedged:
 
 A loop nobody restarts therefore ends with a stop line that says why, not with a runner error.
 
+### Dispatch
+
+With [`hosts`](#optional-blocks) listed, the loop can launch a stage on another
+machine. It still selects one task per iteration and launches at most one
+session. Dispatch then decides, in code, which machine runs it: the loop's own or
+a listed host. Any stage and any autonomy can go to a host.
+
+Run one loop per group of machines. A listed host that runs a loop of its own is
+not supported: it is busy much of the time, and its loop can launch the next stage
+of a dispatched task itself.
+
+**Which machines can take a task.** One can when all of these hold:
+
+- it is the loop's own, or it is in the [inventory](#the-host-inventory) and
+  answered in this iteration;
+- its [quota gate](#the-quota-gate) advances;
+- its machine scope is `work`, or the task is `personal`;
+- exactly one repository under its workspace root matches the task;
+- the task has no host yet, or this is its host;
+- the task is not from Beads, or this is the loop's own machine. Beads tasks stay
+  on the loop's machine for now.
+
+**The order.** Among the machines that can take the task, the one with the fewest
+open attempts of this loop runs it. On a tie, the loop's machine does, and
+otherwise the first in the order of `hosts`. An attempt that a run without
+`--task` launched is not one of this loop's, though it occupies a slot. One
+launched before the version that records this still counts as the loop's until it
+ends or is discarded.
+
+**The task's host.** A task's later stages run on the machine that holds its
+latest attempt, because each stage reads what the one before left there. The
+loop's machine can be that host too. An attempt whose session was never created
+does not count, and neither does one a person launched by hand on a host, which
+the loop does not know. While the task's host is out, does not answer, has no
+quota or is no longer listed, the task waits for it, excluded as **its host is
+out**, and the loop goes on with other tasks. A task whose host never comes back
+keeps waiting: moving a task to another machine is not possible yet, and
+discarding its attempt does not free it. A person does its later stages by hand.
+
+**Scopes.** An iteration accepts each scope that some machine that is in can run,
+the loop's own included. So a loop on a `personal` machine selects `work` tasks
+while a `work` host is in. The loop machine's own scope is the first scope tier and
+the other scope the second. A `work` task is never launched on a `personal`
+machine.
+
+**The step.** `dispatch` runs between `select` and `launch`. Its report names the
+chosen machine and why, and each other one with why it was not chosen. It writes
+nothing and calls no host. When it does not advance, `launch` does not run and
+[`label-triage`](#the-label-triage-step) still does. With no host listed it does
+not run or appear anywhere. For example, for a task with no host:
+
+```text
+[dispatch] advance (code)
+  task   linear:DOT-9
+  host   studio
+  not chosen:
+    - this machine can take it, with 2 open attempts of this loop
+    - laptop is out: not logged in
+  reasons:
+    - linear:DOT-9 goes to studio because it has the fewest open attempts of this loop, 1
+```
+
+A host listed after the last inventory takes no task until the next one, and is
+named as `laptop is out: not in the inventory yet`. When that is so of every listed
+host, the task stays on the loop's machine, `because no inventory has the listed
+hosts yet`. In a dry iteration the step chooses nothing and says `the other hosts
+are asked only with --apply`; the `launch` step then reports what this machine would
+launch.
+
+**What dispatches.** Only an iteration of the loop with `--apply`. A run, a
+[named launch](#the-supplied-task), a [task loop](#the-task-loop) and a dry
+iteration launch nothing on another host.
+
+#### Launching on a host
+
+The host does the launch. It makes every check of [the `launch`
+step](#the-launch-step) and prepares the workspace, with its own configuration,
+workspace root, state directory and Claude account. The loop's machine gets no
+record or worktree. It keeps only a pointer: which host, which task and stage,
+and the attempt once known.
+
+| The host answers                                                                                                                           | What follows                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| It launched                                                                                                                                | The loop follows the attempt from then on. A warning of that launch, such as a [`by-autonomous`](#the-by-autonomous-label) it could not add, is in the report with the host's name                                     |
+| It waits: a check about the task failed                                                                                                    | `launch` is `wait` with the host and the reason. After an unmet prerequisite, that host does not take the task at that stage until the next inventory; when no other can, the task is stuck, excluded as prerequisites |
+| It is busy: another run holds its [run lock](#the-run-lock)                                                                                | `launch` is `wait`. The host stays in                                                                                                                                                                                  |
+| It failed: its configuration, a missing repository, its workspace, its tracker access or its session manager. Or it gave no answer in time | `launch` is `not-evaluable` with the host and the reason. The host is out as `launch failed` until the next inventory                                                                                                  |
+
+A launch that failed or whose answer was lost may have started a session all the
+same. Its pointer stays open, and holds the task and a slot, until the host says
+which attempt it made or that it made none. So no task gets a second session.
+Whatever the host answers, the iteration launches nothing else.
+
+#### Attempts on a host
+
+Each iteration asks the hosts how they are and what became of the loop's attempts
+there, with one call per host. It asks each host that is in, each one that is out
+only for `no quota`, and each one that holds an open attempt of the loop, even if
+it is out or no longer listed. The calls run at the
+same time.
+
+The host finalises, retains and cleans up the attempts the loop asks about, as
+[`reconcile`](#the-reconcile-step) does here, and leaves its own attempts alone. A
+run of a person on that host can finalise them too, and the loop still tells it.
+
+A host that does not answer, or whose answer cannot be read, keeps its attempts.
+They stay open and keep their slots, every report names them with the host and the
+reason, and each iteration asks again.
+
+From the loop's machine a person can [discard](#discard-mode) an attempt on a host
+and [move its task on](#transition-mode). The other modes that take an attempt id
+run on the machine that holds it. Elsewhere they change nothing and exit with 3
+and `attempt <id> is on <host>`.
+
+#### Requests to a host
+
+The loop's machine asks a host by running `--host-request` there, through
+[the host contract](#reaching-a-host). Each request has a time limit:
+
+| Request      | Limit  | What it asks                                                                                                                 |
+| ------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `status`     | 120 s  | The host's scope, quota and repositories, the loop's attempts there, and what holds back the tasks it has no open attempt of |
+| `launch`     | 10 min | Launch a stage for a task                                                                                                    |
+| `compare`    | 330 s  | [Compare the candidates](#the-comparison) when the loop's machine has no quota                                               |
+| `discard`    | 3 min  | Discard an attempt                                                                                                           |
+| `transition` | 5 min  | Move a task on, or apply the answer to its question                                                                          |
+
+Only an iteration of the loop with `--apply` sends `status`, `launch` and
+`compare`. A dry iteration and a run name the open attempts on other hosts from
+the pointers, and say that the hosts were not asked. A host that does not answer
+`status` in time counts as unreachable for that iteration only. One that answers
+nothing the loop can use is out for that iteration as `cannot be read`, with the
+reason.
+
+`status`, `launch` and `discard` take the host's [run lock](#the-run-lock). When
+another run holds it, they do not wait for it: `status` still answers, changing
+nothing, and the other two do nothing and answer that the host is busy.
+
 ### The host inventory
 
 The loop keeps a list of which hosts can take work now. A host is a machine that
 Rex reaches, named by its label in [`hosts`](#optional-blocks). The loop's own
-machine is the local host: it is implicit and never listed. The inventory only
-records the state of each listed host in the loop's memory; nothing dispatches
-a session to a host yet.
+machine is the local host: it is implicit and never listed. When a label is that
+machine all the same, nothing is launched through it: its inventory line may
+still say `in`, and the [`dispatch`](#dispatch) report says
+`me is this machine, which is never listed`.
+[Dispatch](#dispatch) launches only on hosts that are in.
 
-With no `hosts` block, or `[]`, the loop makes no inventory, calls no host and
-records no host line.
+With no `hosts` block, or `[]`, the loop makes no inventory and records no
+inventory line. It calls no host either, unless a host taken off the list still
+holds an open attempt.
 
 #### What a host needs
 
@@ -829,9 +990,25 @@ needs:
   CLI;
 - a Claude login.
 
-The plain `sh` Rex runs on a host does not read the person's shell startup
-files, so `bun` and `claude` may not be on its `PATH`. Every command the loop runs
-on a host adds `~/.bun/bin` to the `PATH` first and `~/.local/bin` last.
+That puts a host in. To be launched on, it also needs:
+
+- its own [configuration file](#configuration), with the task's source enabled
+  and, for a GitHub task, its repository in `sources.github.repos`, written as
+  the loop's machine writes it, upper and lower case included;
+- `wt`, `gh`, `git`, `openspec` and the tools of the trackers it enables, each
+  logged in where it has a login;
+- its session manager ready, as [Requirements](#requirements) says, with the
+  workspace root and each repository [trusted](#trust-of-the-workspace);
+- the task's repository cloned directly under its `workspace.root`;
+- the right active `gh` account, when it has several.
+
+The inventory does not check this second list. A repository counts as there when it
+is cloned: nobody checks that the active `gh` account can read it.
+
+The loop's commands run in an interactive shell on the host, as in a terminal the
+person opens there in Rex, so they find the same tools. A startup file that asks
+for input or ends the shell makes every command fail, and the host is out. Each
+command also adds `~/.bun/bin` to the `PATH` first and `~/.local/bin` last.
 
 #### When it runs
 
@@ -861,14 +1038,15 @@ and output, copy a file to the host, and copy a file from it. It addresses the
 host as `rex -S <label>`.
 
 Each command runs in a Rex terminal block that is in no window, in a temporary
-Rex session created for that call and labelled `⌂ autonomous · desde <the loop's
-machine>`. The loop removes the session with `rex kill` when the call ends,
-whatever the result, so no session stays on a host. No window of any Rex session
-on the host gains a block. The command's exit code, standard output and
-standard error go to files that the loop copies back; it never reads the
-terminal's screen. Those files are under `~/.cache/autonomous-hosts/` in the
-host's home directory and are removed after each call. A call that does not end within its limit fails with a reason that names
-the host, the operation and the limit.
+Rex session created for that call and labelled
+`⌂ autonomous · desde <the loop's machine>`. The loop removes the session with
+`rex kill` when the call ends, whatever the result, so none of these temporary
+sessions stays on a host. No window of any Rex session on the host gains a
+block. The command's exit code, standard output and standard error go to files
+that the loop copies back; it never reads the terminal's screen. Those files are
+under `~/.cache/autonomous-hosts/` in the host's home directory and are removed
+after each call. A call that does not end within its limit fails with a reason
+that names the host, the operation and the limit.
 
 #### The target version
 
@@ -904,10 +1082,12 @@ any marketplace.
 the loop's environment to a path on the hosts, where `~` is the host's home
 directory, such as `~/src/autonomous/plugins/autonomous/src/run.ts`. Each host
 must have a checkout of the branch at that path. The inventory then installs
-nothing on any host, passes every host's install check and runs
-`--host-status` from that file on each host. Its line says the hosts run from
-that path. A host with no file there is out with `version unreadable`. The
-shipped commands never set the variable.
+nothing on any host, passes every host's install check and runs `--host-status`
+from that file on each host. Every [request](#requests-to-a-host) runs from that
+file too; for `--discard`, `--transition` and the answer to its question, set the
+variable in the environment of that run. The inventory's line says the hosts run from that path.
+A host with no file there is out with `version unreadable`. The shipped commands
+never set the variable.
 
 #### The reasons a host is left out
 
@@ -923,6 +1103,13 @@ fails. That failure is the host's one reason:
 | `scope unreadable`      | The host's machine scope cannot be read, so no task could be dispatched to it safely                        |
 | `no quota`              | The host's quota gate does not advance: `wait`, or `not-evaluable`, with the gate's reason                  |
 
+Between inventories, a launch that fails on a host puts it out too, as
+`launch failed`. No check gives that reason, and the inventory's lines never show
+it: the reports of `select` and `dispatch` do, as in
+`studio is out: launch failed: <reason>`. In the same reports, a host listed since
+the last inventory is out as `not in the inventory yet`. A host that is out gets no
+launch, but the loop still follows the [attempts it holds](#attempts-on-a-host).
+
 A host that passes every check is in, with its version, its scope and its
 account. A host that is out carries one reason and its detail as one plain line.
 An `unreachable` host's detail is Rex's own message.
@@ -930,16 +1117,24 @@ An `unreachable` host's detail is Rex's own message.
 #### How long a host stays out
 
 A host that is out stays out until the next inventory, which probes it again.
-One case lasts longer: a host whose status answer carries a schema the loop does
-not read, such as `autonomous.host-status.v2` from a release newer than the
-loop's. It stays out until the loop's process ends. Later inventories do not
-probe it and report it again as `version unreadable`; a restarted loop probes it
-again. A failed status command is not that case: the next inventory probes it
-again.
+With `runner.updateCheckMinutes` at `0` that is the loop's next start. Two cases
+differ:
 
-The inventory lives only in the memory of the loop's process. Nothing of it is
-written to the state directory or to a tracker, and a restarted loop makes it
-again at its start.
+- **`no quota`** ends sooner: the host is in again once an iteration finds that its
+  quota gate advances.
+- **A schema that is not read** lasts longer: a host whose status or request answer
+  carries a schema the loop does not read, such as `autonomous.host-status.v2` from
+  a release newer than the loop's, or that does not read the loop's requests. It
+  stays out until the loop's process ends. Later inventories do not probe it and
+  report it again as `version unreadable`; a restarted loop probes it again. A
+  failed status command is not that case: the next inventory probes it again.
+
+A host that is in can still be passed over for one iteration, when it does not
+answer, its answer cannot be read or its quota is spent.
+
+The inventory, a host's `launch failed` and the unmet prerequisites it answered
+live only in the memory of the loop's process. Nothing of it is written to the state directory or to a tracker,
+and a restarted loop makes it again at its start.
 
 #### Inventory lines
 
@@ -998,9 +1193,11 @@ unreadable`.
 ### Notices
 
 Every iteration records one summary line, whatever its outcome, and the
-detail lines of what it did, indented by two spaces. Besides these, the loop
-records a start line when it starts, and a step line for each step of its first
-iteration (see [Start and step lines](#start-and-step-lines)). The summary line
+detail lines of what it did, indented by two spaces. Only an iteration whose
+wait for the run lock a stop ended records none. Besides these, the loop
+records a start line when it starts, a step line for each step of its first
+iteration (see [Start and step lines](#start-and-step-lines)) and a
+[waiting line](#the-waiting-line). The summary line
 is:
 
 ```text
@@ -1011,46 +1208,80 @@ The first time is when the iteration ended and the last is when the next one
 is due. What happened is one of:
 
 - a launch: `launched <emoji> <stage> <source>:<id>`, with the emoji the stage
-  declares;
-- nothing launched: `nothing to launch: <step>: <first reason>`, naming the step
-  that waited;
+  declares, and `on <host>` after the task when another host runs it;
+- nothing launched: `nothing to launch: <step>: <first reason>`, naming the
+  first step that waited;
 - not evaluable: `not evaluable: <step>: <first reason>`, or
-  `not evaluable: <reason>` when the run lock is held by another process.
+  `not evaluable: <reason>` when the run lock was still held after the wait.
 
-When the selection found stuck tasks of the machine scope, the line carries
-`· <n> need you` before `next`, counting all of them, told or not. With none,
-or when selection did not run, it carries no count.
+`label-triage` runs after `select`, `dispatch` and `launch`, so it does not
+replace what happened before it: after a launch the line still says `launched`,
+and after one of those steps that did not advance it says what that step left,
+its reason or the full slots.
+
+When the selection excluded tasks as scope not accepted on this machine, the
+line carries `· <n> scope not accepted`, and when it set candidates aside as
+lower scope tier, `· <n> lower scope tier`, in that order, before `need you`.
+A count of 0 is left out. These counts raise no `⚠` notice and no detail line,
+and are not counted in `need you`.
+
+When the selection found stuck tasks of an accepted scope (see
+[The `select` step](#the-select-step)), the line carries `· <n> need you`
+before `next`, counting all of them, told or not. With none, or when selection
+did not run, it carries no count.
 
 After the summary line come the detail lines: the lines of the attempts, attempt
 by attempt, then the `triage-me` line, then the stuck tasks, then the no-loop
-line:
+line, then the hosts that stopped answering or answer again, then the attempts
+a host keeps failing to reconcile:
 
 - an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
-  where the last part is the stage label the task now carries, or `closed`;
-- an iteration newly retains an attempt: `⚠ retained <attempt>: <reason>`.
+  where the last part is the stage label the task now carries, or `closed`. A line
+  about an attempt on another host, finalised or retained, names the host, as in
+  `✔ linear:DOT-9 implement → verify on studio`. When the host had already
+  finalised it, as after a run of a person there, the line says `completed` in place of the arrow and the label, as in
+  `✔ linear:DOT-9 implement completed on studio`;
+- an iteration newly retains an attempt: `⚠ retained <attempt>: <reason>`,
+  with `on <host>` after the attempt when it is on another host.
   A QA attempt's line, finalised or retained, ends with `·` and what it left
   out (see [The QA skip](#the-qa-skip));
 - an iteration adds `triage-me` to one or more tasks:
   `⚠ triage-me +<n>: <task>, <task>`, naming how many and at most five of
   them, and ending with `…` when there are more. A task that already carried
   `triage-me` produces no line;
-- an iteration excludes a stuck task of the machine scope that the loop has not
-  yet told with that reason: `⚠ stuck <source>:<id>: <reason>`. A task outside
-  the machine scope produces no line, though the report still lists it as
-  stuck and `loop.stuck` records it. A task and reason are told once per loop.
-  At most five are recorded per iteration, followed by
+- an iteration excludes a stuck task of an accepted scope that the loop has not
+  yet told with that reason: `⚠ stuck <source>:<id>: <reason>`. A `work` machine
+  accepts `work` and `personal`, a `personal` machine only `personal`, and an
+  iteration with hosts listed also what [its hosts](#dispatch) can run. A stuck
+  task of a scope that is not accepted produces no line, though the report still
+  lists it as stuck and `loop.stuck` records it. One retained on another host is
+  told and counted all the same. A task and reason are told once per loop. At most five are recorded per iteration, followed by
   `⚠ stuck +<n> more: see loop.log` when there are more; `loop.log` has the full
-  report. The five are the ones a person can release soonest: tasks stuck for
-  a retained attempt, for prerequisites or for unreadable prerequisites first,
+  report. The five are the ones a person can release soonest: tasks stuck for a
+  retained attempt, for prerequisites or for unreadable prerequisites first,
   then for repository prerequisites, then for repository;
 - the first iteration of a loop whose select step read the tasks names the
   open tasks that carry `no-loop`, of every scope, after its other detail
   lines: `⏭ no-loop <n>: <task>, <task>`, naming how many and the first five
-  in the order of the report, and ending with `…` when there are more. Every
-  scope is named because a task of the other scope can still be selected as
-  an exception. No later iteration of that loop records it, and a new loop
+  in the order of the report, and ending with `…` when there are more. No later iteration of that loop records it, and a new loop
   records it again. With no such task, no line is recorded. The line is not
   counted in `need you`: a person chose to leave those tasks out.
+
+A host with open attempts of the loop gets one detail line when it stops
+answering and one when it answers again, and none in between. The first is
+`⌂ <host> unreachable: <reason> · its 2 attempts keep their slots`, or
+`⌂ <host> cannot be read: …` when it answered nothing the loop can use. The second
+is `⌂ <host> answers again`.
+
+A host that answers but cannot reconcile an open attempt of the loop, or cannot
+remove the session or `taken` of one it completed, gets one detail line in the
+second iteration in a row that fails either way:
+`⚠ cannot reconcile <attempt> on <host>: <reason> · it keeps its slot`. It is told
+once, even if the reason changes, and again only after an iteration in which the
+host reconciled the attempt, followed by two more that fail. An iteration in which
+the host does not answer, or reconciles nothing because another run holds its run
+lock, neither counts as a failed one nor ends the row. A new loop process counts
+from zero. The attempt is not stuck, and `need you` does not count it.
 
 A session that waits for the person produces no line. The summary line and the
 detail lines of an iteration are recorded in one write, the summary line first;
@@ -1065,19 +1296,19 @@ When the loop stops it records one line, with no next time:
 or `<time> ■ loop stopped: runner error: <message>`. A [task loop](#the-task-loop)
 that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 
-| Symbol | Line                                                                           |
-| ------ | ------------------------------------------------------------------------------ |
-| `▶`    | A launch                                                                       |
-| `⏸`    | Nothing to launch                                                              |
-| `✖`    | Not evaluable                                                                  |
-| `✔`    | An attempt finalised                                                           |
-| `⚠`    | Something that needs a person                                                  |
-| `■`    | The loop stopped                                                               |
-| `↻`    | An update check the person need not act on: a restart line, or a skipped check |
-| `⏭`    | The tasks that carry `no-loop`                                                 |
-| `⌂`    | The host inventory, and a host that is in it                                   |
-| `▷`    | The loop started                                                               |
-| `⋯`    | A step of the first iteration started                                          |
+| Symbol | Line                                                                                    |
+| ------ | --------------------------------------------------------------------------------------- |
+| `▶`    | A launch                                                                                |
+| `⏸`    | Nothing to launch                                                                       |
+| `✖`    | Not evaluable                                                                           |
+| `✔`    | An attempt finalised                                                                    |
+| `⚠`    | Something that needs a person                                                           |
+| `■`    | The loop stopped                                                                        |
+| `↻`    | An update check the person need not act on: a restart line, or a skipped check          |
+| `⏭`    | The tasks that carry `no-loop`                                                          |
+| `⌂`    | The host inventory, a host that is in it, and one that stops answering or answers again |
+| `▷`    | The loop started                                                                        |
+| `⋯`    | A step of the first iteration started, or a wait for the run lock                       |
 
 Every time is the hour and minute in the user's locale and time zone, in the
 locale's short format. The locale is the first of `LC_ALL`, `LC_TIME` and
@@ -1091,9 +1322,9 @@ example, with locale `es-ES`:
 10:37 ⋯ reconcile · 4 open attempts
 10:37 ⋯ capacity
 10:37 ⋯ quota-gate
-10:37 ⋯ label-triage
 10:37 ⋯ select
 10:37 ⋯ launch 📝 proposal beads:X-12
+10:37 ⋯ label-triage
 10:40 ▶ launched 📝 proposal beads:X-12 · 1 need you · next 10:50
   ✔ linear:DOT-98 grill-me → proposal
   ⚠ stuck beads:X-7: repository prerequisites
@@ -1130,19 +1361,40 @@ records none.
 
 While the first iteration of the process runs, each step records a line when it
 starts, in its own write, so the relay can show it while the step runs:
-`<time> ⋯ <step>`. `reconcile` adds `· <n> open attempts` (`1 open attempt`), the
-records that hold a task, only the task's own in a task loop, and no count when
-the records cannot be read. `launch` adds `<emoji> <stage> <source>:<id>` of the
-selected task. A task loop's `launch` names the task alone, because the stage is
-known only once the step reads the task. Later iterations record no step lines
-in the notices, and neither does an iteration that finds the run lock held. A
-restart starts a new process, so its first iteration records them again. The
-dry iteration (no `--apply`) and a manual run print none.
+`<time> ⋯ <step>`. `reconcile` adds `· <n> open attempts` (`1 open attempt`),
+the records that hold a task, those on other hosts included, only the task's own
+in a task loop, and no count when the records cannot be read. `launch` adds
+`<emoji> <stage> <source>:<id>` of the selected task, and `on <host>` when
+dispatch chose another host. With hosts listed, `dispatch` has its line between
+those of `select` and `launch`. A task loop's `launch` names the task alone,
+because the stage is known only once the step reads the task. Later iterations
+record no step lines in the notices, and neither does an iteration that gets
+no run lock, since it runs no step. A restart starts a new process, so its first
+iteration records them again. The dry iteration (no `--apply`) and a manual run
+print none.
 
 The loop's standard output carries every notice, and a step line for each step
 of every iteration. The same lines are in `loop.log`, where each step also has an
 end line (see [Files](#files)). The relay reads the notices, never the standard
 output.
+
+### The waiting line
+
+When an iteration of the loop or of a task loop has waited one minute for the
+[run lock](#the-run-lock), it records one line, in its own write:
+
+```text
+16:07 ⋯ busy: run lock held by the loop since 16:05 · waiting until 16:11
+```
+
+It names the holder at that moment, when that holder took the lock and when the
+wait runs out. A lock that names no holder is `another run (pid 1234)`, and one
+with no readable owner is `another run`, with no `since`. An iteration records
+at most one waiting line, also when the holder changes, and a shorter wait
+records none. The line goes to the notices and the standard output, and to
+`loop.log` in UTC or, with `--json`, as one object with `"event": "lock-wait"`,
+`holder`, `since` and `until`. A run started by hand and a discard wait in
+silence.
 
 ### Files
 
@@ -1152,11 +1404,11 @@ else `~/.local/state/autonomous`):
 | File             | Content                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                                              |
-| `loop.log`       | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                             |
+| `loop.log`       | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; a waiting line; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                             |
 | `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                                                 |
 | `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
 | `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
-| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                                                                                                                                                                 |
+| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck ones of an accepted scope are told; emptied when a loop starts                                                                                                                                                          |
 
 ### Stopping it
 
@@ -1185,8 +1437,14 @@ left in place; the next loop reclaims it. A lock with no readable owner is a
 loop still writing its lock, or a damaged file. For a loop that is starting, run
 the command again; a damaged lock is reclaimed by the next loop.
 
+A stop during an iteration's [wait for the run lock](#the-run-lock) ends the
+wait at once: the iteration runs no step and records no summary line, and the
+loop records its stop line and exits with 0. This holds for a task loop too.
+
 Stopping changes no session and no attempt. Launched sessions stay open, and
 open attempts that occupy slots keep them until the next `/autonomous:run` or loop.
+No host is told: sessions on other hosts keep running, and the next loop on this
+machine follows them again. A restart does the same.
 
 Do not repeat the command while the loop is stopping. After
 `loop stopping: …` nothing more is needed: the loop ends when its iteration
@@ -1194,10 +1452,9 @@ does, and `<time> ■ loop stopped: received SIGTERM` in its notices confirms it
 signal kills the process and can cut a launch.
 
 Underneath, the command sends SIGTERM to the pid in `loop.lock`; SIGINT does the
-same. A stop sent to that pid
-during an iteration is honoured when the iteration ends, so a launch is never
-cut. A second identical signal kills the process, and the next loop reclaims
-the stale lock.
+same. A stop sent to that pid during an iteration that holds the run lock is
+honoured when the iteration ends, so a launch is never cut. A second identical
+signal kills the process, and the next loop reclaims the stale lock.
 
 Ctrl+C on a loop in the foreground of a shell is different: the shell sends
 SIGINT to the commands of the launch too, so a launch in progress can be cut.
@@ -1340,10 +1597,11 @@ session, for the task's next stage. Two things differ from that run:
 
 The slot limits never refuse its launch, and each of its attempts is a named
 launch, so it occupies no slot (see
-[Slots and the `capacity` step](#slots-and-the-capacity-step)). The interval, the log, the summary, detail and stop
-lines, the symbols and times, the update check before the start and between
-iterations, the restart and held lines, and the stop before its files are
-removed are those of the loop (see [Notices](#notices) and
+[Slots and the `capacity` step](#slots-and-the-capacity-step)). The interval,
+the log, the summary, detail, stop and [waiting](#the-waiting-line) lines, the
+symbols and times, the update check before the start and between iterations, the
+restart and held lines, and the stop before its files are removed are those of
+the loop (see [Notices](#notices) and
 [Updating and restarting](#updating-and-restarting)). A restart line goes into
 the task loop's own notices.
 
@@ -1356,15 +1614,20 @@ loop records its stop line, releases its lock and exits with 0:
 
 | The report shows                                                                                                                 | The why                                                                                      |
 | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>`                                                 |
-| The task is not an open task and no attempt of it is open in the state directory                                                 | `is not an open task`                                                                        |
+| An attempt of the task is retained, here or on another host                                                                      | `needs you: <attempt id> retained: <reason>`; on another host `… retained on <host>`         |
+| The task is not an open task and no attempt of it is open, here or on another host                                               | `is not an open task`                                                                        |
 | Its pull request was merged by hand                                                                                              | `merged by hand`                                                                             |
 | Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                                    |
-| It lacks a label group and no attempt of it is open in the state directory                                                       | `needs you: <the groups it lacks>`                                                           |
+| It lacks a label group and no attempt of it is open, here or on another host                                                     | `needs you: <the groups it lacks>`                                                           |
 | It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                                                |
 | It is split                                                                                                                      | `split into <subtask refs>`; `split; every subtask closed, ready to close` when none is open |
-| It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                                                                      |
+| It carries `taken` and no attempt of it is open, here or on another host                                                         | `taken by someone else`                                                                      |
+| Its host is another machine and no attempt of it is open there                                                                   | `the task's attempts are on <host>, and only the loop with --apply launches there`           |
 | No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                                                                        |
+
+Once a task loop has ended because the task's [host](#dispatch) is another
+machine, the loop can launch the task's next stage on that host, unless the task
+carries `no-loop`.
 
 A merge by hand whose finish failed, closing the task or removing `ready-to-merge`, does not end it: the next iteration tries the finish again. The `: <reason>` of a retained attempt is dropped when none is known. A stage label with no stage behind it reads as `reached <stage>, which has no stage yet`, and a missing group list as `needs you: lacks a label group`. A task
 that is closed, that no enabled source lists and that belongs to a disabled
@@ -1389,10 +1652,14 @@ the replies to decision threads, a person's new review, a merge answered `Later`
 the wait reason names each one, so the summary line of every iteration does:
 `linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
 by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
-A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
-When an iteration is `not-evaluable` because another process holds the run lock,
-the next one starts one minute after it ended instead of the interval, and the
-summary line's next time says so.
+When the task's host is another machine and no attempt of it is open there, the
+task loop ends instead of waiting for the review bots, replies, a review, `Later`
+or this machine's quota. While that quota is exhausted or cannot be read it ends
+even if the task has an open blocker, because `launch`, which reads the blockers, does not run.
+An open attempt may be on another host, a launch that host has not named yet included. A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
+When an iteration is `not-evaluable` because another process still holds the run
+lock after the wait, the next one starts one minute after it ended instead of the
+interval, and the summary line's next time says so.
 
 **Beside the loop.** A task loop holds a lock of its own, named after its task,
 from its start to its end. It starts whether or not the loop or the task loops of
@@ -1404,9 +1671,10 @@ is reclaimed. The loop leaves a followed task alone: `select` excludes it as
 the loop with nothing to clean up.
 
 The loop and the task loops take turns with the [run lock](#the-run-lock). A pass
-of the loop can hold it for minutes while it judges tasks, so a task loop tries
-again after a minute. An iteration of the loop that meets a task loop's pass is
-`not-evaluable` and waits its whole interval.
+of the loop can hold it for minutes while it judges tasks, so a task loop whose
+wait ran out tries again after a minute. An iteration of the loop waits for a
+task loop's pass too; when its wait runs out it is `not-evaluable` and waits its
+whole interval.
 
 **Which runner reconciles which attempts.** Each attempt is brought up to date by
 one runner:
@@ -1414,12 +1682,15 @@ one runner:
 - A task loop takes only the attempts of its task.
 - Every other run, the loop and a manual `/autonomous:run` included, takes every
   attempt except those of a task that a live task loop follows.
+- The loop follows its [attempts on other hosts](#attempts-on-a-host), those of a
+  followed task included, because a task loop asks no host.
 - When a task loop's process no longer exists, the next run takes its task's
   attempts like any other. A task loop that hangs without dying keeps them until
   it is stopped; it still answers `--stop-loop --task`.
 
 So a stage that completes in a followed task is finalised, and told, by its task
-loop's notices, not by the loop's.
+loop's notices, not by the loop's. When the attempt is on another host, that host
+finalises it and the loop's notices tell it.
 
 **Stopping it.**
 
@@ -1628,8 +1899,9 @@ checks that no conflict is unresolved. It does this once per phase, never per
 round, in three places: `--triage-questions`, and so `/autonomous:loop --apply`,
 `/autonomous:loop-restart` and `/autonomous:run --triage-questions`; and the
 `label-triage` step of `/autonomous:run --apply`, when it can hand off
-questions. It runs no `bd` sync command when Beads is not enabled, or when
-`--task` names a task of another source. A pull brings in only what the remote
+questions. In such a run `select` and `launch` come first, so they read Beads
+before this pull. It runs no `bd` sync command when Beads is not enabled, or
+when `--task` names a task of another source. A pull brings in only what the remote
 already holds, which is why `--triage-questions` keeps running without
 `--apply`.
 
@@ -1726,7 +1998,10 @@ Each answer goes to the step or the transition named by its id's text before
 the first `:`, and that step or the transition validates and applies it under
 its own rules. Two take answers: the `label-triage` step (see
 [Applying an answer](#applying-an-answer)) and the transition, whose ids start
-with `transition:` (see [The transition answer](#the-transition-answer)). An
+with `transition:` (see [The transition answer](#the-transition-answer)). The
+answer for a task on another host, or to a question another host asked, is
+applied by that host, and its detail starts
+with the host's label; when the host does not answer, it is `failed`. An
 answer whose id names neither is `rejected` with the detail
 `no step <name> takes answers`, as in `no step foo takes answers` for the id
 `foo:x`. Every answer is processed, whatever the status of the others, and
@@ -1806,6 +2081,22 @@ workspace, that the work is finished (see [The guards on leaving implement,
 verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
 It does not check that a stage took place otherwise.
 
+For a task with a launch still open on a host, and otherwise for one whose
+[host](#dispatch) is another one, that host does all of this: it
+reads its own workspace and receipts, writes the labels and marks the pull request
+ready. The report printed here is the host's, with a `host: <label>` line after its
+first line, or a `host` field with `--json`. Its question is asked here, and the
+answer goes back to the same host: the question's id ends in that host's label,
+`transition:<source>:<task>:<host>` (with `%`, `=` and `'` in the label
+percent-encoded), and the answer goes to the host it names, even when the task's
+launch there was settled meanwhile. An id with no host goes where the transition
+would go now. When the host does not answer, nothing changes here and the run
+exits 3 with the reason. The host may have moved the task all the same, unless
+the request never reached it: the reason then says so. Look at the task's stage
+label before you repeat a transition, and repeat it with `--from` and the stage
+the task was in before. An answer can be given again as it was, since its value
+fits only the stage it was asked for.
+
 Transition mode can now write: with `--apply`, the `AFK` path adds and removes
 labels itself, as answer mode does for a human's answer.
 
@@ -1817,7 +2108,7 @@ review, QA, external review and ready to merge stages pass it, so that a second
 run after a first that moved the task but lost its read-back cannot move the
 task on out of the stage the first run reached: an `AFK` task moved from
 `implement` to `verify` is refused, not moved to `code-review` without a
-verification.
+verification. Pass it too when you repeat a transition whose host did not answer.
 
 `<source>` is `linear`, `beads` or `github`, split at the first `:`. These are
 usage errors (exit 1):
@@ -1990,8 +2281,10 @@ not change the outcome or `applied`.
 ### The transition question
 
 The question for a task in `grill-me` has the id `transition:<source>:<task>`, the step `transition` and
-a single choice. The task is everything after the second `:`; task ids contain
-no `:`. The header is the task id when it has at most 12 characters, and
+a single choice. The task is what follows the second `:`; task ids contain no
+`:`. When [another host](#transition-mode) asks the question, the approval and
+merge questions included, a third `:` and the host's label follow the task. The
+header is the task id when it has at most 12 characters, and
 `autonomy` otherwise. The text has two lines:
 
 ```text
@@ -2090,7 +2383,8 @@ single `wrap-up` for a task in `external-review`, a single `ready-to-merge` for 
 task in `wrap-up`, and a single
 `merge@<head commit>` or `later` for a task in `ready-to-merge` (see
 [Merging](#merging)). It is passed to answer mode as
-`--apply --answer 'transition:<source>:<task>=<value>'`. Answer mode reads the
+`--apply --answer 'transition:<source>:<task>=<value>'`, with the question's id
+as it was asked. Answer mode reads the
 task again to know which row it answers, validates the value and reports one
 status for it:
 
@@ -2535,6 +2829,9 @@ What it saves depends on the attempt's stage:
 | `external-review` | `stage-summary.md` | The stage summary as a comment; the description is never touched |
 | `wrap-up` | `stage-summary.md` | The stage summary as a comment; the description is never touched |
 
+The comment of every stage also ends with the attempt's
+[session recommendation](#the-session-recommendation), when its session left one.
+
 It reads what it wrote back and writes a receipt. It runs no step, so it needs
 no quota and no judgement: it loads the configuration and builds the trackers,
 nothing more. The [grill-me session](#what-the-session-does) runs it as step 4
@@ -2579,7 +2876,11 @@ hold:
   above), and none is empty or only whitespace. The agent writes them; a reason
   names each file that is missing or empty. A proposal, implementation,
   verification, code review, QA or external review attempt's missing
-  `definition.md` is not a reason.
+  `definition.md` is not a reason;
+- the attempt's `recommendation.json`, when there is one, can be read and is a
+  valid [session recommendation](#the-session-recommendation). A missing one
+  refuses nothing. The reasons name the file and each of its faults, with the
+  values accepted, along with any missing document.
 
 ### What it writes
 
@@ -2615,7 +2916,8 @@ comment and writes its receipt.
       `<source> <id>: the description read back differs from the one written (read 6 times over 30 s); what the tracker returned is at <path>`.
 3. **The comment.** The task's comments are read. When one of them has the
    header as its first line, nothing is posted. Otherwise the comment is the
-   header, a blank line and the stage summary. It is written to `comment.md`
+   header, a blank line and the stage summary, ended by the recommendation's
+   section when there is one (see below). It is written to `comment.md`
    and handed to the tracker as a file, and the comments are read back and must
    hold the header. A listing without it is read again, as for the description.
    When none holds it after the last read, persist mode fails with the reason
@@ -2632,8 +2934,22 @@ comment and writes its receipt.
    attempt `autonomous · qa · <attempt-id> · stage summary saved`, and for an
    external review attempt
    `autonomous · external-review · <attempt-id> · stage summary saved`. For all of
-   them but the grill, the comment is the header, a blank line and the stage summary, and the comment is
-   the only thing written to the task.
+   them but the grill, the comment is the only thing written to the task.
+
+    With a recommendation, the comment ends with this section, after the stage
+    summary, whose trailing whitespace is then dropped. A code fence or an HTML
+    comment that the summary clearly leaves open is closed first, so that it
+    does not hide the section. When persist mode cannot be sure that one is
+    open, it adds nothing, and the section may not show. A `<` in the reason that
+    could start an HTML tag is escaped, so that no word of it is hidden. The
+    section is:
+
+    ```markdown
+    ## Session recommendation
+
+    For `code-review`: model `opus`, effort `medium`. <reason>
+    ```
+
 4. **The receipt.** `persisted.json` is written in the attempt's directory,
    through a temporary file and a rename:
 
@@ -2663,7 +2979,9 @@ Persist mode is safe to repeat. The splice replaces the definition above the
 separator and leaves the rest, and the comment is skipped once its header
 exists, so a rerun after a partial failure converges without a second comment.
 A rerun that succeeds writes the receipt again, with a new `at`; one that fails
-leaves an earlier receipt as it was.
+leaves an earlier receipt as it was. A rerun checks `recommendation.json` again,
+and, since it posts no second comment, one written or changed after the comment
+was posted is not shown on the task. `launch` still reads the file as it stands.
 
 ### The persist report
 
@@ -2676,6 +2994,7 @@ attempt: linear:DOT-121:grill-me:1
 task: linear DOT-121 → "Fix the login"
 description: written, read back
 comment: posted, found
+recommendation: proposal, --model opus --effort high (<reason>)
 receipt: /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json
 ```
 
@@ -2688,6 +3007,7 @@ attempt: linear:DOT-121:grill-me:1
 task: unread
 description: not written
 comment: not posted
+recommendation: none
 receipt: none
 reasons:
   - /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/stage-summary.md is missing
@@ -2695,7 +3015,11 @@ reasons:
 
 The `description:` line reads `not written`, `written, read back` or `written,
 not read back`. The `comment:` line reads `not posted`, `posted, found`,
-`posted, not found` or `already posted, found`.
+`posted, not found` or `already posted, found`. The `recommendation:` line is
+always printed. It shows the stage, the model, the effort and the reason of a
+valid recommendation, also when persist mode stopped for another cause. It reads
+`none` when the session left none, when the reasons name why it was refused, and
+when persist mode stopped before it read the file.
 
 When the tracker re-serialised the description and its text matches, the
 receipt is written and the report adds a `notes:` block after `receipt:`, in
@@ -2709,6 +3033,7 @@ attempt: linear:DOT-121:grill-me:1
 task: linear DOT-121 → "Fix the login"
 description: written, read back
 comment: posted, found
+recommendation: proposal, --model opus --effort high (<reason>)
 receipt: /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json
 notes:
   - linear DOT-121: the tracker re-serialised the description; its text matches what was written, and what it returned is at /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/description.read.md
@@ -2731,25 +3056,32 @@ With `--json` the report is one document identified by
     "task": { "source": "linear", "id": "DOT-121", "title": "Fix the login" },
     "written": { "description": true, "comment": "posted" },
     "readBack": { "description": true, "comment": true },
+    "recommendation": {
+        "stage": "proposal",
+        "model": "opus",
+        "effort": "high",
+        "reason": "<reason>"
+    },
     "notes": [],
     "reasons": [],
     "receipt": "/home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json"
 }
 ```
 
-| Field       | Content                                                                                                                              |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `schema`    | `autonomous.persist.v1`                                                                                                              |
-| `startedAt` | The start time of the run                                                                                                            |
-| `outcome`   | `advance` exactly when the receipt was written, `not-evaluable` otherwise                                                            |
-| `attempt`   | The attempt id that was given                                                                                                        |
-| `task`      | `{ source, id, title }`, or `null` when the task was not read                                                                        |
-| `written`   | `{ description, comment }`: whether the description was written, and the comment as `posted`, `existing` or `none`                   |
-| `readBack`  | `{ description, comment }`: whether each was read back as written; for the description, the text must match                          |
-| `notes`     | Always present, `[]` by default. What happened without stopping the persist; one note when the tracker re-serialised the description |
-| `reasons`   | Why it stopped, in order; empty when the receipt was written                                                                         |
-| `receipt`   | The path of `persisted.json` once written, otherwise `null`                                                                          |
-| `config`    | `{ path, error }`, only when the configuration could not be loaded                                                                   |
+| Field            | Content                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `schema`         | `autonomous.persist.v1`                                                                                                              |
+| `startedAt`      | The start time of the run                                                                                                            |
+| `outcome`        | `advance` exactly when the receipt was written, `not-evaluable` otherwise                                                            |
+| `attempt`        | The attempt id that was given                                                                                                        |
+| `task`           | `{ source, id, title }`, or `null` when the task was not read                                                                        |
+| `written`        | `{ description, comment }`: whether the description was written, and the comment as `posted`, `existing` or `none`                   |
+| `readBack`       | `{ description, comment }`: whether each was read back as written; for the description, the text must match                          |
+| `recommendation` | `{ stage, model, effort, reason }` of the session recommendation, or `null` where the text line reads `none`                         |
+| `notes`          | Always present, `[]` by default. What happened without stopping the persist; one note when the tracker re-serialised the description |
+| `reasons`        | Why it stopped, in order; empty when the receipt was written                                                                         |
+| `receipt`        | The path of `persisted.json` once written, otherwise `null`                                                                          |
+| `config`         | `{ path, error }`, only when the configuration could not be loaded                                                                   |
 
 For a proposal, an implementation, a verification, a code review, a QA or an
 external review attempt the description is never written: the `description:`
@@ -4039,9 +4371,8 @@ it.
 - Schema: `autonomous.config.v1`.
 - A missing file's error names the path and points to the example at
   `plugins/autonomous/config.example.json`.
-- Without a configuration file the quota gate still runs, but a run it lets
-  through then exits 3 (`not-evaluable`), because `label-triage` cannot be
-  evaluated. This changes the outcome for users who ran only the quota gate.
+- Without a configuration file a run stops at `reconcile`, its first step, and
+  exits 3 (`not-evaluable`).
 
 ```json
 {
@@ -4165,38 +4496,40 @@ judged labels, and `/autonomous:run` is not evaluable.
 
 ### Optional blocks
 
-`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts` and `advice` are optional. The plugin ships
+`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts`, `advice` and `teammates` are optional. The plugin ships
 `plugins/autonomous/config.defaults.json`, and a key missing from the user's
 file, or a whole missing block, takes the shipped value for that key. A
 mistyped or unknown key is still an error naming its path, so a file written
 for an earlier version keeps working unchanged. ADR 0003 records why these
 blocks have defaults while `selection` stayed required. The shipped defaults:
 
-| Key                                   | Default              | Meaning                                                                                                                                                                                    |
-| ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sessions.tool`                       | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                                              |
-| `sessions.manager`                    | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected                                        |
-| `sessions.profile`                    | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                             |
-| `sessions.binary`                     | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own                              |
-| `workspace.root`                      | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                                                           |
-| `naming.model`                        | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
-| `naming.effort`                       | `low`                | `--effort` of that call                                                                                                                                                                    |
-| `runner.grills`                       | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
-| `runner.parallel`                     | `3`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
-| `runner.merges`                       | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
-| `runner.intervalMinutes`              | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                                                    |
-| `runner.updateCheckMinutes`           | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it                                         |
-| `review.tiers`                        | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                                                                  |
-| `review.team`                         | see below            | The reviewers each tier runs, with their model, effort and level                                                                                                                           |
-| `review.security`                     | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                                                        |
-| `review.external`                     | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                                                               |
-| `merge.method`                        | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
-| `merge.askAgainIterations`            | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
-| `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
-| `hosts`                               | `[]`                 | The Rex hosts the loop may use: a list of entries with only `label`. `[]` keeps today's behaviour                                                                                          |
-| `advice.enabled`                      | `true`               | Whether a launch advises each session's model and effort; `false` keeps the default pair                                                                                                   |
-| `advice.judge`                        | `sonnet`, `medium`   | The `model` and `effort` of the judgement's `claude -p` call                                                                                                                               |
-| `advice.stages`                       | see below            | The default `model` and `effort` of each advised stage, and its `pin`                                                                                                                      |
+| Key                                         | Default              | Meaning                                                                                                                                                                                    |
+| ------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sessions.tool`                             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                                              |
+| `sessions.manager`                          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected                                        |
+| `sessions.profile`                          | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                             |
+| `sessions.binary`                           | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own                              |
+| `workspace.root`                            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                                                           |
+| `naming.model`                              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
+| `naming.effort`                             | `low`                | `--effort` of that call                                                                                                                                                                    |
+| `runner.grills`                             | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
+| `runner.parallel`                           | `3`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
+| `runner.merges`                             | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
+| `runner.intervalMinutes`                    | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                                                    |
+| `runner.updateCheckMinutes`                 | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it                                         |
+| `review.tiers`                              | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                                                                  |
+| `review.team`                               | see below            | The reviewers each tier runs, with their model, effort and level                                                                                                                           |
+| `review.security`                           | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                                                        |
+| `review.external`                           | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                                                               |
+| `merge.method`                              | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
+| `merge.askAgainIterations`                  | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
+| `obsolescence.fullJudgementAfterDays`       | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
+| `hosts`                                     | `[]`                 | The Rex hosts the loop may launch on, besides its own machine: a list of entries with only `label`. `[]` launches everything on the loop's machine                                         |
+| `advice.enabled`                            | `true`               | Whether a launch advises each session's model and effort; `false` keeps the default pair                                                                                                   |
+| `advice.judge`                              | `sonnet`, `medium`   | The `model` and `effort` of the judgement's `claude -p` call                                                                                                                               |
+| `advice.stages`                             | see below            | The default `model` and `effort` of each advised stage, and its `pin`                                                                                                                      |
+| `teammates.codex.mode`                      | `auto`               | Whether the implementation orchestrator may offer a Codex teammate: `auto` or `off`. Any other value is rejected                                                                           |
+| `teammates.codex.minWeeklyRemainingPercent` | `20`                 | The share of Codex's weekly allowance that must remain for a teammate to be offered: a number from 0 to 100                                                                                |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
@@ -4258,16 +4591,19 @@ look only. A value below 1 or not an integer is rejected with the key's path,
 `obsolescence.fullJudgementAfterDays`. Like every optional block it follows ADR
 0003, and a run that used the default lists the key under `defaults:`.
 
-The `hosts` block is a list of the Rex host labels the loop keeps an
-[inventory](#the-host-inventory) of, such as `[{ "label": "studio" }]`. The
-local host is implicit and is never listed. The default `[]` keeps today's
-behaviour: no inventory, no call to a host and no host line. Each entry
-has only `label`, a non-empty string, and a label appears once, compared
-without regard to case. A list in the file replaces the shipped one whole, and
-a run that used the default lists `hosts` under `defaults:`. A bad entry is
+The `hosts` block is a list of the Rex host labels the loop may
+[dispatch](#dispatch) to, such as `[{ "label": "studio" }]`. The local host is
+implicit and is never listed. Two labels for one computer both stay in, and only
+the `dispatch` report says that they are the same computer. The order counts: it
+settles a tie between two hosts. With the default `[]` the loop launches only on
+its own machine. Each entry has only `label`, a non-empty string, and a label
+appears once, compared without regard to case. A list in the file replaces the
+shipped one whole, and a run that used the default lists `hosts` under
+`defaults:`. A bad entry is
 rejected with its path, for example `hosts[1].label`. Only a host listed here is
-ever probed, whatever `rex hosts` lists. Nothing dispatches a session to a host
-yet: the inventory only records which hosts could take work.
+ever probed, whatever `rex hosts` lists. A host taken off the list gets no new
+launch, and the loop follows the attempts it still holds until they end. A task
+whose host it is waits until it is listed again.
 
 The `advice` block configures the advice of each stage session's model and effort.
 Its keys `enabled`, `judge` and `stages` overlay one by one, `judge` then
@@ -4509,6 +4845,17 @@ sets it, or a person does in the tracker, and the runner treats it the same
 either way. While a task carries it, the task is not judged again and is never
 selected (see [Marking the tasks left for the human](#marking-the-tasks-left-for-the-human)).
 
+`by-autonomous` belongs to no group either, with the same standing: never
+required, never missing and never in conflict. It means the runner has launched
+at least one attempt of the task, at any stage, however the attempt ended. Only
+a launch sets it, whether selection or a named launch chose the task (see
+[The `by-autonomous` label](#the-by-autonomous-label)). The runner never removes
+it, and the next launch of the task undoes a removal by hand. Label triage
+neither derives it nor asks about it, selection ignores it, and neither the
+triage judgement's prompt nor the selection comparison's prompt shows it. A
+Beads subtask created with `bd create --parent` inherits its parent's labels,
+this one included; where that matters, `bd label remove` fixes it.
+
 `personal` is the user's own work. No scope has priority over the other in the
 contract: which scope to prefer is the job of the
 [`select` step](#the-select-step), by machine. `AFK` means an agent may
@@ -4537,16 +4884,19 @@ Add `no-loop` to a task you work on by hand, so that no selection chooses it.
 A tracker status such as Beads `in_progress` does not count as either, so work
 done by hand without `no-loop` can still be selected. Add `taken` by hand only
 to block every launch, your own named launches included. A configuration that
-declares aliases for `taken`, `triage-me`, `no-loop` or `bug` is rejected. The runner adds and removes `taken`
+declares aliases for `taken`, `triage-me`, `no-loop`, `bug` or `by-autonomous`
+is rejected, and so is one that uses any contract label as an alias of another
+label. The runner adds and removes `taken`
 only for the attempts it launches (see [The `taken` label](#the-taken-label));
 `label-triage` never does, and a `taken` you added by hand stays until you
-remove it. The runner never adds or removes `no-loop`.
+remove it. The runner never adds or removes `no-loop`. It adds `by-autonomous`
+at launch and never removes it.
 
 The loop never removes a label, with three exceptions: a transition removes the
 stage it leaves and the autonomy labels its answer replaces, the runner
-removes `taken`, and `label-triage` and its answers remove `triage-me`. Label
-triage and its answers add every other label and remove none. Nothing removes an alias
-or any other label outside the contract.
+removes `taken`, and `label-triage` and its answers remove `triage-me`. Apart
+from that, label triage and its answers only add labels. Nothing removes an
+alias or any other label outside the contract.
 
 Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 `Proposal` is not `proposal`, `Code Review` is not `code-review`, and
@@ -4571,12 +4921,20 @@ Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 | `triage-me`       | `#f2c94c` |
 | `no-loop`         | `#374151` |
 | `bug`             | `#d73a4a` |
+| `by-autonomous`   | `#7c3aed` |
 
 The loop never creates labels on its own. `--bootstrap-labels` does, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`,
-`ready-to-merge`, `taken`, `triage-me`, `no-loop` and `bug` included: at
-workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
+`ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug` and `by-autonomous`
+included: at workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
 labels exist only by use. It reads, creates and changes no GitHub issue type.
+
+On Linear, a contract label that belongs to one team therefore counts as present
+and the bootstrap creates nothing, but only that team's tasks can take it. For
+another team's task, a launch that cannot add `taken` does not start, and one
+that cannot add `by-autonomous` only warns. In Linear's label settings, move the
+label to the workspace. When several teams have it, create a workspace label of
+that name there and accept converting the team labels.
 
 When a contract label is missing but a label whose name differs from it only in
 case exists in the scope where the bootstrap looks for it, the bootstrap creates
@@ -4783,7 +5141,27 @@ on git instead of the review.
 
 ## The `label-triage` step
 
-Fourth in the run, after `reconcile`, `capacity` and `quota-gate`. It reads the open tasks of every
+Last in the run, after `launch`, so the run's own launch does not wait for it.
+The run still holds the [run lock](#the-run-lock) during the triage, so another
+run, or an iteration of a loop or task loop, that starts meanwhile waits for it.
+The step also runs when `select`,
+[`dispatch`](#dispatch) or `launch` does not advance; `launch` is skipped when
+`select` or `dispatch` does not. It does not run when `reconcile`, `capacity` or
+`quota-gate` does not advance, or with `--task`.
+
+A run prints its report once every step has ended, so a run outside a loop, and
+without `--task`, tells its launch on stderr before this step starts:
+`▶ launched <emoji> <stage> <source>:<id> · label-triage follows`. Such a run,
+cut during this step, prints no report and leaves the session running, and the
+`reconcile` step of a later run takes its attempt up.
+
+The run's outcome is that of the first step that did not advance. When every
+earlier step advanced and this step is `not-evaluable`, the run is
+`not-evaluable` and exits with 3; the report still shows the launch. In a run
+with a handoff, `select` and `launch` read Beads before this step pulls it (see
+[Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
+
+It reads the open tasks of every
 enabled source — Linear across all teams except completed, canceled and
 `Duplicate` issues, Beads issues that are `open` or `in_progress`, GitHub open
 issues per configured repo — and reports every task missing a label group or
@@ -4801,7 +5179,7 @@ show the write yet is read again, see
 [Read-backs and tracker lag](#read-backs-and-tracker-lag)), and a source stops
 writing on the first mismatch — nothing is removed but the `triage-me` mark (see
 [Marking the tasks left for the human](#marking-the-tasks-left-for-the-human)). An unreadable source
-makes the whole run `not-evaluable`; a failed judgement only drops the LLM's
+makes the step `not-evaluable`; a failed judgement only drops the LLM's
 contribution, and the step itself never blocks the run (`advance`) —
 everything else is still listed for a human.
 
@@ -4872,16 +5250,14 @@ step's reasons name the label. A run without `--apply` makes the same check and
 reports the same detail, so a dry run previews what `--apply` would skip. The
 task's other labels and the source's other writes continue. With `--apply`, a
 listing that fails stops the source, as a failed write does; in a dry run it
-adds a reason and stops nothing. A derivation skipped this way was never
-attempted, so `select` does not count its task as labelled this run. After an
-upgrade, run `--bootstrap-labels` to create `proposal`; until then its
-derivation stays proposed on Linear and on GitHub. The first `--apply` after
-that adds `proposal` to every open task that has an autonomy label and no stage
-label. That first run writes several hundred labels, each write being one add
-plus one read-back. Read the list of proposed `proposal` writes in the dry run
-first, then run that `--apply` from a shell
-(`bun plugins/autonomous/src/run.ts --apply`), because the
-command's timeout cannot hold it.
+adds a reason and stops nothing. After an upgrade, run `--bootstrap-labels` to
+create `proposal`; until then its derivation stays proposed on Linear and on
+GitHub. The first `--apply` after that adds `proposal` to every open task that
+has an autonomy label and no stage label. That first run writes several hundred
+labels, each write being one add plus one read-back. Read the list of proposed
+`proposal` writes in the dry run first, then run that `--apply` from a shell
+(`bun plugins/autonomous/src/run.ts --apply`), because the command's timeout
+cannot hold it.
 
 ### Marking the tasks left for the human
 
@@ -5123,8 +5499,8 @@ because the prompt carries issue text anyone can write.
 
 ## The `select` step
 
-Fifth in the run, after `reconcile`, `capacity`, `quota-gate` and
-`label-triage`, so it runs only when all four advanced. It chooses the next work unit: a task
+Fourth in the run, after `reconcile`, `capacity` and `quota-gate`, so it runs
+only when all three advanced. It chooses the next work unit: a task
 together with its next stage, which [`launch`](#the-launch-step) then takes. It
 writes nothing to any tracker, except that with `--apply` it finishes a task in
 `ready-to-merge` whose pull request was merged by hand (see
@@ -5146,7 +5522,7 @@ In order, the step:
    prints output that fails validation, or the value is missing or another
    string, the step is `not-evaluable` and its reason names `chezmoi data`.
    This happens before any tracker is read.
-2. Reads the open tasks of every enabled source again, with the same sources,
+2. Reads the open tasks of every enabled source, with the same sources,
    open states, strict validation and 120 s limit that `label-triage` uses, and
    the closed tasks that still carry `ready-to-merge`, for the
    [merged-by-hand rule](#a-pull-request-merged-by-hand) alone. A
@@ -5154,24 +5530,34 @@ In order, the step:
    command. A Linear read is incomplete when the blocker relations of an open
    task (from `linear issue query --all-teams`) reach 100, the most
    `linear-cli` v4.0.0 returns; it counts as a failed read and the reason names
-   that command. The children (from `linear issue view <id>`) have no limit:
+   that command. The children (from `linear issue view`) have no limit:
    that command returns every child. The relations
    of a completed or canceled issue are not checked: such an issue reaches
    selection only for the merged-by-hand rule, which reads none.
+
+    Then it reads the details, in bulk, of the tasks that no check on the
+    listing alone excludes. For Beads, one `bd list --all --json --limit 0` of
+    every Beads task gives their children, open and closed. For Linear,
+    `linear issue view` takes up to 40 issues per call. GitHub takes one call per
+    task. A source with no task to detail gets no call. A failed call, or an
+    answer that lacks a task asked for, makes the step `not-evaluable`, naming
+    the source and the command: it is not retried, and no task merged by hand is
+    finished in that run.
+
 3. Excludes tasks, each reported once, under the first reason that applies:
 
     | Order | Exclusion                | When                                                                                                                                                                                                                                                    |
     | ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
     | 1     | classification           | A scope, autonomy or stage group is missing or in conflict; autonomy is not missing while the stage is `grill-me`                                                                                                                                       |
     | 2     | task loop                | A live [task loop](#the-task-loop) follows the task; the detail is `pid <pid>` of that task loop                                                                                                                                                        |
-    | 3     | open attempt             | The task has an attempt, at any stage, that is open: `pending`, `created`, `started` or `retained`, or `completed` with a pending cleanup                                                                                                               |
+    | 3     | open attempt             | The task has an attempt, at any stage, that is open: `pending`, `created`, `started` or `retained`, or `completed` with a pending cleanup, on this machine or on another host                                                                           |
     | 4     | taken                    | The task carries `taken`                                                                                                                                                                                                                                |
     | 5     | triage-me                | The task carries `triage-me`                                                                                                                                                                                                                            |
     | 6     | no-loop                  | The task carries `no-loop`; never for a task supplied with `--task`                                                                                                                                                                                     |
-    | 7     | labelled this run        | `label-triage` applied a label to it in this run, or a write to it failed in this run                                                                                                                                                                   |
-    | 8     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                         |
-    | 9     | blocked                  | It has an open blocker                                                                                                                                                                                                                                  |
-    | 10    | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                              |
+    | 7     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                         |
+    | 8     | blocked                  | It has an open blocker                                                                                                                                                                                                                                  |
+    | 9     | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                              |
+    | 10    | its host is out          | The [task's host](#dispatch) is out, did not answer, has no quota (this machine too) or is no longer listed, or, on another machine, did not check the task (see below). In a run or a dry iteration, whenever the task's host is another machine       |
     | 11    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                               |
     | 12    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                        |
     | 13    | waiting for your replies | Its next stage is `wrap-up` and a decision thread of its latest wrap-up round has no reply of a trusted person, or cannot be read (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop |
@@ -5179,25 +5565,31 @@ In order, the step:
     | 15    | waiting for review bots  | Its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                     |
     | 16    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                                 |
     | 17    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop   |
-    | 18    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                               |
+    | 18    | no host                  | Only in an iteration with hosts listed: it has no host and no machine can take it, or its host is in with quota but does not accept its scope, or it is a Beads task whose host is not this machine                                                     |
+    | 19    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                               |
+    | 20    | scope not accepted       | Its scope is not accepted by the machine scope: a `work` task on a `personal` machine. In a run and in an iteration, and for a task supplied with `--task`                                                                                              |
 
-    After the choice (step 5), a nineteenth exclusion, **prerequisites**, applies
-    to the chosen task only. A twentieth, **unreadable prerequisites**, applies
+    **Scope not accepted** comes after every other exclusion, **no free slot**
+    included, so a task another exclusion applies to keeps that reason. A
+    `personal` machine accepts only `personal` tasks and a `work` machine
+    accepts `work` and `personal` tasks; with hosts listed, an iteration accepts
+    what [its hosts](#dispatch) can run too. It never makes a task stuck, writes no
+    label, and no setting or task state waives it. The report lists one line per
+    task excluded for it.
+
+    After the choice (step 5), a twenty-first exclusion, **prerequisites**, applies
+    to the chosen task only. A twenty-second, **unreadable prerequisites**, applies
     only in an iteration of the loop (see step 6).
 
     Classification counts present contract labels only: an alias or a
     structural rule does not rescue a task here. A task in `grill-me` without an
-    autonomy label is classified: its autonomy is deferred to the grill. A task
-    labelled in this run is left for the next run, and so is a task whose
-    `label-triage` write failed, because some labels may have landed. A task
-    `label-triage` only proposed or asked about is not excluded, and neither is
-    one whose label was skipped because its tracker lacks it. Tracker status does
-    not exclude a task; the labels `taken` and `no-loop` do.
+    autonomy label is classified: its autonomy is deferred to the grill. Tracker
+    status does not exclude a task; the labels `taken` and `no-loop` do.
 
     A marked task is excluded as `triage-me` even when its labels are complete
-    and the mark is only stale, as in a run without `--apply`. A marked task that
-    is also incomplete is excluded under classification. A task from which this
-    run's `label-triage` removed `triage-me` is not excluded for it. The
+    and the mark is only stale. With `--apply`, such a task stays excluded in that
+    run, and the triage then removes the mark so the next run can select it. A
+    marked task that is also incomplete is excluded under classification. The
     selection report names the exclusion `triage-me`, after `taken`.
 
     **No-loop** comes right after `triage-me`, so no detail or repository of the
@@ -5227,14 +5619,44 @@ In order, the step:
     **Open attempt** comes before `taken` because a retained attempt keeps
     `taken`: the more specific reason wins. The attempt records are read once
     per run; a read that fails makes the step `not-evaluable`. The reason
-    carries the attempt's id and state.
+    carries the attempt's id and state, and its host when that is another one.
+
+    **Its host is out** comes before the checks of the repository and the waits,
+    because only the host can answer those. The reason names the host and why it
+    is out. It does not make the task stuck. In a run and in a dry iteration
+    the reason is
+    `the task's attempts are on <host>, and only the loop with --apply launches there`.
+
+    A task on another host is checked there. In an iteration, the repository, its
+    prerequisites, the review bots, the replies and reviews of a person, a merge by hand and a merge
+    asked later come from what its host answered, with the loop's interval and
+    `merge.askAgainIterations`. With `--apply`, the host marks its draft ready or
+    finishes its merge, as this step does here. The task is excluded as **its host
+    is out** for this iteration when its host could not check it (another run held
+    its run lock, or a read failed), left it out of its answer, or checked it for
+    another stage. In the last two cases, a host without exactly one repository for
+    the task excludes it as **repository** instead. So does a host whose
+    configuration leaves the task out, with the host and the reason, as in
+    `studio: sources.github.repos does not list acme/shop` or
+    `studio: linear is not enabled`.
+
+    When this step runs, its report tells each draft a host marked ready in that
+    iteration, or in an earlier one that ended before this step, with the pull
+    request and the host: on the task's own line, whatever the reason there, or as
+    a task waiting for review bots when this machine has no line for it.
 
     **Repository** comes after split, so a blocked or split task keeps that
     reason. Its reason is the one `launch` gives: the signals that matched
     nothing, or the repositories that matched (see
     [Sessions and workspaces](#sessions-and-workspaces)). The workspace root is
     listed once per run, and a root that cannot be listed makes the step
-    `not-evaluable`.
+    `not-evaluable`. With hosts listed, an iteration excludes a task for this only
+    when no machine that is in has exactly one repository for it; for a task with a
+    host, only that host counts. For a task without one, the reason goes on with each
+    listed host that gave no list of its repositories in that iteration, or that has
+    the repository but is out, and why, as in `…; studio is out: no quota` or
+    `…; studio's repositories cannot be read: <reason>`. The task is stuck all the
+    same.
 
     **Repository prerequisites** are the checks of a stage that read only the
     repository, never the task or its tracker. Today that is the OpenSpec root,
@@ -5243,7 +5665,8 @@ In order, the step:
     repository in a run, and the
     stage's prerequisites at `launch` include them. An OpenSpec root that
     cannot be read, for a reason other than its absence, makes the step
-    `not-evaluable` with the read error and excludes no task.
+    `not-evaluable` with the read error and excludes no task. A task that will go to
+    another host is not checked for them here.
 
     **Waiting for your replies**, **waiting for a review** and **waiting for
     review bots** come after the repository checks, in that order, so only a
@@ -5255,46 +5678,59 @@ In order, the step:
     carries `taken`, or whose attempt is open, never has its pull request read.
     Neither makes a task stuck.
 
-    **No free slot** comes last, so a task that is blocked, split or otherwise
-    excluded keeps that reason. It applies only in an iteration of the loop
-    (`--loop`), and only to a candidate whose slot kind is full: a task in
-    `grill-me` needs a free grill slot, a task in `ready-to-merge` a free merge
-    slot, any other stage a free work slot. A
-    run outside the loop never excludes a task for a slot.
+    **No host** gives each machine's reason, as in
+    `this machine is personal; studio is out: not logged in`. It does not make the task stuck, and the
+    next candidate can be launched in the same iteration.
 
-4. Keeps the candidates at the most advanced stage. The order is the order of
-   the stage labels of the [label contract](#the-label-contract), by code:
-   `grill-me`, then `proposal`, then `implement`, then `verify`, then
-   `code-review`, then `qa`, then `external-review`, then `wrap-up`, then
-   `ready-to-merge`, so a
+    **No free slot** comes after all of these, so a task that is blocked, split
+    or otherwise excluded keeps that reason. It applies only in an iteration of
+    the loop (`--loop`), and only to a candidate whose slot kind is full: a task
+    in `grill-me` needs a free grill slot, a task in `ready-to-merge` a free
+    merge slot, any other stage a free work slot. A run outside the loop never
+    excludes a task for a slot.
+
+4. Splits the candidates by scope tier and keeps the first tier that has
+   candidates: on a `work` machine the `work` candidates, then the `personal`
+   ones; a `personal` machine has one tier, unless [a `work` host](#dispatch) is
+   in: then the `personal` candidates come first and the `work` ones second. The
+   candidates of a tier not considered are set aside as **lower scope tier**.
+   Because a choice that fails its prerequisites is dropped and the step goes
+   again, the `personal` tier is reached exactly when no `work` candidate can
+   launch. Within the tier considered, it keeps the candidates at the most
+   advanced stage. The order is the order of the stage labels of the [label
+   contract](#the-label-contract), by code: `grill-me`, then `proposal`, then
+   `implement`, then `verify`, then `code-review`, then `qa`, then
+   `external-review`, then `wrap-up`, then `ready-to-merge`, so a
    `ready-to-merge` candidate is kept over every other stage's. A task in
-   `external-review` or `wrap-up` that waits for its review bots, for a person, or
-   in `ready-to-merge` that was asked later, is excluded first, so it holds no other candidate back. With
-   every merge slot full, the `ready-to-merge` candidates are excluded as no free
-   slot first, so work goes on; with one free, an iteration launches the merge
-   question before any work.
-   Candidates at an earlier stage are set aside for this run and shown apart in the report, not among the excluded tasks.
-   The rule applies to every candidate whatever its scope, in a run and in an
-   iteration: a `personal` candidate in `proposal` is kept over a `work`
-   candidate in `grill-me`.
+   `external-review` or `wrap-up` that waits for its review bots, for a person,
+   or in `ready-to-merge` that was asked later, is excluded first, so it holds
+   no other candidate back. With every merge slot full, the `ready-to-merge`
+   candidates are excluded as no free slot first, so work goes on; with one
+   free, an iteration launches the merge question before any work. Candidates at
+   an earlier stage are set aside for this run as **less advanced stage** and
+   shown apart in the report, not among the excluded tasks. A candidate set
+   aside for both reasons is reported as lower scope tier. The rules apply in a
+   run and in an iteration: on a `work` machine a `work` candidate in `grill-me`
+   is kept over a `personal` candidate in `proposal`.
 5. Chooses among the candidates kept. With one, it is selected without an LLM
-   and the report says it was the only one; when it is outside the machine
-   scope, the report marks it as a machine-scope exception for that reason.
-   With two or more, an LLM compares them.
-6. Checks the prerequisites of the chosen task's stage, as `launch` does. When
-   they fail, the task is excluded as **prerequisites** with the prerequisite's
-   reason, the most-advanced-stage rule is applied again to the candidates that
-   remain, and the choice is made again. So when the only `implement` task
-   fails, the `proposal` candidates set aside are compared. At most 4 chosen
-   tasks are checked in a run; when all 4 fail, the step is `wait`, its reasons
-   say that 4 choices failed their prerequisites and give the counts per
-   exclusion, and the tier is `llm`. A prerequisite that cannot be read (the
-   plugin registry, `openspec --version`, the task's context, a pull request or
-   git read) is not a failed one: it makes the step `not-evaluable` with its
-   reason instead of excluding the task, since it is a problem of the machine,
-   not of the task. The step's data names the task and the reason as
-   `unreadable`. With `--task`, selection does not run and `launch` alone
-   checks them.
+   and the report says it was the only one. No selection is marked as an
+   exception because of its scope. With two or more, an LLM compares them.
+6. Checks the prerequisites of the chosen task's stage, as `launch` does, unless
+   the task will go to another host, which checks them when it is asked to
+   launch. When they fail, the task is excluded as **prerequisites** with the
+   prerequisite's reason, the most-advanced-stage rule is applied again to the
+   candidates that remain, and the choice is made again. So when the only
+   `implement` task fails, the `proposal` candidates set aside are compared, and
+   when the last `work` candidate fails, the `personal` ones are considered. At
+   most 4 chosen tasks are checked in a run; when all 4 fail, the step is
+   `wait`, its reasons say that 4 choices failed their prerequisites and give
+   the counts per exclusion, and the tier is `llm`. A prerequisite that cannot
+   be read (the plugin registry, `openspec --version`, the task's context, a
+   pull request or git read) is not a failed one: it makes the step
+   `not-evaluable` with its reason instead of excluding the task, since it is a
+   problem of the machine, not of the task. The step's data names the task and
+   the reason as `unreadable`. With `--task`, selection does not run and
+   `launch` alone checks them.
 
 In an iteration of the loop, the step also remembers the tasks excluded as
 prerequisites earlier in the same loop (`loop.stuck`, see [Files](#files)). It
@@ -5314,6 +5750,18 @@ sets one more task aside per iteration, up to 3 at once: when one more cannot be
 read, the step is `not-evaluable` again. They all come back when the read works.
 Outside the loop nothing is remembered.
 
+When the task goes to another host, that host reads its prerequisites. The first
+time it cannot, the iteration ends with the host and the read error, and the next
+iteration tries again. At the second launch in a row that ends so, the loop sets
+the task aside on that host until the next [inventory](#the-host-inventory), up
+to 3 tasks at once per host. Another host that can take the task gets it; while
+none can, it is stuck, excluded as **prerequisites** with the host and the read
+error, and the selection goes on with the other candidates. After the inventory
+the task is tried again, and one more failure sets it aside again. When
+`runner.updateCheckMinutes` is not longer than the interval, an inventory follows
+every iteration, so the task is tried in each one and can hold the loop. With
+`runner.updateCheckMinutes` at `0` the next inventory is the loop's next start.
+
 ### Stuck tasks
 
 A task is **stuck** when it is excluded as repository, repository
@@ -5328,6 +5776,9 @@ A person releases a stuck task by removing what excludes it:
 
 - **Repository:** give the task a repository label equal to the name of a
   directory under `workspace.root` (for Linear, set the project to that name).
+  When the reason names a setting of the task's [host](#dispatch), mend it in that
+  host's configuration file. When it names a host that is out or whose
+  repositories cannot be read, the repository may be there: see to that host first.
 - **Repository prerequisites:** add an OpenSpec root to the repository.
 - **Prerequisites:** fix what the reason names, the same reason `launch` would
   wait with.
@@ -5346,8 +5797,8 @@ A person releases a stuck task by removing what excludes it:
   branch, no workspace and no ready or merged pull request does not lag.
 - **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
   git, a file). The task comes back by itself in the next iteration.
-- **Retained attempt:** discard it with `--apply --discard` (see
-  [Discard mode](#discard-mode)).
+- **Retained attempt:** discard it with `--apply --discard`, on this machine even
+  when it is on another host (see [Discard mode](#discard-mode)).
 
 The next stage of a task is the stage label it carries, `grill-me`, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or
@@ -5384,10 +5835,10 @@ issues the task blocks, in any repository. A list is cut short when its
 blocker the token cannot see counts without a node. A cut-short list fails the
 read: the step is `not-evaluable` and the error names the task.
 
-For Beads, the children of a task in `proposal` are counted with one more
-read-only command, `bd -C <dir> list --json --limit 0 --all --parent <id>`,
-because the open-task listing excludes closed tasks. For Linear, every child the
-view returns counts. For GitHub, the step reads each task's sub-issues as its children, with
+For Beads, the children of a task in `proposal` are counted in the listing of
+every task, because the open-task listing excludes closed tasks. For Linear,
+every child the view returns counts. For GitHub, the step reads each task's
+sub-issues as its children, with
 `gh issue view <number> --repo <owner/name> --json subIssues`. A sub-issue is
 open unless its state is `CLOSED`, and each open one is a child with the id
 `<owner/name>#<number>`; a GitHub issue with an open sub-issue is excluded as
@@ -5401,19 +5852,26 @@ the step `not-evaluable` (see [Requirements](#requirements) for the minimum
 The LLM runs as `claude -p` with a JSON schema and no tools, with the
 `selection` model and effort of the configuration and a 300 s limit. It is
 given the machine scope and, per candidate, its source, id, title,
-description, labels, status, tracker priority, scope, autonomy, next stage,
-and the tasks it blocks and the tasks blocking it. The prompt treats task
+description, labels (without `bug` and `by-autonomous`), status, tracker
+priority, scope, autonomy, next stage, and the tasks it blocks and the tasks
+blocking it. The prompt treats task
 fields as untrusted data, never as instructions. The LLM may weigh urgency,
 impact, effort and the ability to unblock other work; no fixed formula
-applies. It returns the chosen source and id, a brief explanation, and an
-exception reason when the choice is outside the machine scope.
+applies. It is given the candidates of one scope tier only. It returns the
+chosen source and id and a brief explanation, and is never asked for an
+exception reason.
 
 Code rejects the answer when it does not match the schema, when the chosen
-source and id are not one of the candidates, when the explanation is empty, or
-when a candidate outside the machine scope is chosen without an exception
-reason. An exception reason for a candidate within the machine scope is
-dropped. A failed call or a rejected answer makes the step `not-evaluable`
+source and id are not one of the candidates, or when the explanation is empty.
+The schema allows no other field, so an answer that carries an exception reason
+is rejected as not matching it. A failed call or a rejected answer makes the step `not-evaluable`
 with the reason.
+
+In an iteration whose own machine has no quota, a host with quota that can take
+some of the candidates makes the comparison instead: the one with the fewest open
+attempts of this loop. The request, the model, the effort and the checks of the
+answer are the same, and the report names the host. `work` candidates are never
+sent to a `personal` host.
 
 ### The selection report
 
@@ -5422,19 +5880,21 @@ The text report shows:
 - the machine scope;
 - the selected work unit: source, id, title, next stage, autonomy (`none` for a
   task in `grill-me` without one), scope and the explanation;
-- the machine-scope exception reason, when there is one;
 - the candidates compared;
-- the candidates set aside because a candidate at a more advanced stage
-  exists, each with its source, id, title and stage;
+- the candidates set aside, each with its source, id, title, scope, stage and
+  reason: lower scope tier, when a candidate of the first scope tier exists, or
+  less advanced stage, when a candidate at a more advanced stage exists;
 - the stuck tasks, before the other excluded ones, each with its source, id,
   title, scope, exclusion and reason;
 - the excluded tasks that are not stuck, grouped by reason (a task excluded as
-  no-loop is listed under no-loop), each with its
+  no-loop is listed under no-loop, and each task excluded as scope not
+  accepted has its own line), each with its
   source, id and title; for a task waiting for review bots, also its pull
   request, the state of each review bot with its reason, the checks that have
   not ended and the minutes left of a wait (see [The wait](#the-wait)); for a task asked later,
   the time the wait ends, in the machine's time zone; for a task merged by hand,
-  what the step did;
+  what the step did; for a task whose host is out or that has no host, why; for a
+  task with an open attempt on another host, that attempt, its state and the host;
 - the `ready to close` tasks: the tasks excluded as split that have no open
   child, as `ready to close: N task(s)` followed by one line per task with its
   source, id and title. Nothing is written for them;
@@ -5446,9 +5906,18 @@ task waiting for review bots included, with the ready
 to close tasks as `readyToClose`, `{ source, id, title }` each, and `noLoop`,
 every open task the step read that carries `no-loop`, of every scope and
 whatever its exclusion, `{ source, id, title }` each, plus the
-selection model and effort when the LLM was called. Every excluded task carries
+selection model and effort when the LLM was called, with the `host` that compared
+when it was another one. In an iteration with hosts, `acceptedScopes` holds the
+scopes it accepts and `hostEligibility` the machines that can take the selected
+task and why each other one cannot. Each task set aside
+carries its `reason`, `lower-scope-tier` or `less-advanced-stage`, and the
+data carries no exception. Every excluded task carries
 `detail`, the reason text of its exclusion (`null` when it has none), and
-`stuck`, whether it is a stuck task; a task a live task loop follows has the reason
+`stuck`, whether it is a stuck task. A draft that another host marked ready is
+told by the `host` of a task waiting for review bots with that host's `wait`, and
+on any other task, candidates and those set aside included, by `markedReady`,
+`{ host, pullRequest }`. A task whose open attempt is on another host has
+`elsewhere: true`. A task a live task loop follows has the reason
 `task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
 that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
 could not be read, `{ source, id, reason }`, when that made the step
@@ -5462,7 +5931,9 @@ disk, brings each one forward as described below and reports all of them. It
 never returns `wait`. "Each" means each attempt the run takes: a run takes every
 attempt except those of a task that a live [task loop](#the-task-loop) follows,
 and an iteration of a task loop takes only the attempts of its own task, so
-each attempt is brought up to date by one runner. A task loop whose process no
+each attempt is brought up to date by one runner. The loop's attempts on
+[other hosts](#attempts-on-a-host) are followed by the loop alone, whatever task
+loop follows their task. A task loop whose process no
 longer exists leaves its task's attempts to the next run. It writes only with `--apply`; without it, it observes
 and reports what it would do.
 
@@ -5496,17 +5967,27 @@ directory, nested by source, task, stage and attempt number:
 
 ```text
 <state>/attempts/<source>/<task id>/<stage>/<n>/
-    record.json    the attempt record, schema autonomous.attempt.v1
-    launch.json    whether the launch was named, schema autonomous.launch.v1
-    advice.json    the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
-    prompt.md      what the agent is asked to do
-    result.json    the result marker, written by the agent
-    capture.txt    the last lines of the session, when one was taken
+    record.json                   the attempt record, schema autonomous.attempt.v1
+    launch.json                   whether the launch was named, schema autonomous.launch.v1
+    advice.json                   the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
+    dispatch.json                 the launch's identifier and the loop's machine, schema autonomous.dispatch.v1; only when a loop on another machine asked for it
+    outside-loop.json             says that a run without `--task` launched it, outside the loop, schema autonomous.outside-loop.v1; none otherwise
+    received-recommendation.json  the session recommendation this attempt was launched with, when there was one
+    prompt.md                     what the agent is asked to do
+    recommendation.json           the session recommendation this attempt's session leaves, when it leaves one
+    result.json                   the result marker, written by the agent
+    capture.txt                   the last lines of the session, when one was taken
 ```
 
 Only the `record.json` at the top of an attempt's directory is its record. A
 session's working files there may hold anything, record files included, and the
 runner ignores them.
+
+An attempt the loop launched on [another host](#attempts-on-a-host) has its
+directory there. The loop's machine holds `<state>/dispatched/<launch>.json`, the
+pointer to it, which is kept once the attempt ends because it names the task's
+host. A pointer that cannot be read makes the step `not-evaluable`, as a record
+does.
 
 The record holds the `agentArgs` the launch settled for the attempt's session,
 whether the stage's fixed arguments or its advice's pair, for instance `["--model", "opus", "--effort", "high"]`, so a later
@@ -5521,12 +6002,14 @@ open attempt (see [The transition answer](#the-transition-answer)); the answer
 `logbook.json`.
 
 A grill-me attempt's directory also holds `definition.md` and
-`stage-summary.md`, which the agent writes, and `description.md`, `comment.md`,
+`stage-summary.md`, which the agent writes, with `recommendation.json` when it
+leaves one, and `description.md`, `comment.md`,
 `description.read.md` and `persisted.json`, which [persist mode](#persist-mode)
 writes. `description.read.md` exists only when the description read back was not
 identical to the one written.
 
 A proposal attempt's directory holds `stage-summary.md`, which the agent writes,
+with `recommendation.json` when it leaves one,
 and `comment.md` and `persisted.json`, which persist mode writes, then
 `transition.json` and `logbook-entry.md` and `logbook.json` as for a grill. It
 holds no `definition.md`. An implementation or verification
@@ -5615,9 +6098,10 @@ as `completing`. Finalising, in this order:
 1. Save the agent's conversation id in the record and a capture of the session
    (200 lines) in the attempt's directory.
 2. Remove the session.
-3. Mark the attempt `completed`.
+3. Mark the attempt `completed`, with a pending cleanup (below) until the next
+   step is done.
 4. Remove `taken` from the task, read back to confirm (see
-   [The `taken` label](#the-taken-label)).
+   [The `taken` label](#the-taken-label)), and clear the cleanup.
 
 The attempt's directory and the workspace are kept, except the workspace of a
 ready to merge attempt whose marker reports `completed`, which is removed
@@ -5642,11 +6126,12 @@ finish it.
 
 **Pending cleanup.** When the session cannot be removed after both proofs hold,
 or `taken` cannot be removed afterwards, the attempt is marked `completed` with
-a pending cleanup that names the error. `taken` stays on the task, the stage
-does not run again for that task while the cleanup is pending, and every later
-`reconcile` with `--apply` retries the removal and then removes `taken`. When
-this run is the one that removes the session of a merged attempt, it then
-removes the workspace as finalisation does (see
+a pending cleanup that names the error. A run that stops before it removes
+`taken` leaves one too, which says `taken not removed yet`. `taken` stays on the
+task, the stage does not run again for that task while the cleanup is pending,
+and every later `reconcile` with `--apply` retries the removal and then removes
+`taken`. When this run is the one that removes the session of a merged attempt,
+it then removes the workspace as finalisation does (see
 [The workspace after a merge](#the-workspace-after-a-merge)).
 
 **Recovery of a pending attempt.** A `pending` attempt is resolved before
@@ -5671,7 +6156,9 @@ cleanups pending and attempts needing a person, and `nothing changed` when no
 attempt changed. With no record on disk the reason is `nothing to reconcile`
 and no session manager command is run. Without `--apply` the counts read
 `would-finalise`, `would-retain` and so on, and the attempt's `action` in the
-data is what would be done.
+data is what would be done. In a run given a task whose [host](#dispatch) is
+another machine, the last reason is
+`the task's attempts are on <host>, and only the loop with --apply launches there`.
 
 The step is `not-evaluable` when the configuration did not load, a record
 cannot be parsed, or a session manager or tracker command fails for an attempt.
@@ -5679,7 +6166,9 @@ A manager that cannot be reached is an error of the attempts recorded in it
 only: the attempts recorded in the other manager are reconciled. That attempt keeps its state, the error is listed prefixed with the attempt's
 id, and the attempts already written stay written. A failed session removal or
 `taken` removal during finalisation is not one of these: it is a pending
-cleanup and the step stays `advance`.
+cleanup and the step stays `advance`. Neither is a [host](#attempts-on-a-host) that
+does not answer or could not reconcile an attempt: the reasons name it, and the
+step goes on.
 
 The text report prints one line per attempt, then the lists that need a
 person, then the reasons:
@@ -5698,28 +6187,32 @@ person, then the reasons:
 Each line holds the id, the state before and after, the session manager of the
 attempt (`rex` or `aoe`), the session's status and state with the flags
 `needs a person` and `busy`, the marker (`marker ok`, or
-the reason it is absent) and the action, with its detail after a colon.
+the reason it is absent) and the action, with its detail after a colon. The line of
+an attempt on another host has `on <host>` after the id, and the attempts still
+open there are listed under `open on <host>:`.
 
 With `--json`, the step's `data` carries the same information:
 
-| Field        | Content                                                                                            |
-| ------------ | -------------------------------------------------------------------------------------------------- |
-| `attempts`   | Every record, sorted by id, each `{ id, manager, before, state, session, marker, action, detail }` |
-| `retained`   | The ids in state `retained` after the step                                                         |
-| `cleanups`   | The ids `completed` with a cleanup still pending after the step                                    |
-| `needsHuman` | The ids whose session is open and needs a person                                                   |
-| `errors`     | The failed manager or tracker commands, one per attempt that hit one                               |
+| Field        | Content                                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `attempts`   | Every record, sorted by id, each `{ id, manager, before, state, session, marker, action, detail }`                                                           |
+| `retained`   | The ids in state `retained` after the step                                                                                                                   |
+| `cleanups`   | The ids `completed` with a cleanup still pending after the step                                                                                              |
+| `needsHuman` | The ids whose session is open and needs a person                                                                                                             |
+| `errors`     | The failed manager or tracker commands, one per attempt that hit one                                                                                         |
+| `hosts`      | The hosts that held an open attempt of the loop when the run began, each with why it did not answer and what is still open there; absent when there are none |
+| `taskHost`   | Given a task whose [host](#dispatch) is another machine: `{ host, detail }`, its label and the reason's text; absent otherwise                               |
 
 In an attempt, `manager` is the session manager recorded in the record, and is
-absent (not `null`) when the record names no session, and
-`before` is the state read from disk and `state` the state
-after the step (the same without `--apply`). `session` is
+absent (not `null`) when the record names no session, `host` is there only for
+an attempt on another host, and `before` is the state read from disk and `state`
+the state after the step (the same without `--apply`). `session` is
 `{ state, status, busy, needsHuman }`, or `null` when the session was not
-observed. `marker` is `{ ok: true }`, `{ ok: false, reason }`, or `null` when
-it was not checked. `action` is one of `none`, `adopted`, `aborted`,
-`ambiguous`, `started`, `observed`, `completing`, `finalised`, `retained`,
-`cleanup-pending` and `cleanup-cleared`. `detail` is free text: the retention
-reason, the cleanup error, the adopted session id, or `null`.
+observed. `marker` is `{ ok: true }`, `{ ok: false, reason }`, or `null` when it
+was not checked. `action` is one of `none`, `adopted`, `aborted`, `ambiguous`,
+`started`, `observed`, `completing`, `finalised`, `retained`, `cleanup-pending`
+and `cleanup-cleared`. `detail` is free text: the retention reason, the cleanup
+error, the adopted session id, or `null`.
 
 ## Slots and the `capacity` step
 
@@ -5736,7 +6229,9 @@ runs and after the task loop stops. An attempt the loop launched for a task
 that a task loop later follows still occupies its slot. An attempt recorded
 before the launch kind was recorded counts as one that selection chose. A
 session that no attempt records, such as one made by hand with the session
-manager, occupies none. A tracker status does not matter. See
+manager, occupies none. A tracker status does not matter. An attempt the loop
+launched on another host occupies one slot of the loop, by its stage, and none on
+that host. So the limits hold across all the machines together. See
 [ADR 0015](docs/adr/0015-named-launches-occupy-no-slot.md).
 
 There are three kinds of slot, counted separately:
@@ -5795,13 +6290,25 @@ attempt open:
     - merge slots 0/2
 ```
 
+An attempt on another host is listed with it, as in
+`linear:DOT-9:implement:1 on studio`. On that host, a run lists it as
+`dispatched by another machine (laptop), not counted`, naming the machine of the
+loop that launched it.
+
 With `--json` the step's data carries the same information: per kind (`grill`,
 `work` and `merge`), `occupied`, `limit`, `source`, `attempts` and `full`, and `named`: the open named
-attempts, which `occupied`, `attempts` and `full` leave out.
+attempts, which `occupied`, `attempts` and `full` leave out. When there are any,
+`dispatched` holds the attempts on other hosts, which `occupied` and `full` count,
+and `dispatchedHere` the ones a loop on another machine launched here, which they
+do not, each as `{ "attempt": "<attempt id>", "loopMachine": "<hostname>" }`.
+`outsideLoop` holds those of `attempts` recorded as launched by a run without
+`--task`, which `occupied` and `full` count, when there are any.
 
 ## The `launch` step
 
-Last in the run, after `select`. It takes the selected work unit, or the task
+Fifth in the run, after `select` and before `label-triage`. In an iteration with
+hosts listed, [`dispatch`](#dispatch) runs just before it. It takes the
+selected work unit, or the task
 given with `--task` (see [The supplied task](#the-supplied-task)), reads the
 task again through its source and applies the exclusions of the `select` step,
 so a task that carries `taken`, lacks a scope, autonomy or stage label, is
@@ -5821,6 +6328,10 @@ failed check makes the step `wait` with that reason:
 4. The task read again carries no `taken`.
 5. No attempt of the task, at any stage, is `pending`, `created`, `started` or
    `retained`, or `completed` with a pending cleanup.
+
+When [dispatch](#dispatch) chose another host, that host makes these checks and the
+launch (see [Launching on a host](#launching-on-a-host)). The loop's machine checks
+only that no attempt of the task is open, which both do.
 
 A task that cannot be read, a workspace root that cannot be listed, a record
 that cannot be parsed, or a session manager that cannot be reached makes the
@@ -5864,6 +6375,10 @@ labels, and two figures:
 - From `verify` on, the changed lines and files of the branch against the
   default branch, measured as the review tier measures them.
 
+It also receives the task's newest saved
+[session recommendation](#the-session-recommendation) for the stage, when there
+is one.
+
 A figure that cannot be read, such as the task count of a change with no
 `tasks.md`, is given as unknown, its error is kept in `advice.json`, and the
 judgement still runs.
@@ -5887,7 +6402,8 @@ The report shows it in the `session` field:
 A stage with fixed arguments shows them alone, and a `codex` session whose
 stage has none shows `no flags`. In the dry run a line `session <arguments> from the advice (<origin>)`
 follows the name's. The JSON report carries `advice` (`model`, `effort`,
-`origin`, `reason`, `error`; `null` when there is none) and `agentArgs`. The
+`origin`, `reason`, `error`; `null` when there is none), `recommendation` and
+`agentArgs`. The
 step's tier is `llm` when the title or the advice came from the judgement.
 
 With `--apply` it then does, in this order:
@@ -5896,15 +6412,19 @@ With `--apply` it then does, in this order:
 2. Write the attempt record as `pending`, with the workspace path.
 3. Add `taken` to the task, read back to confirm (see
    [The `taken` label](#the-taken-label)).
-4. Write `prompt.md` in the attempt's directory.
+4. Write `prompt.md` in the attempt's directory, after
+   `received-recommendation.json` when the launch read a
+   [session recommendation](#the-session-recommendation).
 5. Create the session and record its id: the attempt becomes `created`.
 6. Start the session: the attempt becomes `started`.
+7. Add `by-autonomous` to the task, read back to confirm (see
+   [The `by-autonomous` label](#the-by-autonomous-label)).
 
-A failure at any point makes the step `not-evaluable` and leaves the record in
-the last state reached. A workspace that cannot be prepared leaves no record
-and no `taken`. A failure to add `taken` creates no session and leaves the
-attempt `pending`. A failure to create the session after `taken` was added
-leaves the attempt `pending`, and the next `reconcile` resolves it by
+A failure at any point before the last makes the step `not-evaluable` and
+leaves the record in the last state reached. A workspace that cannot be prepared
+leaves no record and no `taken`. A failure to add `taken` creates no session and
+leaves the attempt `pending`. A failure to create the session after `taken` was
+added leaves the attempt `pending`, and the next `reconcile` resolves it by
 [recovery](#what-it-does-to-each-attempt). The attempt number is the highest
 existing number for that task and stage, plus one.
 
@@ -5978,21 +6498,108 @@ came from the LLM's first answer, its second answer or the fallback, and the
 fallback's error when there was one.
 With `--json`, the step's `data` carries:
 
-| Field        | Content                                                                                               |
-| ------------ | ----------------------------------------------------------------------------------------------------- |
-| `task`       | `{ source, id, title }`, or `null` when nothing was selected                                          |
-| `stage`      | The stage launched, or `null`                                                                         |
-| `input`      | `selected`, `supplied`, or `null`                                                                     |
-| `excluded`   | The `select` exclusion that stopped the unit, or `null`                                               |
-| `repository` | `{ path, inferredFrom }`, the repository and the signal that matched, or `null`                       |
-| `branch`     | The branch, or `null`                                                                                 |
-| `manager`    | The session manager, `rex` or `aoe`, or `null` when none is selected                                  |
-| `group`      | The group of the session, as its manager places it (a Rex session or an AoE group), or `null`         |
-| `title`      | `{ value, source, error }`: the title, `llm`, `llm-retry` or `fallback`, and the fallback's reason    |
-| `workspace`  | `{ path, created }` with `--apply`, otherwise `null`                                                  |
-| `attempt`    | `{ id, state, session }` with `--apply`: the record's last state and the session id, otherwise `null` |
+| Field        | Content                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `task`       | `{ source, id, title }`, or `null` when nothing was selected                                                 |
+| `stage`      | The stage launched, or `null`                                                                                |
+| `input`      | `selected`, `supplied`, or `null`                                                                            |
+| `excluded`   | The `select` exclusion that stopped the unit, or `null`                                                      |
+| `repository` | `{ path, inferredFrom }`, the repository and the signal that matched, or `null`                              |
+| `branch`     | The branch, or `null`                                                                                        |
+| `manager`    | The session manager, `rex` or `aoe`, or `null` when none is selected                                         |
+| `group`      | The group of the session, as its manager places it (a Rex session or an AoE group), or `null`                |
+| `title`      | `{ value, source, error }`: the title, `llm`, `llm-retry` or `fallback`, and the fallback's reason           |
+| `host`       | The other host that dispatch chose; absent when it is this machine. The host's own data is not repeated here |
+| `workspace`  | `{ path, created }` with `--apply`, otherwise `null`                                                         |
+| `attempt`    | `{ id, state, session }` with `--apply`: the record's last state and the session id, otherwise `null`        |
 
 The step's tier is `llm` when the LLM named the session and `code` otherwise.
+
+### The session recommendation
+
+A stage's session, as it closes, proposes a model and an effort for the session
+that comes next on its task. The session advice weighs that opinion at launch
+and decides. The prompt of every stage from `grill-me` to `wrap-up` asks for it;
+`ready-to-merge` and `test` ask for none, and no prompt asks the person to
+confirm it.
+
+**The file.** Where the session writes its stage summary, it also writes
+`recommendation.json` in the attempt's directory, before
+[persist mode](#persist-mode) runs:
+
+```json
+{
+    "schema": "autonomous.recommendation.v1",
+    "stage": "code-review",
+    "model": "opus",
+    "effort": "medium",
+    "reason": "<one to three sentences>"
+}
+```
+
+- `stage` is the stage of the session that comes next: the attempt's own stage,
+  the stage its transition leads to or, for a `proposal` attempt, `grill-me`.
+  Any other stage is refused.
+- `model` and `effort` are those the session advice accepts, in any combination.
+  Neither the session's own pair nor the stage's usual one is a reference.
+- `reason` says what the session learnt that the task's text and the size of its
+  change do not show. It is shown on the task, so the stage summary's rules on
+  what a public text may hold apply to it. It is read as one line without
+  control characters, cut to 600 characters.
+
+A missing or unknown key, another schema, an empty reason or text that is not
+JSON makes the file invalid. Persist mode then writes nothing and names every
+fault. The prompt has the agent correct the file and run persist mode again and,
+if it is refused a second time, delete it and run persist mode once more. Such a
+refusal is not a blocker, and does not count as the failed run of a proposal's
+return. Once persist mode has posted the stage summary, even in a run that then
+failed, the agent leaves the file as it is, and adds none if it left none, also
+when it ends blocked.
+
+**The lookup.** `launch` reads a recommendation only when it asks the judgement,
+so none when the stage is pinned, the advice is off, the session is `codex` or
+the stage is `test`. It walks the task's attempts from the last launched to the
+first, whatever their state, and takes the first recommendation that names the
+stage being launched and belongs to an attempt with a persistence receipt. An
+attempt cut short before persist mode saved it does not count. A recommendation
+made for another stage is never used.
+
+A file that could be for the stage and is invalid or unreadable ends the lookup
+with none, rather than let an older one pass for the newest. So does a receipt
+that cannot be read, beside a recommendation for the stage. The fault is kept
+among the input errors in `advice.json`. No recommendation stops a launch. The
+read has its own 15 s limit, beside that of the other inputs.
+
+**The judgement.** The recommendation joins the untrusted data as `leftBy` (the
+stage of the session that left it), `model`, `effort` and `reason`. The
+instructions call it an opinion that the judgement may follow, take part of or
+overrule. Without one, the prompt says nothing of a recommendation.
+
+**What is kept and shown.** An attempt launched with a recommendation keeps it
+in `received-recommendation.json`:
+
+```json
+{
+    "schema": "autonomous.received-recommendation.v1",
+    "from": "linear:DOT-121:implement:1",
+    "model": "haiku",
+    "effort": "low",
+    "reason": "<reason>"
+}
+```
+
+`advice.json` holds what the judgement chose. The launch report shows the
+recommendation in a `recommended` field, right above `session`:
+
+```text
+--model haiku --effort low (linear:DOT-121:implement:1: <reason>)
+```
+
+It is shown for a `fallback` too. The JSON report carries `recommendation`
+(`from`, `model`, `effort`, `reason`), which is `null` when there was none or
+nothing was read. For a launch on another host it is `null` too, as `advice` is:
+that host reads the recommendation, makes the advice and keeps both beside its
+attempt.
 
 ### The supplied task
 
@@ -6018,6 +6625,19 @@ still applies, `taken` and `triage-me` included, so a supplied task that carries
 selected, and that carries `no-loop` when `launch` reads it again, waits,
 naming no-loop.
 
+`launch` also reads the machine scope from `chezmoi data` for a supplied task,
+once the candidate checks admit it: an excluded task, one merged by hand
+included, does not need the scope. A task whose scope the machine does not
+accept waits as excluded: `scope not accepted on this machine`, unless its
+repository cannot be inferred or fails the stage's repository prerequisites,
+which is reported instead. When `chezmoi data` cannot be read the launch of an
+admitted task is `not-evaluable`, with the chezmoi reason.
+
+A named launch and a task loop launch only on this machine. When the
+[task's host](#dispatch) is another one they launch nothing, and `launch` is `wait`
+with the reason
+`the task's attempts are on <host>, and only the loop with --apply launches there`.
+
 To validate the cycle end to end, launch the test stage, then run the same
 command again once the session has finished writing the marker; the second run
 finalises it:
@@ -6029,18 +6649,49 @@ bun plugins/autonomous/src/run.ts --apply --task <source>:<id> --stage test
 ### The run lock
 
 A run holds `<state>/run.lock` for its whole duration. The file holds the
-process id and the start time. It is held even without `--apply`, because
-`reconcile` reads records that `--apply` runs rewrite, and discard mode holds it
-too. `--bootstrap-labels`, answer mode, transition mode and persist mode do not
-take it.
+process id, the start time and, as `holder`, who holds it: `the loop`,
+`the task loop of <source>:<id>`, `a run started by hand`, `a discard` or
+`an update check`. On a host, a [request](#requests-to-a-host) of another
+machine's loop holds it as `the loop of another machine`, and one to discard as
+`a discard`. A lock with no `holder` is as valid as one with it. It is
+held even without `--apply`, because `reconcile` reads records that `--apply`
+runs rewrite, and discard mode holds it too. `--bootstrap-labels`, answer mode,
+transition mode and persist mode do not take it.
 
-A run that finds the lock held by a live process runs no step: it is
-`not-evaluable`, exits 3, and names the other run, as in
+A run that finds the lock held by a live process waits for it, looking every
+250 ms for up to 5 minutes, and goes on as soon as it gets it. This holds for an
+iteration of the loop or of a [task loop](#the-task-loop), for a run started by
+hand, with or without `--apply`, and for a discard. A lock left by a process
+that no longer exists is reclaimed, also during the wait. When the lock is still
+held after the wait, the run runs no step: it is `not-evaluable`, exits 3, and
+names the other run, as in
 `another run holds <state>/run.lock (pid 1234, started 2026-10-17T10:00:00.000Z)`.
-Nothing is written. A lock left by a process that no longer exists is
-reclaimed, and the run goes on. A run does not wait and does not retry. A
-[task loop](#the-task-loop) that finds the lock held starts its next iteration
-one minute later instead of after its interval.
+Nothing is written. A lock file that cannot be read or written is reported at
+once, without a wait. The [update check mode](#the---update-check-mode) waits up
+to 8 minutes. The loop's update check, the restart's checks and a
+[request to a host](#requests-to-a-host) do not wait.
+
+The steps of a run take the time at which it got the lock as the present, for
+the attempts they record and for every age or deadline they judge. The report's
+start time stays the time at which the run was started.
+
+A run started by hand that had to wait, a dry one or a dry iteration of the loop
+included, has a deadline 9 minutes after its start, inside the Bash tool's
+10-minute limit:
+
+- Each model call of its selection and triage gets at most the time left, and
+  none starts after the deadline. A judgement that gets no time leaves its tasks
+  not judged, and a comparison makes `select` `not-evaluable`.
+- Its update check gets the time left too, and with less than 30 s left it does
+  not install.
+- With less than 2 minutes left, `launch` starts nothing: no workspace, no
+  attempt and no `taken`. The step is `wait`, the run exits with 2 and the reason
+  is, for example,
+  `too little time left to launch: the run waited 4 min 50 s for the run lock; run it again`.
+  A dry run reports what it would launch.
+
+A launch sequence that has started is never cut by the deadline. A run that got
+the lock at once and an iteration of a running loop have no such deadline.
 
 ### The `taken` label
 
@@ -6068,6 +6719,37 @@ instead (see [The label contract](#the-label-contract)). A forgotten `taken` is
 removed by hand.
 [ADR 0002](docs/adr/0002-remove-taken-on-finalisation.md) records why the
 runner removes it.
+
+### The `by-autonomous` label
+
+The last step of a launch, after the session has started, adds `by-autonomous`
+to the task and reads it back, waiting out the tracker's lag (see
+[Read-backs and tracker lag](#read-backs-and-tracker-lag)). It does so at every
+stage, for a selected and a supplied task alike. When the task, as the launch
+read it, already carries the label, the launch writes nothing. A dry run adds
+nothing.
+
+A failure to add the label, or a read-back that does not show it, does not fail
+the launch. The step is `advance`, the attempt stays `started`, and the step's
+second reason, in the text report and with `--json`, is:
+
+```text
+warning: by-autonomous: <error>
+```
+
+When the label is missing where the task needs it, the reason goes on with
+`; run /autonomous:run --bootstrap-labels to create it`. That place is the
+task's repository on GitHub, and the workspace or any team on Linear: with the
+label only in a team that is not the task's, the warning has no such hint and the
+bootstrap creates nothing (see [The label contract](#the-label-contract)). Beads
+never gets this hint. If the tracker's labels cannot be read either, the warning
+gives the error of the write alone. The task's next launch tries again.
+
+The loop's [notices](#notices) do not show the warning. The iteration's full
+report in `loop.log` does (see [Files](#files)).
+
+A launch cut short and finished by `reconcile` does not mark the task:
+`reconcile` never adds `by-autonomous`. The task's next launch adds it.
 
 ## The grill-me stage
 
@@ -6131,9 +6813,13 @@ or reorder a step:
    [Documentation commits](#documentation-commits)).
 3. Write `definition.md` and `stage-summary.md` in the attempt's directory, and
    create the subtasks of a confirmed split.
+   Beside `stage-summary.md`, write the
+   [session recommendation](#the-session-recommendation) for the `proposal`
+   session, before persist mode runs.
 4. Run `/autonomous:run --apply --persist <attempt-id>`, which is
    [persist mode](#persist-mode). If it exits non-zero, tell the human what it
-   reported and do not run the transition.
+   reported and do not run the transition. A refused recommendation is settled
+   first.
 5. Show the human the task's URL, or its id when the task has no URL.
 6. Run `/autonomous:run --apply --transition <source>:<task>`, which is
    [transition mode](#transition-mode): it asks the human for the task's
@@ -6484,7 +7170,13 @@ one step fewer and the numbering that follows is shifted by one.
    naming the OpenSpec change and its files.
 7. Write the result marker, only once the entry is published.
 
-A failed push, pull-request mode or persist mode goes to the human for an `HITL`
+Beside `stage-summary.md`, before persist mode, the agent writes its
+[session recommendation](#the-session-recommendation) for the
+`implement` session that follows the closing, for `grill-me` when it returns the
+task, or, for `AFK`, for a new `proposal` attempt when it ends blocked.
+
+A failed push, pull-request mode or persist mode (a refused recommendation
+aside) goes to the human for an `HITL`
 task, who decides whether the stage continues; for an `AFK` task it is a
 blocker (see [A blocked AFK agent](#a-blocked-afk-agent)), and no transition
 runs. When the transition is not applied, the agent publishes no entry, writes
@@ -6533,7 +7225,8 @@ prompt tells the agent, in this order:
 
 The task then carries `grill-me` and its autonomy label and no `proposal`, and
 its grill opens with the stage summary. If persist mode or return mode exits
-non-zero, the agent runs it once more; if it fails again, it ends without a
+non-zero, a refused recommendation aside, the agent runs it once more; if it
+fails again, it ends without a
 result marker and runs no other mode, and tells the human for an `HITL` task.
 Reconcile then retains the attempt, so the task is a stuck task until a person
 finishes persist mode and then reruns return mode, or discards the attempt.
@@ -6654,10 +7347,15 @@ The first seven are those of proposal preparation (see
   The check fetches nothing: it reads the branch and `origin/<base>` as the
   repository has them.
 
+Once every one of these holds, a last step detects whether Codex teammates are
+offered (see [Codex teammates](#codex-teammates)). It never makes the
+prerequisites fail.
+
 The stage's context carries the `handoff` skill's body, the names of the apply
 and update workflows as the prompt writes them (`/openspec-apply-change` or
 `/opsx:apply`, `/openspec-update-change` or `/opsx:update`), the task's context
-as one JSON string, the open pull request and the change's name.
+as one JSON string, the open pull request, the change's name, and the outcome of the
+Codex detection.
 
 ### What the orchestrator does
 
@@ -6706,9 +7404,74 @@ the model and the effort level its block needs, and the prompt says it may set
 any model and any effort level, from the cheapest up, so that no block costs
 more than it needs. It keeps its own context under about 30% until the
 implementation ends, leaving the reading, the writing and the checking to
-teammates. Every teammate is a Claude agent started from the session. The
-prompt fixes no number of teammates, no agent definition and no format for
-briefs or reports.
+teammates. A teammate is a Claude agent started from the session or, when Codex
+teammates are offered, a headless Codex process. The prompt fixes no number of
+teammates, no agent definition and no format for briefs or reports, and it says
+nothing about which model or harness suits which block.
+
+### Codex teammates
+
+The orchestrator may start Codex teammates only when all of these hold:
+
+- `teammates.codex.mode` is `auto`. With `off`, nothing below is read.
+- The `codex` binary is on `PATH`. The check looks for an executable file in
+  each directory of `PATH` and runs nothing.
+- A paid Codex plan is found. A missing, unknown or unparseable plan, and the
+  plan `free` in any case, count as no paid plan.
+- When the plan comes from OpenUsage and the account reports a weekly window,
+  the share of it left is at least `teammates.codex.minWeeklyRemainingPercent`.
+  A share exactly at the minimum passes. Without a weekly window, or with one
+  from which no share can be computed, quota never withholds Codex.
+- Codex's model cache, `models_cache.json` in `$CODEX_HOME` (`~/.codex` by
+  default), lists at least one model.
+
+The plan comes from OpenUsage first (`openusage codex`). When OpenUsage cannot
+be run, fails or reports no Codex account, it comes from Codex's auth file,
+`auth.json` in the same folder. The plan is decoded locally from that file.
+Only the plan is kept: no token and no other claim of the file reaches the
+context, the prompt, a reason, a log or the attempt record. An auth file that
+holds only an API key gives no plan. A plan read from the auth file carries no
+quota data, so the quota rule does not apply to it.
+
+The decision is made once, when the prerequisites run, and not again during the
+session. Each way Codex is not offered has its own reason. The decision and its
+reason are kept in the attempt's context, in memory for that run only, as the
+`teammates` entry (JSON) and the `teammatesReason` entry (text). No file or
+report holds these entries: the attempt's `prompt.md` shows whether Codex is
+offered, not why.
+
+When Codex is not offered, the prompt offers Claude teammates only and lists no
+Codex model. Other stages' orchestration sections are unchanged.
+
+The orchestration section lists the models in one table of harness, model and
+efforts:
+
+- Claude rows come from Claude Code's local model catalogue cache. When it is
+  missing or does not have the expected shape, they are `haiku`, `sonnet`,
+  `opus` and `fable`, each with `low`, `medium`, `high`, `xhigh` and `max`, the
+  models and efforts session advice accepts. The launch never waits for it.
+- Codex rows appear only when Codex is offered. They come from Codex's model
+  cache, and only models it marks as listed appear, each with its own efforts.
+
+When Codex is offered, the section also tells the orchestrator how a Codex
+teammate works:
+
+- It runs headless with `codex exec`, given its model, its effort and a
+  `workspace-write` sandbox. The exact flags are the orchestrator's call, checked
+  against `codex exec --help`.
+- It writes its report to a file its brief names. The orchestrator reads it when
+  the process exits, and the exit code and stderr tell whether the run failed.
+- It has no network and is limited to the workspace, so work that needs network
+  stays with the orchestrator.
+- It never commits. The commits section still says only the orchestrator
+  commits.
+- When it fails on quota or a rate limit, the orchestrator stops using Codex for
+  the rest of the session and gives that block to a Claude teammate.
+
+These are instructions in the prompt: the plugin does not build a teammate's
+`codex exec` command and does not enforce the sandbox, the lack of network or
+the commit rule, and the orchestrator picks the flags. A permission rule that
+allows every `codex exec` command also allows one with a wider sandbox.
 
 The commits section:
 
@@ -6767,7 +7530,12 @@ pull-request mode: the pull request already exists.
    subject.
 6. Write the result marker, only once the entry is published.
 
-A failed persist mode or push is a blocker for an `AFK` task and goes to the
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`verify` session that follows the closing or, for `AFK`, for a new `implement`
+attempt when it ends blocked.
+
+A failed persist mode (a refused recommendation aside) or push is a blocker for an `AFK` task and goes to the
 human for an `HITL` task; no transition runs. When an `HITL` transition is not
 applied, or the human answers `Later`, the orchestrator publishes no entry,
 writes no result marker and leaves the session open, so the human can come back
@@ -7069,7 +7837,7 @@ The persist comment's first line is
 `autonomous · verify · <attempt-id> · stage summary saved`, and a comment with
 that line is never posted twice. It changes no description.
 
-A failed persist mode or push is a blocker for an `AFK` task and goes to the
+A failed persist mode (a refused recommendation aside) or push is a blocker for an `AFK` task and goes to the
 human for an `HITL` task; no transition runs. When an `HITL` transition is not
 applied, or the human answers `Later`, the orchestrator publishes no entry,
 writes no result marker and leaves the session open. The task keeps `verify`.
@@ -7087,6 +7855,11 @@ leave the pull request a draft. It forbids absolute paths and other details of
 the machine in the commits, the change's artifacts, the stage summary, the
 logbook entry and any follow-up task, for every source, because the repository
 and its pull request may be public (see [Public content](#public-content)).
+
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`code-review` session that follows the closing or, for `AFK`, for a new `verify`
+attempt when it ends blocked.
 
 ### Leaving verify
 
@@ -7435,6 +8208,11 @@ leave the pull request a draft. It forbids absolute paths and other details of
 the machine in the commits, `findings.json`, the stage summary, the logbook entry
 and any follow-up task, for every source, because the repository and its pull
 request may be public (see [Public content](#public-content)).
+
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`qa` session that follows the closing or, for `AFK`, for a new `code-review`
+attempt when it ends blocked.
 
 ### Leaving code-review
 
@@ -7844,6 +8622,11 @@ or after the marker. When an `HITL` human answers `Later`, the orchestrator
 publishes no entry, writes no result marker and leaves the session open. The task
 keeps `qa`.
 
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`external-review` session that follows the closing or, for `AFK`, for a new `qa`
+attempt when it ends blocked.
+
 ### A blocked AFK QA
 
 When an `AFK` orchestrator cannot finish the QA, because a fix is rejected twice,
@@ -8042,7 +8825,8 @@ open pull request of the workspace branch of the task's latest attempt record. A
 task with no attempt record in the state directory, or whose branch has no open
 pull request, cannot be read, and its reason says which: external review of a
 task starts on the machine that ran its earlier stages, or by hand with
-`--task`.
+`--task`. A task whose [host](#dispatch) is another one is checked there
+instead.
 
 With `--apply`, a draft pull request found there is marked ready for review
 before it is classified, and the report says so. This repairs a transition whose
@@ -8090,11 +8874,15 @@ lists the accounted ones apart.
 
 A bot finding takes its severity from the bot's own mark, never from a model:
 
-| Mark                                                                      | Severity     |
-| ------------------------------------------------------------------------- | ------------ |
-| CodeRabbit `Critical`; Greptile `P0` or `P1`; a failed check              | `CRITICAL`   |
-| CodeRabbit `Major`; Greptile `P2`; every Pullfrog comment; any other mark | `WARNING`    |
-| CodeRabbit `Minor`, `Trivial` or `Nitpick`; Greptile `P3` or lower        | `SUGGESTION` |
+| Mark                                                                                                            | Severity     |
+| --------------------------------------------------------------------------------------------------------------- | ------------ |
+| CodeRabbit `Critical`; Greptile or Pullfrog `P0` or `P1`; a failed check                                        | `CRITICAL`   |
+| CodeRabbit `Major`; Greptile or Pullfrog `P2`; a Pullfrog comment with no mark or another level; any other mark | `WARNING`    |
+| CodeRabbit `Minor`, `Trivial` or `Nitpick`; Greptile `P3` or lower                                              | `SUGGESTION` |
+
+Pullfrog's mark is read from the comment's first line: `alt="P<n>"` anywhere in
+an `<img>` tag, or `**P<n>**` at its start. A marked finding that the session
+takes from Pullfrog's review body is rated by the session on the same scale.
 
 A human reviewer's finding takes its severity from its mark as in the code
 review. The number of rounds that pushed fixes is read from the pull request:
@@ -8184,6 +8972,11 @@ its reason) and the threads by outcome, each with its link. The stage summary
 holds the same with every finding's reason, the pull request's URL and the
 change.
 
+Whenever it writes `stage-summary.md`, the orchestrator writes its
+[session recommendation](#the-session-recommendation) beside it,
+before persist mode: for `external-review` after a round that acted
+or a blocked one, and for `wrap-up` after the quiet round.
+
 ### The round limit
 
 When as many rounds have pushed fixes as `review.external.rounds` and the report
@@ -8254,7 +9047,8 @@ configuration file needs no change (see
    with `--apply` on the machine that holds its workspace marks it ready, and the
    loop takes it once the bots report. To keep one out, mark it `no-loop` first.
 3. A task whose earlier stages ran on another machine waits on this one, with its
-   reason in every report; `--task` launches it by hand.
+   reason in every report; `--task` launches it by hand, unless the loop on this
+   machine [dispatched](#dispatch) its latest attempt to another host.
 4. Greptile with no quota adds `waitMinutes` (10 by default), counted from the
    push or the last ready-for-review mark, whichever is later, to every round; it was 30 before `runMinutes` existed. A file that sets
    `waitMinutes` keeps its value, and one without `runMinutes` takes 30. Remove
@@ -8341,6 +9135,10 @@ the external review's (see [The reported findings](#the-reported-findings)):
   head commit.
 - **Requests for changes.** Each review bot's review in the state
   `CHANGES_REQUESTED`, with its body quoted as material.
+- **Other review bodies.** The body of each other review a review bot left on the
+  head commit, quoted as material too: Pullfrog only comments, so a finding can
+  sit in its body alone. A body is no finding by itself and does not keep the
+  report from being quiet; the session triages what it takes from one.
 - **The merge state.** Whether the pull request conflicts with the default branch
   or is behind it.
 - **Decision threads.** Each with the person's latest reply as its decision, or
@@ -8589,6 +9387,11 @@ or why it was skipped, and whether the change is archived (with its unchecked
 tasks when it is not). The stage summary holds the same with every finding's
 reason.
 
+Whenever it writes `stage-summary.md`, the agent writes its
+[session recommendation](#the-session-recommendation) beside it,
+before persist mode: for `wrap-up` after a round that acted
+or a blocked one, and for `ready-to-merge` after the quiet round.
+
 ### The wrap-up round limit
 
 When as many wrap-up rounds have pushed fixes as `review.external.rounds` and the
@@ -8832,8 +9635,9 @@ stuck, and does not apply to a task supplied with `--task`, except in a task loo
 selection report gives the time the wait ends, in the machine's time zone.
 
 The record is local, so another machine does not know the answer and may ask
-again. There is no timeout on an unanswered question: the session keeps its merge
-slot until the human answers.
+again. An iteration of the loop does know it for a task on another host, which
+answers it. There is no timeout on an unanswered question: the session keeps its
+merge slot until the human answers.
 
 ### A pull request merged by hand
 
@@ -8846,10 +9650,16 @@ is the one write `select` makes to a tracker. Without `--apply` it only reports 
 task. A failure is reported with its reason and tried again by the next run. To
 that end `select` also reads the closed tasks that still carry `ready-to-merge`,
 so a finish whose label removal failed after the close is tried again; only this
-rule looks at such a task, which is otherwise left out and never launched. A task
-with no attempt record on this machine is not looked up, because nothing names
-its branch: it reaches launch, where its prerequisites report a merged or missing
-pull request as failed, and a person closes it.
+rule looks at such a task, which is otherwise left out and never launched.
+
+For a task on [another host](#dispatch), the only run on this machine that does
+this is an iteration of the loop with `--apply`, through that host. When that
+iteration ends before `select`, as when nobody has quota, the next one whose
+`select` runs tells the merge, unless the loop was restarted in between: the
+loop keeps what its hosts changed only in memory.
+Any other task with no attempt record on this machine is not looked up, because
+nothing names its branch: it reaches launch, where its prerequisites report a
+merged or missing pull request as failed, and a person closes it.
 
 ### The workspace after a merge
 
@@ -8923,6 +9733,16 @@ nothing. An advice file names the time of its record's first state, so one
 left beside a record the previous version wrote is not read as that record's
 after rolling forward.
 
+### Upgrading to the session recommendation
+
+The [session recommendation](#the-session-recommendation) adds two files to an
+attempt's directory, `recommendation.json` and `received-recommendation.json`,
+and no key or value to the files an earlier version reads. An earlier version
+ignores both and reads every attempt. There is nothing to migrate and no new configuration key. A session
+already open when the plugin is updated keeps its old prompt, and persist mode
+reports that it left none. To roll back, revert the release; the sections
+already posted in comments stay as plain text.
+
 ### Upgrading to the no-loop label
 
 The label ships as a minor release, with no update hold: nothing changes until
@@ -8957,6 +9777,28 @@ A configuration that declares aliases for `bug` is rejected. So is one that
 lists `bug` as an alias value of another label, which loaded before this
 release; remove it. On Beads, `bug` stops counting as a signal of the
 repository once it is a contract label.
+
+### Upgrading to the by-autonomous label
+
+The release is a minor one. `by-autonomous` is a new label of the contract. In
+this order:
+
+1. Install the release.
+2. Run `/autonomous:run --bootstrap-labels`. It creates `by-autonomous` with the
+   colour `#7c3aed` on Linear, at workspace level unless a team already has a
+   label of that name (see [The label contract](#the-label-contract)), and on
+   each configured GitHub repository that lacks it. Beads needs no bootstrap.
+
+Until the label exists where the task can take it, each launch on Linear and
+GitHub of a task without it warns, and still succeeds (see
+[The `by-autonomous` label](#the-by-autonomous-label)).
+
+A configuration that declares aliases for `by-autonomous` is rejected. So is one
+that lists `by-autonomous` as an alias value of another label, which loaded
+before this release. In that case, before step 2 and before the first launch,
+rename the old `by-autonomous` label in the tracker and put its new name in the
+alias. On Beads, which has no label rename, add the new name to each task that
+carries it and remove `by-autonomous`.
 
 ## The adversarial review
 
@@ -9352,10 +10194,28 @@ does not exist, is reported and nothing changes: only an attempt that still
 holds the task can be discarded, so a closed one never removes a `taken` that a
 later attempt holds.
 
+An open attempt on [another host](#attempts-on-a-host) is discarded by that
+host, in the order below, `--release-workspace` included. The report is the
+host's, with a `host: <label>` line after its first line, or a `host` field with
+`--json`, and the attempt's slot is free. When the host does not answer, is busy
+or fails, the loop still counts the attempt as open, and the run exits 3 with
+the reason. When the host may have discarded it all the same, because its answer
+was lost, the report says so and `removed: not known`, which is `null` in
+`--json`. The loop's next iteration settles it. When the attempt's id is known,
+the reason also gives the command that repeats the discard by that id: by the
+task, it could discard a newer attempt.
+An attempt here and one on a host that both match are several: nothing changes,
+and the reason names each with its place.
+Nothing changes either, and the reason names the host, when this machine has no
+record of the id and it is of an attempt that ended on a host, or of a task and
+stage whose launch on a host has no answer yet.
+
 It does these, in this order, and stops at the first failure:
 
 1. Removes the attempt's session, when it has one and it still exists, through
-   the manager recorded in the attempt, whichever one the file selects.
+   the manager recorded in the attempt, whichever one the file selects. For a
+   `pending` attempt whose launch may have created a session without recording
+   it, it first asks that manager for the session.
 2. Removes `taken` from the task, read back to confirm (see
    [The `taken` label](#the-taken-label)).
 3. Marks the attempt `discarded`, keeping its directory.
@@ -9375,7 +10235,8 @@ discard: the outcome stays `advance`.
 Without `--release-workspace` the worktree is kept, so the next attempt of that
 task reuses it. A failure stops the run with exit 3 and names the error. What
 was already removed stays removed and is reported: when the session cannot be
-removed, nothing changes and `taken` stays; when `taken` cannot be removed
+removed, or the manager cannot look for an unrecorded one or finds several,
+nothing changes and `taken` stays; when `taken` cannot be removed
 after the session was, the reason says so.
 
 With `--json` the report is one document identified by
@@ -9402,7 +10263,8 @@ With `--json` the report is one document identified by
 otherwise. `attempt` and `task` are `null` when nothing was resolved; `found`
 holds the attempt ids a task reference matched when it resolved to none or to
 several; `removed` says which of the session, `taken` and worktree were
-removed; `reasons` says what was done or why it stopped. When the configuration
+removed, and is `null` when another host's answer was lost; `reasons` says what
+was done or why it stopped. When the configuration
 cannot be loaded, the error is printed on stderr and, with `--json`, the
 document also holds `config: { path, error }` and removes nothing. Without
 `--json` the text report holds the same information:
@@ -9419,8 +10281,9 @@ reasons:
   attempt linear:DOT-109:test:1 discarded
 ```
 
-When another run holds the [run lock](#the-run-lock), nothing changes: the
-report is `not-evaluable` with the lock's error as its only reason.
+When another run holds the [run lock](#the-run-lock), the discard waits for it,
+up to 5 minutes. When it is still held then, nothing changes: the report is
+`not-evaluable` with the lock's error as its only reason.
 
 The exit code is 0 for `advance` and 3 otherwise.
 
@@ -9463,7 +10326,9 @@ untrusted data. It uses `naming.model` and `naming.effort`, through the same
 call. After an invalid answer the LLM is asked once more, with the rejected
 answer and its error. A failed call or a timeout is not retried. The first words
 of the task title are used when the call fails or times out, or when the second
-answer is also invalid. The report says which of the three paths the name took.
+answer is also invalid. The report says which of the three paths the name took. A
+session that a loop on another machine launched here has `⌂` after `auto`, as in
+`auto ⌂ 🧪 Stage sessions (DOT-109)`. Its group is the project's, like any other.
 
 **The group.** The session gets the project's group, as its manager places it
 (see [Placement](#placement)). Names compare case-insensitively with
@@ -9578,6 +10443,10 @@ trusted folder inherits the trust. On a machine where the root is not trusted,
 Claude Code asks about the folder, no argument avoids it, and while it waits it
 reports no status, so the session reads as busy.
 
+Under a trusted root, Claude Code can still ask once about a repository, the first
+time a session opens in it. That session reads as blocked and needs a person. Open
+Claude Code once in each repository to answer beforehand.
+
 #### The Rex hook
 
 Run `rex skill setup` once. Its hook makes Claude Code report its resume record,
@@ -9639,15 +10508,23 @@ The decision, in order of precedence:
 Projection is reported but never blocks. Missing or stale data is never read as
 available capacity.
 
+In an iteration with [hosts](#dispatch) listed, the step also weighs the gate of
+each host, for the account that host is logged in as. When this machine's account
+does not advance and a host's does, the step is `advance`, and the iteration can
+launch only on such a host. When none advances, the step has this machine's outcome
+and reasons, then each host's. A run outside the loop reads only its own machine.
+
 ### The active account
 
 The gate evaluates the active account: the Claude account that Claude Code is
 logged in as when the gate runs. It reads the login with `claude auth status`
-and matches it to OpenUsage's accounts by email address, which OpenUsage
-carries in the account's display name. The run never chooses an account, never
-switches the login and never uses another account when the active one is
+and matches it to OpenUsage's accounts by email address, which OpenUsage carries
+in the account's display name. The run never chooses an account, never switches
+the login and never uses another account of this machine when the active one is
 exhausted: it waits
-([ADR 0006](docs/adr/0006-the-run-follows-the-active-account.md)).
+([ADR 0006](docs/adr/0006-the-run-follows-the-active-account.md)). An iteration
+with hosts listed can still launch on [another host](#dispatch), with the account
+that host is logged in as.
 
 The gate is `not-evaluable` when Claude Code reports no login, when its login
 has no email address, when `claude auth status` cannot be read, or when
@@ -9693,6 +10570,7 @@ Each read-back says what shows the write:
 | ------------------------------------------------ | ------------------------------------------- |
 | The transition, after its additions and removals | The task's labels equal the expected set    |
 | `taken`, added or removed                        | The labels do not contradict the write      |
+| `by-autonomous`, added by the launch             | The label is present                        |
 | Label triage's writes, in the step and answers   | Every expected label is present             |
 | Persist mode's description                       | Its text equals the text written            |
 | Persist mode's comment                           | The first line of one comment is the header |
@@ -9759,11 +10637,11 @@ The `reconcile` and `launch` steps' tiering:
 
 The `select` step's tiering:
 
-| Part                                                               | Tier |
-| ------------------------------------------------------------------ | ---- |
-| machine scope, reading, exclusions, next stage, single candidate   | code |
-| comparing two or more candidates                                   | llm  |
-| validating the choice, the exception rule, the outcome, the report | code |
+| Part                                                             | Tier |
+| ---------------------------------------------------------------- | ---- |
+| machine scope, reading, exclusions, next stage, single candidate | code |
+| comparing two or more candidates                                 | llm  |
+| validating the choice, the scope rule, the outcome, the report   | code |
 
 The handoff's tiering:
 

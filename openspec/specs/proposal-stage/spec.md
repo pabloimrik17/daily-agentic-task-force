@@ -163,7 +163,7 @@ The prompt SHALL tell the agent to end the stage in this order:
 1. commit and push the proposal;
 2. run pull-request mode, with a title in the repository's conventions;
 3. for `HITL`, review the proposal with the human;
-4. write `stage-summary.md` and run persist mode;
+4. write `stage-summary.md` and `recommendation.json`, a recommendation for `implement`, and run persist mode;
 5. run the transition;
 6. write `logbook-entry.md` and run log mode;
 7. write the result marker.
@@ -187,6 +187,11 @@ The prompt SHALL tell the agent to end the stage in this order:
 
 - **WHEN** a proposal prompt is written
 - **THEN** it tells the agent to add a section `### Proposal` to the logbook entry, naming the OpenSpec change and its files
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a proposal prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `implement`, before the persist command
 
 ### Requirement: A proposal's commits and pushes
 

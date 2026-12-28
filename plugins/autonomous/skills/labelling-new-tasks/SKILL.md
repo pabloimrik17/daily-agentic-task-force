@@ -16,10 +16,11 @@ alike or share labels.
 1. Collect every label the task will carry: labels the user names and other
    planned ones. For `bd create --parent <id>` without
    `--no-inherit-labels`, read the parent's labels with `bd show <id>` and
-   include them. Write each contract label in its exact spelling, `work`,
-   `personal`, `AFK`, `HITL`, `grill-me` or `proposal`, so `afk` becomes `AFK`
-   and `Grill Me` becomes `grill-me`. Pass and create only the corrected form,
-   never the variant. On Linear, write the bug label as `bug`, never `Bug`.
+   include them, except `by-autonomous`, which only a launch sets. Write each
+   contract label in its exact spelling, `work`, `personal`, `AFK`, `HITL`,
+   `grill-me` or `proposal`, so `afk` becomes `AFK` and `Grill Me` becomes
+   `grill-me`. Pass and create only the corrected form, never the variant. On
+   Linear, write the bug label as `bug`, never `Bug`.
    Note the issue type too when the user names one (Beads and GitHub only;
    Linear has no issue types).
 2. Run `prepare`, adding `--repo` only for GitHub and one `--label` per

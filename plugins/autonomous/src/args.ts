@@ -59,6 +59,7 @@ export interface RunArgs {
     acceptHold: string[] | undefined; // hold ids; only with --update-check --apply
     restartLoop: boolean; // combinable with --apply, --force, --json, --task and the loop limits
     hostStatus?: boolean; // combinable with no other flag
+    hostRequest?: string | undefined; // the request's JSON or a path to it; combinable with no other flag
     stateMappings?: MappingAnswer[] | undefined; // only with --apply and --json
     // Optional, so the argument sets built before return and close mode existed stay whole.
     return?: AttemptId | undefined;
@@ -94,6 +95,7 @@ export const USAGE = [
     "       bun plugins/autonomous/src/run.ts --stop-loop [--task <source>:<id>]",
     "       bun plugins/autonomous/src/run.ts --update-check [--apply [--accept-hold <id>[,<id>]...]] [--json]",
     "       bun plugins/autonomous/src/run.ts --host-status",
+    "       bun plugins/autonomous/src/run.ts --host-request <json|path>",
     "       bun plugins/autonomous/src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]",
 ].join("\n");
 
@@ -146,6 +148,7 @@ const VALUED = new Map<string, (args: RunArgs, value: string | undefined) => str
     ["--interval", integer("--interval", "interval", 1)],
     ["--session-manager", readSessionManager],
     ["--notices", integer("--notices", "notices", 0)],
+    ["--host-request", readHostRequest],
 ]);
 
 export function parseArgs(argv: readonly string[]): ParseArgsResult {
@@ -179,6 +182,7 @@ export function parseArgs(argv: readonly string[]): ParseArgsResult {
         acceptHold: undefined,
         restartLoop: false,
         hostStatus: false,
+        hostRequest: undefined,
         stateMappings: undefined,
         return: undefined,
         close: undefined,
@@ -442,6 +446,20 @@ function readAcceptHold(args: RunArgs, value: string | undefined): string | null
     return null;
 }
 
+// Whether it can be read is the answer's to say, not a usage error.
+function readHostRequest(args: RunArgs, value: string | undefined): string | null {
+    const read = readText(
+        "--host-request",
+        "a JSON request or a path to one",
+        args.hostRequest,
+        value,
+    );
+    if (read.ok) {
+        args.hostRequest = read.text;
+    }
+    return read.ok ? null : read.error;
+}
+
 function readTitle(args: RunArgs, value: string | undefined): string | null {
     if (value === undefined || value.trim() === "" || value.startsWith("--")) {
         return "--title requires a title";
@@ -623,9 +641,10 @@ const hasFlagsOtherThanMapping = (args: RunArgs) =>
 const isGiven = (value: unknown) =>
     value !== undefined && value !== false && !(Array.isArray(value) && value.length === 0);
 
-// Any flag but --host-status, which takes none.
-const hasFlagOtherThanHostStatus = (args: RunArgs) =>
-    Object.entries(args).some(([flag, value]) => flag !== "hostStatus" && isGiven(value));
+// Any flag but the given one, for the modes that take no other.
+const hasFlagOtherThan = (args: RunArgs, own: keyof RunArgs) =>
+    Object.entries(args).some(([flag, value]) => flag !== own && isGiven(value));
+
 // Every flag other than --apply and --json, for the triage push.
 const hasFlagOtherThanTriagePush = (args: RunArgs) =>
     [
@@ -651,8 +670,12 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
         "--triage-push can only be combined with --apply and --json",
     ],
     [
-        (args) => args.hostStatus === true && hasFlagOtherThanHostStatus(args),
+        (args) => args.hostStatus === true && hasFlagOtherThan(args, "hostStatus"),
         "--host-status cannot be combined with any other flag",
+    ],
+    [
+        (args) => args.hostRequest !== undefined && hasFlagOtherThan(args, "hostRequest"),
+        "--host-request cannot be combined with any other flag",
     ],
     [
         (args) =>

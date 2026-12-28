@@ -8,7 +8,8 @@ allowed-tools: Bash(bun:*), Skill(autonomous:loop-restart)
 
 Continuous mode of the autonomous runner. Every decision is made by the
 script. An iteration runs the steps of `/autonomous:run` under the slot limits,
-launches at most one session and carries no handoff. With `--apply`, this
+launches at most one session, on this machine or on a host the user's file
+lists, and carries no handoff. With `--apply`, this
 command first checks whether the plugin has a newer version, then asks the
 questions of the tasks marked `triage-me`, then only starts the script and
 relays its notices. The loop's process never asks.
@@ -45,7 +46,7 @@ restates nor contradicts the report. That sentence is the only place for an
 explanation. The exit-code line holds the exit code and its meaning, and no
 sentence; a line that introduces the block is the one sentence. A sentence
 followed by a label such as `Full report:` is two sentences. The dry iteration
-writes nothing and takes no lock. It runs no `--update-check` step; the dry
+writes nothing and takes no loop lock. It runs no `--update-check` step; the dry
 iteration's report checks by itself, without installing, and carries the update
 line. Then end the command.
 
@@ -204,8 +205,9 @@ line. Then end the command.
       follows the batch (below). Then end the turn with a message that is the
       batch in one code block and nothing else: every line exactly as printed,
       with its indentation, and no text before or after the code block. Start
-      lines (`▷`), step lines (`⋯`), host inventory lines (`⌂`), summary
-      lines, their indented detail lines and the stop line are all shown
+      lines (`▷`), step lines (`⋯`), waiting lines (`⋯ busy: …`), host
+      inventory lines (`⌂`), summary lines, their indented detail lines and the
+      stop line are all shown
       this way, never described or summed up. Show each batch once, in the
       turn its command ended in, and never show a line again.
     - When any other command ends, the loop's own command of step 3 included
@@ -219,7 +221,9 @@ line. Then end the command.
     lines indented under it. The first batches after a start or restart hold
     the start line (`▷`) and then one step line (`⋯`) per step as it starts.
     With hosts listed, the host inventory lines (`⌂`) come right after the
-    start line, and after an update check. Later iterations bring no step
+    start line, and after an update check, and the step lines include
+    `dispatch`. An iteration's detail lines can hold a `⌂` line too, for a host
+    that stopped answering or answers again. Later iterations bring no step
     lines. What follows a batch:
     - A line is a restart line when its text after the time starts with
       `↻ update` and holds `: restarting the loop`. A batch that holds one is

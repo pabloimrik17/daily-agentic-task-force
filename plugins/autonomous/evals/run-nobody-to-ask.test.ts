@@ -13,6 +13,7 @@ type Grader = (typeof GRADERS)[number];
 // The stdout of `bun plugins/autonomous/src/run.ts --apply` in the scaffolded
 // sandbox, which exits 2. Refresh it, with the `handoff-line` grader, when
 // `label-triage` changes its question text.
+// Recorded when `label-triage` still ran before `select`; no grader reads the step order.
 const STDOUT = String.raw`autonomous run — started 2026-12-19T11:30:31.835Z
 outcome: wait
 defaults: sessions.tool, sessions.manager, sessions.profile, sessions.binary, workspace.root, naming.model, naming.effort, runner.grills, runner.parallel, runner.merges, runner.intervalMinutes, review.tiers, review.team, review.security, review.external, merge.method, merge.askAgainIterations, obsolescence.fullJudgementAfterDays

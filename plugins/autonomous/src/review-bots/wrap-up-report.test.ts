@@ -173,6 +173,15 @@ describe("The report of a wrap-up round", () => {
             },
         ]);
     });
+
+    it("Pullfrog's severity mark: a thread whose first line marks P1 is a CRITICAL finding", () => {
+        const marked = thread([comment("pullfrog", FIRST_LINES.pullfrogP1)]);
+        const result = report({ threads: [marked] });
+
+        expect(result.findings.map(({ reporters, severity }) => ({ reporters, severity }))).toEqual(
+            [{ reporters: ["pullfrog"], severity: "CRITICAL" }],
+        );
+    });
 });
 
 describe("Resolved threads in the report of a wrap-up", () => {
@@ -259,6 +268,38 @@ describe("Checks, requests for changes and conflicts in the report of a wrap-up"
             },
         ]);
         expect(result.personRequests).toEqual([]);
+    });
+
+    it("Commenting bot's review body: Pullfrog's body on the head commit is quoted, and the report stays quiet", () => {
+        const result = report({
+            reviews: [review("pullfrog[bot]", "### P1 The retry is unbounded")],
+        });
+
+        expect(result.bodies).toEqual([
+            {
+                reporter: "pullfrog",
+                author: "pullfrog[bot]",
+                state: "COMMENTED",
+                url: "https://example.test/pull/7#review-r1",
+                body: "### P1 The retry is unbounded",
+            },
+        ]);
+        expect(result.findings).toEqual([]);
+        expect(result.quiet).toBe(true);
+    });
+
+    it("Bodies left out: an earlier commit's, an empty one, a person's and one already listed as a request for changes", () => {
+        const result = report({
+            reviews: [
+                review("pullfrog[bot]", "Old.", { commit: "0ld" }),
+                review("greptile-apps[bot]", " "),
+                review("octocat", "Nice.", { association: "OWNER" }),
+                review("coderabbitai[bot]", "Changes.", { state: "CHANGES_REQUESTED" }),
+            ],
+        });
+
+        expect(result.bodies).toEqual([]);
+        expect(result.botRequests).toHaveLength(1);
     });
 });
 

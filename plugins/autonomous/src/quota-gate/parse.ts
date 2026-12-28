@@ -24,6 +24,7 @@ interface OpenUsageResource {
     used?: number;
     available?: number;
     limit?: number;
+    remaining?: number;
     resetsAt?: string;
     windowSeconds?: number;
 }
@@ -102,11 +103,9 @@ function provider(input: unknown, path: string): OpenUsageProvider {
     };
 }
 
-// `remaining`, `utilization` and a balance's `expiresAt` are validated, because
-// validation covers the whole document, but not kept: the gate reads none of them.
+// Whole-document validation includes fields that callers discard.
 function resource(input: unknown, path: string): OpenUsageResource {
     const entry = object(input, path);
-    optional(entry, "remaining", path, number);
     optional(entry, "utilization", path, number);
     optional(entry, "expiresAt", path, timestamps);
     const values: OpenUsageResource = {
@@ -115,6 +114,7 @@ function resource(input: unknown, path: string): OpenUsageResource {
         used: optional(entry, "used", path, number),
         available: optional(entry, "available", path, number),
         limit: optional(entry, "limit", path, number),
+        remaining: optional(entry, "remaining", path, number),
         resetsAt: optional(entry, "resetsAt", path, timestamp),
         windowSeconds: optional(entry, "windowSeconds", path, number),
     };

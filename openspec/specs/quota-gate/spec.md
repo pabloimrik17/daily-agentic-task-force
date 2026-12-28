@@ -69,7 +69,7 @@ For each evaluated window, the gate SHALL compute projected usage as OpenUsage d
 
 ### Requirement: Gate decision
 
-The gate outcome SHALL be:
+The gate outcome of an account SHALL be the following, and in an iteration of the loop with hosts listed the step's outcome SHALL also weigh the hosts', as the requirement "The quota of the hosts in an iteration" says:
 
 1. `wait` when any evaluated window with complete, valid, fresh data has `used ≥ limit` and its `resetsAt` is still after `now`, where data is fresh when the account is not stale;
 2. otherwise `not-evaluable` when the account is stale, a required window is missing, incomplete or invalid, or a window has `used ≥ limit` with its `resetsAt` at or before `now`, because that exhaustion predates a reset that has already happened;
@@ -325,3 +325,27 @@ When the outcome is `wait`, the report SHALL list every other Claude account who
 
 - **WHEN** the active account has capacity
 - **THEN** the report lists no other account
+
+### Requirement: The quota of the hosts in an iteration
+
+In an iteration of the loop, `quota-gate` SHALL evaluate the local account as always and read each host's outcome from its `status` answer. When the local account does not advance and a host that is in does, the step SHALL be `advance`, and nothing SHALL be launched on the local host in that iteration. When no host advances, the step SHALL have the local account's outcome and reasons, followed by each host's.
+
+#### Scenario: Only a host has quota
+
+- **WHEN** the local account's weekly window is exhausted and `studio`, which is in, has quota
+- **THEN** the step is `advance`, its reasons name the local window and `studio`, and the iteration can only launch on `studio`
+
+#### Scenario: Nobody has quota
+
+- **WHEN** the local account's and `studio`'s weekly windows are exhausted
+- **THEN** the step is `wait` with the local window's reason and then `studio`'s, and no later step runs
+
+#### Scenario: Local quota not evaluable
+
+- **WHEN** OpenUsage cannot be read on the loop's machine and `studio`, which is in, has quota
+- **THEN** the step is `advance`, and its reasons say why the local account could not be evaluated
+
+#### Scenario: Run outside the loop
+
+- **WHEN** `/autonomous:run` runs with the local account exhausted while hosts are listed
+- **THEN** the step is `wait`, as with no hosts listed

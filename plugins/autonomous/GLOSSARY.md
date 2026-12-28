@@ -362,10 +362,16 @@ _Avoid_: stage, run step
 ### Selection
 
 **Machine scope**:
-The scope, `work` or `personal`, that a machine prefers when work is selected
-on it. Work from the other scope is selected only as a visible, justified
-exception.
+The scope of a machine, `work` or `personal`. It decides which scopes the
+machine accepts and, on a `work` machine, which scope is considered first.
 _Avoid_: machine type, work-first
+
+**Accepted scopes**:
+The scopes whose tasks a machine may launch: only `personal` on a `personal`
+machine, and `work` and `personal` on a `work` machine, where `work` tasks
+are considered before `personal` ones. A task of another scope is never a
+candidate there, and nothing selects it as an exception.
+_Avoid_: allowed scopes, scope filter
 
 **Taken task**:
 A task that carries the taken label: an agent or a person has declared that
@@ -476,6 +482,12 @@ and why. The stage's default model and effort, set in the configuration,
 are its fallback.
 _Avoid_: tier, level, profile
 
+**Session recommendation**:
+What a stage's session, as it closes, proposes for the session that comes next
+on its task: the stage it is for, a model, an effort and why. It is an opinion:
+the session advice weighs it at launch and decides.
+_Avoid_: advice, suggestion, next-stage advice
+
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
 it is finalised or discarded, when selection chose its task; an attempt of a
@@ -502,7 +514,8 @@ _Avoid_: single-task run, full run, drive
 
 **Iteration**:
 One pass of a loop or a task loop: it brings its open attempts up to date and
-then launches at most one session, into a free slot for the loop.
+then launches at most one session, into a free slot for the loop. The loop's
+label triage comes last, so a launch never waits for it.
 _Avoid_: tick, cycle, round
 
 **Update check**:
@@ -519,6 +532,13 @@ version of the plugin, with the arguments it was started with except those given
 never starts a loop when none is alive
 ([ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md)).
 _Avoid_: reload, relaunch
+
+**Task's host**:
+The machine that holds a task's latest attempt that had a session, whether the
+loop's own or another. The task's later stages run only there, because each stage
+reads what the one before left on that machine. A task with no such attempt has
+none.
+_Avoid_: home host, owner, affinity
 
 **Update hold**:
 A release's declaration that a person must accept it before a loop moves to
@@ -549,8 +569,10 @@ code review and the QA each have one.
 _Avoid_: main agent, lead
 
 **Teammate**:
-An agent the orchestrator starts within its session for one block of work,
-with the model and effort that block needs. It never commits.
+An agent the orchestrator starts for one block of work, with the model and
+effort that block needs. It is a Claude agent started within the session or, in
+the implementation stage when Codex is offered, a headless Codex process. It
+never commits.
 _Avoid_: subagent, worker
 
 **Stage contract**:
@@ -598,8 +620,8 @@ retries the removal and then removes the label.
 **Run lock**:
 The lock in the state directory that a run holds while it reads or writes
 attempts, so that only one run at a time uses a state directory. A run that
-finds it held by a live process is not evaluable. It has nothing to do with the
-taken label.
+finds it held by a live process waits for it a few minutes, and is not evaluable
+only when it is still held then. It has nothing to do with the taken label.
 _Avoid_: taken label
 
 ### Labels
@@ -666,6 +688,14 @@ _Avoid_: manual, exclusion label
 It belongs to no group: it is never required, never missing and never in
 conflict. Like the taken label, it is neither a property nor a stage.
 _Avoid_: Bug
+
+**By-autonomous label**:
+`by-autonomous`: marks a task the runner has launched at least one attempt of,
+whether selection or a named launch chose it and however the attempt ended. The
+runner adds it and never removes it, so it still tells the task apart from one
+done by hand once the task is closed. Only people read it: no stage, triage or
+selection rule does. Like the taken label, it is neither a property nor a stage.
+_Avoid_: autonomous (in Beads, the topic of tasks about this plugin)
 
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's

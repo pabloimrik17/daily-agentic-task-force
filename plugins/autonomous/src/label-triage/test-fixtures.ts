@@ -42,6 +42,7 @@ export function config(): AutonomousConfig {
         runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
         advice: shippedAdvice(),
+        teammates: { codex: { mode: "auto", minWeeklyRemainingPercent: 20 } },
         merge: { method: "squash", askAgainIterations: 10 },
     };
 }

@@ -8,12 +8,17 @@ Runs one fresh agent session per attempt to advance a task's stage, through repl
 
 ### Requirement: An attempt
 
-An attempt SHALL be one launch of a managed session for one stage of one task, identified as `<source>:<task>:<stage>:<n>`, where `n` counts the attempts of that task and stage from 1.
+An attempt SHALL be one launch of a managed session for one stage of one task, identified as `<source>:<task>:<stage>:<n>`, where `n` counts from 1 the attempts of that task and stage on record in the state directory of the machine that launches it. Two machines can therefore each hold an attempt of the same id.
 
 #### Scenario: Second attempt of a stage
 
 - **WHEN** Linear `DOT-109` was attempted once for `grill-me` and is launched again for it
 - **THEN** the new attempt is `linear:DOT-109:grill-me:2`
+
+#### Scenario: First attempt on another host
+
+- **WHEN** the loop's machine holds an ended `linear:DOT-9:implement:1` whose session was never created, and `studio` launches its first `implement` attempt of the task
+- **THEN** that attempt too is `linear:DOT-9:implement:1`
 
 ### Requirement: The attempt record
 
@@ -83,11 +88,11 @@ Attempt records and their files SHALL live under a state directory, `$XDG_STATE_
 
 ### Requirement: Run lock
 
-A run that reads or writes attempts SHALL hold a lock in the state directory for its duration. A run that finds the lock held by a live process SHALL be `not-evaluable`, naming the other run. A lock left by a process that no longer exists SHALL be reclaimed. A lock with no readable owner, because it is empty or unparsable, SHALL be treated as held until it is older than a grace period of 10 s, and reclaimed after that.
+A run that reads or writes attempts SHALL hold a lock in the state directory for its duration. A run that finds the lock held by a live process SHALL wait for it, and SHALL be `not-evaluable`, naming the other run, only when it is still held once the wait has run out. A lock left by a process that no longer exists SHALL be reclaimed. A lock with no readable owner, because it is empty or unparsable, SHALL be treated as held until it is older than a grace period of 10 s, and reclaimed after that.
 
 #### Scenario: Overlapping runs
 
-- **WHEN** a run starts while another run holds the lock and is still alive
+- **WHEN** a run starts while another run holds the lock, and that run is alive and still holds it 5 minutes later
 - **THEN** the new run is `not-evaluable` with a reason naming the active run and writes nothing
 
 #### Scenario: Stale lock
@@ -98,7 +103,7 @@ A run that reads or writes attempts SHALL hold a lock in the state directory for
 #### Scenario: Lock being written
 
 - **WHEN** the lock exists but holds no readable owner and is younger than the grace period
-- **THEN** the run is `not-evaluable` as for a live holder and writes nothing
+- **THEN** the run waits as for a live holder and writes nothing meanwhile
 
 #### Scenario: Abandoned empty lock
 
@@ -320,7 +325,7 @@ An attempt SHALL be open when it is `pending`, `created`, `started` or `retained
 
 ### Requirement: The launch step
 
-`/autonomous:run` SHALL run a `launch` step last, after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
+`/autonomous:run` SHALL run a `launch` step after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. When dispatch chose another host, that host SHALL check them instead, except that no attempt of the task is open, which both check. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
 
 #### Scenario: Stage without implementation
 
@@ -351,6 +356,11 @@ An attempt SHALL be open when it is `pending`, `created`, `started` or `retained
 
 - **WHEN** the run is invoked without `--apply` and every precondition holds
 - **THEN** the step reports the task, stage, repository and branch it would use, writes nothing and is `advance`
+
+#### Scenario: Task dispatched to another host
+
+- **WHEN** dispatch chose `studio` and the task's repository is not on the loop's machine
+- **THEN** the step does not wait for it, and `studio` checks the repository and the prerequisites before it launches
 
 ### Requirement: Launch sequence
 
@@ -387,7 +397,7 @@ A managed session SHALL be identified by the id the session manager assigns at c
 
 ### Requirement: Session title and group
 
-A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description. When the LLM's answer is invalid (more or fewer than one to four words, characters outside letters, digits, apostrophes and hyphens, or an answer that does not match the schema), the runner SHALL ask the LLM once more, with the same prompt plus the rejected answer and its error inside the fenced untrusted-data block, and SHALL ask no more than once. The name SHALL fall back to the task title's first words when the inference fails or times out, without a second call, or when the second answer is also invalid or its call fails. The group SHALL be the project's, as the attempt's session manager places it. The report SHALL say which of three paths the name took: the LLM's first answer (`llm`), the LLM's second answer (`llm-retry`) or the fallback (`fallback`), in text and in JSON, in the dry run and with `--apply`, and the attempt record SHALL keep that value as the title's source. A record saved with `llm` or `fallback` SHALL still load.
+A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description. When the LLM's answer is invalid (more or fewer than one to four words, characters outside letters, digits, apostrophes and hyphens, or an answer that does not match the schema), the runner SHALL ask the LLM once more, with the same prompt plus the rejected answer and its error inside the fenced untrusted-data block, and SHALL ask no more than once. The name SHALL fall back to the task title's first words when the inference fails or times out, without a second call, or when the second answer is also invalid or its call fails. The group SHALL be the project's, as the attempt's session manager places it. A session that a loop on another machine launched SHALL carry `⌂` right after `auto`, and SHALL be grouped like any other session of the project. The report SHALL say which of three paths the name took: the LLM's first answer (`llm`), the LLM's second answer (`llm-retry`) or the fallback (`fallback`), in text and in JSON, in the dry run and with `--apply`, and the attempt record SHALL keep that value as the title's source. A record saved with `llm` or `fallback` SHALL still load.
 
 #### Scenario: Name inferred
 
@@ -418,6 +428,11 @@ A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the e
 
 - **WHEN** both answers are invalid
 - **THEN** exactly two calls were made, the session is titled with the fallback name, the source is `fallback` and the reported error is the second answer's
+
+#### Scenario: Session launched by a loop on another machine
+
+- **WHEN** the loop of another machine asks this host to launch Linear `DOT-109` at stage `test`
+- **THEN** the session is titled `auto ⌂ 🧪 <name> (DOT-109)`, in the project's group on this host
 
 #### Scenario: Earlier record
 
@@ -543,7 +558,7 @@ With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and 
 
 ### Requirement: Discard mode
 
-With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in order: remove the attempt's session when it still exists, remove `taken` from the task, and mark the attempt `discarded`, keeping its directory. A pending cleanup of the attempt SHALL be cleared when it is discarded. With `--release-workspace` it SHALL also release the workspace, keeping the branch.
+With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in order: remove the attempt's session when it still exists, remove `taken` from the task, and mark the attempt `discarded`, keeping its directory. A pending cleanup of the attempt SHALL be cleared when it is discarded. An attempt that another host holds SHALL be discarded by that host, in the same order, as "Discarding a dispatched attempt" says. With `--release-workspace` it SHALL also release the workspace, keeping the branch.
 
 #### Scenario: Discard a retained attempt
 
@@ -565,9 +580,14 @@ With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in o
 - **WHEN** `--discard … --release-workspace` is given
 - **THEN** the worktree is removed after the session, and the branch is kept
 
+#### Scenario: Attempt on another host
+
+- **WHEN** the run is invoked on the loop's machine with `--apply --discard linear:DOT-9:implement:1` and that attempt is open on `studio`
+- **THEN** `studio` removes its session and `taken` and marks it `discarded`
+
 ### Requirement: Discard by task id
 
-`--discard` MAY name a task as `<source>:<task>` instead of an attempt. It SHALL resolve to the task's single attempt that still holds the task: one that is not `aborted`, not `discarded`, and not `completed` unless it carries a pending cleanup. This is the rule that applies to a discard by attempt id. When there are none or several, nothing SHALL change and the run SHALL report the attempt ids found.
+`--discard` MAY name a task as `<source>:<task>` instead of an attempt. It SHALL resolve to the task's single attempt that still holds the task: one that is not `aborted`, not `discarded`, and not `completed` unless it carries a pending cleanup. An open dispatched attempt SHALL count as one of them, with its host. This is the rule that applies to a discard by attempt id. When there are none or several, nothing SHALL change and the run SHALL report the attempt ids found.
 
 #### Scenario: Discard by task
 
@@ -583,6 +603,11 @@ With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in o
 
 - **WHEN** `--discard linear:DOT-109` names a task with two attempts that still hold it
 - **THEN** nothing changes and the run reports both attempt ids
+
+#### Scenario: One attempt here and one on another host
+
+- **WHEN** `--discard linear:DOT-9` finds an attempt that still holds the task on the loop's machine and an open one on `studio`
+- **THEN** nothing changes and the run reports both, each with its host
 
 ### Requirement: Workspace preparation
 
@@ -779,17 +804,32 @@ A marker reporting `deferred` SHALL be valid only for an attempt of the `ready-t
 
 ### Requirement: Which attempts reconcile takes
 
-In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. Every other run SHALL take every attempt except those of a task that a live task loop follows. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
+In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. A `status` request of another machine's loop SHALL take only the attempts of the launches it names. Every other run SHALL take every attempt except those of a task that a live task loop follows. The attempts that the loop dispatched to other hosts SHALL be followed by the loop's iterations, as "Dispatched attempts in reconcile" says, also when a live task loop follows their task, because a task loop asks no host. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
 
 #### Scenario: Attempt of a followed task
 
 - **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-120` is alive and `linear:DOT-120:proposal:1` has completed its stage
 - **THEN** the loop's `reconcile` leaves that attempt alone, and the task loop's next iteration finalises it and tells it
 
+#### Scenario: Dispatched attempt of a followed task
+
+- **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-9` is alive and `linear:DOT-9:proposal:1`, which the loop dispatched to `studio`, has completed its stage
+- **THEN** the iteration asks `studio` for that attempt, and tells it as finalised on `studio`
+
 #### Scenario: Task loop that died
 
 - **WHEN** the task loop of `linear:DOT-120` died while `linear:DOT-120:proposal:1` was started, and that attempt has since completed
 - **THEN** the loop's next iteration finalises it
+
+#### Scenario: Status request on a host
+
+- **WHEN** a loop's `status` request names one launch and the host also holds an open attempt of its own
+- **THEN** only the attempt of that launch is reconciled, and the host's own attempt is left for its next run
+
+#### Scenario: Run on a host with a dispatched attempt
+
+- **WHEN** a person's run on the host finds a dispatched attempt that completed its stage
+- **THEN** it finalises it like any other
 
 ### Requirement: Supported session managers
 
@@ -1073,3 +1113,112 @@ Workspace preparation SHALL reuse the worktree that already holds the task's bra
 
 - **WHEN** the workspace tool reports an action other than a created, an existing or an already-at worktree
 - **THEN** the launch fails with a reason naming the workspace command and the action, and no `taken` is written
+
+### Requirement: The wait for the run lock
+
+A run that finds the run lock held SHALL wait for it up to 5 minutes, trying at least twice a second, and SHALL proceed as soon as it gets it. This SHALL apply to an iteration of the loop or of a task loop, to a run started by hand, with or without `--apply`, and to a discard. A lock file that cannot be read or written SHALL be reported at once, without a wait.
+
+#### Scenario: Lock released during the wait
+
+- **WHEN** a run starts while another run holds the lock, and that run ends 3 minutes later
+- **THEN** the waiting run takes the lock, runs its steps and reports their outcome
+
+#### Scenario: Holder dies during the wait
+
+- **WHEN** a run waits and the process that holds the lock disappears
+- **THEN** the waiting run reclaims the lock and proceeds
+
+#### Scenario: Discard during an iteration
+
+- **WHEN** `--apply --discard <attempt>` is invoked while the loop's iteration holds the lock, and the iteration ends within 5 minutes
+- **THEN** the discard waits, then discards the attempt and exits with code 0
+
+#### Scenario: Discard refused
+
+- **WHEN** a discard has waited 5 minutes and the lock is still held
+- **THEN** it changes nothing, reports `not-evaluable` with a reason naming the active run, and exits with code 3
+
+#### Scenario: Dry run during an iteration
+
+- **WHEN** a dry run starts while the loop's iteration holds the lock
+- **THEN** the dry run waits and then runs, and neither of the two is `not-evaluable` because of the other
+
+#### Scenario: State directory not writable
+
+- **WHEN** the lock file cannot be created because the state directory is not writable
+- **THEN** the run is `not-evaluable` at once, naming the file and the error
+
+### Requirement: Update checks and the run lock
+
+The wait for the run lock SHALL NOT apply to the loop's update check between iterations nor to the restart's update checks: a lock they find held still puts the check off. The update check mode SHALL keep its own wait.
+
+#### Scenario: Update check between iterations
+
+- **WHEN** the loop's update check is due and a task loop's iteration holds the lock
+- **THEN** the check does not wait, and the loop tries it again after its next iteration
+
+### Requirement: The run lock names its holder
+
+The run lock SHALL say who holds it, beside its process id and start time: the loop, the task loop of a named task, a run started by hand, a discard or an update check. On a host, a `status` or `launch` request SHALL hold it as the loop of another machine, and a `discard` request as a discard. A lock that names no holder SHALL be as valid as one that does.
+
+#### Scenario: Task loop
+
+- **WHEN** an iteration of the task loop of `linear:DOT-120` holds the run lock
+- **THEN** the lock names the task loop of `linear:DOT-120` as its holder
+
+#### Scenario: Lock of an earlier version
+
+- **WHEN** a run finds a lock with a live process id and a start time but no holder
+- **THEN** it waits for that lock as for any other, and names its holder by its process id
+
+#### Scenario: Launch asked by another machine
+
+- **WHEN** a person starts a run by hand on `studio` while a launch that the loop of `laptop` asked for holds the run lock there
+- **THEN** the lock names the loop of another machine as its holder, and the run waits for it as for any other
+
+#### Scenario: Waiting line on the host
+
+- **WHEN** an iteration of a task loop on `studio` has waited one minute for the lock that the same launch holds
+- **THEN** its waiting line says `run lock held by the loop of another machine`
+
+### Requirement: The clock of a run that waited
+
+The steps of a run SHALL take the time at which the run got the run lock as the present, for the attempts they record and for every age or deadline they judge. The report's start time SHALL stay the time at which the run was started.
+
+#### Scenario: Launch after a wait
+
+- **WHEN** a run is started at 10:00, gets the lock at 10:04 and launches an attempt
+- **THEN** the report starts at 10:00, and no time in the attempt's record is earlier than 10:04
+
+### Requirement: Time limit of a run started by hand that waited
+
+A run started by hand that waited for the run lock SHALL have a deadline 9 minutes after its start, inside the Bash tool's 10-minute limit. Each model call of its triage and selection, and each call of its update check, SHALL get at most the time left before the deadline, and SHALL NOT start after it. A run that got the lock at its first try, and an iteration of a loop, SHALL have no such deadline.
+
+#### Scenario: Comparison after a long wait
+
+- **WHEN** a run started by hand gets the lock after 4 minutes and starts its comparison 6 minutes after its start
+- **THEN** the comparison gets at most 3 minutes, and when it does not end in them the `select` step is `not-evaluable`
+
+#### Scenario: No wait
+
+- **WHEN** a run started by hand from a shell gets the lock at once and its triage needs three judgement batches
+- **THEN** every batch gets its usual time limit
+
+### Requirement: No launch without enough time
+
+When a run started by hand has a deadline and less than 2 minutes are left before it, the `launch` step SHALL NOT start its launch sequence. It SHALL be `wait`, with a reason that says how long the run waited for the run lock and that it can be run again, and SHALL have written nothing: no workspace, no attempt and no `taken`. A launch sequence that has started SHALL NOT be cut by the deadline.
+
+#### Scenario: Too little time left
+
+- **WHEN** a run started by hand with `--apply` gets the lock after 5 minutes and reaches the launch 7 minutes and 30 seconds after its start
+- **THEN** it launches nothing, no attempt is recorded, the task does not carry `taken`, and the run exits with code 2 with that reason
+
+#### Scenario: Enough time left
+
+- **WHEN** the same run reaches the launch 6 minutes after its start
+- **THEN** it launches the session
+
+#### Scenario: Dry run
+
+- **WHEN** a dry run reaches the launch with less than 2 minutes left
+- **THEN** it reports what it would launch

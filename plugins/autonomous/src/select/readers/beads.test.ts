@@ -4,8 +4,15 @@ import blocked from "./fixtures/beads-blocked.json";
 import closedChildren from "./fixtures/beads-children-all.json";
 import listing from "./fixtures/beads-list.json";
 import { beadsWorkReader } from "./beads.ts";
+import type { WorkReader, WorkTask } from "../types.ts";
 
 const config = { enabled: true, directory: "/demo/.beads" };
+
+async function readOne(work: WorkReader, task: WorkTask) {
+    const read = await work.details([task]);
+    return read.ok ? { ...read, value: read.value[0]! } : read;
+}
+
 function reader() {
     const exec = vi
         .fn<Exec>()
@@ -137,21 +144,21 @@ describe("beadsWorkReader", () => {
             .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(subtask) })
             .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(blocked) })
             .mockResolvedValueOnce({ ok: true, stdout: "[]" })
-            .mockResolvedValueOnce({ ok: true, stdout: "[]" });
+            .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(subtask) });
         const work = beadsWorkReader(exec, config);
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
         const task = listed.value[1]!;
         expect([task.url, task.parent]).toEqual([null, { id: "demo-a", url: null }]);
-        expect(await work.detail(task)).toEqual({ ok: true, value: { ...task, childCount: 0 } });
+        expect(await readOne(work, task)).toEqual({ ok: true, value: { ...task, childCount: 1 } });
     });
     it("sets a null url and a null parent for a task without a parent", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
         const task = listed.value[0]!;
-        exec.mockResolvedValueOnce({ ok: true, stdout: "[]" });
-        expect(await work.detail(task)).toEqual({
+        exec.mockResolvedValueOnce({ ok: true, stdout: JSON.stringify([listing[0]]) });
+        expect(await readOne(work, task)).toEqual({
             ok: true,
             value: { ...task, url: null, parent: null, children: [], childCount: 0 },
         });
@@ -160,33 +167,26 @@ describe("beadsWorkReader", () => {
         const result = await reader().work.list();
         expect(result.ok && result.value.map((task) => task.childCount)).toEqual([null, null]);
     });
-    it("counts closed children through a listing of the task's children of every status", async () => {
+    it("counts the open and closed children of several tasks from one listing", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
-        const open = listing.filter((entry) => entry.parent === "demo-a");
         exec.mockResolvedValueOnce({
             ok: true,
-            stdout: JSON.stringify([...open, ...closedChildren]),
+            stdout: JSON.stringify([...listing, ...closedChildren]),
         });
-        const result = await work.detail(listed.value[0]!);
-        expect(result.ok && [result.value.children, result.value.childCount]).toEqual([
-            ["demo-c", "demo-d"],
-            4,
+        const result = await work.details(listed.value);
+        expect(
+            result.ok &&
+                result.value.map(({ id, children, childCount }) => ({ id, children, childCount })),
+        ).toEqual([
+            { id: "demo-a", children: ["demo-c", "demo-d"], childCount: 4 },
+            { id: "demo-b", children: [], childCount: 1 },
         ]);
-        expect(exec.mock.calls[3]).toEqual([
-            [
-                "-C",
-                config.directory,
-                "list",
-                "--json",
-                "--limit",
-                "0",
-                "--all",
-                "--parent",
-                "demo-a",
-            ],
+        expect(exec.mock.calls.slice(3)).toEqual([
+            [["-C", config.directory, "list", "--json", "--limit", "0", "--all"]],
         ]);
+        expect(exec.mock.calls.flatMap(([args]) => args)).not.toContain("--parent");
     });
     it("reads a child reopened since the listing as open", async () => {
         const { exec, work } = reader();
@@ -195,9 +195,9 @@ describe("beadsWorkReader", () => {
         const [first, ...rest] = closedChildren;
         exec.mockResolvedValueOnce({
             ok: true,
-            stdout: JSON.stringify([{ ...first, status: "open" }, ...rest]),
+            stdout: JSON.stringify([listing[0], { ...first, status: "open" }, ...rest]),
         });
-        const result = await work.detail(listed.value[1]!);
+        const result = await readOne(work, listed.value[0]!);
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([
             [first!.id],
             closedChildren.length,
@@ -207,18 +207,53 @@ describe("beadsWorkReader", () => {
         const { exec, work } = reader();
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
-        exec.mockResolvedValueOnce({ ok: true, stdout: "[]" });
-        const result = await work.detail(listed.value[1]!);
+        exec.mockResolvedValueOnce({ ok: true, stdout: JSON.stringify([listing[1]]) });
+        const result = await readOne(work, listed.value[1]!);
         expect(result.ok && result.value.childCount).toBe(0);
+    });
+    it("counts a closed child whose other fields are unexpected", async () => {
+        const { exec, work } = reader();
+        const listed = await work.list();
+        if (!listed.ok) throw new Error(listed.error);
+        const odd = { id: "demo-z", status: "closed", parent: "demo-a", title: 7, labels: "none" };
+        exec.mockResolvedValueOnce({ ok: true, stdout: JSON.stringify([listing[0], odd]) });
+        const result = await readOne(work, listed.value[0]!);
+        expect(result.ok && [result.value.children, result.value.childCount]).toEqual([[], 1]);
+    });
+    it("fails naming the task that the listing of every task lacks", async () => {
+        const { exec, work } = reader();
+        const listed = await work.list();
+        if (!listed.ok) throw new Error(listed.error);
+        exec.mockResolvedValueOnce({ ok: true, stdout: JSON.stringify([listing[0]]) });
+        expect(await work.details(listed.value)).toEqual({
+            ok: false,
+            error: "bd list --all --json: demo-b is missing from the listing",
+        });
+    });
+    it("fails on a malformed entry of the listing of every task, naming its index", async () => {
+        const { exec, work } = reader();
+        const listed = await work.list();
+        if (!listed.ok) throw new Error(listed.error);
+        const noStatus = { id: "demo-z", parent: "demo-a" };
+        exec.mockResolvedValueOnce({ ok: true, stdout: JSON.stringify([listing[0], noStatus]) });
+        expect(await readOne(work, listed.value[0]!)).toEqual({
+            ok: false,
+            error: "bd list --all --json: output does not match the expected shape: $[1].status must be a string",
+        });
+    });
+    it("makes no call for an empty list", async () => {
+        const exec = vi.fn<Exec>();
+        expect(await beadsWorkReader(exec, config).details([])).toEqual({ ok: true, value: [] });
+        expect(exec).not.toHaveBeenCalled();
     });
     it("names bd list when the children listing fails", async () => {
         const { exec, work } = reader();
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
         exec.mockResolvedValueOnce({ ok: false, error: "bd failed" });
-        expect(await work.detail(listed.value[0]!)).toEqual({
+        expect(await readOne(work, listed.value[0]!)).toEqual({
             ok: false,
-            error: "bd list --parent demo-a --all --json: bd failed",
+            error: "bd list --all --json: bd failed",
         });
     });
     it("Beads task typed bug: a task of type bug without the bug label is a bug task", async () => {
@@ -250,11 +285,11 @@ describe("beadsWorkReader", () => {
             .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(typed) })
             .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(blocked) })
             .mockResolvedValueOnce({ ok: true, stdout: "[]" })
-            .mockResolvedValueOnce({ ok: true, stdout: "[]" });
+            .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(typed) });
         const work = beadsWorkReader(exec, config);
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
-        const result = await work.detail(listed.value[0]!);
+        const result = await readOne(work, listed.value[0]!);
         expect(result.ok && result.value.bug).toBe(true);
     });
     it("names bd blocked when that command fails", async () => {

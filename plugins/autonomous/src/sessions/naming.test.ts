@@ -47,6 +47,15 @@ describe("nameSession", () => {
         expect(NAMING_TIMEOUT_MS).toBe(10_000);
     });
 
+    it("Session launched by a loop on another machine: carries ⌂ right after auto", async () => {
+        const exec = answering({ title: "Stage session manager" });
+
+        expect(await nameSession(exec, SETTINGS, TASK, STAGE, true)).toMatchObject({
+            title: "auto ⌂ 🧪 Stage session manager (DOT-109)",
+            name: "Stage session manager",
+        });
+    });
+
     it("titles the session with a valid answer, capitalised, from the llm", async () => {
         const exec = answering({ title: "Stage Session MANAGER" });
 

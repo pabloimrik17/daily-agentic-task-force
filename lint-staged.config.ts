@@ -50,7 +50,7 @@ export default defineConfig({
                 // Revisit when no eslint-suppressions.json records a hit: then delete those files,
                 // their copy in .husky/pre-commit, --prune-suppressions and --suppressions-location
                 // here and in the lint scripts, and CI's recorded-counts step.
-                `eslint --fix --max-warnings 5876 --prune-suppressions --suppressions-location ${SUPPRESSIONS_COPY} --no-warn-ignored`,
+                `eslint --fix --max-warnings 6765 --prune-suppressions --suppressions-location ${SUPPRESSIONS_COPY} --no-warn-ignored`,
                 filenames,
             ),
         (filenames: readonly string[]): string[] =>

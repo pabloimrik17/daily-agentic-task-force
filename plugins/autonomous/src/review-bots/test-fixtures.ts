@@ -55,7 +55,6 @@ export function run(name: string, change: Partial<CheckRun> = {}): CheckRun {
     };
 }
 
-// Every configured bot reported and every check passed.
 export const ALL_PASSED: CheckRun[] = [
     run("CodeRabbit"),
     run("Greptile Review"),
@@ -118,7 +117,7 @@ export function externalReply(attempt: number, finding: string, state: string): 
     return `Status: not published (refuted): the guard already covers it\n${marker}`;
 }
 
-// A wrap-up attempt's reply, posted with the person's own account, so its author is trusted.
+// Posted with the person's own account, so its author is trusted.
 export function wrapUpReply(
     attempt: number,
     finding: string,
@@ -134,7 +133,8 @@ export function wrapUpReply(
     return comment("octocat", `Status: ${status}\n${marker}`, COMMITTED_AT, "OWNER");
 }
 
-// The real first lines of review bot comments on pull requests #96–#110 of this repository.
+// First lines of review bot comments: CodeRabbit's and Greptile's from pull requests #96–#110 of
+// this repository, Pullfrog's from its badge and text markup.
 export const FIRST_LINES = {
     coderabbitMajor: [
         "<!-- coderabbit-ai-generated:v1 -->",
@@ -150,4 +150,7 @@ export const FIRST_LINES = {
         '<a href=""><img alt="P1" src="https://greptile-static-assets.s3.amazonaws.com/badges/p1.svg?v=9" align="top"></a> **Retries can skip verification**',
     greptileP2:
         '<a href=""><img alt="P2" src="https://greptile-static-assets.s3.amazonaws.com/badges/p2.svg?v=9" align="top"></a> **Deferred tests can block closing**',
+    pullfrogP1:
+        '<a href="https://pullfrog.com/docs/pr-reviews#severity"><img align="absmiddle" alt="P1" src="https://pullfrog.com/badges/p1.svg"></a> The retry is unbounded.',
+    pullfrogP2Text: "**P2** — The log drops the attempt number.",
 } as const;

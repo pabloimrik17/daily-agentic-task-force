@@ -151,7 +151,7 @@ On every pull request, CI SHALL validate the pull request's head branch name aga
 
 ### Requirement: Pre-push osv-scanner only reports
 
-The pre-push osv-scanner step SHALL run only when the commits on HEAD change `bun.lock` against their merge base with `origin/main`, and SHALL read `osv-scanner.toml` as its configuration. A finding, a scanner or install error, or a failed comparison with `origin/main` SHALL be reported and SHALL NOT abort the push; CI's CVE gate decides.
+The pre-push osv-scanner step SHALL run only when the commits on HEAD change `bun.lock` against their merge base with `origin/main`, and SHALL read `osv-scanner.toml` as its configuration. A finding, a scanner error, or a failed comparison with `origin/main` SHALL be reported and SHALL NOT abort the push; CI's CVE gate decides. A failed locked install of the pinned tools stops the hook before this step.
 
 #### Scenario: Lockfile unchanged
 
@@ -165,5 +165,5 @@ The pre-push osv-scanner step SHALL run only when the commits on HEAD change `bu
 
 #### Scenario: Scanner cannot run
 
-- **WHEN** the lockfile changed and osv-scanner fails to install or exits with an error, or `origin/main` does not exist locally
+- **WHEN** the lockfile changed and osv-scanner exits with an error, or `origin/main` does not exist locally
 - **THEN** the hook prints what went wrong and the push goes ahead
