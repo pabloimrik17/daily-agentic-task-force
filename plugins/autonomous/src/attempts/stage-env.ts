@@ -54,7 +54,7 @@ function stageEnv(
 // The stages asked for their prerequisites when the task's branch exists nowhere: those that create
 // it, and ready-to-merge, which refuses it itself after its merge guards. A branch is often deleted
 // with its merge, which only those guards can tell.
-const TAKES_NO_COMMIT: ReadonlySet<StageId> = new Set([
+const CHECKED_WITHOUT_BRANCH: ReadonlySet<StageId> = new Set([
     "test",
     "grill-me",
     "proposal",
@@ -79,7 +79,7 @@ export async function launchPrerequisites(
         return reading;
     }
     const { branch, plan } = reading;
-    if (plan.action === "create" && !TAKES_NO_COMMIT.has(stage.id)) {
+    if (plan.action === "create" && !CHECKED_WITHOUT_BRANCH.has(stage.id)) {
         return missingBranch(branch);
     }
     const ready = await stage.prerequisites(stageEnv(check, branch, plannedCommit(plan)));

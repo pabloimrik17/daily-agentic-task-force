@@ -26,13 +26,13 @@ export function sharedFetch(git: Exec): FetchBranches {
     };
 }
 
-interface TaskBranch {
+interface BranchLocation {
     repository: string;
     branch: string;
 }
 
 // Its error says which of the two cannot be told, and why.
-export type LocateTask = (task: WorkTask) => Promise<Result<TaskBranch>>;
+export type LocateTask = (task: WorkTask) => Promise<Result<BranchLocation>>;
 
 interface LocateDeps {
     git: Exec;

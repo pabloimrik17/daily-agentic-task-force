@@ -22,7 +22,8 @@ type HostWait = Exclude<NonNullable<LaunchData["waited"]>, "repository" | "no-ti
 
 export type LaunchReport =
     // `warnings`: what the launch could not do without failing for it, and how it got the branch
-    // from GitHub when it did.
+    // from GitHub when it did. The name stays although not all of it warns: the two hosts may run
+    // different versions, and the strict parser below accepts no other field.
     | { outcome: "launched"; attempt: LaunchedAttempt; warnings: string[] }
     | { outcome: "waits"; waited: HostWait; reason: string }
     | { outcome: "busy" }; // another run holds the host's run lock
