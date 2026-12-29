@@ -97,9 +97,17 @@ No person followed this session. These were decided here, and a reviewer can ove
 6. A contract label missing in the tracker ends the command, unlike in the skill. A missing issue type `Bug` does not, because `launch` does not need it.
 7. The description carries no detail of the machine, on any tracker, as the plugin's stage prompts already require.
 
+Added during the implementation, with no person following it either:
+
+8. `check` matches a GitHub repository against the configuration exactly, as `launch` does, so the command spells it as `facts` prints it.
+9. `check` does not compare `--scope` and `--stage` with the Beads labels it gets. The command file says to repeat the same values in both.
+10. A list the command needs and cannot read, such as the Linear projects, ends it with no task, unless the destination is settled without the list. Without `--apply`, a failure of `facts` is a refusal line of the preview, and the draft is still shown.
+11. The create call runs as a command of its own, and the temporary directory is removed in a later call: a real session joined the two, which could hide the result of the creation (`evidence/real-sessions.md`).
+12. The real sessions ran through `claude plugin eval` only, since a nested `claude -p` cannot log in under a scratch `HOME`. Task 3 allows either.
+
 ## Risks / Trade-offs
 
-- [The chain from this command to `/autonomous:loop` through the Skill tool, and the relay after it, was never run. The documentation allows invoking a command without the flag, but does not describe one command invoking another.] → Task 3.2 runs it in a sandbox. The fallback of D5 covers a refusal of the tool.
+- [The chain from this command to `/autonomous:loop` through the Skill tool, and the relay after it, had never been run before this change. The documentation allows invoking a command without the flag, but does not describe one command invoking another.] → Task 3.2 ran it in a sandbox, and the tool accepted the hand-over (`evidence/real-sessions.md`). The fallback of D5 stays for a refusal of the tool.
 - [How an agent follows an instruction file cannot be proved by tests of its text.] → The text tests fix the sentences that carry a rule, and task 3 runs real sessions.
 - [Before the merge, no run answers a question or creates a task in Linear or GitHub, since a nested session cannot answer and the sandbox has only Beads.] → The text tests cover those rules, and the first real use, by a person, checks them (tasks, "Workflow follow-up").
 - [The permission grants may end before the loop's later turns.] → The loop's commands are `Bash(bun:*)`, which `loop.md` grants again when it is invoked; at worst the person sees a permission prompt.
