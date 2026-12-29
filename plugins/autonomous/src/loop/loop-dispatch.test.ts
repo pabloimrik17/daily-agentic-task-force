@@ -137,7 +137,7 @@ describe("An iteration", () => {
         const told = notices.filter((line) => line.includes("DOT-9"));
         expect(told).toEqual([
             expect.stringMatching(/ ⋯ launch \S+ implement linear:DOT-9 on studio$/),
-            expect.stringMatching(/ ▶ launched \S+ implement linear:DOT-9 on studio · next /),
+            expect.stringMatching(/ ▶ launched 🌴\S+ implement linear:DOT-9 on studio · next /),
         ]);
         // The inventory's own lines say where the hosts run from.
         const after = (text: string, mark: string) => text.slice(text.indexOf(mark));
