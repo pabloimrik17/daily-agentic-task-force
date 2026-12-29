@@ -359,6 +359,87 @@ describe("A fetch shared by several readings", () => {
     });
 });
 
+describe("What the fetch recorded, beside the refs of origin", () => {
+    // Runs `change` between the fetch and the read of FETCH_HEAD.
+    const afterFetch =
+        (change: () => void): Exec =>
+        async (args, input) => {
+            const run = await isolatedGit(args, input);
+            if (args[2] === "fetch") {
+                change();
+            }
+            return run;
+        };
+
+    it.each<[string, (clones: Clones) => void]>([
+        [
+            "removed",
+            ({ here }) => {
+                rmSync(join(here, ".git", "FETCH_HEAD"));
+            },
+        ],
+        [
+            "overwritten by a fetch of another branch",
+            ({ here }) => gitSync(["-C", here, "fetch", "origin", "main"]),
+        ],
+        [
+            "overwritten by a fetch of another remote with a branch of that name",
+            ({ here, elsewhere }) => {
+                commitFiles(elsewhere, ["src/not-pushed.ts"]);
+                gitSync(["-C", here, "remote", "add", "fork", elsewhere]);
+                gitSync(["-C", here, "fetch", "fork"]);
+            },
+        ],
+    ])("FETCH_HEAD %s: the refs of origin decide", async (_, change) => {
+        const clones = setUp();
+        const commit = await commitAt(clones.elsewhere, BRANCH);
+        const git = afterFetch(() => {
+            change(clones);
+        });
+
+        expect(await reading(clones, {}, git)).toEqual({
+            ok: true,
+            branch: BRANCH,
+            plan: { action: "track", commit },
+        });
+    });
+
+    // The refs of origin have BRANCH, and the fetch says that GitHub has `names`.
+    async function readingFetched(names: readonly string[], request: Partial<BranchRequest>) {
+        const clones = setUp();
+        const commit = await commitAt(clones.elsewhere, "main");
+        const fetch = async (repository: string) => {
+            expect((await fetchBranches(isolatedGit, repository)).ok).toBe(true);
+            return { ok: true as const, value: new Map(names.map((name) => [name, commit])) };
+        };
+        return { commit, found: await reading(clones, { ...request, fetch }) };
+    }
+
+    it("a recorded branch is at the commit that was fetched", async () => {
+        const request = { task: RETITLED, recorded: BRANCH };
+        const { commit, found } = await readingFetched([BRANCH], request);
+
+        expect(found).toEqual({ ok: true, branch: BRANCH, plan: { action: "track", commit } });
+    });
+
+    it("found by the id, a branch has GitHub's spelling and counts once", async () => {
+        const spelt = "feature/DOT-9-Old-Title";
+        const { commit, found } = await readingFetched([spelt], { task: RETITLED });
+
+        expect(found).toEqual({ ok: true, branch: spelt, plan: { action: "track", commit } });
+    });
+
+    it("two branches of GitHub that differ only in letter case are two matches", async () => {
+        const names = [BRANCH, "feature/DOT-9-Old-Title"];
+        const { found } = await readingFetched(names, { task: RETITLED });
+
+        expect(found).toMatchObject({
+            ok: false,
+            reason: expect.stringContaining(`feature/DOT-9-Old-Title, ${BRANCH};`) as string,
+        });
+    });
+});
+
 // The rows of the table in proposal.md; the ones with uncommitted work are in fast-forward.test.ts.
 describe("What each state of the branch means for a launch", () => {
     it("None here, on GitHub: created from GitHub's latest commit", async () => {

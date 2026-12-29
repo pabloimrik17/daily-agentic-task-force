@@ -16,6 +16,8 @@ export function gitWithBranches(
 ): Exec {
     const answers = new Map<string, (repository: string) => string | Promise<string>>([
         ["fetch --prune", () => ""],
+        // No such file, so the refs below decide.
+        ["rev-parse --path-format=absolute", (repository) => `${repository}/.git/FETCH_HEAD`],
         [
             "for-each-ref --format=%(refname) %(objectname)",
             async () => (await branches()).map(refsOf).join(""),

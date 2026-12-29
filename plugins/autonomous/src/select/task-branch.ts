@@ -61,7 +61,8 @@ async function branchIn(
     if (!fetched.ok) {
         return fetched;
     }
-    const found = await findTaskBranch(git, repository, { task, recorded: null });
+    const lookup = { task, recorded: null, fetched: fetched.value };
+    const found = await findTaskBranch(git, repository, lookup);
     if (!found.ok) {
         return failed(found.reason);
     }

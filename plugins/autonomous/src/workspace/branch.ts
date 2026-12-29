@@ -10,6 +10,7 @@ import type { Result } from "../result.ts";
 import { shellWord } from "../shell-quote.ts";
 import type { StagePrerequisites } from "../stages/stage.ts";
 import { forwardObstacle } from "./fast-forward.ts";
+import { type FetchedBranches, lastFetched } from "./fetch-head.ts";
 import { branchFor, branchPrefix } from "./infer.ts";
 import { gitOutput, type Holder, holderOf, openOperation } from "./worktrees.ts";
 
@@ -53,6 +54,10 @@ interface BranchTask {
     recorded: string | null; // the branch the task's latest attempt record here names
 }
 
+interface BranchLookup extends BranchTask {
+    fetched?: FetchedBranches; // by the fetch before the lookup, when its caller made one
+}
+
 const refused = (reason: string): BranchRefusal => ({ ok: false, reason });
 
 async function readable<T>(read: () => Promise<T>): Promise<T | BranchRefusal> {
@@ -70,12 +75,15 @@ const TIMED_OUT = "git timed out after "; // how `Exec` words its own time limit
 
 // Every branch of GitHub, also in a single-branch clone. Tried once more, because the sessions of
 // other worktrees fetch and push too, and one held ref fails the whole command.
-export async function fetchBranches(git: Exec, repository: string): Promise<Result<void>> {
+export async function fetchBranches(
+    git: Exec,
+    repository: string,
+): Promise<Result<FetchedBranches>> {
     const fetch = () => git(["-C", repository, ...FETCH]);
     const first = await fetch();
     const fetched = first.ok || first.error.startsWith(TIMED_OUT) ? first : await fetch();
     return fetched.ok
-        ? { ok: true, value: undefined }
+        ? { ok: true, value: await lastFetched(git, repository) }
         : { ok: false, error: `fetching the branches of ${repository}: ${fetched.error}` };
 }
 
@@ -93,32 +101,47 @@ async function commitsByRef(git: Exec, repository: string): Promise<Map<string, 
     );
 }
 
-// The branches of the task's id on this machine and on GitHub, each once.
-function matchesOf(refs: ReadonlyMap<string, string>, id: string): string[] {
-    const names = [...refs.keys()].map((ref) =>
-        ref.startsWith(LOCAL) ? ref.slice(LOCAL.length) : ref.slice(REMOTE.length),
+// The branches of the task's id on this machine and on GitHub, each once. A ref of origin that is
+// only another spelling of a fetched name is that same branch.
+function matchesOf(
+    refs: ReadonlyMap<string, string>,
+    fetched: FetchedBranches,
+    id: string,
+): string[] {
+    const matching = (names: string[]) => names.filter((name) => name.startsWith(branchPrefix(id)));
+    const under = (prefix: string) =>
+        matching(
+            [...refs.keys()]
+                .filter((ref) => ref.startsWith(prefix))
+                .map((ref) => ref.slice(prefix.length)),
+        );
+    const exact = matching([...fetched.keys()]);
+    const respelt = new Set(
+        exact.filter((name) => !refs.has(REMOTE + name)).map((name) => name.toLowerCase()),
     );
-    return [...new Set(names.filter((name) => name.startsWith(branchPrefix(id))))].sort();
+    const listed = under(REMOTE).filter((name) => !respelt.has(name.toLowerCase()));
+    return [...new Set([...under(LOCAL), ...exact, ...listed])].sort();
 }
 
 // The task's branch as the last fetch left it. A branch that exists nowhere is one with no commit.
+// What was fetched goes before the refs of origin, whose names a disk can confuse.
 export function findTaskBranch(
     git: Exec,
     repository: string,
-    { task, recorded }: BranchTask,
+    { task, recorded, fetched = new Map() }: BranchLookup,
 ): Promise<{ ok: true; value: TaskBranch } | BranchRefusal> {
     return readable(async () => {
         const refs = await commitsByRef(git, repository);
         const branchNamed = (name: string) => ({
             name,
             local: refs.get(LOCAL + name) ?? null,
-            remote: refs.get(REMOTE + name) ?? null,
+            remote: fetched.get(name) ?? refs.get(REMOTE + name) ?? null,
         });
         const named = branchNamed(recorded ?? branchFor(task));
         if (recorded !== null || named.local !== null || named.remote !== null) {
             return { ok: true, value: named };
         }
-        const matches = matchesOf(refs, task.id);
+        const matches = matchesOf(refs, fetched, task.id);
         if (matches.length > 1) {
             return refused(
                 `several branches match ${task.id}: ${matches.join(", ")}; delete or rename the ones that are not the task's`,
@@ -267,7 +290,7 @@ async function planOf(
 export interface BranchRequest extends BranchTask {
     repository: string;
     // Replaces the fetch of this reading, for a caller that shares one between several.
-    fetch?: (repository: string) => Promise<Result<void>>;
+    fetch?: (repository: string) => Promise<Result<FetchedBranches>>;
 }
 
 export function readBranch(git: Exec, request: BranchRequest): Promise<BranchReading> {
@@ -277,7 +300,8 @@ export function readBranch(git: Exec, request: BranchRequest): Promise<BranchRea
         if (!fetched.ok) {
             throw new Error(fetched.error);
         }
-        const found = await findTaskBranch(git, repository, request);
+        const lookup = { ...request, fetched: fetched.value };
+        const found = await findTaskBranch(git, repository, lookup);
         if (!found.ok) {
             return found;
         }
