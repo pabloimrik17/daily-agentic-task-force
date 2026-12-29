@@ -1175,6 +1175,21 @@ describe("The briefing of the grill-me prompt", () => {
         expect(briefingOf(grillMeStage.prompt(input))).toContain(repeated);
     });
 
+    it.each([
+        ["what drifted", CONTEXT],
+        ["a return's reason", { ...CONTEXT, [RETURN_REASON_KEY]: JSON.stringify(RETURNED) }],
+    ])("opens the message that opens the grill with %s, though it asks nothing", (_, context) => {
+        const lines = grillMeStage.prompt(linearInput(context)).split("\n");
+
+        // One line ties the message that opens the grill to the briefing or to the first request.
+        const tied = lines.filter(
+            (line) =>
+                /\bopen(?:s|ing)?\b.+\bgrill\b|\bgrill\b.+\bopen(?:s|ing)?\b/i.test(line) &&
+                /\bbriefing\b|\bfirst (?:request|message)\b/i.test(line),
+        );
+        expect(tied).not.toEqual([]);
+    });
+
     it("Returned to a grill for the first time: never says that the stage ran before", () => {
         const input = linearInput({
             ...CONTEXT,

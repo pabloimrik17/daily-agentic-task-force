@@ -81,6 +81,7 @@ const briefing = (input: StagePromptInput): string[] => [
     "### Briefing",
     "",
     ...briefingLines(input, "detailed"),
+    "- A message that opens the grill with what drifted, or with the reason of a return, counts as the first request even when it asks nothing: put the briefing at its top.",
 ];
 
 function check(attempt: string, context: StageContext): string[] {
