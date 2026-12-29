@@ -26,7 +26,10 @@ export interface ReturnReason {
     body: string; // as the tracker holds it, header included
 }
 
-type SummaryStage = "grill-me" | "proposal";
+// The stages that leave a stage summary.
+type SummaryStage = Exclude<TransitionStage, "ready-to-merge">;
+// The stages that run the obsolescence check.
+type CheckedStage = "grill-me" | "proposal";
 
 interface Summary {
     attempt: AttemptId;
@@ -38,10 +41,7 @@ const DAY_MS = 86_400_000;
 
 const unreadable = (error: string) => ({ ok: false as const, error, unreadable: true as const });
 
-export function summaryOf(
-    { body }: AuthoredComment,
-    stage: Exclude<TransitionStage, "ready-to-merge">,
-): AttemptId | null {
+export function summaryOf({ body }: AuthoredComment, stage: SummaryStage): AttemptId | null {
     const line = (body.split("\n", 1)[0] ?? "").trim();
     const parsed = parseAttemptId(line.split(" · ", 3)[2] ?? "");
     return parsed?.stage === stage && headerOf(parsed.id) === line ? parsed.id : null;
@@ -51,7 +51,7 @@ export function summaryOf(
 // that failed rather than a comment to skip.
 function summaries(
     comments: readonly AuthoredComment[],
-    stage: SummaryStage,
+    stage: CheckedStage,
 ): ReadResult<Summary[]> {
     const found = comments.flatMap((comment) => {
         const attempt = summaryOf(comment, stage);
@@ -158,7 +158,7 @@ function withReturnReason(
 export function obsolescenceContext(
     { obsolescence }: StageEnv,
     context: TaskContext,
-    stage: SummaryStage,
+    stage: CheckedStage,
 ): ReadResult<StageContext> {
     if (obsolescence === undefined) {
         return {
