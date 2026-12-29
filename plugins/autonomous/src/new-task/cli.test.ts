@@ -359,7 +359,7 @@ describe("usage errors", () => {
         ["an unknown mode", ["create"], "expected facts or check"],
         ["an argument to facts", ["facts", "--source", "linear"], "facts takes no arguments"],
         ["an unknown flag", [...LINEAR, "--title", "x"], "--title"],
-        ["a stray word", [...LINEAR, "x"], "x"],
+        ["a stray word", [...LINEAR, "stray"], "'stray'"],
         ["a flag with no value", ["check", "--source", "linear", "--project"], "--project"],
         ["a flag as a value", ["check", "--source", "beads", "--label", "--stage"], "--label"],
         ["an empty value", ["check", "--source", "linear", "--project", ""], "--project"],
