@@ -1208,7 +1208,7 @@ The first time is when the iteration ended and the last is when the next one
 is due. What happened is one of:
 
 - a launch: `launched <autonomy><emoji> <stage> <source>:<id>`, with the task's
-  autonomy emoji right before the emoji the stage declares, no 🦾 mark (see
+  autonomy emoji right before the emoji the stage declares, no 🦾 or 📡 mark (see
   [Sessions and workspaces](#sessions-and-workspaces)), and `on <host>` after
   the task when another host runs it;
 - nothing launched: `nothing to launch: <step>: <first reason>`, naming the
@@ -10324,7 +10324,9 @@ runner does not wait for the background hooks of `wt`, such as a dependency
 install, so a stage that needs dependencies says so in its prompt.
 
 **The title.** A managed session is titled
-`🦾|<autonomy><stage> <name> (<task id>)`. 🦾 marks a managed session.
+`🦾|<autonomy><stage> <name> (<task id>)`. 🦾 marks a managed session
+launched from this machine. One that a loop on another machine launched here has 📡
+instead, as in `📡|🌴🧪 Stage sessions (DOT-109)`.
 `<autonomy>` is the emoji of the task's autonomy at launch: 🌴 for `AFK`, 🙋 for
 `HITL`, ❔ for a task with no autonomy label. A grill-me task with a provisional
 label shows that label's emoji. These emojis are fixed, with no configuration.
@@ -10335,9 +10337,7 @@ untrusted data. It uses `naming.model` and `naming.effort`, through the same
 call. After an invalid answer the LLM is asked once more, with the rejected
 answer and its error. A failed call or a timeout is not retried. The first words
 of the task title are used when the call fails or times out, or when the second
-answer is also invalid. The report says which of the three paths the name took. A
-session that a loop on another machine launched here has `⌂` and a space right after `🦾|`, as
-in `🦾|⌂ 🌴🧪 Stage sessions (DOT-109)`. Its group is the project's, like any other.
+answer is also invalid. The report says which of the three paths the name took.
 
 **The group.** The session gets the project's group, as its manager places it
 (see [Placement](#placement)). Names compare case-insensitively with

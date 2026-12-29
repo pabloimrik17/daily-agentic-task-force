@@ -18,7 +18,7 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, unl
 
 ### Requirement: What the summary line says happened
 
-What happened, in an iteration's summary line, SHALL be the launch, naming the stage and the task, and the host when it is another one, with the task's autonomy emoji right before the stage's and no 🦾 mark; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason.
+What happened, in an iteration's summary line, SHALL be the launch, naming the stage and the task, and the host when it is another one, with the task's autonomy emoji right before the stage's and no 🦾 or 📡 mark; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason.
 
 #### Scenario: Slots full
 

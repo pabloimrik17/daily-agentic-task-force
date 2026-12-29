@@ -232,7 +232,7 @@ describe("Launch on another host, on that host", () => {
         await ask();
 
         const spec = JSON.parse(created()[0]!.slice("create ".length)) as SessionSpec;
-        expect(spec.title).toMatch(/^🦾\|⌂ 🌴\S+ .+ \(DOT-9\)$/);
+        expect(spec.title).toMatch(/^📡\|🌴\S+ .+ \(DOT-9\)$/);
         expect(spec.project).toBe(REPOSITORY);
         expect((await own()).session).toMatchObject({ title: spec.title, group: "Repo" });
     });

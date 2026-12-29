@@ -152,7 +152,7 @@ export async function nameSession(
     const name = inferred.ok ? inferred.name : fallbackName(task.title) || task.id;
     const autonomy = autonomyEmoji(task.labels.find(isAutonomyLabel) ?? null);
     return {
-        title: `🦾|${isDispatched ? "⌂ " : ""}${autonomy}${stage.emoji} ${name} (${task.id})`,
+        title: `${isDispatched ? "📡" : "🦾"}|${autonomy}${stage.emoji} ${name} (${task.id})`,
         name,
         source: inferred.ok ? (rejection ? "llm-retry" : "llm") : "fallback",
         error: inferred.ok ? null : inferred.error,

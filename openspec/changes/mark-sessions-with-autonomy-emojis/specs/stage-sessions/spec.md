@@ -15,7 +15,7 @@ A task's autonomy SHALL be shown as 🌴 for `AFK`, 🙋 for `HITL` and ❔ for 
 
 ### Requirement: Session title and group
 
-A managed session SHALL be titled `🦾|<autonomy><stage> <name> (<task id>)`, with the task's autonomy emoji at launch and the stage's emoji, and no space between them. The name is at most four English words inferred by an LLM from the task's title and description. The group SHALL be the project's, as the attempt's session manager places it. A session that a loop on another machine launched SHALL carry `⌂` and a space right after `🦾|`, and SHALL be grouped like any other session of the project.
+A managed session SHALL be titled `🦾|<autonomy><stage> <name> (<task id>)`, with the task's autonomy emoji at launch and the stage's emoji, and no space between them. The name is at most four English words inferred by an LLM from the task's title and description. The group SHALL be the project's, as the attempt's session manager places it. A session that a loop on another machine launched SHALL carry 📡 instead of 🦾, and SHALL be grouped like any other session of the project.
 
 #### Scenario: Name inferred
 
@@ -25,7 +25,7 @@ A managed session SHALL be titled `🦾|<autonomy><stage> <name> (<task id>)`, w
 #### Scenario: Session launched by a loop on another machine
 
 - **WHEN** the loop of another machine asks this host to launch Linear `DOT-109`, which carries `HITL`, at stage `test`
-- **THEN** the session is titled `🦾|⌂ 🙋🧪 <name> (DOT-109)`, in the project's group on this host
+- **THEN** the session is titled `📡|🙋🧪 <name> (DOT-109)`, in the project's group on this host
 
 #### Scenario: Grill with a provisional label
 

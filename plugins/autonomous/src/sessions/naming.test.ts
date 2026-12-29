@@ -68,12 +68,12 @@ describe("nameSession", () => {
         ).toMatchObject({ title: "🦾|🌴🔥 Login fix (DOT-121)" });
     });
 
-    it("Session launched by a loop on another machine: carries ⌂ right after 🦾|", async () => {
+    it("Session launched by a loop on another machine: carries 📡 instead of 🦾", async () => {
         const exec = answering({ title: "Stage session manager" });
         const task = workTask("linear", "DOT-109", ["personal", "HITL"]);
 
         expect(await nameSession(exec, SETTINGS, task, STAGE, true)).toMatchObject({
-            title: "🦾|⌂ 🙋🧪 Stage session manager (DOT-109)",
+            title: "📡|🙋🧪 Stage session manager (DOT-109)",
             name: "Stage session manager",
         });
     });

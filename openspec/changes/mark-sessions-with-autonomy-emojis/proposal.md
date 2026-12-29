@@ -7,8 +7,8 @@ A managed session is titled `auto <stage emoji> <name> (<task id>)`. In the sess
 ## What Changes
 
 - A new session is titled `🦾|<autonomy><stage> <name> (<task id>)`, as in `🦾|🌴🔥 Login fix (DOT-121)`. 🦾 marks the session as Autonomous's. The autonomy emoji is 🌴 for `AFK`, 🙋 for `HITL` and ❔ with no autonomy label; a task in `grill-me` shows its provisional label when it has one. The emojis are fixed in code.
-- A session launched by a loop on another machine keeps its `⌂` right after the 🦾 mark: `🦾|⌂ 🌴🔥 …`.
-- The loop's launch notice shows the pair before the stage, without 🦾: `▶ launched 🌴📝 proposal beads:X-12`.
+- A session launched by a loop on another machine has 📡 instead of 🦾, and no longer a `⌂`: `📡|🌴🔥 …`.
+- The loop's launch notice shows the pair before the stage, without 🦾 or 📡: `▶ launched 🌴📝 proposal beads:X-12`.
 - The logbook heading shows the pair, in stage entries and the merge entry: `### 🌴🔥 grill-me · attempt 1`. The discard entry is unchanged.
 - Sessions already open keep their `auto …` title until they end.
 
