@@ -19,7 +19,7 @@
 
 ## 4. Ready to merge (design D2, D3)
 
-- [ ] 4.1 Add the `Briefing:` block and start step 1 with giving the briefing before the transition runs. Say in the step's refusal rule that the briefing is not repeated. Test: for `AFK` and `HITL`, the short version with what the pull request changes; the briefing named before the transition command; the extra sentence only from number 2; the constraints unchanged. Verify: `ready-to-merge.test.ts` passes.
+- [x] 4.1 Add the `Briefing:` block and start step 1 with giving the briefing before the transition runs. Say in the step's refusal rule that the briefing is not repeated. Test: for `AFK` and `HITL`, the short version with what the pull request changes; the briefing named before the transition command; the extra sentence only from number 2; the constraints unchanged. Verify: `ready-to-merge.test.ts` passes.
 
 ## 5. Every stage together, and the README
 

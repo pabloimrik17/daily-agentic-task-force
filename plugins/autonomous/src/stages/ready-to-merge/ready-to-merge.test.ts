@@ -568,6 +568,52 @@ describe("The ready to merge prompt", () => {
     });
 });
 
+describe("The ready to merge briefing", () => {
+    const repeated = "This stage ran before for this task.";
+
+    it.each(["AFK", "HITL"] as const)(
+        "%s task: the short version, with what the pull request changes",
+        (autonomy) => {
+            const text = prompt(autonomy);
+            expect(text).toContain("\nBriefing:\n\n");
+            expect(text).toContain(
+                "In two or three sentences and at most 60 words, say what the task is for, where it stands and what its pull request changes.",
+            );
+        },
+    );
+
+    it("step 1 gives the briefing before it runs the transition", () => {
+        expect(prompt()).toContain(
+            "1. Give the human the briefing described below, then run `/autonomous:run --apply --transition linear:DOT-121 --from ready-to-merge`.",
+        );
+    });
+
+    it("a refused transition does not repeat the briefing", () => {
+        expect(prompt()).toContain(
+            "tell the human the reason it reported, do not repeat the briefing, write no result marker, and stop.",
+        );
+    });
+
+    it("says what changed only when the stage is repeated", () => {
+        const input = promptInput();
+        const second = { ...input, attempt: { ...input.attempt, attempt: 2 } };
+        expect(prompt()).not.toContain(repeated);
+        expect(readyToMergeStage.prompt(second)).toContain(repeated);
+    });
+
+    it("leaves the constraints unchanged", () => {
+        expect(prompt()).toContain(
+            [
+                "Constraints:",
+                "",
+                "- The answer mode invocation made by the command of step 1 is the only command run for the merge. Never merge the pull request any other way: no `gh pr merge`, no `gh api` call, no other tool.",
+                "- Never edit, commit or push anything on the task's branch, and change nothing on the pull request: no comment, review, label, or draft or ready change.",
+                "- Close no task and change no label yourself: answer mode does it after the merge.",
+            ].join("\n"),
+        );
+    });
+});
+
 describe("The stage never merges by hand and never changes the branch", () => {
     it("Merge command: the only command for the merge is the answer mode invocation; edits, commits and pushes are forbidden", () => {
         const text = prompt();
