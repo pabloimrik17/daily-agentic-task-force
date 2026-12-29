@@ -79,6 +79,8 @@ Full-text search can lag behind a creation. So the agent lists the newest tasks 
 
 The description goes to the tracker's tool through a file or a structured field, never pasted into a shell command, because the prompt is free text.
 
+A result that does not show the new task's id is unclear too, and leads to the same look. With the `linear` CLI (4.0.0), `issue create` has no `--json` option, can ask for confirmation and applies the team's default template, which can add labels. So the command file passes `--no-input`, `--yes` and `--no-use-default-template`, with `--team`, `--project` and `--description-file`, and reads the link with `linear issue url <id>` when the output does not show it.
+
 ### D7. A new capability, with no change to existing specs
 
 `hit-and-loop` has its own spec. `task-loop` and `label-at-creation` keep their requirements, and another open pull request already modifies `task-loop`.
@@ -99,6 +101,7 @@ No person followed this session. These were decided here, and a reviewer can ove
 
 - [The chain from this command to `/autonomous:loop` through the Skill tool, and the relay after it, was never run. The documentation allows invoking a command without the flag, but does not describe one command invoking another.] → Task 3.2 runs it in a sandbox. The fallback of D5 covers a refusal of the tool.
 - [How an agent follows an instruction file cannot be proved by tests of its text.] → The text tests fix the sentences that carry a rule, and task 3 runs real sessions.
+- [Before the merge, no run answers a question or creates a task in Linear or GitHub, since a nested session cannot answer and the sandbox has only Beads.] → The text tests cover those rules, and the first real use, by a person, checks them (tasks, "Workflow follow-up").
 - [The permission grants may end before the loop's later turns.] → The loop's commands are `Bash(bun:*)`, which `loop.md` grants again when it is invoked; at worst the person sees a permission prompt.
 - [The general loop may launch the task before its task loop starts.] → Accepted in the definition: the task loop waits for that attempt.
 - [PR #240 will settle the repository label of Beads tasks in the skill.] → The label is passed as a named one, so whichever lands second has nothing to ask. If it adds its own code for the label, D3's choice for Beads can use it.
