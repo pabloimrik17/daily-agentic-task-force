@@ -734,6 +734,13 @@ _Avoid_: status sync, state sync
 
 ### Talking to the human
 
+**Briefing**:
+The short reminder of its task that a stage's session gives the human, just
+before the first thing it asks them. Only a session that will ask them
+something gives one, and nothing keeps it: unlike the stage summary or the
+logbook entry, it lives in the session alone.
+_Avoid_: brief (a teammate's instructions), recap, stage summary
+
 **Handoff**:
 The part of a run report addressed to the agent that ran the command: what the
 run asks that agent to do next. Its first and only kind today is questions for
