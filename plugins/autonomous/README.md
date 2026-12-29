@@ -6917,7 +6917,7 @@ does not persist again.
 
 ### The obsolescence check in the grill
 
-The first section of the prompt is the [obsolescence
+The first numbered section of the prompt is the [obsolescence
 check](GLOSSARY.md). ADR 0015 records why it is a phase of
 the session and not a stage: it adds no stage, no label and no slot, and
 launches no session of its own (see
