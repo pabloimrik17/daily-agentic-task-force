@@ -8,7 +8,7 @@ import type { Exec, ExecResult } from "../exec.ts";
 import { aoeManager, mapStatus } from "./aoe.ts";
 import type { SessionSpec } from "./manager.ts";
 
-// Recorded from aoe 1.14.0 on 2026-10-17; paths shortened.
+// Recorded from aoe 1.14.0 on 2026-10-17; paths shortened, titles rewritten to the current form.
 const ADD_STDOUT = `✓ Added session: 🦾|❔🧪 Fixture (X-1)
   Profile: main
   Path:    /private/tmp/scratchpad/wtfix/repo
