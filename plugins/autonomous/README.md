@@ -6786,8 +6786,9 @@ An attempt that repeats its stage adds one sentence, beyond the limit, on what
 changed since the previous attempt. It repeats the stage when its number is above 1,
 or when the context read at launch holds a stage summary of that stage, which
 another machine may have left. A `grill-me` attempt also repeats it when the
-task was returned from `proposal`. `ready-to-merge` reads no context, so only its
-number counts.
+task was returned from `proposal`. If that task was never grilled, the sentence
+says instead why it came back and what changed since it was filed.
+`ready-to-merge` reads no context, so only its number counts.
 
 The briefing does not say what the stage does or what it will ask. It is text in
 the session only: it is saved nowhere, neither in the task, nor in the pull
