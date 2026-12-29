@@ -150,14 +150,20 @@ describe("The briefing of a repeated stage", () => {
         expect(isRepeated(briefingLines(returned, "detailed"))).toBe(true);
     });
 
-    it("Returned to a grill for the first time: asks for it without saying that the stage ran before", () => {
-        const lines = briefingLines(input({ stage: "grill-me", returned: "creation" }), "detailed");
+    it.each([1, 2])(
+        "Returned without ever having been grilled, attempt %i: asks for its own sentence instead",
+        (attempt) => {
+            const lines = briefingLines(
+                input({ stage: "grill-me", attempt, returned: "creation" }),
+                "detailed",
+            );
 
-        expect(lines).toContain(
-            "- The task was returned to this stage without ever having been grilled. Add one sentence, beyond that limit, on why it came back and what changed since it was filed.",
-        );
-        expect(isRepeated(lines)).toBe(false);
-    });
+            expect(lines).toContain(
+                "- The task was returned to this stage without ever having been grilled. Add one sentence, beyond that limit, on why it came back and what changed since it was filed.",
+            );
+            expect(isRepeated(lines)).toBe(false);
+        },
+    );
 });
 
 describe("The briefing's section", () => {
