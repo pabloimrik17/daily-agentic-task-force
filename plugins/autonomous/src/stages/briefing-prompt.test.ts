@@ -58,7 +58,7 @@ const WITH_PULL_REQUEST =
     "- In two or three sentences and at most 60 words, say what the task is for, where it stands and what its pull request changes. Read the pull request for that first (`gh pr view`, `gh pr diff`), changing nothing on it; if you cannot read it, use its title and the description above.";
 
 const isRepeated = (lines: readonly string[]): boolean =>
-    lines.some((line) => line.startsWith("- This stage ran before for this task."));
+    lines.some((line) => line.startsWith("- This is another attempt at this stage for this task."));
 
 describe("The briefing's versions", () => {
     it("Detailed: asks for the three points in at most 150 words, with the creation date", () => {

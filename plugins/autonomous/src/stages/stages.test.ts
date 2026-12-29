@@ -381,7 +381,9 @@ describe("the briefing in every registered stage's prompt", () => {
             expect(text.includes("In at most 150 words")).toBe(version === "detailed");
             expect(text.includes("at most 60 words")).toBe(version !== "detailed");
             expect(text.includes("what its pull request changes")).toBe(version === "merge");
-            expect(text.includes("This stage ran before for this task.")).toBe(number === 2);
+            expect(text.includes("This is another attempt at this stage for this task.")).toBe(
+                number === 2,
+            );
         },
     );
 });

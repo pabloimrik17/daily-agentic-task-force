@@ -569,7 +569,7 @@ describe("The ready to merge prompt", () => {
 });
 
 describe("The ready to merge briefing", () => {
-    const repeated = "This stage ran before for this task.";
+    const repeated = "This is another attempt at this stage for this task.";
 
     it.each(["AFK", "HITL"] as const)(
         "%s task: the short version, with what the pull request changes",

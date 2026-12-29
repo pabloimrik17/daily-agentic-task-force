@@ -1148,7 +1148,7 @@ describe("The Context section of the grill-me prompt", () => {
 });
 
 describe("The briefing of the grill-me prompt", () => {
-    const repeated = "This stage ran before for this task.";
+    const repeated = "This is another attempt at this stage for this task.";
 
     it.each([
         ["an AFK", ["personal", "AFK", "grill-me"]],
@@ -1190,6 +1190,19 @@ describe("The briefing of the grill-me prompt", () => {
         expect(tied).not.toEqual([]);
     });
 
+    it("Second attempt of a task never grilled: asks for the sentence without saying that the stage ran before", () => {
+        const first = withDefinition(NEVER_GRILLED);
+        const prompt = grillMeStage.prompt({
+            ...first,
+            attempt: { ...first.attempt, id: "linear:DOT-121:grill-me:2", attempt: 2 },
+        });
+        const briefing = briefingOf(prompt);
+
+        expect(check(prompt)).toContain("it has never been grilled");
+        expect(briefing).toMatch(/\bone (?:more |extra )?sentence\b.+\bchanged\b/i);
+        expect(briefing).not.toMatch(/\bran before\b|\brunning again\b/i);
+    });
+
     it("Returned to a grill for the first time: never says that the stage ran before", () => {
         const input = linearInput({
             ...CONTEXT,
@@ -1203,6 +1216,7 @@ describe("The briefing of the grill-me prompt", () => {
         expect(check(prompt)).toContain("it has never been grilled");
         expect(briefing).toMatch(/\bone (?:more |extra )?sentence\b.+\bchanged\b/i);
         expect(briefing).not.toMatch(/\bran before\b|\brunning again\b/i);
+        expect(briefing).not.toContain(repeated);
     });
 });
 

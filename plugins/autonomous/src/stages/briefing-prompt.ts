@@ -36,7 +36,7 @@ const isReturnedUngrilled = ({ attempt, context }: StagePromptInput): boolean =>
 const repeatedSentence = (input: StagePromptInput): string =>
     isReturnedUngrilled(input)
         ? "The task was returned to this stage without ever having been grilled. Add one sentence, beyond that limit, on why it came back and what changed since it was filed."
-        : "This stage ran before for this task. Add one sentence, beyond that limit, on what changed since the previous attempt, or since the task last left this stage. If you find no trace of it, say only that the stage is running again.";
+        : "This is another attempt at this stage for this task. Add one sentence, beyond that limit, on what changed since the previous attempt, or since the task last left this stage. If you find no trace of it, say only that this is a new attempt.";
 
 // An unreadable date is left out: it must not fail the launch.
 const createdOn = (read: TaskContext | null): string => {
