@@ -127,7 +127,7 @@ For itself, a task loop SHALL follow what the loop's requirements say of the int
 
 ### Requirement: A task loop ends when its task cannot advance
 
-A task loop SHALL end after an iteration whose report shows any of these: it was merged by hand and finishing it did not fail; its next stage has no implementation; an attempt of it, here or on another host, is retained; it is stuck; it carries `triage-me`; it is excluded as split; its host is another machine and no attempt of it is open there, since only the loop launches on that host and it leaves a followed task alone; or, while no attempt of it is open, here or on another host, its task is not open, lacks a label group or carries `taken`. The task loop SHALL then record its stop line, release its lock and exit with code 0.
+A task loop SHALL end after an iteration whose report shows any of these: it was merged by hand and finishing it did not fail; its next stage has no implementation; an attempt of it, here or on another host, is retained; it is stuck; it carries `triage-me`; it is excluded as split; its host is another machine and no attempt of it is open there; or, while no attempt of it is open, here or on another host, its task is not open, lacks a label group or carries `taken`.
 
 #### Scenario: Task merged
 
@@ -187,11 +187,20 @@ A task loop SHALL end after an iteration whose report shows any of these: it was
 #### Scenario: Task whose host is another machine
 
 - **WHEN** the host of `linear:DOT-120` is `studio`, no attempt of the task is open there and it has no open blocker
-- **THEN** the task loop ends with a stop line that names `studio`, having launched nothing, and the loop can then launch the task's next stage there, unless the task carries `no-loop`
+- **THEN** the task loop ends with a stop line that names `studio`, having launched nothing, since only the loop launches on that host and it leaves a followed task alone, and the loop can then launch the task's next stage there, unless the task carries `no-loop`
+
+### Requirement: What a task loop does when it ends so
+
+A task loop that ends because its task cannot advance SHALL record its stop line, release its lock and exit with code 0.
+
+#### Scenario: Stop line, lock and exit code
+
+- **WHEN** a task loop ends because its task carries `triage-me`
+- **THEN** its stop line is recorded, its lock is released and it exits with code 0
 
 ### Requirement: A task loop keeps waiting
 
-An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL NOT end the task loop. Such reasons include an exhausted quota, an unreachable tracker, an open attempt of the task that is not retained, the review bots' wait, the waits for decision-thread replies and a person's review, an open blocker, and a merge answered `Later`. When the task has an open blocker, `launch` SHALL wait with a reason that names each open blocker, so the summary line of each iteration names them. Its scenarios are of a task whose host is this machine, or that has no host.
+An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL NOT end the task loop. Such reasons include an exhausted quota, an unreachable tracker, an open attempt of the task that is not retained, the review bots' wait, the waits for decision-thread replies and a person's review, an open blocker, and a merge answered `Later`. Its scenarios are of a task whose host is this machine, or that has no host.
 
 #### Scenario: Quota exhausted
 
@@ -218,15 +227,21 @@ An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL N
 - **WHEN** the human answers `Later` to the merge question of `linear:DOT-120`
 - **THEN** the task loop keeps iterating, and the merge is asked again as the loop would ask it
 
-#### Scenario: Open blocker
-
-- **WHEN** `linear:DOT-120` has the open blocker `DOT-119`
-- **THEN** the task loop keeps iterating, and the summary line of each iteration names `DOT-119`
-
 #### Scenario: Waiting for replies in decision threads
 
 - **WHEN** a wrap-up round of `linear:DOT-120` ended `round-ended` with two decision threads open, and an iteration finds neither with a reply
 - **THEN** the task loop keeps iterating and launches nothing, and the iteration that finds both replied launches the next wrap-up round
+
+### Requirement: A task loop names the open blockers it waits for
+
+When the task has an open blocker, `launch` SHALL wait with a reason that names each open blocker, so the summary line of each iteration names them.
+
+Its scenario is of a task whose host is this machine, or that has no host.
+
+#### Scenario: Open blocker
+
+- **WHEN** `linear:DOT-120` has the open blocker `DOT-119`
+- **THEN** the task loop keeps iterating, and the summary line of each iteration names `DOT-119`
 
 ### Requirement: The reason to end comes from the pass
 
