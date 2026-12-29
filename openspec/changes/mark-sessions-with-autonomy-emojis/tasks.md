@@ -22,7 +22,7 @@ All paths are under `plugins/autonomous/`.
 
 ## 4. Checks
 
-- [ ] 4.1 `bun run test`, `bun run typecheck`, `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip` and `bun run lint:fallow` pass.
+- [x] 4.1 `bun run test`, `bun run typecheck`, `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip` and `bun run lint:fallow` pass.
 
 ## Workflow follow-up
 
