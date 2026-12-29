@@ -302,6 +302,32 @@ describe("check", () => {
         expect(output).toEqual(refusal("linear is not enabled"));
     });
 
+    it("reports every refusal at once", async () => {
+        const repository = clone("monolab");
+        settings.sources.linear.enabled = false;
+
+        const { code, output } = await invoke([
+            "check",
+            "--source",
+            "linear",
+            "--project",
+            "monolab",
+            "--stage",
+            "proposal",
+            "--scope",
+            "work",
+        ]);
+
+        expect(code).toBe(3);
+        expect(output).toEqual(
+            refusal(
+                "linear is not enabled",
+                `the repository ${repository} has no OpenSpec root: ${path.join(repository, "openspec")} is not a directory`,
+                "this machine does not accept work, only personal",
+            ),
+        );
+    });
+
     it.each([
         ["one match", ["Daily_agentic task-Force!", "AFK"]],
         ["no match", ["elsewhere"]],
