@@ -63,7 +63,7 @@ When `by-autonomous` cannot be added or its read-back does not show it, the laun
 
 ### Requirement: Launch sequence
 
-With `--apply`, `launch` SHALL, in order: prepare the workspace; write the attempt record as `pending` with the workspace path and the title of the session; add `taken` to the task and record it; write the prompt; create the session; record its id and mark `created`; start the session and mark `started`; add `by-autonomous` to the task. A failure at any point before the last SHALL leave the record in the last state reached and make the step `not-evaluable` with the reason; a failure to add `taken` SHALL create no session.
+With `--apply`, `launch` SHALL, in order: prepare the workspace; write the attempt record as `pending` with the workspace path and the title of the session; add `taken` to the task and record it; write the prompt; create the session; record its id and mark `created`; start the session and mark `started`; add `by-autonomous` to the task. A failure at any point before the last SHALL leave the record in the last state reached and make the step `not-evaluable` with the reason.
 
 #### Scenario: Taken cannot be written
 

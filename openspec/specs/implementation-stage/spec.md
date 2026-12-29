@@ -26,7 +26,7 @@ The system SHALL register a stage with the id `implement` and the emoji 🛠️.
 
 ### Requirement: Implementation prerequisites
 
-The stage's prerequisites SHALL hold only when the configured tool is `claude`, the task carries exactly one autonomy label, the task's repository holds an OpenSpec root and provides the OpenSpec workflows the stage needs, the `openspec` CLI can be run, the `handoff` skill is found as proposal preparation finds it, and the task's context is read as proposal preparation reads it. Each failure SHALL give its own reason. Nothing SHALL initialise or update OpenSpec in a repository. Once every other prerequisite holds, the prerequisites SHALL detect whether Codex teammates are offered and SHALL record the outcome in the attempt's context; the detection SHALL never make the prerequisites fail or be unreadable.
+The stage's prerequisites SHALL hold only when the configured tool is `claude`, the task carries exactly one autonomy label, the task's repository holds an OpenSpec root and provides the OpenSpec workflows the stage needs, the `openspec` CLI can be run, the `handoff` skill is found as proposal preparation finds it, and the task's context is read as proposal preparation reads it. Each failure SHALL give its own reason. Nothing SHALL initialise or update OpenSpec in a repository.
 
 #### Scenario: Codex configured
 
@@ -42,6 +42,10 @@ The stage's prerequisites SHALL hold only when the configured tool is `claude`, 
 
 - **WHEN** the tool is `claude`, the task has one autonomy, the repository has an OpenSpec root and both workflows, the CLI runs, the skill is found and the context is read
 - **THEN** the prerequisites go on to the change to implement
+
+### Requirement: The implementation prerequisites detect Codex
+
+Once every other prerequisite holds, the implementation stage's prerequisites SHALL detect whether Codex teammates are offered and SHALL record the outcome in the attempt's context; the detection SHALL never make the prerequisites fail or be unreadable.
 
 #### Scenario: Codex not detected
 
@@ -111,7 +115,7 @@ The prompt SHALL tell the agent to look, before it implements anything, for what
 
 ### Requirement: Orchestration is stated as intent
 
-The prompt SHALL tell the agent to act as the orchestrator: to delegate the work to as many teammates as it sees fit, each with the model and the effort its block needs, so that its own context stays under about 30% until the implementation ends and no block costs more than it needs. It SHALL say the agent may set any model and any effort level, from the cheapest up. It SHALL NOT fix a number of teammates, an agent definition, or a format for briefs or reports. It SHALL offer Codex teammates only when the prerequisites recorded that Codex is offered.
+The prompt SHALL tell the agent to act as the orchestrator: to delegate the work to as many teammates as it sees fit, each with the model and the effort its block needs, so that its own context stays under about 30% until the implementation ends and no block costs more than it needs. It SHALL say the agent may set any model and any effort level, from the cheapest up. It SHALL NOT fix a number of teammates, an agent definition, or a format for briefs or reports.
 
 #### Scenario: Effort left free
 
@@ -122,6 +126,10 @@ The prompt SHALL tell the agent to act as the orchestrator: to delegate the work
 
 - **WHEN** an implementation prompt is written
 - **THEN** it names no teammate count, no agent definition, and no brief or report format
+
+### Requirement: Codex teammates in the implementation prompt
+
+The implementation prompt SHALL offer Codex teammates only when the prerequisites recorded that Codex is offered.
 
 #### Scenario: Claude teammates only
 

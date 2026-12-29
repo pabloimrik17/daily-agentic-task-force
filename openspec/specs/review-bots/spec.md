@@ -220,9 +220,7 @@ The report SHALL also hold: one finding of the reviewer `ci` per failed check of
 
 ### Requirement: Severity comes from the reporter's own mark
 
-A review bot's finding SHALL take its severity from the bot's mark and never from a model: `CRITICAL` for CodeRabbit `Critical` and Greptile or Pullfrog `P0` or `P1`; `SUGGESTION` for CodeRabbit `Minor`, `Trivial` or `Nitpick` and Greptile `P3` or lower; `WARNING` for CodeRabbit `Major`, Greptile or Pullfrog `P2`, a Pullfrog comment with no mark or another level, and any mark that is not recognised. A finding of `ci` is `CRITICAL`. A human reviewer's finding takes its severity from its mark as in the code review.
-
-A Pullfrog comment's mark SHALL be read from its first line: `alt="P<n>"` anywhere in an `<img>` tag, or `**P<n>**` at its start. The external review and wrap-up prompts SHALL state how Pullfrog marks severity and that `P0` and `P1` are `CRITICAL` and `P2` is `WARNING`.
+A review bot's finding SHALL take its severity from the bot's mark and never from a model: `CRITICAL` for CodeRabbit `Critical` and Greptile or Pullfrog `P0` or `P1`; `SUGGESTION` for CodeRabbit `Minor`, `Trivial` or `Nitpick` and Greptile `P3` or lower; `WARNING` for CodeRabbit `Major`, Greptile or Pullfrog `P2`, and any mark that is not recognised. A finding of `ci` is `CRITICAL`. A human reviewer's finding takes its severity from its mark as in the code review.
 
 #### Scenario: CodeRabbit major
 
@@ -233,6 +231,14 @@ A Pullfrog comment's mark SHALL be read from its first line: `alt="P<n>"` anywhe
 
 - **WHEN** a Greptile comment's badge reads `P1`
 - **THEN** the finding is `CRITICAL`
+
+### Requirement: How Pullfrog marks severity
+
+A Pullfrog comment's mark SHALL be read from its first line: `alt="P<n>"` anywhere in an `<img>` tag, or `**P<n>**` at its start.
+
+A Pullfrog comment with no mark or another level SHALL be `WARNING`.
+
+The external review and wrap-up prompts SHALL state how Pullfrog marks severity and that `P0` and `P1` are `CRITICAL` and `P2` is `WARNING`.
 
 #### Scenario: Pullfrog comment
 

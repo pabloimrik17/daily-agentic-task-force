@@ -7,7 +7,7 @@ Counts the managed sessions the runner has open as slots of two kinds, compares 
 
 ### Requirement: What occupies a slot
 
-An open attempt SHALL occupy exactly one slot, for as long as it is open, when selection chose its task: an iteration of the loop, or a run without `--task`. An open attempt whose record does not say whether its launch was named SHALL occupy one too. An attempt of a named launch, whether a run with `--task` or an iteration of a task loop, SHALL occupy none, whether or not its task loop is still alive. An open attempt that the loop dispatched to another host SHALL occupy one slot of the loop, by its stage like any other, and none on the host that holds it. An attempt that is not open, and a session that no attempt records, SHALL occupy none.
+An open attempt SHALL occupy exactly one slot, for as long as it is open, when selection chose its task: an iteration of the loop, or a run without `--task`. An open attempt whose record does not say whether its launch was named SHALL occupy one too. An attempt of a named launch, whether a run with `--task` or an iteration of a task loop, SHALL occupy none, whether or not its task loop is still alive. An attempt that is not open, and a session that no attempt records, SHALL occupy none.
 
 #### Scenario: Retained attempt
 
@@ -49,6 +49,15 @@ An open attempt SHALL occupy exactly one slot, for as long as it is open, when s
 - **WHEN** a task loop of `linear:DOT-120` starts while `linear:DOT-120:implement:1`, which an iteration of the loop launched, is `started`
 - **THEN** that attempt occupies a work slot in the loop's next iteration, until it is no longer open
 
+#### Scenario: Record written before the launch was recorded
+
+- **WHEN** a `started` attempt's record does not say whether its launch was named
+- **THEN** the attempt occupies a slot
+
+### Requirement: The slot of a dispatched attempt
+
+An open attempt that the loop dispatched to another host SHALL occupy one slot of the loop, by its stage like any other, and none on the host that holds it.
+
 #### Scenario: Dispatched attempt in the loop
 
 - **WHEN** the loop launched `linear:DOT-9:implement:1` on `studio` and it is still `started`
@@ -58,11 +67,6 @@ An open attempt SHALL occupy exactly one slot, for as long as it is open, when s
 
 - **WHEN** a run on `studio` counts its slots while that attempt is `started` there
 - **THEN** the attempt occupies no slot of `studio`
-
-#### Scenario: Record written before the launch was recorded
-
-- **WHEN** a `started` attempt's record does not say whether its launch was named
-- **THEN** the attempt occupies a slot
 
 ### Requirement: Kinds of slot
 
@@ -157,7 +161,7 @@ In an iteration of the loop, `capacity` SHALL be `wait` when every kind is full,
 
 ### Requirement: Capacity report
 
-The text report of `capacity` SHALL show, per kind, the occupied slots, the limit, where the limit came from (`flag`, `file` or `default`) and the attempts that occupy the slots, then the open attempts of named launches of that kind, each marked as not counted. An attempt the loop dispatched SHALL be listed among those that occupy its slots, with its host; on that host it SHALL be listed apart, as dispatched by another machine, with that machine's name, and not counted. It SHALL say when a kind is over its limit. With `--json` the step's data SHALL carry the same information, with the named attempts apart from the counted ones.
+The text report of `capacity` SHALL show, per kind, the occupied slots, the limit, where the limit came from (`flag`, `file` or `default`) and the attempts that occupy the slots, then the open attempts of named launches of that kind, each marked as not counted. It SHALL say when a kind is over its limit. With `--json` the step's data SHALL carry the same information, with the named attempts apart from the counted ones.
 
 #### Scenario: Over the limit
 
@@ -178,6 +182,10 @@ The text report of `capacity` SHALL show, per kind, the occupied slots, the limi
 
 - **WHEN** the same attempts are open and the run is given `--json`
 - **THEN** the work kind's data counts 1 occupied slot, names `linear:DOT-121:implement:1` among the attempts that occupy them, and names `linear:DOT-199:qa:1` only among the named attempts
+
+### Requirement: Dispatched attempts in the capacity report
+
+In the report of `capacity`, an attempt the loop dispatched SHALL be listed among those that occupy its slots, with its host; on that host it SHALL be listed apart, as dispatched by another machine, with that machine's name, and not counted.
 
 #### Scenario: Limits across hosts
 

@@ -153,7 +153,7 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 ### Requirement: The command relays only notices
 
-`/autonomous:loop --apply` SHALL start the loop in the background, wait for notices in the background, show each notice verbatim, the start line and the step lines included, and wait again from the new count. Once the loop has started it SHALL NOT read the iteration log or add any text of its own, and SHALL stop waiting after a stop notice. The update check, the rounds of questions and the triage push before the loop starts, and the restart that answers a restart line, are the only other things the command does. The restart runs the triage push after its own rounds of questions, unless it was given `--no-handoff`.
+`/autonomous:loop --apply` SHALL start the loop in the background, wait for notices in the background, show each notice verbatim, the start line and the step lines included, and wait again from the new count. The update check, the rounds of questions and the triage push before the loop starts, and the restart that answers a restart line, are the only other things the command does. The restart runs the triage push after its own rounds of questions, unless it was given `--no-handoff`.
 
 #### Scenario: Quiet day
 
@@ -175,15 +175,19 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 - **WHEN** the wait prints a restart line
 - **THEN** the agent shows it and runs `/autonomous:loop-restart --no-handoff` instead of waiting again
 
-#### Scenario: Start and step lines relayed
-
-- **WHEN** the wait prints `10:37 ▷ loop started · first iteration running` and `next: 1`, and the next wait prints `10:37 ⋯ reconcile · 4 open attempts` and `next: 2`
-- **THEN** the agent shows each line verbatim, adds no text of its own, and waits again with `--notices 1`, then `--notices 2`
-
 #### Scenario: Triage push before the loop starts
 
 - **WHEN** the user answered triage questions before the loop started
 - **THEN** the agent runs the triage push once, before it starts the loop
+
+### Requirement: The command adds nothing to the notices
+
+Once the loop has started, `/autonomous:loop --apply` SHALL NOT read the iteration log or add any text of its own, and SHALL stop waiting after a stop notice.
+
+#### Scenario: Start and step lines relayed
+
+- **WHEN** the wait prints `10:37 ▷ loop started · first iteration running` and `next: 1`, and the next wait prints `10:37 ⋯ reconcile · 4 open attempts` and `next: 2`
+- **THEN** the agent shows each line verbatim, adds no text of its own, and waits again with `--notices 1`, then `--notices 2`
 
 ### Requirement: Loop flags
 
@@ -440,12 +444,21 @@ When an iteration's selection is `not-evaluable` and names a task whose prerequi
 
 ### Requirement: Iteration summary line
 
-Every iteration SHALL record exactly one summary line, whatever its outcome, unless a stop ended its wait for the run lock, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task, and the host when it is another one; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
+Every iteration SHALL record exactly one summary line, whatever its outcome, unless a stop ended its wait for the run lock, in the form `<time> <symbol> <what happened> · next <time>`. The loop SHALL record nothing between iterations.
 
 #### Scenario: Launch
 
 - **WHEN** an iteration that ends at 10:40 launches `beads:X-12` for `proposal` and the interval is 10 minutes
 - **THEN** its summary line is `10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50`, with the emoji the `proposal` stage declares
+
+#### Scenario: Between iterations
+
+- **WHEN** the loop waits out its interval
+- **THEN** no line is recorded
+
+### Requirement: What the summary line says happened
+
+What happened, in an iteration's summary line, SHALL be the launch, naming the stage and the task, and the host when it is another one; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason.
 
 #### Scenario: Slots full
 
@@ -456,11 +469,6 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, unl
 
 - **WHEN** an iteration finds the run lock still held by another process once its wait has run out
 - **THEN** its summary line carries `✖ not evaluable:` and the reason
-
-#### Scenario: Between iterations
-
-- **WHEN** the loop waits out its interval
-- **THEN** no line is recorded
 
 #### Scenario: Triage after a launch
 
@@ -498,7 +506,7 @@ When the iteration's selection found stuck tasks of an accepted scope, the summa
 
 ### Requirement: Detail lines
 
-After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line; a host with open dispatched attempts that stopped answering, or that answers again; a dispatched attempt that its host failed to settle in two iterations in a row, because it could not reconcile it or finish its cleanup, told again only after the host has settled it. A line about a dispatched attempt SHALL name its host. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line; what the requirement "Detail lines about a host" names.
 
 #### Scenario: Stage completed
 
@@ -530,10 +538,9 @@ After its summary line, an iteration SHALL record one detail line, indented by t
 - **WHEN** an iteration launches a session and finalises, retains, marks and newly tells nothing, and records no no-loop line
 - **THEN** it records its summary line and no detail line
 
-#### Scenario: Session waiting for the person
+### Requirement: Detail lines about a host
 
-- **WHEN** an iteration observes a session that needs a person
-- **THEN** no detail line is recorded for it
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: a host with open dispatched attempts that stopped answering, or that answers again; a dispatched attempt that its host failed to settle in two iterations in a row, because it could not reconcile it or finish its cleanup, told again only after the host has settled it. A line about a dispatched attempt SHALL name its host.
 
 #### Scenario: Stage completed on another host
 
@@ -554,6 +561,15 @@ After its summary line, an iteration SHALL record one detail line, indented by t
 
 - **WHEN** `studio` fails to settle an attempt in one iteration, answers the next while another run there holds its run lock, and fails again in the one after
 - **THEN** that third iteration records the detail line
+
+### Requirement: What gets no detail line
+
+A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
+
+#### Scenario: Session waiting for the person
+
+- **WHEN** an iteration observes a session that needs a person
+- **THEN** no detail line is recorded for it
 
 ### Requirement: An iteration's lines are recorded together
 
@@ -580,12 +596,7 @@ When the loop stops, it SHALL record one line `<time> ■ loop stopped: <reason>
 
 ### Requirement: Notice symbols
 
-Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory, a host that is in it, and one that stops answering or answers again. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
-
-#### Scenario: No control sequences
-
-- **WHEN** any notice is recorded
-- **THEN** it holds no escape character
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory, a host that is in it, and one that stops answering or answers again. A stage named in a launch SHALL be preceded by the emoji that stage declares.
 
 #### Scenario: One symbol per kind
 
@@ -611,6 +622,15 @@ Each line SHALL start, after its time when it has one, with the symbol of its ki
 
 - **WHEN** a host with open dispatched attempts stops answering in one iteration and answers again in a later one
 - **THEN** both detail lines start with `⌂`
+
+### Requirement: No control sequences in the lines
+
+Notice lines SHALL carry no colour or other terminal control sequence.
+
+#### Scenario: No control sequences
+
+- **WHEN** any notice is recorded
+- **THEN** it holds no escape character
 
 ### Requirement: Notice times
 
@@ -685,7 +705,7 @@ Before its first iteration, `--loop --apply` SHALL read the holds the copy it ru
 
 ### Requirement: Update check between iterations
 
-After an iteration and before its wait, the loop SHALL run an update check with `--apply` when none has run since the loop started, or when `runner.updateCheckMinutes` minutes have passed since the last one. It SHALL never run one during an iteration, and SHALL record the check's lines in the same record as that iteration's lines, after them. When hosts are listed, the loop SHALL make the host inventory after the check, and record its lines in that same record, after the check's lines. A check or an inventory during which a stop is requested SHALL record none of its lines.
+After an iteration and before its wait, the loop SHALL run an update check with `--apply` when none has run since the loop started, or when `runner.updateCheckMinutes` minutes have passed since the last one. It SHALL never run one during an iteration, and SHALL record the check's lines in the same record as that iteration's lines, after them. A check or an inventory during which a stop is requested SHALL record none of its lines.
 
 #### Scenario: First iteration
 
@@ -706,6 +726,10 @@ After an iteration and before its wait, the loop SHALL run an update check with 
 
 - **WHEN** `/autonomous:loop-stop` signals the loop while its update check installs a new version
 - **THEN** the loop records the iteration's lines and its stop line, and no restart line
+
+### Requirement: Host inventory after the update check
+
+When hosts are listed, the loop SHALL make the host inventory after the update check that follows an iteration, and record its lines in the same record as that iteration's lines, after the check's lines.
 
 #### Scenario: Inventory after the check
 

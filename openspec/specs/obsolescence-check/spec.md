@@ -183,7 +183,7 @@ When a task in `grill-me` has a proposal stage summary comment newer than its la
 
 ### Requirement: An obsolete or drifted task in proposal preparation
 
-When the check finds a task in `proposal` obsolete or drifted, the session SHALL prepare no proposal and SHALL return the task to the grill, whatever its autonomy, asking the human nothing. The prompt SHALL tell the agent, in this order: write `stage-summary.md` with the outcome, its reason and its evidence, and `recommendation.json`, a recommendation for `grill-me`, and run persist mode; run return mode; when the branch has a pull request, write `logbook-entry.md` and run log mode; write the result marker.
+When the check finds a task in `proposal` obsolete or drifted, the session SHALL prepare no proposal and SHALL return the task to the grill, whatever its autonomy, asking the human nothing.
 
 #### Scenario: AFK task already done
 
@@ -194,6 +194,10 @@ When the check finds a task in `proposal` obsolete or drifted, the session SHALL
 
 - **WHEN** the check finds an `HITL` task in `proposal` drifted
 - **THEN** the task is returned to the grill and no question was asked
+
+### Requirement: How proposal preparation returns a task to the grill
+
+When the check finds a task in `proposal` obsolete or drifted, the prompt SHALL tell the agent, in this order: write `stage-summary.md` with the outcome, its reason and its evidence, and `recommendation.json`, a recommendation for `grill-me`, and run persist mode; run return mode; when the branch has a pull request, write `logbook-entry.md` and run log mode; write the result marker.
 
 #### Scenario: Draft pull request from an earlier attempt
 

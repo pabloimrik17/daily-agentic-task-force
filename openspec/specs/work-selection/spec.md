@@ -336,24 +336,26 @@ The text report SHALL show:
 - the candidates set aside, with the reason for each;
 - the excluded tasks, grouped by reason, each with its source, id and title, among them one line per task excluded as scope not accepted on this machine.
 
-The report SHALL show the chosen task's scope and nothing more about it: no exception marker.
-
-The report SHALL NOT carry a note that dependencies were not evaluated for any source.
-
 #### Scenario: Selected task in the text report
 
 - **WHEN** Linear `DOT-120` is selected for its `grill-me` stage
 - **THEN** the report names Linear, `DOT-120`, its title, stage `grill-me`, its autonomy, its scope and the explanation
 
-#### Scenario: Personal task selected on a work machine
-
-- **WHEN** the machine scope is `work`, no `work` task can launch and a `personal` task is selected
-- **THEN** the report gives its scope as `personal` and carries no exception line
-
 #### Scenario: Grill selected without autonomy
 
 - **WHEN** a task carrying `personal` and `grill-me` only is selected
 - **THEN** the report gives its autonomy as `none`
+
+### Requirement: What the selection report does not say
+
+The selection report SHALL show the chosen task's scope and nothing more about it: no exception marker.
+
+The selection report SHALL NOT carry a note that dependencies were not evaluated for any source.
+
+#### Scenario: Personal task selected on a work machine
+
+- **WHEN** the machine scope is `work`, no `work` task can launch and a `personal` task is selected
+- **THEN** the report gives its scope as `personal` and carries no exception line
 
 #### Scenario: GitHub enabled
 
@@ -442,17 +444,12 @@ In an iteration of the loop, a candidate whose slot kind is full SHALL be exclud
 
 ### Requirement: Most advanced stage first
 
-Before the choice, and within the scope tier being considered, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`, then `wrap-up`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply in a run and in an iteration, among the candidates of one scope tier.
+Before the choice, and within the scope tier being considered, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`, then `wrap-up`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such.
 
 #### Scenario: Proposal over grill
 
 - **WHEN** one candidate is in `grill-me` and one in `proposal`, and both stages are supported
 - **THEN** only the `proposal` candidate is kept, and the `grill-me` candidate is set aside
-
-#### Scenario: Other scope at a later stage
-
-- **WHEN** the machine scope is `work`, a `personal` candidate is in `proposal` and a `work` candidate is in `grill-me`, and both stages are supported
-- **THEN** the `work` candidate is kept and selected, and the `personal` candidate is set aside as lower scope tier
 
 #### Scenario: Same stage
 
@@ -519,6 +516,15 @@ Before the choice, and within the scope tier being considered, the step SHALL ke
 - **WHEN** a task in `wrap-up` is excluded as waiting for your replies and a candidate is in `implement`
 - **THEN** the `implement` candidate is kept
 
+### Requirement: Where the most-advanced-stage rule applies
+
+The most-advanced-stage rule SHALL apply in a run and in an iteration, among the candidates of one scope tier.
+
+#### Scenario: Other scope at a later stage
+
+- **WHEN** the machine scope is `work`, a `personal` candidate is in `proposal` and a `work` candidate is in `grill-me`, and both stages are supported
+- **THEN** the `work` candidate is kept and selected, and the `personal` candidate is set aside as lower scope tier
+
 ### Requirement: A marked task is excluded
 
 A task that carries `triage-me` SHALL be excluded as **triage-me**, after the classification and taken exclusions and before every other. The exclusion SHALL follow the labels the `select` step read, so a mark that `label-triage` removes later in the run still excludes the task in that run.
@@ -564,22 +570,7 @@ A task that has an open attempt in the state directory, at any stage, SHALL be e
 
 ### Requirement: A task without a single repository is excluded
 
-A task for which repository inference does not find exactly one repository SHALL be excluded as **repository**, after split and before no free slot. In an iteration with hosts listed, the exclusion SHALL apply only when no host that is in, the local host included, has exactly one repository for the task; for a task with a host, only that host counts. The exclusion SHALL carry the reason that `launch` would give on the loop's machine: the signals that matched nothing, or the repositories that matched.
-
-#### Scenario: No signal
-
-- **WHEN** a Beads task carries only contract labels
-- **THEN** it is excluded as repository, with the reason `no repository under the workspace root matches beads signals [none]`
-
-#### Scenario: Signal that names no directory
-
-- **WHEN** a Beads task carries `datf` and no directory under the workspace root is named `datf`
-- **THEN** it is excluded as repository, and the reason lists `datf`
-
-#### Scenario: Several repositories
-
-- **WHEN** a Beads task carries `dotfiles` and `monolab`, and both are repositories under the workspace root
-- **THEN** it is excluded as repository, and the reason names both
+A task for which repository inference does not find exactly one repository SHALL be excluded as **repository**, after split and before no free slot. In an iteration with hosts listed, the exclusion SHALL apply only when no host that is in, the local host included, has exactly one repository for the task; for a task with a host, only that host counts.
 
 #### Scenario: Blocked task without a repository
 
@@ -596,9 +587,28 @@ A task for which repository inference does not find exactly one repository SHALL
 - **WHEN** the workspace root cannot be listed
 - **THEN** the step is `not-evaluable` with that error
 
+### Requirement: The reason of the repository exclusion
+
+The exclusion as **repository** SHALL carry the reason that `launch` would give on the loop's machine: the signals that matched nothing, or the repositories that matched.
+
+#### Scenario: No signal
+
+- **WHEN** a Beads task carries only contract labels
+- **THEN** it is excluded as repository, with the reason `no repository under the workspace root matches beads signals [none]`
+
+#### Scenario: Signal that names no directory
+
+- **WHEN** a Beads task carries `datf` and no directory under the workspace root is named `datf`
+- **THEN** it is excluded as repository, and the reason lists `datf`
+
+#### Scenario: Several repositories
+
+- **WHEN** a Beads task carries `dotfiles` and `monolab`, and both are repositories under the workspace root
+- **THEN** it is excluded as repository, and the reason names both
+
 ### Requirement: A task whose repository fails a stage's repository prerequisites is excluded
 
-A task whose inferred repository fails a repository prerequisite of the task's next stage SHALL be excluded as **repository prerequisites**, after repository and before no free slot, with the prerequisite's reason. The check SHALL be made once per stage and repository in a run. A repository prerequisite that cannot be read SHALL make the step `not-evaluable` with the read error, and SHALL exclude no task. In an iteration with hosts listed, a task that dispatch will send to another host SHALL NOT be checked on the loop's machine: that host checks its repository when it is asked to launch.
+A task whose inferred repository fails a repository prerequisite of the task's next stage SHALL be excluded as **repository prerequisites**, after repository and before no free slot, with the prerequisite's reason. The check SHALL be made once per stage and repository in a run. A repository prerequisite that cannot be read SHALL make the step `not-evaluable` with the read error, and SHALL exclude no task.
 
 #### Scenario: Repository without an OpenSpec root
 
@@ -615,6 +625,10 @@ A task whose inferred repository fails a repository prerequisite of the task's n
 - **WHEN** the OpenSpec root of a task's repository cannot be read for a reason other than its absence
 - **THEN** the step is `not-evaluable` with the read error and the task is not excluded
 
+### Requirement: The repository of a task that goes to another host is checked there
+
+In an iteration with hosts listed, a task that dispatch will send to another host SHALL NOT have its repository checked for repository prerequisites on the loop's machine: that host checks its repository when it is asked to launch.
+
 #### Scenario: Task that goes to another host
 
 - **WHEN** a task in `proposal` with no host belongs to a repository that has no OpenSpec root on the loop's machine, and dispatch will send the task to `studio`
@@ -622,7 +636,26 @@ A task whose inferred repository fails a repository prerequisite of the task's n
 
 ### Requirement: The chosen task's prerequisites are checked
 
-After a choice, the step SHALL check the prerequisites of the chosen task's stage, as `launch` does, unless dispatch will send the task to another host: that host then checks them when it is asked to launch. When they fail, the task SHALL be excluded as **prerequisites** with the prerequisite's reason, and the step SHALL choose again among the remaining candidates, applying the most-advanced-stage rule again. The step SHALL check at most 4 chosen tasks in a run. A prerequisite that cannot be read SHALL make the step `not-evaluable`. The checks that "Prerequisites that failed earlier in the loop" and "Prerequisites that could not be read earlier in the loop" make before the comparison SHALL likewise not be made for a task that dispatch will send to another host.
+After a choice, the step SHALL check the prerequisites of the chosen task's stage, as `launch` does, unless dispatch will send the task to another host: that host then checks them when it is asked to launch. A prerequisite that cannot be read SHALL make the step `not-evaluable`.
+
+#### Scenario: Prerequisites cannot be read
+
+- **WHEN** the chosen task's prerequisites fail as unreadable
+- **THEN** the step is `not-evaluable` with that reason, the task is not excluded, and no other task is chosen
+
+#### Scenario: Task that goes to another host
+
+- **WHEN** an iteration chooses a task that dispatch will send to `studio`
+- **THEN** its prerequisites are not checked on the loop's machine, and `studio` checks them before it launches anything
+
+#### Scenario: Supplied stage
+
+- **WHEN** the run is given `--task`
+- **THEN** selection does not run, and `launch` alone checks the prerequisites
+
+### Requirement: The step chooses again when prerequisites fail
+
+When the prerequisites of the chosen task's stage fail, the task SHALL be excluded as **prerequisites** with the prerequisite's reason, and the step SHALL choose again among the remaining candidates, applying the most-advanced-stage rule again. The step SHALL check at most 4 chosen tasks in a run.
 
 #### Scenario: Second choice launches
 
@@ -639,25 +672,14 @@ After a choice, the step SHALL check the prerequisites of the chosen task's stag
 - **WHEN** four chosen tasks in a row fail their prerequisites
 - **THEN** all four are excluded as prerequisites and no fifth choice is made
 
-#### Scenario: Prerequisites cannot be read
+### Requirement: Remembered prerequisites and tasks that go to another host
 
-- **WHEN** the chosen task's prerequisites fail as unreadable
-- **THEN** the step is `not-evaluable` with that reason, the task is not excluded, and no other task is chosen
-
-#### Scenario: Task that goes to another host
-
-- **WHEN** an iteration chooses a task that dispatch will send to `studio`
-- **THEN** its prerequisites are not checked on the loop's machine, and `studio` checks them before it launches anything
+The checks that "Prerequisites that failed earlier in the loop" and "Prerequisites that could not be read earlier in the loop" make before the comparison SHALL not be made for a task that dispatch will send to another host.
 
 #### Scenario: Remembered task that goes to another host
 
 - **WHEN** an earlier iteration excluded a task as prerequisites on the loop's machine, and dispatch will now send it to `studio`
 - **THEN** its prerequisites are not checked on the loop's machine and the task is a candidate
-
-#### Scenario: Supplied stage
-
-- **WHEN** the run is given `--task`
-- **THEN** selection does not run, and `launch` alone checks the prerequisites
 
 ### Requirement: Prerequisites that failed earlier in the loop
 
@@ -983,7 +1005,7 @@ A GitHub listing whose `blockedBy` or `blocking` list for a task has a `totalCou
 
 ### Requirement: Scope not accepted on this machine
 
-A `personal` machine SHALL accept only `personal` tasks; a `work` machine SHALL accept `work` and `personal` tasks. In an iteration of a loop with hosts listed, the accepted scopes SHALL be those that "Scopes with hosts listed" of the `host-dispatch` spec gives. A task of a scope the machine does not accept SHALL be excluded as **scope not accepted on this machine** in a run, in an iteration and when supplied with `--task`, after every other exclusion of the candidate list, so another exclusion that applies is reported instead. The exclusion SHALL NOT make a task stuck, and no machine setting or task state SHALL waive it.
+A `personal` machine SHALL accept only `personal` tasks; a `work` machine SHALL accept `work` and `personal` tasks. A task of a scope the machine does not accept SHALL be excluded as **scope not accepted on this machine** in a run, in an iteration and when supplied with `--task`, after every other exclusion of the candidate list, so another exclusion that applies is reported instead. The exclusion SHALL NOT make a task stuck, and no machine setting or task state SHALL waive it.
 
 #### Scenario: Work task on a personal machine
 
@@ -1014,6 +1036,10 @@ A `personal` machine SHALL accept only `personal` tasks; a `work` machine SHALL 
 
 - **WHEN** a run with `--apply` excludes four tasks as scope not accepted on this machine
 - **THEN** no label is added to or removed from any of them
+
+### Requirement: Accepted scopes in an iteration with hosts listed
+
+In an iteration of a loop with hosts listed, the accepted scopes SHALL be those that "Scopes with hosts listed" of the `host-dispatch` spec gives.
 
 #### Scenario: Work task with a work host in
 
