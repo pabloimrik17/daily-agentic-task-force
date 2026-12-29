@@ -1,4 +1,5 @@
 import type { AttemptId } from "../attempts/record.ts";
+import { autonomyEmoji, isAutonomyLabel } from "../label-contract/contract.ts";
 import type { StageId } from "../stages/stage.ts";
 import { RETURN_ANSWER } from "../transition/return.ts";
 import type { TransitionedBy } from "../transition/transitioned.ts";
@@ -110,9 +111,11 @@ function facts(input: HeaderInput): string[] {
 }
 
 export function renderHeader(input: HeaderInput): string {
+    const { autonomy } = input;
+    const mark = autonomyEmoji(autonomy !== null && isAutonomyLabel(autonomy) ? autonomy : null);
     return [
         logbookMarker(input.attempt),
-        `### ${input.emoji} ${input.stage} · attempt ${input.number}`,
+        `### ${mark}${input.emoji} ${input.stage} · attempt ${input.number}`,
         "",
         facts(input).join(SEPARATOR),
     ].join("\n");

@@ -17,7 +17,7 @@ All paths are under `plugins/autonomous/`.
 
 ## 3. Logbook heading
 
-- [ ] 3.1 Add the autonomy emoji to the heading in `renderHeader` (`src/logbook/header.ts`, design D4); tests in `header.test.ts`, `logbook.test.ts` and the merge entry's cover a labelled task, an unlabelled one and an unchanged discard entry.
+- [x] 3.1 Add the autonomy emoji to the heading in `renderHeader` (`src/logbook/header.ts`, design D4); tests in `header.test.ts`, `logbook.test.ts` and the merge entry's cover a labelled task, an unlabelled one and an unchanged discard entry.
 - [ ] 3.2 Update "The header" in `README.md`; the sample heading is `### 🙋🔥 grill-me · attempt 1`, matching its `HITL` facts line.
 
 ## 4. Checks

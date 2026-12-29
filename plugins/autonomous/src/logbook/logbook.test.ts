@@ -263,7 +263,7 @@ describe("log: A logbook entry per attempt", () => {
         expect(fake.directories).toEqual([WORKTREE]);
         expect(fake.comments()).toHaveLength(1);
         const [entry = ""] = fake.comments();
-        expect(entry.startsWith(`${logbookMarker(ID)}\n### 🔥 grill-me · attempt 1\n\n`)).toBe(
+        expect(entry.startsWith(`${logbookMarker(ID)}\n### 🙋🔥 grill-me · attempt 1\n\n`)).toBe(
             true,
         );
         expect(entry.endsWith(`\n\n${BODY}\n`)).toBe(true);
@@ -363,7 +363,7 @@ describe("log: Logbook entry header", () => {
         await run();
         expect(fake.comments()[0]?.split("\n").slice(0, 4)).toEqual([
             logbookMarker(ID),
-            "### 🔥 grill-me · attempt 1",
+            "### 🙋🔥 grill-me · attempt 1",
             "",
             "`HITL` · `--model opus --effort high` · 2026-11-13 10:02 → 10:40 UTC (38 min) · answered `HITL` · 1 commit (`a1b2c3d`)",
         ]);
@@ -410,6 +410,7 @@ describe("log: Logbook entry header", () => {
         });
         const { run, fake } = await arrange({ record: never, labels: ["grill-me"] });
         expect((await run()).outcome).toBe("advance");
+        expect(fake.comments()[0]?.split("\n", 2)[1]).toBe("### ❔🔥 grill-me · attempt 1");
         expect(factsOf(fake.comments())).toBe(
             "`--model opus --effort high` · ended 2026-11-13 10:40 UTC · no commits",
         );
