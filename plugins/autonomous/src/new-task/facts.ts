@@ -13,7 +13,7 @@ interface Facts {
         beads: { enabled: boolean; directory: string };
         github: { enabled: boolean; repos: readonly string[] };
     };
-    repositories: string[]; // folder names, so no path of the machine reaches a task's text
+    repositories: string[]; // folder names
 }
 
 // Throws when the workspace root cannot be read. An unreadable machine scope is part of the facts:
