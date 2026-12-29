@@ -325,7 +325,7 @@ An attempt SHALL be open when it is `pending`, `created`, `started` or `retained
 
 ### Requirement: The launch step
 
-`/autonomous:run` SHALL run a `launch` step after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. When dispatch chose another host, that host SHALL check them instead, except that no attempt of the task is open, which both check. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
+`/autonomous:run` SHALL run a `launch` step after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
 
 #### Scenario: Stage without implementation
 
@@ -356,6 +356,10 @@ An attempt SHALL be open when it is `pending`, `created`, `started` or `retained
 
 - **WHEN** the run is invoked without `--apply` and every precondition holds
 - **THEN** the step reports the task, stage, repository and branch it would use, writes nothing and is `advance`
+
+### Requirement: The host that dispatch chose checks the launch
+
+When dispatch chose another host, that host SHALL make the first checks of the `launch` step instead, except that no attempt of the task is open, which both check.
 
 #### Scenario: Task dispatched to another host
 
@@ -397,22 +401,21 @@ A managed session SHALL be identified by the id the session manager assigns at c
 
 ### Requirement: Session title and group
 
-A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description. When the LLM's answer is invalid (more or fewer than one to four words, characters outside letters, digits, apostrophes and hyphens, or an answer that does not match the schema), the runner SHALL ask the LLM once more, with the same prompt plus the rejected answer and its error inside the fenced untrusted-data block, and SHALL ask no more than once. The name SHALL fall back to the task title's first words when the inference fails or times out, without a second call, or when the second answer is also invalid or its call fails. The group SHALL be the project's, as the attempt's session manager places it. A session that a loop on another machine launched SHALL carry `⌂` right after `auto`, and SHALL be grouped like any other session of the project. The report SHALL say which of three paths the name took: the LLM's first answer (`llm`), the LLM's second answer (`llm-retry`) or the fallback (`fallback`), in text and in JSON, in the dry run and with `--apply`, and the attempt record SHALL keep that value as the title's source. A record saved with `llm` or `fallback` SHALL still load.
+A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description. The group SHALL be the project's, as the attempt's session manager places it. A session that a loop on another machine launched SHALL carry `⌂` right after `auto`, and SHALL be grouped like any other session of the project.
 
 #### Scenario: Name inferred
 
 - **WHEN** the LLM returns a valid name for Linear `DOT-109` at stage `test`
 - **THEN** the session is titled `auto 🧪 <name> (DOT-109)`, the report says the name was inferred and the source is `llm`
 
-#### Scenario: Inference times out
+#### Scenario: Session launched by a loop on another machine
 
-- **WHEN** the LLM does not answer within its time limit
-- **THEN** the session is titled with the fallback name, no second call is made, the launch proceeds and the report says the fallback was used
+- **WHEN** the loop of another machine asks this host to launch Linear `DOT-109` at stage `test`
+- **THEN** the session is titled `auto ⌂ 🧪 <name> (DOT-109)`, in the project's group on this host
 
-#### Scenario: Failed call is not retried
+### Requirement: One more try for an invalid session name
 
-- **WHEN** the first `claude` call exits with an error
-- **THEN** exactly one call was made, the session is titled with the fallback name and the source is `fallback`
+When the LLM's answer for a session's name is invalid (more or fewer than one to four words, characters outside letters, digits, apostrophes and hyphens, or an answer that does not match the schema), the runner SHALL ask the LLM once more, with the same prompt plus the rejected answer and its error inside the fenced untrusted-data block, and SHALL ask no more than once.
 
 #### Scenario: Invalid first answer, valid second
 
@@ -424,15 +427,28 @@ A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the e
 - **WHEN** the first answer is invalid
 - **THEN** the second call's prompt holds the rejected answer and its error inside the fenced block that the prompt marks as untrusted data
 
+### Requirement: The fallback name of a session
+
+A managed session's name SHALL fall back to the task title's first words when the inference fails or times out, without a second call, or when the second answer is also invalid or its call fails.
+
+#### Scenario: Inference times out
+
+- **WHEN** the LLM does not answer within its time limit
+- **THEN** the session is titled with the fallback name, no second call is made, the launch proceeds and the report says the fallback was used
+
+#### Scenario: Failed call is not retried
+
+- **WHEN** the first `claude` call exits with an error
+- **THEN** exactly one call was made, the session is titled with the fallback name and the source is `fallback`
+
 #### Scenario: Two invalid answers
 
 - **WHEN** both answers are invalid
 - **THEN** exactly two calls were made, the session is titled with the fallback name, the source is `fallback` and the reported error is the second answer's
 
-#### Scenario: Session launched by a loop on another machine
+### Requirement: The source of a session's name
 
-- **WHEN** the loop of another machine asks this host to launch Linear `DOT-109` at stage `test`
-- **THEN** the session is titled `auto ⌂ 🧪 <name> (DOT-109)`, in the project's group on this host
+The report SHALL say which of three paths a managed session's name took: the LLM's first answer (`llm`), the LLM's second answer (`llm-retry`) or the fallback (`fallback`), in text and in JSON, in the dry run and with `--apply`, and the attempt record SHALL keep that value as the title's source. A record saved with `llm` or `fallback` SHALL still load.
 
 #### Scenario: Earlier record
 
@@ -441,7 +457,7 @@ A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the e
 
 ### Requirement: Session creation arguments
 
-The session SHALL be created with the configured tool, in the workspace path, with the agent arguments the launch settled, and with an initial instruction that tells the agent to read the attempt's prompt file and follow it. The agent arguments SHALL be the stage's fixed arguments, or, for the Claude session of an advised stage, its session advice's pair. The prompt file SHALL carry the attempt id, the task, the stage's instructions, and the absolute path and expected content of the result marker. The session SHALL never be created with the tool's permission bypass.
+The session SHALL be created with the configured tool, in the workspace path, with the agent arguments the launch settled, and with an initial instruction that tells the agent to read the attempt's prompt file and follow it. The agent arguments SHALL be the stage's fixed arguments, or, for the Claude session of an advised stage, its session advice's pair. The session SHALL never be created with the tool's permission bypass.
 
 #### Scenario: Prompt as a file
 
@@ -452,6 +468,15 @@ The session SHALL be created with the configured tool, in the workspace path, wi
 
 - **WHEN** a `verify` attempt's session advice reads `sonnet` and `high`
 - **THEN** its session is created with `--model sonnet --effort high`
+
+### Requirement: What the prompt file carries
+
+The prompt file SHALL carry the attempt id, the task, the stage's instructions, and the absolute path and expected content of the result marker.
+
+#### Scenario: Prompt file written
+
+- **WHEN** the prompt file of an attempt is written
+- **THEN** it holds the attempt id, the task, the stage's instructions, and the absolute path and expected content of the result marker
 
 ### Requirement: Supported session tools
 
@@ -482,12 +507,7 @@ The runner SHALL act only on sessions whose id is recorded in an attempt. It SHA
 
 ### Requirement: Stage contract
 
-A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, either fixed agent arguments or that its Claude session is advised, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`. A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt.
-
-#### Scenario: Stage without prerequisites
-
-- **WHEN** the `test` stage is launched
-- **THEN** its prerequisites hold without any check
+A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, either fixed agent arguments or that its Claude session is advised, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`.
 
 #### Scenario: Stage with rounds
 
@@ -498,6 +518,15 @@ A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a ta
 
 - **WHEN** the `test` stage is registered
 - **THEN** its contract declares the fixed arguments `--model haiku --effort low`
+
+### Requirement: When a stage's prerequisites are checked
+
+A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt.
+
+#### Scenario: Stage without prerequisites
+
+- **WHEN** the `test` stage is launched
+- **THEN** its prerequisites hold without any check
 
 ### Requirement: Registered stage implementations
 
@@ -558,17 +587,12 @@ With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and 
 
 ### Requirement: Discard mode
 
-With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in order: remove the attempt's session when it still exists, remove `taken` from the task, and mark the attempt `discarded`, keeping its directory. A pending cleanup of the attempt SHALL be cleared when it is discarded. An attempt that another host holds SHALL be discarded by that host, in the same order, as "Discarding a dispatched attempt" says. With `--release-workspace` it SHALL also release the workspace, keeping the branch.
+With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in order: remove the attempt's session when it still exists, remove `taken` from the task, and mark the attempt `discarded`, keeping its directory. An attempt that another host holds SHALL be discarded by that host, in the same order, as "Discarding a dispatched attempt" says. With `--release-workspace` it SHALL also release the workspace, keeping the branch.
 
 #### Scenario: Discard a retained attempt
 
 - **WHEN** the run is invoked with `--apply --discard linear:DOT-109:test:1` for a retained attempt
 - **THEN** its session is removed, `taken` is removed from `DOT-109`, the attempt reads `discarded` and its worktree still exists
-
-#### Scenario: Discard an attempt with a pending cleanup
-
-- **WHEN** the run is invoked with `--apply --discard` for a `completed` attempt carrying a pending cleanup
-- **THEN** the attempt reads `discarded`, its cleanup is cleared, and a later launch for the task is not blocked by it
 
 #### Scenario: Session removal fails on discard
 
@@ -584,6 +608,15 @@ With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in o
 
 - **WHEN** the run is invoked on the loop's machine with `--apply --discard linear:DOT-9:implement:1` and that attempt is open on `studio`
 - **THEN** `studio` removes its session and `taken` and marks it `discarded`
+
+### Requirement: Discard clears a pending cleanup
+
+A pending cleanup of an attempt SHALL be cleared when the attempt is discarded.
+
+#### Scenario: Discard an attempt with a pending cleanup
+
+- **WHEN** the run is invoked with `--apply --discard` for a `completed` attempt carrying a pending cleanup
+- **THEN** the attempt reads `discarded`, its cleanup is cleared, and a later launch for the task is not blocked by it
 
 ### Requirement: Discard by task id
 
@@ -804,17 +837,12 @@ A marker reporting `deferred` SHALL be valid only for an attempt of the `ready-t
 
 ### Requirement: Which attempts reconcile takes
 
-In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. A `status` request of another machine's loop SHALL take only the attempts of the launches it names. Every other run SHALL take every attempt except those of a task that a live task loop follows. The attempts that the loop dispatched to other hosts SHALL be followed by the loop's iterations, as "Dispatched attempts in reconcile" says, also when a live task loop follows their task, because a task loop asks no host. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
+In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. A `status` request of another machine's loop SHALL take only the attempts of the launches it names. Every other run SHALL take every attempt except those of a task that a live task loop follows. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
 
 #### Scenario: Attempt of a followed task
 
 - **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-120` is alive and `linear:DOT-120:proposal:1` has completed its stage
 - **THEN** the loop's `reconcile` leaves that attempt alone, and the task loop's next iteration finalises it and tells it
-
-#### Scenario: Dispatched attempt of a followed task
-
-- **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-9` is alive and `linear:DOT-9:proposal:1`, which the loop dispatched to `studio`, has completed its stage
-- **THEN** the iteration asks `studio` for that attempt, and tells it as finalised on `studio`
 
 #### Scenario: Task loop that died
 
@@ -830,6 +858,15 @@ In an iteration of a task loop, `reconcile` SHALL take only the attempts of that
 
 - **WHEN** a person's run on the host finds a dispatched attempt that completed its stage
 - **THEN** it finalises it like any other
+
+### Requirement: The loop follows the attempts it dispatched
+
+The attempts that the loop dispatched to other hosts SHALL be followed by the loop's iterations, as "Dispatched attempts in reconcile" says, also when a live task loop follows their task, because a task loop asks no host.
+
+#### Scenario: Dispatched attempt of a followed task
+
+- **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-9` is alive and `linear:DOT-9:proposal:1`, which the loop dispatched to `studio`, has completed its stage
+- **THEN** the iteration asks `studio` for that attempt, and tells it as finalised on `studio`
 
 ### Requirement: Supported session managers
 

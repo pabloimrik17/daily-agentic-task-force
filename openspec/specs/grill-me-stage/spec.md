@@ -74,11 +74,11 @@ The prompt SHALL tell the agent to close in this order:
 
 1. confirm the definition and any split with the human;
 2. commit and push documentation;
-3. write `definition.md`, `stage-summary.md` and `recommendation.json`, a recommendation for `proposal`; create subtasks;
+3. write `definition.md`, `stage-summary.md` and `recommendation.json`; create subtasks;
 4. run persist mode;
 5. show the ticket's URL, or its id if it has none;
 6. run the transition;
-7. run pull-request mode, titled in the repository's conventions;
+7. run pull-request mode;
 8. write `logbook-entry.md` and run log mode, unless step 7 reported no pull request is needed;
 9. write the result marker.
 
@@ -105,7 +105,12 @@ The prompt SHALL tell the agent to close in this order:
 #### Scenario: Recommendation before persist mode
 
 - **WHEN** a grill-me prompt is written
-- **THEN** its closing tells the agent to write `recommendation.json`, for `proposal`, before the persist command
+- **THEN** its closing tells the agent to write `recommendation.json`, a recommendation for `proposal`, before the persist command
+
+#### Scenario: Pull request title
+
+- **WHEN** a grill-me prompt is written
+- **THEN** its step 7 says that the pull request is titled in the repository's conventions
 
 ### Requirement: No proposal in the grill-me session
 

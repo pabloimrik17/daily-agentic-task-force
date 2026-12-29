@@ -78,7 +78,7 @@ The judgement's prompt SHALL state that it chooses both the model and the effort
 
 ### Requirement: The judgement's inputs
 
-The judgement's inputs SHALL be the stage and what its session does; the task's title, description and labels; at `implement`, the number of tasks and of unchecked tasks in the change's `tasks.md`; and from `verify` on, the changed lines and files of the branch against its base, counted as the review tier counts them; and the session recommendation the launch uses, when there is one. Quota SHALL never be an input. An input that cannot be read SHALL be given as unknown, and the judgement still made.
+The judgement's inputs SHALL be the stage and what its session does; the task's title, description and labels; at `implement`, the number of tasks and of unchecked tasks in the change's `tasks.md`; and from `verify` on, the changed lines and files of the branch against its base, counted as the review tier counts them; and the session recommendation the launch uses, when there is one. An input that cannot be read SHALL be given as unknown, and the judgement still made.
 
 #### Scenario: Implement inputs
 
@@ -95,11 +95,6 @@ The judgement's inputs SHALL be the stage and what its session does; the task's 
 - **WHEN** the diff of a `code-review` launch cannot be measured
 - **THEN** the prompt gives the diff size as unknown, and the judgement is made
 
-#### Scenario: No quota
-
-- **WHEN** the advice is made with any quota left
-- **THEN** the prompt holds no quota figure
-
 #### Scenario: Recommendation given
 
 - **WHEN** the advice is made for `verify` and the launch uses a recommendation of `opus` and `medium` left by an `implement` session
@@ -109,6 +104,15 @@ The judgement's inputs SHALL be the stage and what its session does; the task's 
 
 - **WHEN** the advice is made and the launch has no recommendation to use
 - **THEN** the prompt says nothing of a recommendation, and is the one made from the other inputs alone
+
+### Requirement: Quota is not an input of the judgement
+
+Quota SHALL never be an input of the judgement.
+
+#### Scenario: No quota
+
+- **WHEN** the advice is made with any quota left
+- **THEN** the prompt holds no quota figure
 
 ### Requirement: The judgement never blocks a launch
 
