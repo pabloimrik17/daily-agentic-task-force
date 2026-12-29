@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { QA_EVIDENCE_DIR, QA_FILE, QA_RECEIPT_FILE } from "../../qa-comment/receipt.ts";
+import { briefingSections } from "../briefing-prompt.ts";
 import {
     ADVERSARIAL_REVIEW_KEY,
     recordJson,
@@ -503,6 +504,7 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         ORCHESTRATION,
         COMMITS,
         autonomy.section,
+        ...briefingSections(input, promptAutonomy(input, STAGE), "short"),
         closingSection(paths, closing(paths, work, autonomy)),
         summarySection(input.context, {
             paths,

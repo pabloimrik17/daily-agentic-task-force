@@ -9,6 +9,7 @@ import { FINDINGS_FILE } from "../../publish/receipt.ts";
 import { QA_FILE, QA_RECEIPT_FILE } from "../../qa-comment/receipt.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import { botStateText } from "../../review-bots/render.ts";
+import { briefingSections } from "../briefing-prompt.ts";
 import { ADVERSARIAL_REVIEW_KEY, recordJson } from "../code-review/prompt.ts";
 import type { BranchChange } from "../openspec-change.ts";
 import {
@@ -496,6 +497,7 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         ORCHESTRATION,
         COMMITS,
         autonomy.section,
+        ...briefingSections(input, promptAutonomy(input, STAGE), "short"),
         closingSection(paths, closing(paths, work, autonomy)),
         summarySection(input.context, {
             paths,

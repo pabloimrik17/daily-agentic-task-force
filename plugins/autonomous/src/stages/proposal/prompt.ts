@@ -5,6 +5,7 @@
 
 import type { TaskKey } from "../../attempts/record.ts";
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
+import { briefingSections } from "../briefing-prompt.ts";
 import {
     BLOCKED_TITLE,
     blockedSection,
@@ -185,7 +186,8 @@ function checkSection(paths: Paths, context: StageContext): Section {
 export function proposalPrompt(input: StagePromptInput): string {
     const { context } = input;
     const paths = promptPaths(input);
-    const autonomy = AUTONOMIES[promptAutonomy(input, "proposal")];
+    const label = promptAutonomy(input, "proposal");
+    const autonomy = AUTONOMIES[label];
     const workflow = contextValue(context, "proposal", WORKFLOW_KEY);
     const sections = [
         checkSection(paths, context),
@@ -196,6 +198,7 @@ export function proposalPrompt(input: StagePromptInput): string {
         ),
         proposalSection(paths.task, workflow, context),
         autonomy.section(workflow),
+        ...briefingSections(input, label, "detailed"),
         closingSection(paths, closing(paths, autonomy)),
         summarySection(context, {
             paths,

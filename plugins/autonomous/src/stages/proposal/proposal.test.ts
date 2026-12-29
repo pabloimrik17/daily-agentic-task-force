@@ -1249,3 +1249,23 @@ describe("The session recommendation of the proposal prompt", () => {
         );
     });
 });
+
+describe("The proposal's briefing", () => {
+    it("HITL: a detailed briefing, with the task's creation date, right after the HITL section", () => {
+        const text = prompt({
+            autonomy: "HITL",
+            context: { ...EMPTY, createdAt: "2026-10-05T09:00:00Z" },
+        });
+        const titles: string[] = text.match(/(?<=^### \d+\. ).+$/gm) ?? [];
+        const briefing = section(text, "Briefing");
+
+        expect(titles[titles.indexOf("Working with the human (HITL)") + 1]).toBe("Briefing");
+        expect(briefing).toContain("at most 150 words");
+        expect(briefing).toContain("when it was created (2026-10-05)");
+        expect(briefing).not.toContain("2026-11-20"); // the last definition's date
+    });
+
+    it("AFK: asks for no briefing", () => {
+        expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
+    });
+});

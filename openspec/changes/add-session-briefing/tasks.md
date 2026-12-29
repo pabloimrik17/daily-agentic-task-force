@@ -8,8 +8,8 @@
 ## 2. The stages from proposal to wrap-up (design D2)
 
 - [x] 2.1 Before changing any prompt, save the `AFK` prompt each of the seven stages renders from its tests' fixtures, outside the repository. Verify: seven files exist.
-- [ ] 2.2 Add the `Briefing` section after the `HITL` section in the seven prompts, detailed for `proposal` and short for the others, and update the tests that name section numbers. Verify: the seven stages' tests pass.
-- [ ] 2.3 Compare the `AFK` prompts with the ones saved in 2.1. Verify: `diff` finds no difference in any of the seven.
+- [x] 2.2 Add the `Briefing` section after the `HITL` section in the seven prompts, detailed for `proposal` and short for the others, and update the tests that name section numbers. Verify: the seven stages' tests pass.
+- [x] 2.3 Compare the `AFK` prompts with the ones saved in 2.1. Verify: `diff` finds no difference in any of the seven.
 
 ## 3. The grill (design D2, D5)
 

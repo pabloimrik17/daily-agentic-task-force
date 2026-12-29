@@ -459,9 +459,10 @@ describe("The code review prompt", () => {
                 "### 8. Orchestration",
                 "### 9. Commits",
                 "### 10. Working with the human (HITL)",
-                "### 11. Closing",
-                "### 12. Stage summary",
-                "### 13. Constraints",
+                "### 11. Briefing",
+                "### 12. Closing",
+                "### 13. Stage summary",
+                "### 14. Constraints",
                 "## Result marker",
             ]),
         ).toBe(true);
@@ -1047,5 +1048,21 @@ describe("The session recommendation of the code-review prompt", () => {
         expect(
             isInOrder(blocked, recommendationStep("a new attempt of `code-review`", ATTEMPT)),
         ).toBe(true);
+    });
+});
+
+describe("The code review's briefing", () => {
+    it("HITL: a short briefing right after the HITL section", () => {
+        const text = prompt({ autonomy: "HITL" });
+        const titles: string[] = text.match(/(?<=^### \d+\. ).+$/gm) ?? [];
+        const briefing = section(text, "Briefing");
+
+        expect(titles[titles.indexOf("Working with the human (HITL)") + 1]).toBe("Briefing");
+        expect(briefing).toContain("at most 60 words");
+        expect(briefing).not.toContain("pull request changes");
+    });
+
+    it("AFK: asks for no briefing", () => {
+        expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });

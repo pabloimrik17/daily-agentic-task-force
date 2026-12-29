@@ -3,7 +3,8 @@
 
 import type { TaskContext } from "../context/types.ts";
 import { RETURN_REASON_KEY, summaryOf } from "../obsolescence/definition.ts";
-import { CONTEXT_KEY } from "./openspec-stage.ts";
+import type { AutonomyLabel } from "../label-contract/contract.ts";
+import { CONTEXT_KEY, type Section } from "./openspec-stage.ts";
 import type { StagePromptInput } from "./stage.ts";
 
 type BriefingVersion = "detailed" | "short" | "short with pull request";
@@ -66,4 +67,13 @@ export function briefingLines(input: StagePromptInput, version: BriefingVersion)
         "",
         ...points.map((point) => `- ${point}`),
     ];
+}
+
+// Goes right after the section on working with the human; an `AFK` prompt stays without it.
+export function briefingSections(
+    input: StagePromptInput,
+    autonomy: AutonomyLabel,
+    version: BriefingVersion,
+): Section[] {
+    return autonomy === "AFK" ? [] : [{ title: "Briefing", lines: briefingLines(input, version) }];
 }

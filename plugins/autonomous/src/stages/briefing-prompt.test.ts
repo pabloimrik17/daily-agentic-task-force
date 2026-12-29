@@ -7,7 +7,7 @@ import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
 import { RETURN_REASON_KEY } from "../obsolescence/definition.ts";
 import { headerOf } from "../persist/persist.ts";
 import { workTask } from "../select/test-fixtures.ts";
-import { briefingLines } from "./briefing-prompt.ts";
+import { briefingLines, briefingSections } from "./briefing-prompt.ts";
 import { CONTEXT_KEY } from "./openspec-stage.ts";
 import type { StageId, StagePromptInput } from "./stage.ts";
 import { startedAttempt } from "./test-fixtures.ts";
@@ -140,5 +140,14 @@ describe("The briefing of a repeated stage", () => {
         const returned = input({ stage: "grill-me", returned: true });
 
         expect(isRepeated(briefingLines(returned, "detailed"))).toBe(true);
+    });
+});
+
+describe("The briefing's section", () => {
+    it("HITL: one section titled Briefing with the version's lines, and none for AFK", () => {
+        expect(briefingSections(input(), "HITL", "short")).toEqual([
+            { title: "Briefing", lines: briefingLines(input(), "short") },
+        ]);
+        expect(briefingSections(input(), "AFK", "short")).toEqual([]);
     });
 });

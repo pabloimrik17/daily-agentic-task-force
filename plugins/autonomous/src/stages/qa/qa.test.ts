@@ -489,9 +489,10 @@ describe("The QA prompt", () => {
                 "### 12. Orchestration",
                 "### 13. Commits",
                 "### 14. Working with the human (HITL)",
-                "### 15. Closing",
-                "### 16. Stage summary",
-                "### 17. Constraints",
+                "### 15. Briefing",
+                "### 16. Closing",
+                "### 17. Stage summary",
+                "### 18. Constraints",
                 "## Result marker",
             ]),
         ).toBe(true);
@@ -1428,5 +1429,21 @@ describe("The session recommendation of the qa prompt", () => {
         const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
 
         expect(isInOrder(blocked, recommendationStep("a new attempt of `qa`", ATTEMPT))).toBe(true);
+    });
+});
+
+describe("The QA's briefing", () => {
+    it("HITL: a short briefing right after the HITL section", () => {
+        const text = prompt({ autonomy: "HITL" });
+        const titles: string[] = text.match(/(?<=^### \d+\. ).+$/gm) ?? [];
+        const briefing = section(text, "Briefing");
+
+        expect(titles[titles.indexOf("Working with the human (HITL)") + 1]).toBe("Briefing");
+        expect(briefing).toContain("at most 60 words");
+        expect(briefing).not.toContain("pull request changes");
+    });
+
+    it("AFK: asks for no briefing", () => {
+        expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });

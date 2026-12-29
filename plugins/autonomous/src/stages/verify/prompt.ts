@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
+import { briefingSections } from "../briefing-prompt.ts";
 import {
     ACCEPTED_FIXES,
     afkReviewSection,
@@ -233,6 +234,7 @@ export function verifyPrompt(input: StagePromptInput): string {
         ORCHESTRATION,
         COMMITS,
         autonomy.section(work),
+        ...briefingSections(input, label, "short"),
         closingSection(paths, closing(paths, autonomy)),
         summarySection(context, {
             paths,
