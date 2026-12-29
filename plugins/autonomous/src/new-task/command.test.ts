@@ -62,7 +62,7 @@ describe("Flags and prompt", () => {
         ],
         [
             "accepts the task loop's flags and values",
-            "The flags are `--apply`, `--force`, `--json`, `--interval <minutes>`, an integer of 1 or more in digits, and `--session-manager <rex|aoe>`.",
+            "The flags are `--apply`, `--force`, `--json`, `--interval <minutes>`, an integer from 1 to 9007199254740991 in digits, and `--session-manager <rex|aoe>`.",
         ],
     );
 });

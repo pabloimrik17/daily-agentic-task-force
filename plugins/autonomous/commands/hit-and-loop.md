@@ -31,9 +31,9 @@ into a shell command.
   nor a flag's value. From there on everything is prompt, even a word that looks
   like a flag.
 - The flags are `--apply`, `--force`, `--json`, `--interval <minutes>`, an
-  integer of 1 or more in digits, and `--session-manager <rex|aoe>`. The last
-  four change nothing here: they are for the task loop. `<flags>` below is those
-  of the four that were given, as typed.
+  integer from 1 to 9007199254740991 in digits, and
+  `--session-manager <rex|aoe>`. The last four change nothing here: they are for
+  the task loop. `<flags>` below is those of the four that were given, as typed.
 - Refuse, naming the flag, when a word before the prompt starts with `--` and is
   not one of these flags (`--task`, `--grills`, `--parallel` and `--interval=5`
   are not), when a value is missing or invalid, or when `--interval` or
