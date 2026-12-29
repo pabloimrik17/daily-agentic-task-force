@@ -70,7 +70,7 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 10. The check of the writes on Bitbucket
 
-- [ ] 10.1 With the name of the owner's throwaway repository, and `twg` signed in with their personal account, run the forge check with `--writes`, have a person look at the pull request to confirm that the marker does not show, and update `evidence/forge-check.md`. Verify that every step of the check passes. The pull request is not merged until then.
+- [x] 10.1 With the name of the owner's throwaway repository, and `twg` signed in with their personal account, run the forge check with `--writes`, have a person look at the pull request to confirm that the marker does not show, and update `evidence/forge-check.md`. Verify that every step of the check passes. The pull request is not merged until then.
 
 ## Workflow follow-up
 
