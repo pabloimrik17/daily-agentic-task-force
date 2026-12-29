@@ -1207,8 +1207,10 @@ is:
 The first time is when the iteration ended and the last is when the next one
 is due. What happened is one of:
 
-- a launch: `launched <emoji> <stage> <source>:<id>`, with the emoji the stage
-  declares, and `on <host>` after the task when another host runs it;
+- a launch: `launched <autonomy><emoji> <stage> <source>:<id>`, with the task's
+  autonomy emoji right before the emoji the stage declares, no 🦾 mark (see
+  [Sessions and workspaces](#sessions-and-workspaces)), and `on <host>` after
+  the task when another host runs it;
 - nothing launched: `nothing to launch: <step>: <first reason>`, naming the
   first step that waited;
 - not evaluable: `not evaluable: <step>: <first reason>`, or
@@ -1325,7 +1327,7 @@ example, with locale `es-ES`:
 10:37 ⋯ select
 10:37 ⋯ launch 📝 proposal beads:X-12
 10:37 ⋯ label-triage
-10:40 ▶ launched 📝 proposal beads:X-12 · 1 need you · next 10:50
+10:40 ▶ launched 🌴📝 proposal beads:X-12 · 1 need you · next 10:50
   ✔ linear:DOT-98 grill-me → proposal
   ⚠ stuck beads:X-7: repository prerequisites
   ⏭ no-loop 2: linear:DOT-142, beads:X-3
@@ -3330,14 +3332,17 @@ its files, and puts it above the body:
 ```markdown
 <!-- autonomous:logbook linear:DOT-121:grill-me:1 -->
 
-### 🔥 grill-me · attempt 1
+### 🙋🔥 grill-me · attempt 1
 
 `HITL` · `--model opus --effort high` · 2026-11-13 10:02 → 10:40 UTC (38 min) · answered `HITL` · 1 commit (`a1b2c3d`)
 ```
 
 The first line is the marker, `<!-- autonomous:logbook <attempt-id> -->`, which
-GitHub does not show. The heading carries the stage's emoji, its name and the
-attempt number. The facts line holds, in this order, and leaves out a value that
+GitHub does not show. The heading carries the task's autonomy emoji right
+before the stage's emoji (see
+[Sessions and workspaces](#sessions-and-workspaces)), ❔ when the task has no
+autonomy label, then the stage's name and the attempt number. The merge entry's
+heading does the same. The entry of a discarded attempt shows no autonomy emoji. The facts line holds, in this order, and leaves out a value that
 is not recorded:
 
 - the task's autonomy label, read from its tracker when the mode runs;
@@ -5151,7 +5156,7 @@ The step also runs when `select`,
 
 A run prints its report once every step has ended, so a run outside a loop, and
 without `--task`, tells its launch on stderr before this step starts:
-`▶ launched <emoji> <stage> <source>:<id> · label-triage follows`. Such a run,
+`▶ launched <autonomy><emoji> <stage> <source>:<id> · label-triage follows`. Such a run,
 cut during this step, prints no report and leaves the session running, and the
 `reconcile` step of a later run takes its attempt up.
 
@@ -6486,11 +6491,11 @@ apply:
   branch      feature/DOT-109-stage-session-manager
   manager     rex
   group       Dotfiles
-  title       auto 🧪 Stage sessions (DOT-109) (llm)
+  title       🦾|🌴🧪 Stage sessions (DOT-109) (llm)
   workspace   /home/me/WebstormProjects/dotfiles-worktrees/feature-DOT-109-stage-session-manager (created)
   attempt     linear:DOT-109:test:1 started, session 336c83018fca4d13
   reasons:
-    - launched linear:DOT-109:test:1 as "auto 🧪 Stage sessions (DOT-109)" in /home/me/WebstormProjects/dotfiles-worktrees/feature-DOT-109-stage-session-manager
+    - launched linear:DOT-109:test:1 as "🦾|🌴🧪 Stage sessions (DOT-109)" in /home/me/WebstormProjects/dotfiles-worktrees/feature-DOT-109-stage-session-manager
 ```
 
 Lines with nothing to show are left out. The title line says whether the name
@@ -6764,7 +6769,7 @@ entry on it (see [Pull-request mode](#pull-request-mode) and
 Selected `grill-me` units launch like those of any registered stage, and
 `--task <source>:<id> --stage grill-me` supplies one by hand (see
 [The supplied task](#the-supplied-task)). The session is titled
-`auto 🔥 <name> (<task id>)` and runs with the model and the effort of its session
+`🦾|<autonomy>🔥 <name> (<task id>)` and runs with the model and the effort of its session
 advice, `opus` and `high` by default (see
 [The `launch` step](#the-launch-step)).
 
@@ -7038,7 +7043,7 @@ in the stage summary and still writes one proposal.
 Selected `proposal` units launch like those of any registered stage, and
 `--task <source>:<id> --stage proposal` supplies one by hand (see
 [The supplied task](#the-supplied-task)). The session is titled
-`auto 📝 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
+`🦾|<autonomy>📝 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Proposal prerequisites
 
@@ -7297,7 +7302,7 @@ Selected `implement` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers an
 `implement` candidate over every `proposal` and `grill-me` one, and any
 `verify` candidate over it (see [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🛠️ <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
+loop. The session is titled `🦾|<autonomy>🛠️ <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Implementation prerequisites
 
@@ -7665,7 +7670,7 @@ Selected `verify` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers a `verify`
 candidate over every other stage's (see [The `select` step](#the-select-step)),
 and an attempt takes a work slot in the loop. The session is titled
-`auto 🔍 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
+`🦾|<autonomy>🔍 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Verification prerequisites
 
@@ -8003,7 +8008,7 @@ Selected `code-review` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers a
 `code-review` candidate over every other stage's (see
 [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🧐 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
+loop. The session is titled `🦾|<autonomy>🧐 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Code review prerequisites
 
@@ -8328,7 +8333,7 @@ Selected `qa` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step ranks `qa` between
 `code-review` and `external-review` (see [The `select` step](#the-select-step)),
 and an attempt takes a work slot in the loop. The session is titled
-`auto 🧪 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. The orchestrator chooses each teammate's model.
+`🦾|<autonomy>🧪 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. The orchestrator chooses each teammate's model.
 
 ### QA prerequisites
 
@@ -8719,7 +8724,7 @@ wait of selection; the stage's prerequisites then run the same settled check and
 fail with the same reason (see [The supplied task](#the-supplied-task)). The
 `select` step prefers an `external-review` candidate over every other stage's
 (see [The `select` step](#the-select-step)), and an attempt takes a work slot in
-the loop. The session is titled `auto 🤖 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
+the loop. The session is titled `🦾|<autonomy>🤖 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### External review prerequisites
 
@@ -9089,7 +9094,7 @@ Selected `wrap-up` units launch like those of any registered stage, and
 of selection (see [The supplied task](#the-supplied-task)). The `select` step
 prefers a `wrap-up` candidate over every earlier stage's and after none (see
 [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🎁 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. `wrap-up` reads
+loop. The session is titled `🦾|<autonomy>🎁 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. `wrap-up` reads
 `review.external` and has no configuration block of its own.
 
 ### Wrap-up prerequisites
@@ -9483,7 +9488,7 @@ Selected `ready-to-merge` units launch like those of any registered stage, and
 `ready-to-merge` candidate over every other stage's (see
 [The `select` step](#the-select-step)), and an attempt takes a merge slot in the
 loop, not a work slot (see [Slots and the `capacity` step](#slots-and-the-capacity-step)).
-The session is titled `auto 🚢 <name> (<task id>)` and runs with
+The session is titled `🦾|<autonomy>🚢 <name> (<task id>)` and runs with
 the model and the effort of its session advice, `sonnet` and `low` by default,
 for `claude` and with no flags for `codex`.
 
@@ -10318,8 +10323,12 @@ worktree included. Releasing removes the worktree and keeps the branch. The
 runner does not wait for the background hooks of `wt`, such as a dependency
 install, so a stage that needs dependencies says so in its prompt.
 
-**The title.** A managed session is titled `auto <emoji> <name> (<task id>)`,
-where the emoji is the stage's and the name is at most four English words that
+**The title.** A managed session is titled
+`🦾|<autonomy><stage> <name> (<task id>)`. 🦾 marks a managed session.
+`<autonomy>` is the emoji of the task's autonomy at launch: 🌴 for `AFK`, 🙋 for
+`HITL`, ❔ for a task with no autonomy label. A grill-me task with a provisional
+label shows that label's emoji. These emojis are fixed, with no configuration.
+`<stage>` is the stage's emoji, with no space before it. The name is at most four English words that
 an LLM infers from the task's title, description and labels, treated as
 untrusted data. It uses `naming.model` and `naming.effort`, through the same
 `claude -p` helper as the judgement and the comparison, with a 10 s limit per
@@ -10327,8 +10336,8 @@ call. After an invalid answer the LLM is asked once more, with the rejected
 answer and its error. A failed call or a timeout is not retried. The first words
 of the task title are used when the call fails or times out, or when the second
 answer is also invalid. The report says which of the three paths the name took. A
-session that a loop on another machine launched here has `⌂` after `auto`, as in
-`auto ⌂ 🧪 Stage sessions (DOT-109)`. Its group is the project's, like any other.
+session that a loop on another machine launched here has `⌂` and a space right after `🦾|`, as
+in `🦾|⌂ 🌴🧪 Stage sessions (DOT-109)`. Its group is the project's, like any other.
 
 **The group.** The session gets the project's group, as its manager places it
 (see [Placement](#placement)). Names compare case-insensitively with
