@@ -98,6 +98,13 @@ describe("Settling the destination", () => {
         ],
         ["does not ask when one is possible", "With one, use it without a question."],
     );
+
+    // `/ws/my-app` ends in `app` too, and `check` passes it as a repository of its own.
+    it("counts only candidates whose repository folder is exactly the settled one", () => {
+        const rule = /Those that pass and (.*?) are the possible ones\./.exec(TEXT)?.[1];
+
+        expect(rule).toMatch(/\b(?:exactly|equals?|same|last (?:segment|part|folder)|is that)\b/);
+    });
 });
 
 describe("The destination resolves to one repository", () => {

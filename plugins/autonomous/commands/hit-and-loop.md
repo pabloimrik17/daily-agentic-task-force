@@ -105,9 +105,10 @@ of yours to correct.
 - When the settled destination is one the person named, check that one. If it
   does not pass, refuse with its `reasons`, and offer no other.
 - Otherwise check the candidates of the settled repository. Those that pass and
-  whose `repository` ends in that folder name are the possible ones. With one,
-  use it without a question. With several that nothing decides between, ask, offering
-  only those. With none, refuse with the `reasons`.
+  whose `repository`'s last path segment is exactly that folder name are the
+  possible ones. With one, use it without a question. With several that nothing
+  decides between, ask, offering only those. With none, refuse with the
+  `reasons`.
 - A list you cannot read is a refusal, unless the destination is settled without
   it.
 - A Linear project with several teams: ask which, unless the prompt or the
