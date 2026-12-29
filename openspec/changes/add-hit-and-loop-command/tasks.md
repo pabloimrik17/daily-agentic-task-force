@@ -2,8 +2,8 @@
 
 ## 1. The helper
 
-- [ ] 1.1 Add the `facts` mode in `plugins/autonomous/src/new-task/` (design D2), built on `loadConfig`, `listRepositories`, `readMachineScope` and `acceptedScopes`. Verify with tests for a `work` and a `personal` machine, an unreadable machine scope, a disabled source, a missing configuration (exit 3, naming its path) and an unreadable workspace root.
-- [ ] 1.2 Add the `check` mode on `inferRepository`, the stage's `repositoryPrerequisites` and `acceptedScopes`, with no comparison rule of its own. Verify with one test per scenario of the spec's requirements "The destination resolves to one repository", "Repository ready for the stage" and "The machine accepts the scope", plus a pass per tracker, a disabled source and each usage error (exit 1); and with a test that gives the same task to `inferRepository` and to `check` and gets the same answer.
+- [x] 1.1 Add the `facts` mode in `plugins/autonomous/src/new-task/` (design D2), built on `loadConfig`, `listRepositories`, `readMachineScope` and `acceptedScopes`. Verify with tests for a `work` and a `personal` machine, an unreadable machine scope, a disabled source, a missing configuration (exit 3, naming its path) and an unreadable workspace root.
+- [x] 1.2 Add the `check` mode on `inferRepository`, the stage's `repositoryPrerequisites` and `acceptedScopes`, with no comparison rule of its own. Verify with one test per scenario of the spec's requirements "The destination resolves to one repository", "Repository ready for the stage" and "The machine accepts the scope", plus a pass per tracker, a disabled source and each usage error (exit 1); and with a test that gives the same task to `inferRepository` and to `check` and gets the same answer.
 - [ ] 1.3 Add `src/new-task/cli.ts!` to the plugin's entries in `knip.config.ts`, and describe both modes, their output and exit codes in `plugins/autonomous/README.md`. Verify with `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck` and `bun run lint:markdownlint`.
 
 ## 2. The command
