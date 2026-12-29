@@ -215,6 +215,8 @@ Read the result:
       then `linear issue view <id> --json` for the description.
     - Beads: `bd -C '<directory>' --readonly list --all --created-after=<time> --limit=0 --json`.
     - GitHub: `gh issue list --repo='<owner/name>' --state=all --limit=50 --json number,title,body,createdAt,url`.
+      If it returns 50 issues, all newer than `<time>`, without the task among
+      them, the look failed.
 
     The task is the one with the exact title, the original prompt at the end of
     its description and, for Beads, the settled repository label or, for Linear,

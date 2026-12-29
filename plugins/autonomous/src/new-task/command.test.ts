@@ -287,6 +287,10 @@ describe("Unclear creation errors", () => {
             "and, for Beads, the settled repository label or, for Linear, the settled team.",
         ],
         ["does not choose between several matches", "More than one match is a failed look."],
+        [
+            "does not trust a full page of GitHub issues",
+            "If it returns 50 issues, all newer than `<time>`, without the task among them, the look failed.",
+        ],
         ["goes on with a task it finds", "If you find it, go to step 6 with it."],
         [
             "retries once, after a look that found nothing",
@@ -301,6 +305,12 @@ describe("Unclear creation errors", () => {
     it("the command compares the destination of a task it finds", () => {
         const rule = /The task is the one with .*?\./.exec(TEXT)?.[0] ?? "";
         expect(rule).toMatch(/label|team|repository|destination/);
+    });
+
+    it("the command says what a full page of 50 means", () => {
+        const look = TEXT.slice(TEXT.indexOf("Then look for the task"), TEXT.indexOf("### 6."));
+        expect(look).toContain("--limit=50");
+        expect(look.replace("--limit=50", "")).toMatch(/\b50\b|full page|truncat/);
     });
 });
 
