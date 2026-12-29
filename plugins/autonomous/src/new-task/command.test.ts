@@ -1,0 +1,396 @@
+// The frontmatter keeps /autonomous:hit-and-loop the person's to start and limits what it runs
+// without a prompt; the text carries the rules an agent follows before and after the one write to
+// a tracker. This checks the wording, and that the helper calls it spells are ones `cli.ts`
+// accepts; whether an agent follows it is shown by real sessions.
+
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { main } from "./cli.ts";
+
+const COMMAND = readFileSync(new URL("../../commands/hit-and-loop.md", import.meta.url), "utf8");
+const TEXT = COMMAND.replaceAll(/\s+/g, " ");
+
+/** The `key: value` lines between the `---` line that opens the file and the next one. */
+const frontmatter = (markdown: string): Map<string, string> => {
+    const lines = markdown.split("\n").map((line) => line.trimEnd());
+    const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+    return new Map(
+        lines.slice(1, Math.max(end, 1)).map((line) => {
+            const colon = line.indexOf(":");
+            return [line.slice(0, colon), line.slice(colon + 1).trim()];
+        }),
+    );
+};
+
+type Rule = [name: string, sentence: string];
+
+const states = (...rules: Rule[]): void => {
+    it.each(rules)("%s", (_name, sentence) => {
+        expect(TEXT).toContain(sentence);
+    });
+};
+
+describe("Only a person starts the command", () => {
+    const fields = frontmatter(COMMAND);
+
+    it("keeps the model from invoking it", () => {
+        expect(fields.get("disable-model-invocation")).toBe("true");
+    });
+
+    it("pre-approves bun and the two skills it invokes, and nothing else", () => {
+        expect(fields.get("allowed-tools")).toBe(
+            "Bash(bun:*), Skill(autonomous:labelling-new-tasks), Skill(autonomous:labelling-new-tasks *), Skill(autonomous:loop), Skill(autonomous:loop *)",
+        );
+    });
+});
+
+describe("Flags and prompt", () => {
+    states(
+        [
+            "reads the arguments first, never through a shell",
+            "Do this first, with or without `--apply`, by reading: never paste the arguments into a shell command.",
+        ],
+        [
+            "starts the prompt at the first word that is no flag or value",
+            "The prompt starts at the first word that is neither a flag nor a flag's value.",
+        ],
+        [
+            "takes everything after it as prompt",
+            "From there on everything is prompt, even a word that looks like a flag.",
+        ],
+        [
+            "accepts the task loop's flags and values",
+            "The flags are `--apply`, `--force`, `--json`, `--interval <minutes>`, an integer of 1 or more in digits, and `--session-manager <rex|aoe>`.",
+        ],
+    );
+});
+
+describe("Input errors", () => {
+    states(
+        [
+            "refuses a flag it does not accept, naming it",
+            "Refuse, naming the flag, when a word before the prompt starts with `--` and is not one of these flags (`--task`, `--grills`, `--parallel` and `--interval=5` are not),",
+        ],
+        [
+            "refuses a missing, invalid or repeated value",
+            "when a value is missing or invalid, or when `--interval` or `--session-manager` is given twice.",
+        ],
+        ["refuses an empty prompt", "Refuse when the prompt is empty, saying that it is missing."],
+    );
+});
+
+describe("Settling the destination", () => {
+    states(
+        [
+            "asks below the threshold or on a conflict",
+            "Ask when your confidence is below `threshold` or when the evidence conflicts.",
+        ],
+        [
+            "treats the directory as a hint",
+            "The directory is only a hint, but a prompt that names another repository than the directory's is a conflict: ask which one.",
+        ],
+        ["offers only enabled trackers", "A destination is one of these, in an enabled source:"],
+        [
+            "offers only the trackers where the repository resolves",
+            "With several that nothing decides between, ask, offering only those.",
+        ],
+        ["does not ask when one is possible", "With one, use it without a question."],
+    );
+});
+
+describe("The destination resolves to one repository", () => {
+    states(
+        [
+            "leaves the answer to the helper",
+            "Whether it resolves is the answer of `check`, never your own comparison:",
+        ],
+        [
+            "offers nothing else for a named destination that fails",
+            "If it does not pass, refuse with its `reasons`, and offer no other.",
+        ],
+        [
+            "checks everything before the create call",
+            "Run `check` again, always, with everything the task will carry:",
+        ],
+        [
+            "checks the full label list for Beads",
+            "For Beads, `<destination>` is now the full label list, the scope, stage and autonomy included.",
+        ],
+        [
+            "creates only after a pass",
+            "Go on only with exit code 0. Refuse with its `reasons` on exit code 3.",
+        ],
+    );
+});
+
+describe("The team of a Linear task", () => {
+    states([
+        "asks which of several teams",
+        "A Linear project with several teams: ask which, unless the prompt or the conversation names one.",
+    ]);
+});
+
+describe("The stage is the person's choice", () => {
+    states(
+        [
+            "never infers it",
+            "The stage is the person's choice. Take it from the prompt only when the prompt says it.",
+        ],
+        [
+            "asks the three options and suggests none",
+            "Otherwise ask one question with exactly these three options, in this order, whatever the work looks like, and mark or suggest none:",
+        ],
+        [
+            "lists the three options",
+            "1. `grill-me` 2. `proposal` with `AFK` 3. `proposal` with `HITL`",
+        ],
+        [
+            "asks only the autonomy of a proposal",
+            "`proposal` without an autonomy asks only `AFK` or `HITL`.",
+        ],
+        [
+            "asks the full question otherwise",
+            "An autonomy without a stage, or any other stage, asks the full question.",
+        ],
+        ["gives grill-me no autonomy", "`grill-me` carries no autonomy label."],
+    );
+});
+
+describe("Repository ready for the stage", () => {
+    states(["gives the last check the stage", "--stage <grill-me|proposal>"]);
+});
+
+describe("Scope and bug mark", () => {
+    states(
+        [
+            "settles them with the labelling skill",
+            "Invoke the `autonomous:labelling-new-tasks` skill with the Skill tool",
+        ],
+        [
+            "gives the skill the named labels",
+            "The stage, the autonomy and, for Beads, the repository label are named labels,",
+        ],
+    );
+});
+
+describe("The machine accepts the scope", () => {
+    states(
+        ["gives the last check the scope", "--scope <work|personal>"],
+        [
+            "refuses an unreadable machine scope",
+            "Exit code 3, or a `scopes` that holds `error`, is a refusal with the reason it gives.",
+        ],
+    );
+});
+
+describe("Nothing undecided is created", () => {
+    states(
+        [
+            "ends a refusal with no task",
+            "To **refuse** is to end the command with the reason, no task created",
+        ],
+        [
+            "asks only through AskUserQuestion",
+            "Ask every question with AskUserQuestion, never in plain text.",
+        ],
+        [
+            "refuses when a question cannot settle it",
+            "When that tool is not available, the question is dismissed, or the answer does not settle it, refuse, naming what is missing.",
+        ],
+        [
+            "refuses what the skill would leave undecided",
+            "What the skill would leave undecided or for triage is a refusal that names it.",
+        ],
+    );
+});
+
+describe("Title and description", () => {
+    states(
+        ["writes both in English", "Write a title and a short description in English."],
+        [
+            "carries the context and invents nothing",
+            "Bring in the context of the conversation that the prompt refers to, and invent no requirement.",
+        ],
+        [
+            "ends with the original prompt",
+            "End the description with the line `Original prompt:` and the prompt in a fenced code block, in its own language.",
+        ],
+        [
+            "replaces secrets and machine details",
+            "In the title and in the whole description, the prompt included, put a placeholder in place of any secret, absolute path or other detail of the machine.",
+        ],
+    );
+});
+
+describe("Creating the task", () => {
+    states(
+        [
+            "creates one task with every label and the bug mark",
+            "Create one task, in one call that carries every label and the bug mark.",
+        ],
+        [
+            "asks no confirmation, looks for no duplicate and never splits",
+            "Ask for no confirmation, look for no duplicates, and never split the prompt.",
+        ],
+        ["never adds no-loop", "Never add `no-loop`."],
+    );
+});
+
+describe("A label the tracker lacks", () => {
+    states(
+        [
+            "does not retry without the label",
+            "A label the tracker lacks is a refusal there, never a retry without it.",
+        ],
+        [
+            "names the label and the bootstrap",
+            "For a missing label, name the label and `/autonomous:run --bootstrap-labels`.",
+        ],
+        [
+            "repeats only without the Bug type",
+            "Only a GitHub repository without the issue type `Bug` gets another call: the same one without the type, once.",
+        ],
+    );
+});
+
+describe("Unclear creation errors", () => {
+    states(
+        ["looks for the task first", "Then look for the task before anything else,"],
+        ["goes on with a task it finds", "If you find it, go to step 6 with it."],
+        [
+            "retries once, after a look that found nothing",
+            "If the look worked and found none, make the create call once more, never a third time,",
+        ],
+        [
+            "ends saying the task may exist",
+            "When a look fails, or the second one finds none, end the command, starting no loop, and say that the task may exist, with its title and destination.",
+        ],
+    );
+});
+
+describe("Report of the created task", () => {
+    states(
+        ["ends the turn with the report", "Then end the turn with the report as its message:"],
+        [
+            "starts the loop in the next turn",
+            "the report ends this turn and the loop starts in the next.",
+        ],
+        ["shows the title and link", "- the task's title and link;"],
+        [
+            "shows the destination",
+            "- its destination: the tracker, the project and team for Linear, and the repository;",
+        ],
+        ["shows the labels", "- its labels and bug mark,"],
+        [
+            "shows the exact loop command",
+            "- `/autonomous:loop --apply <flags> --task <source>:<id>`, filled in,",
+        ],
+        ["shows a Beads id as the link", "show the id wherever this file says link."],
+    );
+});
+
+describe("Hand-over to the task loop", () => {
+    states(
+        [
+            "calls the loop through the Skill tool",
+            "Call the Skill tool with `autonomous:loop` and the args `--apply <flags> --task <source>:<id>`.",
+        ],
+        ["follows it to its end", "Either way follow that command to its end:"],
+        [
+            "adds no text once the loop runs",
+            "Once the task loop has started, its rules govern every message: add no text of your own.",
+        ],
+    );
+});
+
+describe("A loop that does not start", () => {
+    states(
+        ["keeps the task", "leave the task as it is, and never delete it or create it again."],
+        [
+            "ends with the link and the command",
+            "End with a last message that holds the task's link and the filled-in loop command of the report.",
+        ],
+    );
+});
+
+describe("Preview without --apply", () => {
+    states(
+        [
+            "creates, starts and asks nothing",
+            "Create nothing, start nothing, write no file and ask nothing, neither with a tool nor in the text.",
+        ],
+        ["runs only read-only commands", "Go through steps 1 to 4 with read-only commands,"],
+        [
+            "runs no create-side mode of the skill",
+            "In step 3 run only the skill's `prepare` and `decide`.",
+        ],
+        ["shows the draft", "- the draft title and description;"],
+        [
+            "shows the destination and labels",
+            "- the destination and the labels, as far as they are settled;",
+        ],
+        ["shows the questions", "- each question the command would ask, with its options;"],
+        [
+            "shows the refusals",
+            "- each refusal already known: that the command would refuse, and why;",
+        ],
+        ["leaves the id open", "with `<id>` left as a placeholder,"],
+    );
+});
+
+const CALL = /bun "\$\{CLAUDE_PLUGIN_ROOT\}\/src\/new-task\/cli\.ts" (.*?) ```/g;
+const DESTINATION = /`(--\w+)='<[^>]+>'`(?: per label)? for (\w+)/g;
+const CALLS = Array.from(TEXT.matchAll(CALL), (match) => match[1] ?? "");
+const DESTINATIONS = new Map(
+    Array.from(TEXT.matchAll(DESTINATION), (match) => [
+        (match[2] ?? "").toLowerCase(),
+        match[1] ?? "",
+    ]),
+);
+
+/** One command line per choice of every `<a|b>` the text offers. */
+const expand = (call: string): string[] => {
+    const [placeholder, choices] = /<([\w-]+(?:\|[\w-]+)+)>/.exec(call) ?? [];
+    return placeholder === undefined || choices === undefined
+        ? [call]
+        : choices.split("|").flatMap((value) => expand(call.replace(placeholder, () => value)));
+};
+
+const silent = (): void => undefined;
+
+// With no configuration to read, a call that parses is refused (3), and one that does not is a
+// usage error (1).
+const exitCode = async (call: string): Promise<number> => {
+    const source = /--source (\w+)/.exec(call)?.[1] ?? "";
+    const destination = `${DESTINATIONS.get(source)}=x`;
+    const line = call.replace("<destination>", () => destination);
+    return main(line.split(" ", Number.MAX_SAFE_INTEGER), {
+        env: {},
+        readConfig: () => {
+            throw new Error("no configuration");
+        },
+        chezmoi: async () => Promise.resolve({ ok: false, error: "not run" }),
+        stdout: silent,
+        stderr: silent,
+    });
+};
+
+describe("The helper calls the text spells", () => {
+    it("spells facts once and check twice", () => {
+        expect(CALLS.map((call) => call.split(" ", 1)[0])).toStrictEqual([
+            "facts",
+            "check",
+            "check",
+        ]);
+    });
+
+    it("uses only modes, flags and values that cli.ts accepts", async () => {
+        const codes = await Promise.all(
+            CALLS.flatMap((call) => expand(call)).map(async (call) => [call, await exitCode(call)]),
+        );
+
+        expect(codes.filter(([, code]) => code !== 3)).toStrictEqual([]);
+    });
+});
