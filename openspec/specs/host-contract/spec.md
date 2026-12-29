@@ -1,7 +1,7 @@
 # host-contract Specification
 
 ## Purpose
-TBD - created by archiving change add-host-inventory. Update Purpose after archive.
+Defines the only way the plugin reaches a host other than the local one: running a command there and getting its answer, and copying files to and from it through Rex, without a visible block, within a time limit, and with a clear reason when the host cannot be reached.
 
 ## Requirements
 

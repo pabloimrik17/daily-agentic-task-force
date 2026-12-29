@@ -69,10 +69,10 @@ For each evaluated window, the gate SHALL compute projected usage as OpenUsage d
 
 ### Requirement: Gate decision
 
-The gate outcome of an account SHALL be the following, and in an iteration of the loop with hosts listed the step's outcome SHALL also weigh the hosts', as the requirement "The quota of the hosts in an iteration" says:
+The gate outcome of an account SHALL be the following:
 
 1. `wait` when any evaluated window with complete, valid, fresh data has `used ≥ limit` and its `resetsAt` is still after `now`, where data is fresh when the account is not stale;
-2. otherwise `not-evaluable` when the account is stale, a required window is missing, incomplete or invalid, or a window has `used ≥ limit` with its `resetsAt` at or before `now`, because that exhaustion predates a reset that has already happened;
+2. otherwise `not-evaluable` when the account is stale, a required window is missing, incomplete or invalid, or a window has `used ≥ limit` with its `resetsAt` at or before `now`;
 3. otherwise `advance`.
 
 #### Scenario: Exhausted window
@@ -118,7 +118,16 @@ The gate outcome of an account SHALL be the following, and in an iteration of th
 #### Scenario: Exhausted window past its reset time
 
 - **WHEN** fresh data reports the weekly window at 100 used of 100 with a `resetsAt` before `now`, and the session window is complete, valid and below its limit
-- **THEN** the outcome is `not-evaluable`, never `wait`, and the reason says the weekly window's reset time has passed, that OpenUsage refreshes on its own schedule, and that the account can be refreshed in the OpenUsage app
+- **THEN** the outcome is `not-evaluable`, never `wait`, because that exhaustion predates a reset that has already happened, and the reason says the weekly window's reset time has passed, that OpenUsage refreshes on its own schedule, and that the account can be refreshed in the OpenUsage app
+
+### Requirement: The gate step weighs the hosts in an iteration
+
+In an iteration of the loop with hosts listed, the outcome of the `quota-gate` step SHALL weigh the hosts' outcomes besides the account's outcome of "Gate decision", as the requirement "The quota of the hosts in an iteration" says.
+
+#### Scenario: Account exhausted and a host with quota
+
+- **WHEN** in an iteration, the local account's outcome is `wait` and a host that is in has quota
+- **THEN** the step's outcome is the one that "The quota of the hosts in an iteration" gives, not the account's alone
 
 ### Requirement: Read output after a non-zero exit
 

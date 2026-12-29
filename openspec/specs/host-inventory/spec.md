@@ -1,7 +1,7 @@
 # host-inventory Specification
 
 ## Purpose
-TBD - created by archiving change add-host-inventory. Update Purpose after archive.
+Finds out which of the listed hosts the loop can dispatch to: it probes each host, brings the plugin there to the target version, and leaves a host out with one reason when a check fails. The inventory lives in the loop's memory and the loop records it as notice lines.
 
 ## Requirements
 
@@ -152,7 +152,7 @@ The inventory SHALL never add a marketplace on a host, install the plugin where 
 
 ### Requirement: The reasons a host is left out
 
-The inventory SHALL take a host through these checks in this order and stop at the first that fails, which gives the host's one reason: it is reached (`unreachable`); its plugin is brought to the target version (`plugin install failed`); its host status answer is read with a schema the loop knows (`version unreadable`); its login has an email address (`not logged in`); its machine scope is read (`scope unreadable`); its quota gate advances (`no quota`). Between inventories, a failed launch SHALL also leave a host out, as `launch failed`, which no check gives.
+The inventory SHALL take a host through these checks in this order and stop at the first that fails, which gives the host's one reason: it is reached (`unreachable`); its plugin is brought to the target version (`plugin install failed`); its host status answer is read with a schema the loop knows (`version unreadable`); its login has an email address (`not logged in`); its machine scope is read (`scope unreadable`); its quota gate advances (`no quota`).
 
 #### Scenario: Unreachable host
 
@@ -168,6 +168,15 @@ The inventory SHALL take a host through these checks in this order and stop at t
 
 - **WHEN** the host's status answer carries the schema `autonomous.host-status.v2`, which the loop does not read
 - **THEN** the host is out with `version unreadable`, naming that schema
+
+### Requirement: A failed launch leaves the host out
+
+Between inventories, a failed launch SHALL also leave a host out, as `launch failed`, which no check gives.
+
+#### Scenario: Launch that fails between inventories
+
+- **WHEN** a launch on `studio` fails between two inventories
+- **THEN** `studio` is out as `launch failed`
 
 ### Requirement: A host in the inventory
 
@@ -190,7 +199,7 @@ A host that passes every check SHALL be in the inventory, with its version, its 
 
 ### Requirement: How long a host stays out
 
-A host left out SHALL stay out until the next inventory, which probes it again, except one out for `no quota`, which SHALL be in again once an iteration's `status` call finds that its quota gate advances. A host on which a launch failed SHALL be out as `launch failed`, a reason no probe gives, until the next inventory. A host whose status answer carries a schema the loop does not read SHALL stay out until the loop's process ends: later inventories of that process SHALL not probe it, but SHALL report it again.
+A host left out SHALL stay out until the next inventory, which probes it again, except one out for `no quota`, which SHALL be in again once an iteration's `status` call finds that its quota gate advances. A host on which a launch failed SHALL be out as `launch failed`, a reason no probe gives, until the next inventory.
 
 #### Scenario: Host back after a reboot
 
@@ -211,6 +220,10 @@ A host left out SHALL stay out until the next inventory, which probes it again, 
 
 - **WHEN** a launch on `studio` fails 20 minutes before the next inventory
 - **THEN** `studio` is out as `launch failed` for those 20 minutes, and that inventory probes it
+
+### Requirement: A host whose status schema the loop does not read stays out
+
+A host whose status answer carries a schema the loop does not read SHALL stay out until the loop's process ends: later inventories of that process SHALL not probe it, but SHALL report it again.
 
 #### Scenario: Host on a status schema the loop cannot read
 
