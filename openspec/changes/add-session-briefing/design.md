@@ -41,6 +41,8 @@ Before you first ask the human for anything, remind them of the task with a brie
 - Write it as plain text in this session only: never in the task, the pull request or a file.
 ```
 
+For a returned grill whose last definition is the task's creation, the fourth line reads instead: "The task was returned to this stage without ever having been grilled. Add one sentence, beyond that limit, on why it came back and what changed since it was filed." Section 1 of the same prompt says that such a task has never been grilled, so "This stage ran before" would contradict it.
+
 The third line of the short version reads: "In two or three sentences and at most 60 words, say what the task is for and where it stands." For `ready-to-merge` it goes on: "…, where it stands and what its pull request changes. Read the pull request for that first (`gh pr view`, `gh pr diff`), changing nothing on it; if you cannot read it, use its title and the description above."
 
 The implementation may polish the wording; the specs fix what it must say.
@@ -124,6 +126,10 @@ Made while implementing it:
 - The list of what counts as a request is wider than the proposal had it ("a question, a choice, a confirmation or a look at finished work"). Reading the rendered prompts showed that the first request of `verify`, `code-review`, `qa`, `external-review` and `wrap-up` can be a finding triage or a plan, which are not finished work, and that a failure taken to the person was not named. D1 and the spec now name them.
 - The creation date is the UTC day of `createdAt`, so near midnight it can differ by one from the person's own calendar.
 - In the grill, the Context section tells the agent to weigh the material "with the description above during the grill". The later stages each have a sentence of their own there, and the design named none for this one.
+
+Made while verifying it, with no human to ask:
+
+- A task returned to a grill it never had gets a sentence of its own (D1), whatever the attempt's number. It needs no words for a missing trace: the return's reason is in the prompt.
 
 ## Risks / Trade-offs
 

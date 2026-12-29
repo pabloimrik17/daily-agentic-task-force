@@ -1174,6 +1174,21 @@ describe("The briefing of the grill-me prompt", () => {
         expect(input.attempt.attempt).toBe(1);
         expect(briefingOf(grillMeStage.prompt(input))).toContain(repeated);
     });
+
+    it("Returned to a grill for the first time: never says that the stage ran before", () => {
+        const input = linearInput({
+            ...CONTEXT,
+            [LAST_DEFINITION_KEY]: JSON.stringify(NEVER_GRILLED),
+            [RETURN_REASON_KEY]: JSON.stringify(RETURNED),
+        });
+        const prompt = grillMeStage.prompt(input);
+        const briefing = briefingOf(prompt);
+
+        expect(input.attempt.attempt).toBe(1);
+        expect(check(prompt)).toContain("it has never been grilled");
+        expect(briefing).toMatch(/\bone (?:more |extra )?sentence\b.+\bchanged\b/i);
+        expect(briefing).not.toMatch(/\bran before\b|\brunning again\b/i);
+    });
 });
 
 describe("The session recommendation of the grill-me prompt", () => {

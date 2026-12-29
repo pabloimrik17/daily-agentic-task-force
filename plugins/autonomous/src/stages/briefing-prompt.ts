@@ -4,6 +4,7 @@
 import type { TaskContext } from "../context/types.ts";
 import { RETURN_REASON_KEY, summaryOf } from "../obsolescence/definition.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
+import { lastDefinitionOf } from "./obsolescence-prompt.ts";
 import { CONTEXT_KEY, type Section } from "./openspec-stage.ts";
 import type { StagePromptInput } from "./stage.ts";
 
@@ -26,6 +27,16 @@ const isRepeatedStage = (
     }
     return read?.comments.some((comment) => summaryOf(comment, stage) !== null) ?? false;
 };
+
+// The return's reason goes first: only a grill's context holds it, and only with a last definition.
+const isReturnedUngrilled = ({ attempt, context }: StagePromptInput): boolean =>
+    context[RETURN_REASON_KEY] !== undefined &&
+    lastDefinitionOf(context, attempt.stage).from === "creation";
+
+const repeatedSentence = (input: StagePromptInput): string =>
+    isReturnedUngrilled(input)
+        ? "The task was returned to this stage without ever having been grilled. Add one sentence, beyond that limit, on why it came back and what changed since it was filed."
+        : "This stage ran before for this task. Add one sentence, beyond that limit, on what changed since the previous attempt, or since the task last left this stage. If you find no trace of it, say only that the stage is running again.";
 
 // An unreadable date is left out: it must not fail the launch.
 const createdOn = (read: TaskContext | null): string => {
@@ -54,11 +65,7 @@ export const briefingLines = (input: StagePromptInput, version: BriefingVersion)
         "Put it at the top of the first message that asks them for anything: a question, a choice, a confirmation, a failure for them to decide on, or a look at your work, such as a plan, a finding triage or the finished result. Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.",
         "When that first request is a question a command or a tool asks for you, such as the one `/autonomous:run --apply --transition` hands off, write the briefing in the session just before you run it: there is no room for it afterwards. If the command then asks nothing, do not repeat the briefing.",
         content(version, read),
-        ...(isRepeatedStage(input, read)
-            ? [
-                  "This stage ran before for this task. Add one sentence, beyond that limit, on what changed since the previous attempt, or since the task last left this stage. If you find no trace of it, say only that the stage is running again.",
-              ]
-            : []),
+        ...(isRepeatedStage(input, read) ? [repeatedSentence(input)] : []),
         "Leave out what this stage does and what you will ask: the human knows the stages, and the request follows right below.",
         "Write it as plain text in this session only: never in the task, the pull request or a file.",
     ];

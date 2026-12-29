@@ -137,7 +137,7 @@ The prompt of an attempt that repeats a stage SHALL ask for the same version plu
 #### Scenario: Returned to a grill for the first time
 
 - **WHEN** a task that never had a grill is returned from `proposal`, and the prompt of its attempt `linear:DOT-9:grill-me:1` is written
-- **THEN** it asks for that sentence
+- **THEN** it asks for that sentence, and does not say that the stage ran before
 
 #### Scenario: Stage repeated on another machine
 

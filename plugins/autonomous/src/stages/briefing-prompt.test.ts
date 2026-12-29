@@ -4,7 +4,11 @@ import type { AttemptId } from "../attempts/record.ts";
 import { emptyContext } from "../context/shared.ts";
 import type { TaskContext } from "../context/types.ts";
 import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
-import { RETURN_REASON_KEY } from "../obsolescence/definition.ts";
+import {
+    LAST_DEFINITION_KEY,
+    RETURN_REASON_KEY,
+    type LastDefinition,
+} from "../obsolescence/definition.ts";
 import { headerOf } from "../persist/persist.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import { briefingLines, briefingSections } from "./briefing-prompt.ts";
@@ -18,7 +22,7 @@ interface Options {
     stage?: StageId;
     attempt?: number;
     context?: Partial<TaskContext>;
-    returned?: true;
+    returned?: LastDefinition["from"]; // where the returned task's last definition came from
 }
 
 const input = (options: Options = {}): StagePromptInput => {
@@ -32,7 +36,10 @@ const input = (options: Options = {}): StagePromptInput => {
         context: {
             // Ready to merge reads no context.
             ...(stage !== "ready-to-merge" && { [CONTEXT_KEY]: JSON.stringify(read) }),
-            ...(returned && { [RETURN_REASON_KEY]: "{}" }),
+            ...(returned && {
+                [RETURN_REASON_KEY]: "{}",
+                [LAST_DEFINITION_KEY]: JSON.stringify({ from: returned }),
+            }),
         },
     };
 };
@@ -137,10 +144,19 @@ describe("The briefing of a repeated stage", () => {
         expect(isRepeated(briefingLines(input(), "short"))).toBe(false);
     });
 
-    it("Returned to a grill for the first time: asks for the sentence", () => {
-        const returned = input({ stage: "grill-me", returned: true });
+    it("Returned to a grill it has been through: asks for the sentence", () => {
+        const returned = input({ stage: "grill-me", returned: "grill" });
 
         expect(isRepeated(briefingLines(returned, "detailed"))).toBe(true);
+    });
+
+    it("Returned to a grill for the first time: asks for it without saying that the stage ran before", () => {
+        const lines = briefingLines(input({ stage: "grill-me", returned: "creation" }), "detailed");
+
+        expect(lines).toContain(
+            "- The task was returned to this stage without ever having been grilled. Add one sentence, beyond that limit, on why it came back and what changed since it was filed.",
+        );
+        expect(isRepeated(lines)).toBe(false);
     });
 });
 
