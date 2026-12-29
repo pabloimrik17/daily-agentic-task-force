@@ -17,9 +17,10 @@ import type { Excluded, SelectData } from "../select/types.ts";
 import { runSteps, type Step, type StepResult } from "../runner.ts";
 import { timeFormatter } from "./time.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
-import { readNotices, UNREAD_ONCE, type StuckEntry } from "./files.ts";
+import { readNotices, TOLD_FORGE, UNREAD_ONCE, type StuckEntry } from "./files.ts";
 import { runLoop, type LoopIo } from "./loop.ts";
 import {
+    forgeFailureNotices,
     heldNotice,
     inventoryLogEntry,
     inventoryNotices,
@@ -42,11 +43,15 @@ import { silentHostNotices } from "./silent-hosts.ts";
 import { observeSteps } from "./step-observer.ts";
 import {
     attempt,
+    forgeFailure,
     launched,
     launchWaited,
+    NO_TWG,
     reconciled,
     report,
     selected,
+    selectedWithFailures,
+    setAsideBy,
     stopStep,
     stuckTask,
     updateResult,
@@ -447,6 +452,48 @@ describe("iterationNotices scope counts in the summary line", () => {
     });
 });
 
+describe("iterationNotices forge failures in the summary line", () => {
+    const failure = forgeFailure();
+
+    it("counts the tasks set aside beside a launch (scenario Failure that lasts)", () => {
+        const step = selectedWithFailures([failure], setAsideBy(failure, 22));
+        expect(summary(report("advance", [step, launched("proposal", "X-12")]))).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · 22 forge failure · next 10:50",
+        );
+    });
+
+    it("comes after the scope counts and before need you (scenario With stuck tasks)", () => {
+        const step = selectedWithFailures(
+            [failure],
+            [
+                ...setAsideBy(failure, 2),
+                ...["X-1", "X-2", "X-3"].map((id) => stuckTask(id)),
+                stuckTask("W-1", { reason: "scope-not-accepted", stuck: false, scope: "work" }),
+            ],
+        );
+        expect(summary(report("wait", [step]))).toBe(
+            "10:40 ⏸ nothing to launch: select · 1 scope not accepted · 2 forge failure · 3 need you · next 10:50",
+        );
+    });
+
+    it("counts only the tasks of an accepted scope, and leaves out a count of 0", () => {
+        const work = setAsideBy(failure, 3, "work");
+        const mixed = selectedWithFailures([failure], [...setAsideBy(failure, 1), ...work]);
+        expect(summary(report("wait", [mixed]))).toContain(" · 1 forge failure · ");
+        expect(summary(report("wait", [selectedWithFailures([failure], work)]))).toBe(
+            "10:40 ⏸ nothing to launch: select · next 10:50",
+        );
+    });
+
+    it("gives the reason of a task loop's launch (scenario Forge that cannot be used)", () => {
+        const reason = "gh pr list: error connecting to api.github.com";
+        const waited = launchWaited(reason, { waited: "forge-failure" });
+        expect(summary(report("wait", [reconciled([]), waited]))).toBe(
+            `10:40 ⏸ nothing to launch: launch: ${reason} · next 10:50`,
+        );
+    });
+});
+
 describe("iterationNotices slots full in the summary line", () => {
     function kind(occupied: number, limit: number) {
         return { occupied, limit, full: occupied >= limit };
@@ -809,6 +856,113 @@ describe("stuckNotices", () => {
 
     it("tells nothing when the iteration has no select data", () => {
         expect(stuckNotices(report("not-evaluable"), [])).toEqual({ notices: [], entries: [] });
+    });
+});
+
+describe("forgeFailureNotices", () => {
+    type Failure = ReturnType<typeof forgeFailure>;
+    const iterationWith = (failure: Failure, tasks = setAsideBy(failure, 22)): RunReport =>
+        report("wait", [selectedWithFailures([failure], tasks)]);
+    const server = (request: number): ReturnType<typeof forgeFailure> =>
+        forgeFailure({ cause: "server", reason: `HTTP 502 (request ${request})` });
+
+    it("tells a failure of the whole forge in one line (scenario First time)", () => {
+        const told = forgeFailureNotices(iterationWith(forgeFailure()), []);
+        expect(told).toEqual({
+            notices: [`  ⚠ forge failure bitbucket: ${NO_TWG} · 22 tasks set aside`],
+            entries: [{ task: "bitbucket", exclusion: TOLD_FORGE, detail: "cli-missing" }],
+        });
+    });
+
+    it("names the repository of a failure that reaches only one (scenario One repository)", () => {
+        const failure = forgeFailure({
+            forge: "github",
+            repository: "acme/widgets",
+            cause: "repository",
+            reason: "acme/widgets is not visible",
+        });
+        expect(forgeFailureNotices(iterationWith(failure, setAsideBy(failure, 2)), [])).toEqual({
+            notices: [
+                "  ⚠ forge failure github acme/widgets: acme/widgets is not visible · 2 tasks set aside",
+            ],
+            entries: [{ task: "github acme/widgets", exclusion: TOLD_FORGE, detail: "repository" }],
+        });
+    });
+
+    it("does not tell the same cause again, whatever its text (scenarios Next iteration, Text that varies)", () => {
+        const { entries } = forgeFailureNotices(iterationWith(server(1)), []);
+        expect(entries).toHaveLength(1);
+        for (const request of [1, 2]) {
+            expect(forgeFailureNotices(iterationWith(server(request)), entries)).toEqual({
+                notices: [],
+                entries: [],
+            });
+        }
+    });
+
+    it("tells another cause of the same forge (scenario Another cause)", () => {
+        const { entries } = forgeFailureNotices(iterationWith(forgeFailure()), []);
+        const login = forgeFailure({ cause: "login", reason: "run `twg login`" });
+        expect(forgeFailureNotices(iterationWith(login), entries).notices).toEqual([
+            "  ⚠ forge failure bitbucket: run `twg login` · 22 tasks set aside",
+        ]);
+    });
+
+    it("tells each repository apart, without regard to case", () => {
+        const of = (repository: string): ReturnType<typeof forgeFailure> =>
+            forgeFailure({ repository, cause: "repository" });
+        const { entries } = forgeFailureNotices(iterationWith(of("acme/widgets")), []);
+        expect(forgeFailureNotices(iterationWith(of("Acme/Widgets")), entries).notices).toEqual([]);
+        expect(forgeFailureNotices(iterationWith(of("acme/gadgets")), entries).notices).toEqual([
+            `  ⚠ forge failure bitbucket acme/gadgets: ${NO_TWG} · 22 tasks set aside`,
+        ]);
+    });
+
+    it("tells every failure of the iteration, each with its own count, in the order they were met", () => {
+        const github = forgeFailure({ forge: "github", cause: "network", reason: "offline" });
+        const step = selectedWithFailures(
+            [github, forgeFailure()],
+            [...setAsideBy(forgeFailure(), 3), ...setAsideBy(github, 2)],
+        );
+        expect(forgeFailureNotices(report("wait", [step]), []).notices).toEqual([
+            "  ⚠ forge failure github: offline · 2 tasks set aside",
+            `  ⚠ forge failure bitbucket: ${NO_TWG} · 3 tasks set aside`,
+        ]);
+    });
+
+    it("counts one task in the singular", () => {
+        const failure = forgeFailure();
+        expect(
+            forgeFailureNotices(iterationWith(failure, setAsideBy(failure, 1)), []).notices,
+        ).toEqual([`  ⚠ forge failure bitbucket: ${NO_TWG} · 1 task set aside`]);
+    });
+
+    it("tells a failure only once it reaches a task of an accepted scope (scenario Tasks of a scope not accepted)", () => {
+        const failure = forgeFailure();
+        const work = setAsideBy(failure, 4, "work");
+        const nothing = { notices: [], entries: [] };
+        expect(forgeFailureNotices(iterationWith(failure, work), [])).toEqual(nothing);
+        expect(forgeFailureNotices(iterationWith(failure, []), [])).toEqual(nothing);
+
+        const mixed = iterationWith(failure, [...work, ...setAsideBy(failure, 2)]);
+        expect(forgeFailureNotices(mixed, []).notices).toEqual([
+            `  ⚠ forge failure bitbucket: ${NO_TWG} · 2 tasks set aside`,
+        ]);
+    });
+
+    it("does not take the memory of the task that met the failure as told", () => {
+        const iteration = iterationWith(forgeFailure());
+        const { entries, notices } = stuckNotices(iteration, []);
+        expect(notices).toEqual([]);
+        expect(entries).toMatchObject([{ exclusion: "forge-unread" }]);
+        expect(forgeFailureNotices(iteration, entries).notices).toHaveLength(1);
+    });
+
+    it("tells nothing when the iteration has no select data", () => {
+        expect(forgeFailureNotices(report("not-evaluable"), [])).toEqual({
+            notices: [],
+            entries: [],
+        });
     });
 });
 
@@ -1253,6 +1407,29 @@ describe("stuck tasks with hosts listed", () => {
     });
 });
 
+// Two work tasks set aside by a forge failure, and a stuck one.
+const forgeFailed = (acceptedScopes: Scope[]): RunReport => {
+    const failure = forgeFailure();
+    const excluded = [...setAsideBy(failure, 2, "work"), stuckTask("X-12", { scope: "work" })];
+    const { data } = selectedWithFailures([failure], excluded);
+    const accepting = selectedWith(acceptedScopes, excluded);
+    return report("wait", [{ ...accepting, data: { ...data, ...accepting.data } }]);
+};
+
+describe("forge failures with hosts listed", () => {
+    it("counts and tells those of a work task on a personal machine only while a work host is in", () => {
+        const both = forgeFailed(["personal", "work"]);
+        expect(summary(both)).toContain(" · 2 forge failure · 1 need you · ");
+        expect(forgeFailureNotices(both, []).notices).toEqual([
+            `  ⚠ forge failure bitbucket: ${NO_TWG} · 2 tasks set aside`,
+        ]);
+
+        const alone = forgeFailed(["personal"]);
+        expect(summary(alone)).not.toMatch(/forge failure|need you/);
+        expect(forgeFailureNotices(alone, [])).toEqual({ notices: [], entries: [] });
+    });
+});
+
 describe("the notices of a loop with hosts listed", () => {
     let state: string;
 
@@ -1310,6 +1487,18 @@ describe("the notices of a loop with hosts listed", () => {
             quiet,
             quiet,
             "  ⌂ studio answers again",
+        ]);
+    });
+
+    it("tells the stuck tasks, then the forge failures, then the hosts that stop answering", async () => {
+        const both = forgeFailed(["personal", "work"]);
+        const hosts = [followedHost({ unanswered: ASLEEP })];
+        const iteration = { ...both, steps: [reconciled([], hosts), ...both.steps] };
+        const lines = await noticesOf(async () => Promise.resolve(iteration), 1);
+        expect(lines.slice(1)).toEqual([
+            `  ⚠ stuck beads:X-12: ${REPOSITORY}`,
+            `  ⚠ forge failure bitbucket: ${NO_TWG} · 2 tasks set aside`,
+            STUDIO_ASLEEP,
         ]);
     });
 

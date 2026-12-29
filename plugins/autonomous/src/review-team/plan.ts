@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 
 import { CLI_TIMEOUT_MS, type Exec } from "../exec.ts";
+import { createForges, type Forges } from "../pull-request/forges.ts";
 import type { Result } from "../result.ts";
 import {
     checkAvailability,
@@ -20,7 +21,13 @@ import { chooseTier, measureDiff, tierOf } from "./measure.ts";
 import { readPlan } from "./plan-file.ts";
 import { REGISTRY } from "./registry.ts";
 import { securityMatches } from "./security.ts";
-import { gitStatus, insideRepository, resolveSubject, treeFingerprint } from "./subject.ts";
+import {
+    gitStatus,
+    insideRepository,
+    pullRequestBaseOn,
+    resolveSubject,
+    treeFingerprint,
+} from "./subject.ts";
 import { resolveTeam } from "./team.ts";
 import {
     PLAN_SCHEMA,
@@ -44,7 +51,8 @@ const CHECK_TIMEOUT_MS = 30_000;
 const DEFAULT_LEVEL = "medium";
 
 export interface PlanDeps {
-    exec: (command: string, timeoutMs: number) => Exec; // bound to the repository
+    // Bound to the repository, unless another directory is given.
+    exec: (command: string, timeoutMs: number, cwd?: string) => Exec;
     repoRoot: string;
     home: string;
     tmpdir: string;
@@ -53,6 +61,7 @@ export interface PlanDeps {
     fallowPlugin: () => Promise<boolean>;
     review: ReviewConfig;
     briefsDir: string; // skills/review-team/reviewers
+    note?: (text: string) => void; // what the person should know beside the plan
 }
 
 export interface PlanRequest {
@@ -92,6 +101,18 @@ async function treeState(
         : fingerprint;
 }
 
+// The forges of the reviewed repository, asked with the review's own execs.
+const forgesOf = (dependencies: PlanDeps): Forges => {
+    const bound = (command: string): Exec => dependencies.exec(command, CLI_TIMEOUT_MS);
+    return createForges({
+        git: bound("git"),
+        hooked: bound("git"),
+        ssh: bound("ssh"),
+        gh: () => bound("gh"),
+        twg: (directory) => dependencies.exec("twg", CLI_TIMEOUT_MS, directory),
+    });
+};
+
 async function measured(
     request: PlanRequest,
     dependencies: PlanDeps,
@@ -102,13 +123,14 @@ async function measured(
         request.dir === undefined
             ? undefined
             : insideRepository(dependencies.repoRoot, request.dir);
+    const pullRequestBase = pullRequestBaseOn({
+        forges: forgesOf(dependencies),
+        gh: dependencies.exec("gh", CLI_TIMEOUT_MS),
+        directory: dependencies.repoRoot,
+        note: dependencies.note,
+    });
     const subject = await resolveSubject(
-        {
-            git,
-            gh: dependencies.exec("gh", CLI_TIMEOUT_MS),
-            repoRoot: dependencies.repoRoot,
-            leaveOut,
-        },
+        { git, pullRequestBase, repoRoot: dependencies.repoRoot, leaveOut },
         request.base,
     );
     if (!subject.ok) {

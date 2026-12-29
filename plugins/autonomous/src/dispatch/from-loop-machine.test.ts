@@ -93,7 +93,7 @@ function machine(
         sessions: () => resolverOf(sessions),
         workspace: () => fakeWorkspace({}),
         work: () => ({}),
-        pullRequests: () => ({ find: refused }),
+        forges: () => ({ pullRequests: (): { find: typeof refused } => ({ find: refused }) }),
         git: refused,
         openspecIn: () => refused,
         plannotatorIn: () => refused,

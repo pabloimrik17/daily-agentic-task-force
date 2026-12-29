@@ -68,6 +68,10 @@ or work around the refusal. Exit 1 is an error, such as an invalid
 configuration file: tell the person the error and stop. Either way, no
 reviewer runs.
 
+On exit 0, `plan` may also print a line saying that it could not look up the
+branch's open pull request on Bitbucket: tell the person that line as it is,
+and carry on with the review.
+
 ## 2. Start the reviewers
 
 Read `<dir>/plan.json`. Its `team` lists the reviewers that run, and its

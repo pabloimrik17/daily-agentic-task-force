@@ -185,8 +185,8 @@ async function plan(request: PlanRequest, dependencies: CliDeps): Promise<number
     const planned = await buildPlan(
         { ...request, dir },
         {
-            exec: (command, timeoutMs) =>
-                dependencies.exec(command, timeoutMs, { cwd: root.value }),
+            exec: (command, timeoutMs, cwd = root.value) =>
+                dependencies.exec(command, timeoutMs, { cwd }),
             repoRoot: root.value,
             home: dependencies.home,
             tmpdir: dependencies.tmpdir,
@@ -195,6 +195,7 @@ async function plan(request: PlanRequest, dependencies: CliDeps): Promise<number
             fallowPlugin: dependencies.fallowPlugin,
             review: config.value,
             briefsDir: dependencies.briefsDir,
+            note: dependencies.stderr,
         },
     );
     if (!planned.ok) {

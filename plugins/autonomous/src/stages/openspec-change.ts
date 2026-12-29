@@ -2,7 +2,7 @@
 // file list from `gh` is capped, and git sees the same diff without the cap.
 
 import type { Exec } from "../exec.ts";
-import type { ReadResult } from "./stage.ts";
+import type { ReadResult, StageEnv } from "./stage.ts";
 
 export interface ChangeLookup {
     directory: string; // where git runs, passed as `git -C <directory>`
@@ -234,6 +234,31 @@ async function changeOf(
     const unchecked = tasks.value === null ? [] : uncheckedTasks(tasks.value);
     return { ok: true, value: { name, archived, dir, unchecked } };
 }
+
+// The `git` of a stage's prerequisites, for the fetch below. A fetch that fails is tried again, one
+// ref at a time. The first is the base, through the port of the pull requests, where a failure
+// counts as one of the repository. The branch of the task is then a plain `git` command: with the
+// base fetched, a failure says something of that task alone, such as a branch that is not on origin.
+export const originGit =
+    ({ git, pullRequests }: Pick<StageEnv["readers"], "git" | "pullRequests">): Exec =>
+    async (args, input) => {
+        const result = await git(args, input);
+        const [, directory = "", command, , base = "", ...branches] = args;
+        if (command !== "fetch" || result.ok) {
+            return result;
+        }
+        const fetched = await pullRequests.fetchBase(base);
+        if (!fetched.ok) {
+            return result;
+        }
+        for (const branch of branches) {
+            const again = await git(["-C", directory, "fetch", "origin", branch]);
+            if (!again.ok) {
+                return again;
+            }
+        }
+        return { ok: true, stdout: "" };
+    };
 
 // The files the branch `ref` adds under `openspec/changes/` since its merge base with
 // `origin/<base>`, archived ones included: an archive moves a change, so the change of an archived

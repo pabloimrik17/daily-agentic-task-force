@@ -236,7 +236,11 @@ describe("The whole chain with a host, this machine out of quota", () => {
 
 describe("A task whose prerequisites studio cannot read, this machine out of quota", () => {
     // The text of the read error changes with each answer.
-    async function unread(iterations: number, hosts = ["studio"]) {
+    const unread = async (
+        iterations: number,
+        hosts = ["studio"],
+        waited: "unreadable-prerequisites" | "forge-failure" = "unreadable-prerequisites",
+    ) => {
         let answered = 0;
         const { requests, reports, notices } = await run({
             tasks: () => [linear("DOT-74", "implement"), linear("DOT-76", "proposal")],
@@ -255,7 +259,7 @@ describe("A task whose prerequisites studio cannot read, this machine out of quo
                     ...answers,
                     op: "launch",
                     outcome: "waits",
-                    waited: "unreadable-prerequisites",
+                    waited,
                     reason: `gh failed: request ${answered}`,
                 };
             },
@@ -268,7 +272,7 @@ describe("A task whose prerequisites studio cannot read, this machine out of quo
                 return (data as { host: unknown }).host;
             }),
         };
-    }
+    };
 
     it("one failure: the iteration ends with the reason and the next one tries again", async () => {
         const { launches, notices } = await unread(2);
@@ -277,16 +281,19 @@ describe("A task whose prerequisites studio cannot read, this machine out of quo
         expect(notices).not.toContain("stuck");
     });
 
-    it("two in a row: it is told as stuck once, and the second candidate is launched", async () => {
-        const { launches, notices } = await unread(4);
-        expect(launches.slice(0, 3)).toEqual(["DOT-74", "DOT-74", "DOT-76"]);
-        expect(launches.slice(3)).not.toContain("DOT-74");
-        expect(notices.match(/⚠ stuck .*/g)).toEqual([
-            "⚠ stuck linear:DOT-74: studio: gh failed: request 1",
-        ]);
-        const pointers = await pointersOf(machine.state);
-        expect(pointers.filter(({ task }) => task.id === "DOT-74")).toHaveLength(2);
-    });
+    it.each(["unreadable-prerequisites", "forge-failure"] as const)(
+        "two in a row (%s): it is told as stuck once, and the second candidate is launched",
+        async (waited) => {
+            const { launches, notices } = await unread(4, ["studio"], waited);
+            expect(launches.slice(0, 3)).toEqual(["DOT-74", "DOT-74", "DOT-76"]);
+            expect(launches.slice(3)).not.toContain("DOT-74");
+            expect(notices.match(/⚠ stuck .*/g)).toEqual([
+                "⚠ stuck linear:DOT-74: studio: gh failed: request 1",
+            ]);
+            const pointers = await pointersOf(machine.state);
+            expect(pointers.filter(({ task }) => task.id === "DOT-74")).toHaveLength(2);
+        },
+    );
 
     it("another host that can take it takes it", async () => {
         const { launches, chosen, notices } = await unread(3, ["studio", "laptop"]);

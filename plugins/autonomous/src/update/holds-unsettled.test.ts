@@ -24,6 +24,7 @@ import {
     pluginList,
     writeCopy,
 } from "./fixtures/fake-cache.ts";
+import { fakeForges } from "../pull-request/test-fixtures.ts";
 
 const QA = { id: "qa-stage", reason: "the QA stage needs its labels created first" };
 
@@ -77,7 +78,7 @@ function dependencies(
         },
         naming: async () => Promise.resolve({ ok: false, error: "unused" }),
         advice: async () => Promise.resolve({ ok: false, error: "unused" }),
-        pullRequests: () => inertPullRequests,
+        forges: () => fakeForges(() => inertPullRequests),
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
         openspec: async () => Promise.resolve({ ok: false, error: "unused" }),
         openspecIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),

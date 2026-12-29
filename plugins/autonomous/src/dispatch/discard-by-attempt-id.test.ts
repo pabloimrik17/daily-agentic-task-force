@@ -39,7 +39,7 @@ function machine() {
             trackers(calls, { linear: [task("linear", "DOT-9", ["implement", "taken"])] }),
         sessions: () => () => ({}),
         workspace: () => ({}),
-        pullRequests: () => ({}),
+        forges: () => ({ pullRequests: (): object => ({}) }),
         stdout: (text: string) => out.push(text),
         stderr: (text: string) => out.push(text),
         copyDir: state,

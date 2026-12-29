@@ -60,7 +60,7 @@ function machine(reply: (request: HostRequest) => HostRunResult) {
         },
         trackers: () =>
             trackers(calls, { linear: [task("linear", "DOT-9", ["work", "HITL", "grill-me"])] }),
-        pullRequests: () => ({ find: refused }),
+        forges: () => ({ pullRequests: (): { find: typeof refused } => ({ find: refused }) }),
         git: refused,
         openspecIn: () => refused,
         stdout: (text: string) => out.push(text),

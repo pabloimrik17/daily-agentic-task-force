@@ -218,8 +218,11 @@ line. Then end the command.
       exception is the restart's cue (below).
 
     A notice arrives for every iteration: one summary line, with its detail
-    lines indented under it. The first batches after a start or restart hold
-    the start line (`▷`) and then one step line (`⋯`) per step as it starts.
+    lines indented under it. A forge failure that sets aside tasks of an
+    accepted scope adds their count to the summary line (`· <n> forge failure`)
+    and, the first time in this loop, a detail line (`⚠ forge failure …`). The
+    first batches after a start or restart hold the start line (`▷`) and then
+    one step line (`⋯`) per step as it starts.
     With hosts listed, the host inventory lines (`⌂`) come right after the
     start line, and after an update check, and the step lines include
     `dispatch`. An iteration's detail lines can hold a `⌂` line too, for a host

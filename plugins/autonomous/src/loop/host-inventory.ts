@@ -42,14 +42,16 @@ export interface HostMemory {
     // The three by host label in lower case. `unread`: why, for a host a request found to be sticky.
     unread: ReadonlyMap<string, string>;
     waits: ReadonlyMap<string, Waits>; // since the last inventory
-    // The tasks whose last launch there could not read the prerequisites; an inventory keeps them.
+    // The tasks whose last launch there could not read the prerequisites, or the forge; an inventory
+    // keeps them.
     unreadable: ReadonlyMap<string, readonly Wait[]>;
     keptChanges: readonly HostChange[]; // of the hosts, that no iteration told yet
 }
 
 type Wait = HostEntry["waits"][number];
 
-// `unreadable`: the prerequisites could not be read; absent when they are unmet.
+// `unreadable`: the prerequisites could not be read, which counts for the limit; absent when they are
+// unmet, or when a forge failure stopped the read.
 type Waits = readonly (Wait & { unreadable?: true })[];
 
 export function hostMemory(): HostMemory {
@@ -104,34 +106,47 @@ function noteWait(memory: HostMemory, label: string, wait: Waits[number]): void 
     memory.waits = withEntry(memory.waits, label, [...held, wait]);
 }
 
-function unreadableReason(reply: LaunchReply): string | null {
-    const answer = reply.kind === "answered" && reply.answer.ok ? reply.answer : null;
-    return answer?.outcome === "waits" && answer.waited === "unreadable-prerequisites"
-        ? answer.reason
-        : null;
+interface Unread {
+    reason: string;
+    forge: boolean; // a forge failure stopped the read
 }
 
+const unreadIn = (reply: LaunchReply): Unread | null => {
+    const answer = reply.kind === "answered" && reply.answer.ok ? reply.answer : null;
+    if (answer?.outcome !== "waits") {
+        return null;
+    }
+    const { waited, reason } = answer;
+    const isForge = waited === "forge-failure";
+    return isForge || waited === "unreadable-prerequisites" ? { reason, forge: isForge } : null;
+};
+
+const isBelowLimit = (memory: HostMemory, label: string): boolean => {
+    const aside = memory.waits.get(keyOf(label))?.filter(({ unreadable }) => unreadable) ?? [];
+    return aside.length < MAX_UNREADABLE;
+};
+
+// A forge failure is one more read that failed there, but it does not count for the limit.
 // The second in a row sets the task aside on the host, as on one machine. Its reason stays the
 // first one: a read error whose text changes would be told as stuck again.
 function noteUnreadable(
     memory: HostMemory,
     label: string,
     { task, stage }: LaunchRequest,
-    reason: string | null,
+    unread: Unread | null,
 ): void {
     const last = memory.unreadable.get(keyOf(label)) ?? [];
     const isSameTask = (wait: Wait) => wait.task.source === task.source && wait.task.id === task.id;
     const others = last.filter((wait) => !isSameTask(wait));
-    if (reason === null) {
+    if (unread === null) {
         memory.unreadable = withEntry(memory.unreadable, label, others);
         return;
     }
     const before = last.find((wait) => isSameTask(wait) && wait.stage === stage);
-    const now = before ?? { task, stage, reason };
+    const now = before ?? { task, stage, reason: unread.reason };
     memory.unreadable = withEntry(memory.unreadable, label, [...others, now]);
-    const aside = memory.waits.get(keyOf(label))?.filter(({ unreadable }) => unreadable) ?? [];
-    if (before !== undefined && aside.length < MAX_UNREADABLE) {
-        noteWait(memory, label, { ...before, unreadable: true });
+    if (before !== undefined && (unread.forge || isBelowLimit(memory, label))) {
+        noteWait(memory, label, { ...before, ...(!unread.forge && { unreadable: true }) });
     }
 }
 
@@ -141,7 +156,7 @@ function noteLaunch(
     request: LaunchRequest,
     reply: LaunchReply,
 ): void {
-    noteUnreadable(memory, label, request, unreadableReason(reply));
+    noteUnreadable(memory, label, request, unreadIn(reply));
     if (reply.kind !== "answered") {
         putOut(memory, label, "launch failed", reply.reason);
         return;

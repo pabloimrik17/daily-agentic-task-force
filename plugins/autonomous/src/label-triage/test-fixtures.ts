@@ -17,6 +17,7 @@ import type {
     Trackers,
     TrackerTask,
 } from "./trackers/tracker.ts";
+import { forgeIo } from "../pull-request/test-fixtures.ts";
 
 export function config(): AutonomousConfig {
     return {
@@ -251,9 +252,9 @@ export function triageContext(options: {
             context: () => {
                 throw new Error("the triage never reads context");
             },
-            pullRequests: () => {
+            ...forgeIo(() => {
                 throw new Error("the triage never opens pull requests");
-            },
+            }),
             openspec: async () => Promise.reject(new Error("the triage never runs openspec")),
             git: async () => Promise.reject(new Error("the triage never runs git")),
             state: "/unused/state",

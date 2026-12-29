@@ -3,7 +3,7 @@
 // what the merge question is composed from, never the agent's text.
 
 import { mergeGuards, type MergeGuards, type MergeReading } from "../../merge/guards.ts";
-import { readBranchChange, type BranchChange } from "../openspec-change.ts";
+import { originGit, readBranchChange, type BranchChange } from "../openspec-change.ts";
 import {
     notMet,
     type ReadResult,
@@ -45,7 +45,8 @@ async function stageChange({
             unreadable: true,
         };
     }
-    return readBranchChange(readers.git, { directory: repository, base: base.value, ref: branch });
+    const lookup = { directory: repository, base: base.value, ref: branch };
+    return readBranchChange(originGit(readers), lookup);
 }
 
 // The run's review bots: their check runs are not checks of the pull request. Launch always gives

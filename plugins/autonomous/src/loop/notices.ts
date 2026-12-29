@@ -6,6 +6,7 @@
 // inventory, a host that is in it, and one that stopped answering or answers again, ▷ the loop
 // started, ⋯ a step of the running iteration (design D4) or its wait for the run lock.
 
+import { plural } from "../label-triage/render.ts";
 import { parseAttemptId, taskKey } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
 import type { ReconcileData } from "../attempts/reconcile.ts";
@@ -20,7 +21,7 @@ import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { HostState } from "../hosts/inventory.ts";
-import { UNREAD_ONCE, type StuckEntry } from "./files.ts";
+import { TOLD_FORGE, UNREAD_FORGE, UNREAD_ONCE, type StuckEntry } from "./files.ts";
 import type { ObservedOutcome, StepFact } from "./step-observer.ts";
 import type { FormatTime } from "./time.ts";
 
@@ -194,6 +195,18 @@ function needYou(report: RunReport): string {
     return counted(stuck.length, "need you");
 }
 
+// The tasks a forge failure set aside, of an accepted scope only.
+const setAsideByForge = (data: SelectData | undefined): Excluded[] => {
+    if (!data) {
+        return [];
+    }
+    const accepted = scopesOf(data);
+    return data.excluded.filter(
+        ({ reason, scope }) =>
+            reason === "forge-failure" && scope !== null && accepted.includes(scope),
+    );
+};
+
 function scopeCounts(data: SelectData | undefined): string {
     const excluded = (data?.excluded ?? []).filter(({ reason }) => reason === "scope-not-accepted");
     const behind = (data?.setAside ?? []).filter(({ reason }) => reason === "lower-scope-tier");
@@ -202,7 +215,8 @@ function scopeCounts(data: SelectData | undefined): string {
 
 function summaryLine(report: RunReport, { ended, next }: NoticeTimes): string {
     const data = stepData<SelectData>(report, "select");
-    return `${ended} ${whatHappened(report)}${scopeCounts(data)}${needYou(report)} · next ${next}`;
+    const forge = counted(setAsideByForge(data).length, "forge failure");
+    return `${ended} ${whatHappened(report)}${scopeCounts(data)}${forge}${needYou(report)} · next ${next}`;
 }
 
 // `null` when the select step did not read the tasks, so the loop keeps waiting to tell them.
@@ -221,7 +235,7 @@ export function noLoopNotice(report: RunReport): string[] | null {
     return [`${DETAIL}⏭ no-loop ${noLoop.length}: ${names.join(", ")}`];
 }
 
-// `stuck` are stuckNotices' lines; `last` the detail lines that follow them.
+// `stuck` are stuckNotices' lines, then forgeFailureNotices'; `last` the detail lines that follow them.
 export function iterationNotices(
     report: RunReport,
     stuck: readonly string[],
@@ -251,7 +265,7 @@ function entryOf({ source, id, reason, detail, scope }: Excluded): StuckEntry {
 
 export interface StuckTold {
     notices: string[];
-    entries: StuckEntry[]; // every new stuck task of the iteration, of any scope, and its memory
+    entries: StuckEntry[]; // what the iteration adds to `loop.stuck`, told or only remembered
     // The recorded ones not told, for a scope no host that was in accepts; only with other hosts,
     // since the scope of this machine alone does not change while a loop runs.
     withheld?: StuckEntry[];
@@ -291,6 +305,27 @@ function unreadOnce(data: SelectData | undefined, recorded: readonly StuckEntry[
     return recorded.some((other) => isSameEntry(other, entry)) ? [] : [entry];
 }
 
+// For each forge failure, the first task whose own read met it: select checks it before the next
+// comparison. The entry leaves out the reason, whose text can change on every read.
+const unreadForge = (
+    data: SelectData | undefined,
+    recorded: readonly StuckEntry[],
+): StuckEntry[] => {
+    const entries: StuckEntry[] = [];
+    const excluded = data?.excluded ?? [];
+    for (const { source, id, failure } of excluded) {
+        if (failure?.read !== true) {
+            continue;
+        }
+        const { forge, repository, cause } = failure;
+        const detail = [forge, repository, cause].filter((part) => part !== null).join(" ");
+        if (entries.every((entry) => entry.detail !== detail)) {
+            entries.push({ task: `${source}:${id}`, exclusion: UNREAD_FORGE, detail });
+        }
+    }
+    return entries.filter((entry) => recorded.every((other) => !isSameEntry(other, entry)));
+};
+
 function stuckLines(told: StuckEntry[]): string[] {
     const lines = told
         .slice(0, MARKS_NAMED)
@@ -320,10 +355,43 @@ export function stuckNotices(
     );
     return {
         notices: stuckLines(byUrgency(told).map(entryOf)),
-        entries: [...fresh.map(entryOf), ...unreadOnce(data, recorded)],
+        entries: [
+            ...fresh.map(entryOf),
+            ...unreadOnce(data, recorded),
+            ...unreadForge(data, recorded),
+        ],
         ...(data?.acceptedScopes !== undefined && { withheld: kept }),
     };
 }
+
+// One line per failure, never one per task. The reason's text can change on every call, so the entry
+// holds the cause instead. A failure that reaches no task of an accepted scope is not recorded, so
+// it is told once it reaches one.
+export const forgeFailureNotices = (
+    report: RunReport,
+    recorded: readonly StuckEntry[],
+): StuckTold => {
+    const data = stepData<SelectData>(report, "select");
+    const asideTasks = setAsideByForge(data);
+    const told: StuckTold = { notices: [], entries: [] };
+    const failures = data?.forgeFailures ?? [];
+    for (const { forge, repository, cause, reason } of failures) {
+        const count = asideTasks.filter(
+            ({ failure }) => failure?.forge === forge && failure.repository === repository,
+        ).length;
+        const reach = repository === null ? forge : `${forge} ${repository}`;
+        // Both forges read a repository's name without regard to case.
+        const entry = { task: reach.toLowerCase(), exclusion: TOLD_FORGE, detail: cause };
+        if (count === 0 || recorded.some((other) => isSameEntry(other, entry))) {
+            continue;
+        }
+        told.notices.push(
+            `${DETAIL}⚠ forge failure ${reach}: ${reason} · ${plural(count, "task")} set aside`,
+        );
+        told.entries.push(entry);
+    }
+    return told;
+};
 
 export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);

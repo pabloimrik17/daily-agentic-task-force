@@ -56,7 +56,7 @@ function checkDependencies(
         workspace: unused,
         naming: refused,
         advice: refused,
-        pullRequests: () => unused(),
+        forges: () => unused(),
         context: unused,
         openspec: refused,
         openspecIn: () => refused,

@@ -67,8 +67,9 @@ const said = (report: LaunchReport): HostReply<LaunchRequest> => ({
     answer: { ...answers, op: "launch", ...report },
 });
 
-const waits = (waited: "prerequisites" | "taken" | "unreadable-prerequisites") =>
-    said({ outcome: "waits", waited, reason: "no proposal" });
+const waits = (
+    waited: "prerequisites" | "taken" | "unreadable-prerequisites" | "forge-failure",
+): HostReply<LaunchRequest> => said({ outcome: "waits", waited, reason: "no proposal" });
 
 const NOT_READ = {
     kind: "other-schema",
@@ -219,6 +220,37 @@ describe("Prerequisites that a host cannot read", () => {
         await ask(memory, requestOf("DOT-4"), UNREAD, "laptop");
         await ask(memory, requestOf("DOT-4"), UNREAD, "laptop");
         expect(aside(memory)).toEqual([["DOT-0", "DOT-1", "DOT-2", "DOT-3"], ["DOT-4"]]);
+    });
+
+    const FORGE = waits("forge-failure");
+
+    it.each([
+        ["two forge failures", FORGE, FORGE],
+        ["a forge failure after another unreadable read", UNREAD, FORGE],
+        ["another unreadable read after a forge failure", FORGE, UNREAD],
+    ])("sets the task aside after %s, until the next inventory", async (_, first, second) => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await ask(memory, requestOf("DOT-1"), first);
+        expect(aside(memory)).toEqual([[], []]);
+        await ask(memory, requestOf("DOT-1"), second);
+        expect(aside(memory)).toEqual([["DOT-1"], []]);
+        expect(memory.hostInventory?.[0]?.state).toBe("in");
+        await inventory(memory);
+        expect(aside(memory)).toEqual([[], []]);
+    });
+
+    it("counts no forge failure for the limit of 3, which stops none", async () => {
+        const memory = memoryOf(hostIn("studio"));
+        const twice = async (id: string, reply: typeof UNREAD): Promise<void> => {
+            await ask(memory, requestOf(id), reply);
+            await ask(memory, requestOf(id), reply);
+        };
+        await twice("DOT-1", FORGE);
+        for (const id of ["DOT-2", "DOT-3", "DOT-4", "DOT-5"]) {
+            await twice(id, UNREAD);
+        }
+        await twice("DOT-6", FORGE);
+        expect(aside(memory)).toEqual([["DOT-1", "DOT-2", "DOT-3", "DOT-4", "DOT-6"]]);
     });
 
     it("is tried again after the next inventory, and set aside with the same reason if it fails again", async () => {

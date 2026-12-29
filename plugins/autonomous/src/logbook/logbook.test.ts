@@ -117,7 +117,9 @@ function fakePort(script: PortScript = {}): FakePort {
         find: async (branch) =>
             act("find", [branch], () => (script.open === undefined ? OPEN : script.open)),
         findAny: refuse("findAny"),
+        summary: refuse("summary"),
         ahead: refuse("ahead"),
+        fetchBase: refuse("fetchBase"),
         commitsSince: async (base, since) =>
             act("commitsSince", [base, since], () => script.commits ?? []),
         emptyCommit: refuse("emptyCommit"),

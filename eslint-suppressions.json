@@ -202,7 +202,7 @@
       "count": 6
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 61
+      "count": 60
     },
     "no-nested-ternary": {
       "count": 1
@@ -1522,7 +1522,7 @@
   },
   "plugins/autonomous/src/label-triage/test-fixtures.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 15
+      "count": 14
     }
   },
   "plugins/autonomous/src/label-triage/trackers/beads-sync.test.ts": {
@@ -1786,7 +1786,7 @@
   },
   "plugins/autonomous/src/loop/host-memory.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 10
+      "count": 9
     }
   },
   "plugins/autonomous/src/loop/interval.test.ts": {
@@ -2391,7 +2391,7 @@
   },
   "plugins/autonomous/src/loop/task-loop-end-host-elsewhere.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 2
+      "count": 1
     },
     "unicorn/import-style": {
       "count": 1
@@ -2962,22 +2962,16 @@
   },
   "plugins/autonomous/src/pull-request/github.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 17
+      "count": 14
     },
     "@typescript-eslint/no-empty-function": {
       "count": 1
-    },
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 2
-    },
-    "@typescript-eslint/no-shadow": {
-      "count": 2
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 1
     },
     "unicorn/no-incorrect-template-string-interpolation": {
-      "count": 4
+      "count": 2
     }
   },
   "plugins/autonomous/src/pull-request/mode.ts": {
@@ -3292,7 +3286,7 @@
   },
   "plugins/autonomous/src/quota-gate/test-fixtures.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 16
+      "count": 15
     }
   },
   "plugins/autonomous/src/read-back.test.ts": {

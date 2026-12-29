@@ -19,6 +19,7 @@ import type { HostRunResult } from "../hosts/contract.ts";
 import { followed, status } from "../hosts/request-fixtures.ts";
 import type { StatusAnswer } from "../hosts/request.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
+import { fakeForges } from "../pull-request/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { copyPath, writeCopy } from "../update/fixtures/fake-cache.ts";
@@ -87,7 +88,7 @@ async function run(
         sessions: unused,
         workspace: unused,
         naming: refused,
-        pullRequests: () => unused(),
+        forges: () => fakeForges(unused),
         context: unused,
         openspec: refused,
         openspecIn: () => refused,

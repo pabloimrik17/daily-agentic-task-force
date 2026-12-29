@@ -13,6 +13,7 @@ import { repositoryChecks, selectCandidates } from "./candidates.ts";
 import subIssues from "./readers/fixtures/github-subissues.json";
 import { githubWorkReader } from "./readers/github.ts";
 import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { fakeForges } from "../pull-request/test-fixtures.ts";
 import { fakePullRequests, workTask, type PullRequestFacts } from "./test-fixtures.ts";
 import type { StageName, WorkTask } from "./types.ts";
 import { reviewBotsCheck } from "./wait.ts";
@@ -36,6 +37,11 @@ function notSupported(stage: StageName): void {
         unsupported.delete(stage);
     });
 }
+
+// Every repository is on GitHub, whose reads never fail.
+const GITHUB = fakeForges(() => {
+    throw new Error("no pull requests were expected");
+});
 
 async function evaluate(
     tasks: WorkTask[],
@@ -782,7 +788,7 @@ describe("selectCandidates: scope not accepted on this machine", () => {
         const unplaced = workTask("linear", "W-2", ["work", "grill-me"]);
         const result = await evaluate([unplaced], {
             machineScope: "personal",
-            workspace: repositoryChecks([]),
+            workspace: repositoryChecks([], GITHUB),
         });
 
         expect(result).toMatchObject({
@@ -836,6 +842,7 @@ describe("selectCandidates: waiting for review bots", () => {
                 config: CONFIG,
                 state: directories.state,
                 pullRequests: fakePullRequests(calls, facts),
+                failureOf: GITHUB.failureOf,
                 apply: false,
                 now: NOW,
             }),
@@ -971,7 +978,10 @@ describe("selectCandidates: waiting for review bots", () => {
     it("excludes a task in external-review without a repository as repository, without reading its pull request", async () => {
         const calls: string[] = [];
         const dependencies = await waitDependencies(calls, {});
-        const result = await evaluate([task], { ...dependencies, workspace: repositoryChecks([]) });
+        const result = await evaluate([task], {
+            ...dependencies,
+            workspace: repositoryChecks([], GITHUB),
+        });
 
         expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "repository" }] } });
         expect(calls).toEqual([]);
@@ -1077,7 +1087,7 @@ describe("selectCandidates: an open attempt", () => {
 
 describe("selectCandidates: the repository", () => {
     const REPOSITORIES = ["/w/dotfiles", "/w/monolab"];
-    const workspace = () => repositoryChecks(REPOSITORIES);
+    const workspace = () => repositoryChecks(REPOSITORIES, GITHUB);
 
     afterEach(() => {
         vi.restoreAllMocks();
@@ -1449,7 +1459,7 @@ describe("selectCandidates: ready to merge", () => {
 // Spec work-selection, "A task left out by no-loop is excluded", and label-contract, "Near-miss
 // no-loop".
 describe("selectCandidates: no-loop", () => {
-    const workspace = repositoryChecks([]); // no repository, so a read for one would make it stuck
+    const workspace = repositoryChecks([], GITHUB); // no repository, so a read for one would make it stuck
     const noLoop = (labels: string[], overrides: Partial<WorkTask> = {}) =>
         workTask("linear", "TEST-1", [...labels, "no-loop"], overrides);
     const unread = () => vi.fn(async () => Promise.reject(new Error("detail must not be read")));

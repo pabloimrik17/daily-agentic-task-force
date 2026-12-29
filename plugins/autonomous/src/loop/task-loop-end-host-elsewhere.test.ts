@@ -41,9 +41,13 @@ const endedThere = async () =>
 
 // `labels` is read again by each iteration; `between` runs in the wait after each one, and the
 // third wait stops a task loop that has not ended by itself.
-async function taskLoop(labels: () => string[], between?: (wait: number) => Promise<unknown>) {
+const taskLoop = async (
+    labels: () => string[],
+    between?: (wait: number) => Promise<unknown>,
+    isClosed = false,
+): Promise<{ waits: number; reason: string | undefined; launched: unknown[] }> => {
     const { deps, requests, created, workspace } = loopEdges(machine, copyDir, {
-        tasks: () => [workTask("linear", "DOT-9", labels())],
+        tasks: () => [workTask("linear", "DOT-9", labels(), { closed: isClosed })],
         iterations: 3,
         answering: () => LAUNCHED,
     });
@@ -60,7 +64,7 @@ async function taskLoop(labels: () => string[], between?: (wait: number) => Prom
         reason: / ■ loop stopped: (.*)$/m.exec(notices)?.[1],
         launched: [...requests, ...created, ...workspace.calls],
     };
-}
+};
 
 describe("a task loop whose task's host is another machine", () => {
     it("ends after its first iteration, naming the host, when no attempt is open there", async () => {
@@ -88,6 +92,16 @@ describe("a task loop whose task's host is another machine", () => {
         );
         expect(reason).toMatch(/^linear:DOT-9 .*\bstudio\b/);
         expect(waits).toBe(2);
+        expect(launched).toEqual([]);
+    });
+
+    it("ends as not open for a closed task, whose merge only that host looks up", async () => {
+        await dispatched(machine.state);
+        await endedThere();
+        const labels = (): string[] => ["personal", "AFK", "ready-to-merge"];
+        const { waits, reason, launched } = await taskLoop(labels, undefined, true);
+        expect(reason).toBe("linear:DOT-9 is not an open task");
+        expect(waits).toBe(0);
         expect(launched).toEqual([]);
     });
 

@@ -112,6 +112,54 @@ export function selected(
     };
 }
 
+export const NO_TWG = "`twg` is not installed: install `twg`";
+
+type ToldFailure = NonNullable<SelectData["forgeFailures"]>[number];
+
+export const forgeFailure = (overrides: Partial<ToldFailure> = {}): ToldFailure => ({
+    forge: "bitbucket",
+    repository: null,
+    cause: "cli-missing",
+    reason: NO_TWG,
+    count: 0,
+    ...overrides,
+});
+
+// The tasks `failure` sets aside; the first is the one whose read met it.
+export const setAsideBy = (
+    failure: ToldFailure,
+    count: number,
+    scope: Scope = "personal",
+): Excluded[] => {
+    const { forge, repository, cause, reason } = failure;
+    return Array.from({ length: count }, (_, n) =>
+        stuckTask(`${scope}-${forge}-${n}`, {
+            reason: "forge-failure",
+            detail: reason,
+            stuck: false,
+            scope,
+            failure: { forge, repository, cause, read: n === 0 },
+        }),
+    );
+};
+
+// A select step that met `failures`, each counted as the step counts it: in every scope.
+export const selectedWithFailures = (
+    failures: readonly ToldFailure[],
+    excluded: Excluded[],
+): StepResult<SelectData> => {
+    const step = selected(excluded);
+    const forgeFailures = failures.map((failure) => ({
+        ...failure,
+        count: excluded.filter(
+            (task) =>
+                task.failure?.forge === failure.forge &&
+                task.failure.repository === failure.repository,
+        ).length,
+    }));
+    return { ...step, data: { ...step.data, forgeFailures } };
+};
+
 // Every loop's notices open with its start line, at whatever time the test's clock gives; the
 // lines after it are what an iteration test reads.
 export function afterStart(lines: readonly string[]): string[] {

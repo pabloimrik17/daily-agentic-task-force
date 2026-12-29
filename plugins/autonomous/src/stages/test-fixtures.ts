@@ -14,6 +14,7 @@ import type { ContextReader } from "../context/types.ts";
 import { toExecResult, type Exec } from "../exec.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
+import { createForges, type Forges } from "../pull-request/forges.ts";
 import type {
     CheckRun,
     PullRequest,
@@ -31,6 +32,7 @@ import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
 import { STAGES } from "./registry.ts";
 import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
 import { TEAMMATES_CONTEXT_KEY, type Teammates } from "./teammates.ts";
+import { fakeForgeExecs, forgeIo } from "../pull-request/test-fixtures.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -317,6 +319,27 @@ export function loggingReaders(
     };
 }
 
+// `readers` on a repository of a known forge, where a fetch from origin fails when `doesFail` says so of
+// the refs it names, and the failures that the forge records.
+export const fetchingReaders = (
+    readers: StageEnv["readers"],
+    repository: string,
+    doesFail: (references: string[]) => boolean,
+): { readers: StageEnv["readers"]; failures: Forges["failures"] } => {
+    const failingGit: Exec = async (args) =>
+        args[2] === "fetch" && doesFail(args.slice(4))
+            ? Promise.resolve({ ok: false, error: "git failed: fatal: the fetch failed" })
+            : readers.git(args);
+    const origins = { [repository]: "git@github.com:acme/widgets.git" };
+    const forges = createForges(fakeForgeExecs({ origins, git: failingGit }));
+    const port = forges.pullRequests(repository);
+    const pullRequests: PullRequests = {
+        ...readers.pullRequests,
+        fetchBase: async (base) => port.fetchBase(base),
+    };
+    return { readers: { ...readers, git: failingGit, pullRequests }, failures: forges.failures };
+};
+
 export interface SelectedLaunch {
     calls: string[];
     task: WorkTask; // a Linear task in the project Dotfiles
@@ -404,7 +427,7 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
                 github: readers.context,
                 linear: readers.context,
             }),
-            pullRequests: () => readers.pullRequests,
+            ...forgeIo(() => readers.pullRequests),
             openspec: readers.openspec,
             git: readers.git,
             state,

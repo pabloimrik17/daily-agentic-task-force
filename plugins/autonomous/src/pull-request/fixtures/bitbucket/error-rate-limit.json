@@ -1,0 +1,21 @@
+{
+    "ok": false,
+    "error": {
+        "code": "TWG_TOOL_EXECUTION_FAILED",
+        "kind": "twg_tool_execution_failed",
+        "message": "Rate limit exceeded.",
+        "statusCode": 429,
+        "traceId": "0123456789abcdef0123456789abcdef",
+        "requestId": "00000000-0000-0000-0000-000000000000",
+        "downstreamError": {
+            "message": "Rate limit exceeded.",
+            "statusCode": 429,
+            "service": "backend",
+            "traceId": "0123456789abcdef0123456789abcdef"
+        },
+        "retry": {
+            "recommended": true,
+            "guidance": "retry_later"
+        }
+    }
+}

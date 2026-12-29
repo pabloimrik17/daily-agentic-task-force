@@ -106,9 +106,8 @@ import {
     renderQaCommentText,
     unconfiguredQaComment,
 } from "./qa-comment/report.ts";
-import { ghPullRequests } from "./pull-request/github.ts";
+import { createForges, type Forges } from "./pull-request/forges.ts";
 import { runPullRequest } from "./pull-request/mode.ts";
-import type { PullRequestsFactory } from "./pull-request/port.ts";
 import {
     renderPullRequestJson,
     renderPullRequestText,
@@ -204,7 +203,7 @@ export interface MainDeps {
     workspace: WorkspaceManagerFactory;
     naming: Exec;
     advice: Exec; // claude, bounded to the advice time limit
-    pullRequests: PullRequestsFactory;
+    forges: () => Forges; // a new one for each run of the pipeline and each single mode
     context: ContextReaderFactory;
     openspec: Exec;
     // `openspec` finds its root from its working directory and has no flag to name another.
@@ -879,6 +878,7 @@ function context(
     dependencies: MainDeps,
     limit: RunLimit | undefined,
 ): RunContext {
+    const forges = dependencies.forges();
     return {
         args,
         now,
@@ -898,7 +898,8 @@ function context(
             naming: dependencies.naming,
             advice: dependencies.advice,
             context: dependencies.context,
-            pullRequests: dependencies.pullRequests,
+            pullRequests: forges.pullRequests,
+            forges,
             openspec: dependencies.openspec,
             git: dependencies.git,
             state,
@@ -1018,7 +1019,7 @@ async function runAnswers(
     const tools = {
         git: dependencies.git,
         openspecIn: dependencies.openspecIn,
-        pullRequests: dependencies.pullRequests,
+        pullRequests: dependencies.forges().pullRequests,
         bots: config.review.external.bots,
     };
     const state = resolveStateDir(dependencies.env);
@@ -1081,7 +1082,7 @@ async function runTransitionMode(
         state: resolveStateDir(dependencies.env),
         git: dependencies.git,
         openspecIn: dependencies.openspecIn,
-        pullRequests: dependencies.pullRequests,
+        pullRequests: dependencies.forges().pullRequests,
         bots: config.review.external.bots,
     };
     const hosted = await transitionOnHost(ref, args.from, asking(dependencies), startedAt);
@@ -1133,11 +1134,13 @@ async function runPullRequestMode(
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
+    const forges = dependencies.forges();
     const pullRequestDependencies = {
         config,
         state: resolveStateDir(dependencies.env),
         work: dependencies.work(config),
-        pullRequests: dependencies.pullRequests,
+        pullRequests: forges.pullRequests,
+        forges,
     };
     const report = await runPullRequest(attempt, args.title, pullRequestDependencies, startedAt);
     dependencies.stdout(args.json ? renderPullRequestJson(report) : renderPullRequestText(report));
@@ -1163,7 +1166,7 @@ async function runLogMode(
         config,
         state: resolveStateDir(dependencies.env),
         trackers: dependencies.trackers(config),
-        pullRequests: dependencies.pullRequests,
+        pullRequests: dependencies.forges().pullRequests,
         home: dependencies.env.HOME ?? homedir(),
     };
     const report = await runLog(attempt, logDependencies, startedAt);
@@ -1189,7 +1192,7 @@ async function runPublishMode(
         config: load.config,
         state: resolveStateDir(dependencies.env),
         trackers: dependencies.trackers(load.config),
-        pullRequests: dependencies.pullRequests,
+        pullRequests: dependencies.forges().pullRequests,
         git: dependencies.git,
         plannotatorIn: dependencies.plannotatorIn,
         walkthrough: updateWalkthrough,
@@ -1216,7 +1219,7 @@ async function runQaCommentMode(
     const qaCommentDependencies = {
         config: load.config,
         state: resolveStateDir(dependencies.env),
-        pullRequests: dependencies.pullRequests,
+        pullRequests: dependencies.forges().pullRequests,
         git: dependencies.git,
         home: dependencies.env.HOME ?? homedir(),
     };
@@ -1323,7 +1326,7 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
                 workspace: dependencies.workspace(config),
                 trackers: dependencies.trackers(config),
                 now: dependencies.now,
-                pullRequests: dependencies.pullRequests,
+                pullRequests: dependencies.forges().pullRequests,
             };
             return print(await discardAttempt(args, discardDependencies, startedAt));
         },
@@ -1424,7 +1427,7 @@ if (import.meta.main) {
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
         advice: adviceExec(),
-        pullRequests: ghPullRequests,
+        forges: () => createForges(),
         context: cliContext,
         openspec: execCommand("openspec"),
         openspecIn: (directory) => execCommand("openspec", CLI_TIMEOUT_MS, { cwd: directory }),

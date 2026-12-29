@@ -26,6 +26,7 @@ import { CHANGE_KEY } from "../openspec-stage.ts";
 import type { StageEnv, StagePrerequisites } from "../stage.ts";
 import {
     changeFiles,
+    fetchingReaders,
     findingThread,
     gitSync,
     installHandoff,
@@ -102,6 +103,7 @@ interface Setup {
     threads?: Result<ReviewThread[]>;
     checkRuns?: CheckRun[];
     comments?: Result<PullRequestComment[]>;
+    fails?: (references: string[]) => boolean; // the fetches from origin that fail
 }
 
 function readers(calls: string[], setup: Setup): StageEnv["readers"] {
@@ -118,16 +120,22 @@ function readers(calls: string[], setup: Setup): StageEnv["readers"] {
 
 async function prerequisites(setup: Setup = {}) {
     const calls: string[] = [];
+    const repository = setup.repository ?? pushedRepository();
+    const forge = fetchingReaders(
+        readers(calls, setup),
+        repository,
+        setup.fails ?? ((): boolean => false),
+    );
     const ready = await wrapUpPrerequisites({
         tool: "claude",
         home: installHandoff(directories.make("home"), HANDOFF_BODY),
         task: TASK,
-        repository: setup.repository ?? pushedRepository(),
+        repository,
         branch: BRANCH,
-        readers: readers(calls, setup),
+        readers: forge.readers,
         externalReview: { config: CONFIG, now: NOW },
     });
-    return { ready, calls };
+    return { ready, calls, failures: forge.failures() };
 }
 
 const reasonOf = (ready: StagePrerequisites) => (ready.ok ? "" : ready.reason);
@@ -196,6 +204,45 @@ describe("Wrap-up prerequisites", () => {
     });
 });
 
+describe("A fetch from origin that fails in wrap-up", () => {
+    const UNREADABLE = {
+        ok: false,
+        reason: expect.stringContaining("the fetch failed") as string,
+        unreadable: true,
+    };
+
+    // The prerequisites read the change twice: to name it, then to plan the round from it.
+    it.each([
+        ["first", 0],
+        ["second", 1],
+    ])(
+        "the %s read of the change: unreadable, and a failure of the repository",
+        async (_, before) => {
+            let fetches = 0;
+            const { ready, failures } = await prerequisites({
+                fails: () => {
+                    fetches += 1;
+                    return fetches > before;
+                },
+            });
+
+            expect(ready).toEqual(UNREADABLE);
+            expect(failures).toMatchObject([
+                { forge: "github", repository: { owner: "acme", name: "widgets" } },
+            ]);
+        },
+    );
+
+    it("Branch missing on origin alone: unreadable, and no failure of the repository", async () => {
+        const { ready, failures } = await prerequisites({
+            fails: (references) => references.includes(BRANCH),
+        });
+
+        expect(ready).toEqual(UNREADABLE);
+        expect(failures).toEqual([]);
+    });
+});
+
 describe("What the prerequisites read reaches the prompt", () => {
     it("Round with open threads: reads the three with their reporters and links, each bot's state, and no round pushed of 3", async () => {
         const passedOn = findingThread(
@@ -260,6 +307,7 @@ describe("What the prerequisites read reaches the prompt", () => {
         expect(ready).toEqual({
             ok: false,
             reason: "cannot read the review threads of pull request #90: gh failed: HTTP 502",
+            unreadable: true,
         });
     });
 

@@ -38,6 +38,7 @@ const hostWait = valuesOf<HostWait>({
     "no-implementation": true,
     prerequisites: true,
     "unreadable-prerequisites": true,
+    "forge-failure": true,
     taken: true,
     "open-attempt": true,
     "stage-moved": true,

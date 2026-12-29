@@ -3,10 +3,26 @@
 // command in every error message.
 
 import { execFile, type ExecFileException } from "node:child_process";
+import { existsSync } from "node:fs";
+
+import { withoutUserInfo } from "./pull-request/redact.ts";
+
+// The facts of a failed command, so that no caller reads them from the text of `error`.
+export interface ExecFailure {
+    kind: "missing" | "timeout" | "exit" | "other"; // missing: the CLI is not on PATH
+    code?: number; // the exit status, of `exit` alone
+    stdout: string;
+    stderr: string;
+}
 
 export type ExecResult =
     | { ok: true; stdout: string }
-    | { ok: false; error: string; exit?: { code: number; stdout: string } };
+    | {
+          ok: false;
+          error: string;
+          exit?: { code: number; stdout: string };
+          failure?: ExecFailure; // absent only where no command ran through this helper
+      };
 
 interface ExecOptions {
     keepOutputOnExit?: boolean;
@@ -24,6 +40,10 @@ const WATCHDOG_GRACE_MS = 5000;
 
 const MAX_BUFFER = 64 * 1024 * 1024;
 
+// A working directory that is gone gives ENOENT too, and says nothing of the CLI.
+const missingKind = (cwd: string | undefined): "missing" | "other" =>
+    cwd === undefined || existsSync(cwd) ? "missing" : "other";
+
 export function toExecResult(
     command: string,
     timeoutMs: number,
@@ -38,18 +58,30 @@ export function toExecResult(
     // Only the timeout sets `killed` (a maxBuffer overflow kills the child too, but its error
     // carries its own code and message); the timeout's message is just "Command failed".
     if (error.killed === true) {
-        return { ok: false, error: `${command} timed out after ${timeoutMs / 1000} s` };
+        return {
+            ok: false,
+            error: `${command} timed out after ${timeoutMs / 1000} s`,
+            failure: { kind: "timeout", stdout, stderr },
+        };
     }
     if (error.code === "ENOENT") {
-        return { ok: false, error: `${command} CLI not found on PATH` };
+        return {
+            ok: false,
+            error: `${command} CLI not found on PATH`,
+            failure: { kind: missingKind(options.cwd), stdout, stderr },
+        };
     }
-    const detail = stderr.trim() || error.message;
+    // git quotes the URL of a remote, user name and all, and a pull request can show this text.
+    const detail = withoutUserInfo(stderr.trim() || error.message);
     const failed = { ok: false as const, error: `${command} failed: ${detail}` };
     // Only a numeric `code` is a real exit status; a maxBuffer overflow has a string code and a
     // kill by signal has none, and neither leaves stdout worth reading.
-    return options.keepOutputOnExit === true && typeof error.code === "number"
-        ? { ...failed, exit: { code: error.code, stdout } }
-        : failed;
+    if (typeof error.code !== "number") {
+        return { ...failed, failure: { kind: "other", stdout, stderr } };
+    }
+    const { code } = error;
+    const exit = options.keepOutputOnExit === true ? { exit: { code, stdout } } : {};
+    return { ...failed, ...exit, failure: { kind: "exit", code, stdout, stderr } };
 }
 
 export function execCommand(
@@ -72,6 +104,7 @@ export function execCommand(
                 resolve({
                     ok: false,
                     error: `${command} timed out after ${timeoutMs / 1000} s (exit never reported)`,
+                    failure: { kind: "timeout", stdout: "", stderr: "" },
                 });
             }, timeoutMs + WATCHDOG_GRACE_MS);
             const child = execFile(

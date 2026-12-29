@@ -124,9 +124,11 @@ task that is complete.
    last and reads every tracker again, may take another 300 s for each judgement
    batch. A run that compares candidates and then judges a batch, that needs
    more than one batch, as the shipped `cap` 25 and `batch` 20 allow when many
-   tasks are left to judge, or whose chosen tasks fail their prerequisites (up
-   to 4 comparisons of up to 300 s each), can exceed the command's timeout; the
-   user should start such a run from a shell, like the first `--apply` (see
+   tasks are left to judge, or whose chosen tasks fail their prerequisites or
+   meet a forge failure (up to 4 comparisons of up to 300 s each, and at most
+   one more for each repository that fails, which is not one of the 4), can
+   exceed the command's timeout; the user should start such a run from a shell,
+   like the first `--apply` (see
    Rules). A run cut during the triage prints no report, but a `▶ launched …`
    line on its stderr means that it launched a session: relay what was printed
    and do not run it again on your own.

@@ -74,6 +74,7 @@ import {
     resolverOf,
     tempState as temporaryState,
 } from "./test-fixtures.ts";
+import { forgeIo } from "../pull-request/test-fixtures.ts";
 
 // Every declared stage is supported, so a test of a stage this build does not support names it
 // here, for that test alone.
@@ -294,10 +295,10 @@ function setup(options: Setup = {}) {
                 github: readers.context,
                 linear: readers.context,
             }),
-            pullRequests: (directory) => {
+            ...forgeIo((directory) => {
                 bound.push(directory);
                 return readers.pullRequests;
-            },
+            }),
             openspec: readers.openspec,
             git: readers.git,
             state,
@@ -2991,7 +2992,7 @@ describe("launch: the waits of a task loop", () => {
             io: {
                 ...made.ctx.io,
                 state: options.state,
-                pullRequests: fakePullRequests(made.calls, options.facts ?? {}),
+                ...forgeIo(fakePullRequests(made.calls, options.facts ?? {})),
                 ...(options.closing === true && { trackers: () => closing }),
             },
         };

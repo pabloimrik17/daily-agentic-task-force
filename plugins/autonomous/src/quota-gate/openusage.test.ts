@@ -42,6 +42,7 @@ describe("toExecResult", () => {
         expect(toExecResult(error, "", "")).toEqual({
             ok: false,
             error: "openusage timed out after 120 s",
+            failure: { kind: "timeout", stdout: "", stderr: "" },
         });
     });
 
@@ -50,6 +51,7 @@ describe("toExecResult", () => {
         expect(toExecResult(error, "", "")).toEqual({
             ok: false,
             error: "openusage CLI not found on PATH",
+            failure: { kind: "missing", stdout: "", stderr: "" },
         });
     });
 
@@ -60,6 +62,7 @@ describe("toExecResult", () => {
         expect(toExecResult(error, "", "")).toEqual({
             ok: false,
             error: "openusage failed: stdout maxBuffer length exceeded",
+            failure: { kind: "other", stdout: "", stderr: "" },
         });
     });
 
@@ -71,10 +74,12 @@ describe("toExecResult", () => {
         expect(toExecResult(error, "", "boom\n")).toEqual({
             ok: false,
             error: "openusage failed: boom",
+            failure: { kind: "exit", code: 3, stdout: "", stderr: "boom\n" },
         });
         expect(toExecResult(error, "", "")).toEqual({
             ok: false,
             error: "openusage failed: Command failed: openusage claude\nboom\n",
+            failure: { kind: "exit", code: 3, stdout: "", stderr: "" },
         });
     });
 });

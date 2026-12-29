@@ -1,0 +1,67 @@
+{
+    "values": [
+        {
+            "id": 5,
+            "type": "pullrequest",
+            "title": "Add the widget export",
+            "description": "The widgets can be exported.",
+            "state": "DECLINED",
+            "draft": false,
+            "comment_count": 0,
+            "task_count": 0,
+            "merge_commit": null,
+            "close_source_branch": false,
+            "closed_by": {
+                "type": "user",
+                "display_name": "someone",
+                "nickname": "someone"
+            },
+            "author": {
+                "type": "user",
+                "display_name": "someone",
+                "nickname": "someone"
+            },
+            "reason": "",
+            "created_on": "2026-01-05T10:00:00.000000+00:00",
+            "updated_on": "2026-01-05T11:00:00.000000+00:00",
+            "source": {
+                "branch": {
+                    "name": "feature/x-1"
+                },
+                "commit": {
+                    "type": "commit",
+                    "hash": "0a1b2c3d4e5f"
+                },
+                "repository": {
+                    "type": "repository",
+                    "full_name": "acme/widgets",
+                    "name": "widgets"
+                }
+            },
+            "destination": {
+                "branch": {
+                    "name": "main"
+                },
+                "commit": {
+                    "type": "commit",
+                    "hash": "9f8e7d6c5b4a"
+                },
+                "repository": {
+                    "type": "repository",
+                    "full_name": "acme/widgets",
+                    "name": "widgets"
+                }
+            },
+            "links": {
+                "html": {
+                    "href": "https://bitbucket.org/acme/widgets/pull-requests/5"
+                }
+            },
+            "queued": false
+        }
+    ],
+    "page": 1,
+    "pagelen": 50,
+    "size": 1,
+    "hasNextPage": false
+}

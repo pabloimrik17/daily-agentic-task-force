@@ -5,7 +5,7 @@ import type { BotStatus } from "../../review-bots/classify.ts";
 import { readWrapUp } from "../../review-bots/read.ts";
 import type { WrapUpReport } from "../../review-bots/wrap-up-report.ts";
 import { settledRound } from "../external-review/read.ts";
-import { readBranchChange, type BranchChange } from "../openspec-change.ts";
+import { originGit, readBranchChange, type BranchChange } from "../openspec-change.ts";
 import { contextValue, type Check } from "../openspec-stage.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stage.ts";
 import { readQaTested, type QaTested } from "./qa-tested.ts";
@@ -40,7 +40,7 @@ async function changeOf({
         };
     }
     const lookup = { directory: repository, base: base.value, ref: branch };
-    const change = await readBranchChange(readers.git, lookup);
+    const change = await readBranchChange(originGit(readers), lookup);
     if (!change.ok) {
         return change;
     }

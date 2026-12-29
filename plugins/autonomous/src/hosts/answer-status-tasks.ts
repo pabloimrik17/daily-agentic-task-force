@@ -14,9 +14,10 @@ import { isScope, isStageLabel } from "../label-contract/contract.ts";
 import { liveTaskLoops } from "../loop/task-loops.ts";
 import type { RunContext } from "../runner.ts";
 import { repositoryChecks, selectCandidates } from "../select/candidates.ts";
+import { setAsideReached } from "../select/forge-failures.ts";
 import { nextStage } from "../select/stage.ts";
 import { stageWaitChecks } from "../select/step.ts";
-import type { Excluded, WorkReader, WorkTask } from "../select/types.ts";
+import type { Candidate, Excluded, WorkReader, WorkTask } from "../select/types.ts";
 import { errorText } from "../update/copy.ts";
 import type { HostExclusion, HostTask } from "./request-host-task.ts";
 import { whyNotRead } from "./why-not-read.ts";
@@ -25,7 +26,7 @@ export type Repositories = { ok: true; paths: string[] } | { ok: false; reason: 
 
 type Checks = Omit<Parameters<typeof selectCandidates>[1], "details">;
 
-// Each task in review starts several `gh` processes at once.
+// Each task in review starts several processes of its forge's CLI at once.
 const JUDGED_AT_ONCE = 4;
 
 // Called with the run lock held.
@@ -96,12 +97,38 @@ function unread(tasks: readonly AttemptTask[], error: string): HostTask[] {
     }));
 }
 
+interface Judging {
+    checks: Checks;
+    folders: Repositories;
+    clear: Candidate[]; // the tasks that nothing stops, as each one is found
+}
+
 interface Held {
     waiting: readonly AttemptTask[];
     records: readonly AttemptRecord[];
     askAgainMinutes: number;
     folders: Repositories;
 }
+
+const unreadable = (error: string): Check => ({ kind: "unreadable", error });
+
+// A forge failure met by the reads of one task may reach others that were found clear, as in `select`.
+const withForgeReach = async (
+    { io }: RunContext,
+    judged: readonly HostTask[],
+    { folders, clear }: Judging,
+): Promise<HostTask[]> => {
+    const repositories = folders.ok ? folders.paths : [];
+    const reach = { forges: io.forges, repositories };
+    const { excluded } = await setAsideReached(clear, reach);
+    const failures = new Map(
+        excluded.map(({ source, id, detail }) => [taskKey(source, id), detail]),
+    );
+    return judged.map((told) => {
+        const failure = failures.get(taskKey(told.task.source, told.task.id)) ?? null;
+        return failure === null ? told : { ...told, check: unreadable(failure) };
+    });
+};
 
 async function judgeAll(
     ctx: RunContext,
@@ -112,12 +139,13 @@ async function judgeAll(
         config,
         followed: (await liveTaskLoops(ctx.io.state)).live,
         records,
-        ...(folders.ok && { workspace: repositoryChecks(folders.paths) }),
+        ...(folders.ok && { workspace: repositoryChecks(folders.paths, ctx.io.forges) }),
         ...waitChecks(ctx, config, askAgainMinutes, records),
     };
     const inTurn = atMost(JUDGED_AT_ONCE);
+    const judging: Judging = { checks, folders, clear: [] };
     const judgeOne: JudgeOne = async (reader, task) =>
-        inTurn(async () => judge(reader, task, checks, folders));
+        inTurn(async () => judge(reader, task, judging));
     const readers = ctx.io.work(config);
     const judged = await Promise.all(
         [...new Set(waiting.map(({ source }) => source))].map(async (source) => {
@@ -128,7 +156,7 @@ async function judgeAll(
                 : judgeListed(reader, tasks, judgeOne);
         }),
     );
-    return judged.flat();
+    return withForgeReach(ctx, judged.flat(), judging);
 }
 
 // Runs each piece of work it is given, `limit` at a time and in the order they came.
@@ -173,6 +201,7 @@ function waitChecks(
         { ...ctx, args: { ...ctx.args, interval: askAgainMinutes } },
         { ...config, merge: { ...config.merge, askAgainIterations: 1 } },
         records,
+        ctx.io.forges.selecting,
     );
 }
 
@@ -197,14 +226,13 @@ async function judgeListed(
 async function judge(
     reader: WorkReader,
     task: WorkTask,
-    checks: Checks,
-    folders: Repositories,
+    judging: Judging,
 ): Promise<HostTask | null> {
     const stage = nextStage(task.labels);
     if (stage === null) {
         return null;
     }
-    const check = await checkOf(reader, task, checks, folders);
+    const check = await checkOf(reader, task, judging);
     const { source, id, title } = task;
     return check === null
         ? null
@@ -218,13 +246,30 @@ function scopeLabel(task: WorkTask): HostTask["scope"] {
 
 type Check = HostTask["check"];
 
-const unreadable = (error: string): Check => ({ kind: "unreadable", error });
+// A forge failure is a read that failed here. A draft marked ready before it is still told, as a wait,
+// since no later answer can say so.
+const excludedCheck = (excluded: Excluded): Check | null => {
+    const { reason, wait } = excluded;
+    if (reason !== "forge-failure") {
+        const exclusion = hostExclusion(excluded);
+        return exclusion === null ? null : { kind: "excluded", exclusion };
+    }
+    const detail = excluded.detail ?? reason;
+    return wait?.draft === "marked-ready"
+        ? {
+              kind: "excluded",
+              exclusion: {
+                  reason: "waiting-for-review-bots",
+                  wait: { ...wait, reasons: [detail] },
+              },
+          }
+        : unreadable(detail);
+};
 
 async function checkOf(
     reader: WorkReader,
     task: WorkTask,
-    checks: Checks,
-    folders: Repositories,
+    { checks, folders, clear }: Judging,
 ): Promise<Check | null> {
     let found: Awaited<ReturnType<typeof selectCandidates>>;
     try {
@@ -241,14 +286,16 @@ async function checkOf(
     if (!found.ok) {
         return unreadable(found.error);
     }
-    const [excluded] = found.value.excluded;
+    // A closed task whose merge could not be looked up is only among the ones left out.
+    const { candidates, leftOut = [] } = found.value;
+    const [excluded] = [...found.value.excluded, ...leftOut];
     if (excluded !== undefined) {
-        const exclusion = hostExclusion(excluded);
-        return exclusion === null ? null : { kind: "excluded", exclusion };
+        return excludedCheck(excluded);
     }
-    if (found.value.candidates.length === 0) {
+    if (candidates.length === 0) {
         return null;
     }
+    clear.push(...candidates);
     return folders.ok ? { kind: "clear" } : unreadable(folders.reason);
 }
 

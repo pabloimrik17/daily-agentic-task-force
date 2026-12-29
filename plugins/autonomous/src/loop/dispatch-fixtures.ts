@@ -12,6 +12,8 @@ import {
     type StatusRequest,
 } from "../hosts/request.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
+import type { PullRequests } from "../pull-request/port.ts";
+import { fakeForges } from "../pull-request/test-fixtures.ts";
 import { openUsageSource } from "../quota-gate/openusage.ts";
 import {
     ANA,
@@ -147,7 +149,7 @@ export function loopEdges(machine: SelectWorkspace, copyDir: string, edges: Edge
         workspace: () => workspace,
         naming: refused,
         // Built before the mocked prerequisites, which read nothing.
-        pullRequests: () => ({}) as ReturnType<MainDependencies["pullRequests"]>,
+        forges: () => fakeForges(() => ({}) as PullRequests),
         context: () => ({}) as ReturnType<MainDependencies["context"]>,
         openspec: refused,
         openspecIn: () => refused,

@@ -27,6 +27,7 @@ const EXCLUSION_NAMES: Record<Exclusion, string> = {
     "host-out": "its host is out",
     repository: "repository",
     "repository-prerequisites": "repository prerequisites",
+    "forge-failure": "forge failure",
     "waiting-for-replies": "waiting for your replies",
     "waiting-for-review": "waiting for a review",
     "waiting-for-review-bots": "waiting for review bots",
@@ -49,6 +50,20 @@ export function byReason(excluded: readonly Excluded[]): { name: string; tasks: 
     })).filter((group) => group.tasks.length > 0);
 }
 
+// The reason is given here alone: the tasks set aside for it are listed without one.
+const renderForgeFailures = (failures: NonNullable<SelectData["forgeFailures"]>): string[] => {
+    if (failures.length === 0) {
+        return [];
+    }
+    return [
+        `  forge failures: ${failures.length}`,
+        ...failures.map(({ forge, repository, reason, count }) => {
+            const reach = repository === null ? forge : `${forge} ${repository}`;
+            return `    ${reach} → ${reason} → ${plural(count, "task")} set aside`;
+        }),
+    ];
+};
+
 export function renderSelect(result: StepResult<SelectData>): string {
     const {
         machineScope,
@@ -59,6 +74,7 @@ export function renderSelect(result: StepResult<SelectData>): string {
         readyToClose,
         comparison,
         taskLoopsUnreadable = [],
+        forgeFailures = [],
     } = result.data;
     const lines = [`[${result.step}] ${result.outcome} (${result.tier})`];
 
@@ -71,7 +87,10 @@ export function renderSelect(result: StepResult<SelectData>): string {
     lines.push(...renderCandidates("candidates", candidates));
     lines.push(...renderSetAside(setAside));
     lines.push(...renderStuck(excluded.filter((task) => task.stuck)));
-    lines.push(...renderExcluded(excluded.filter((task) => !task.stuck)));
+    lines.push(
+        ...renderExcluded(excluded.filter((task) => !task.stuck)),
+        ...renderForgeFailures(forgeFailures),
+    );
     if (readyToClose.length > 0) {
         lines.push(
             `  ready to close: ${plural(readyToClose.length, "task")}`,

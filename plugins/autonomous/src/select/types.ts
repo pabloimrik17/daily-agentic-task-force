@@ -6,6 +6,8 @@ import type { AutonomousConfig, Scope, Source } from "../config.ts";
 import type { HostEligibility } from "../dispatch/eligible.ts";
 import type { AutonomyLabel, StageLabel } from "../label-contract/contract.ts";
 import type { TrackerResult, TrackerTask } from "../label-triage/trackers/tracker.ts";
+import type { ForgeCause } from "../pull-request/failures.ts";
+import type { ForgeName } from "../pull-request/forge.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
 
 export interface TaskLink {
@@ -51,6 +53,7 @@ export type Exclusion =
     | "host-out" // the host of the task's attempts cannot take it now
     | "repository"
     | "repository-prerequisites"
+    | "forge-failure" // a read of the task's forge or of its repository there failed in this run
     | "waiting-for-replies" // a task in wrap-up whose decision threads hold no reply
     | "waiting-for-review" // a task in wrap-up awaiting a person's new review
     | "waiting-for-review-bots"
@@ -83,12 +86,24 @@ export interface Excluded {
     detail: string | null;
     stuck: boolean; // only a person can remove the exclusion (isStuck)
     scope: Scope | null; // null only when the task fails classification
-    wait?: ReviewBotsWait; // only under waiting-for-review-bots
+    // Only under waiting-for-review-bots, or under forge-failure when the read that failed came after
+    // the pull request was marked ready.
+    wait?: ReviewBotsWait;
     host?: string; // only under waiting-for-review-bots: the other host that marked the draft ready
     markedReady?: MarkedReady; // absent when `host` tells it
     elsewhere?: true; // only under open-attempt: it is on another host, which `detail` names
     until?: string; // only under asked-later: when the wait ends, ISO 8601
     retry?: true; // only under merged: finishing the task failed, so the next run tries again
+    failure?: SetAsideFailure; // only under forge-failure
+}
+
+// The forge failure that set a task aside. `forge` and `repository` name one entry of the step's
+// `forgeFailures`.
+export interface SetAsideFailure {
+    forge: ForgeName;
+    repository: string | null; // "owner/name"; null: the whole forge
+    cause: ForgeCause;
+    read: boolean; // met by a read of this very task, so the loop checks it first in the next iteration
 }
 
 // The other host that marked the task's draft ready in this iteration, told beside what this
@@ -164,5 +179,8 @@ export interface SelectData {
     comparison: { model: string; effort: string; host?: string } | null;
     hostEligibility?: HostEligibility; // where the selected unit can go; only in an iteration with other hosts
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable
+    // Each forge failure of the run once, in the order they were met; absent: none. `count` is the
+    // tasks excluded for it: 0 when only a task that is left out, or excluded for another reason, met it.
+    forgeFailures?: (Omit<SetAsideFailure, "read"> & { reason: string; count: number })[];
     taskLoopsUnreadable?: string[]; // task loops whose lock or arguments cannot be read; absent: none
 }

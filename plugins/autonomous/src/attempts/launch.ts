@@ -15,12 +15,19 @@ import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { isInTaskLoop } from "../loop/task-loops.ts";
 import { selectCandidates } from "../select/candidates.ts";
-import { excludedTask, scopeOf } from "../select/excluded.ts";
+import { excludedTask, scopeOf, type ExclusionVerdict } from "../select/excluded.ts";
 import { hostChecks, type HostChecks } from "../select/host-checks.ts";
 import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
 import { nextStage } from "../select/stage.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
-import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
+import type {
+    Candidate,
+    Excluded,
+    Exclusion,
+    SelectData,
+    WorkReader,
+    WorkTask,
+} from "../select/types.ts";
 import {
     ADVICE_TIMEOUT_MS,
     adviceArgs,
@@ -34,6 +41,7 @@ import type { SessionManagerName } from "../sessions/names.ts";
 import { nameSession, type Naming } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
 import { BY_AUTONOMOUS_LABEL, type StageLabel } from "../label-contract/contract.ts";
+import { forgeSupport } from "../stages/forge-support.ts";
 import { CHANGE_KEY } from "../stages/openspec-stage.ts";
 import { STAGES } from "../stages/registry.ts";
 import {
@@ -114,6 +122,7 @@ type LaunchWait =
     | "repository" // no repository inferred; the step's reason says why
     | "prerequisites" // the stage's prerequisites failed; the step's reason says why
     | "unreadable-prerequisites" // they could not be read
+    | "forge-failure" // a read of the forge failed; the step's reason says why
     | "taken" // the task carries taken
     | "stage-moved" // the task is no longer in the stage another machine's loop asked for
     | "open-attempt" // an attempt of the task holds it
@@ -576,6 +585,55 @@ type StageWaits = Pick<
     "wait" | "wrapUp" | "merge" | "records"
 >;
 
+async function inferFor(
+    root: string,
+    task: WorkTask,
+): Promise<Gate<{ path: string; inferredFrom: string }>> {
+    let repositories: string[];
+    try {
+        repositories = await listRepositories(root);
+    } catch (error) {
+        return broken(messageOf(error));
+    }
+    const inferred = inferRepository(task, repositories);
+    return inferred.ok
+        ? pass({ path: inferred.repository, inferredFrom: inferred.inferredFrom })
+        : wait(inferred.reason, "repository");
+}
+
+// A scope that cannot be read refuses nothing.
+const isScopeRefused = async (ctx: RunContext, task: WorkTask): Promise<boolean> => {
+    const read = await readMachineScope(ctx.io.chezmoi);
+    return read.ok && !acceptedScopes(read.scope).includes(scopeOf(task));
+};
+
+// Before the stage's waits, which read the forge: an operation it lacks would read as a wait that
+// never ends (design D3 of choose-forge-per-repository). A repository that is not inferred is left
+// to the preconditions.
+const unsupportedForge = async (
+    ctx: RunContext,
+    config: AutonomousConfig,
+    unit: Unit,
+    { task, stage }: Candidate,
+): Promise<ExclusionVerdict | null> => {
+    const repository = await inferFor(config.workspace.root, task);
+    if (!repository.ok) {
+        return null;
+    }
+    const { path } = repository.value;
+    const held = await forgeSupport(ctx.io.forges, ctx.args.stage ?? stage, path);
+    if (held.ok) {
+        return null;
+    }
+    // The loop that asked hears of the scope first, as where the forge holds (spec host-dispatch,
+    // "Scope changed on the host").
+    if (unit.asked !== undefined && (await isScopeRefused(ctx, task))) {
+        return { reason: "scope-not-accepted" };
+    }
+    const reason = held.unreadable ? "unreadable-prerequisites" : "repository-prerequisites";
+    return { reason, detail: held.reason };
+};
+
 // The task read again from its tracker and passed through select's exclusions,
 // so a task taken since selection, or a supplied task select would exclude,
 // waits with the exclusion's name.
@@ -609,6 +667,7 @@ async function readUnit(
         details: async (listed) => reader.details(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
+        support: async (found) => unsupportedForge(ctx, config, unit, found),
         ...slots(ctx),
         ...waits,
         hosts: hosts.value,
@@ -616,7 +675,7 @@ async function readUnit(
     if (!checked.ok) {
         return broken(`${unit.source}: ${checked.error}`);
     }
-    const admission = admitted(ctx, unit, checked.value, data);
+    const admission = admitted(ctx, task, checked.value, data);
     if (!admission.ok) {
         return admission;
     }
@@ -710,24 +769,41 @@ function stageWaits(
     if (!isInTaskLoop(ctx.args)) {
         return {};
     }
-    const checks = stageWaitChecks(ctx, config, records);
+    const checks = stageWaitChecks(ctx, config, records, ctx.io.pullRequests);
     return task.closed ? { ...checks, records } : checks;
 }
 
-// A closed task that is not finished as merged leaves no candidate and no exclusion.
+// The exclusions that are a failed prerequisite of the launch, each with its wait.
+const FAILED_PREREQUISITES: Partial<Record<Exclusion, LaunchWait>> = {
+    "repository-prerequisites": "prerequisites",
+    "unreadable-prerequisites": "unreadable-prerequisites",
+    "forge-failure": "forge-failure",
+};
+
+const refusal = (excluded: Excluded, stage: LaunchStage | null, data: LaunchData): Stop => {
+    const waited = FAILED_PREREQUISITES[excluded.reason];
+    if (waited === undefined || excluded.detail === null) {
+        return excludedWait(excluded, data);
+    }
+    data.stage = stage;
+    return wait(excluded.detail, waited);
+};
+
+// A closed task that is not finished as merged leaves no candidate and no exclusion, but it is not
+// finished either while its merge cannot be looked up.
 function admitted(
     ctx: RunContext,
-    unit: Unit,
+    task: WorkTask,
     selection: Selection,
     data: LaunchData,
 ): Gate<Pick<Read, "task" | "stage">> {
-    const [excluded] = selection.excluded;
+    const [excluded] = [...selection.excluded, ...(selection.leftOut ?? [])];
     if (excluded !== undefined) {
-        return excludedWait(excluded, data);
+        return refusal(excluded, ctx.args.stage ?? nextStage(task.labels), data);
     }
     const [candidate] = selection.candidates;
     if (candidate === undefined) {
-        return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
+        return wait(`${task.source}:${task.id} is not an open task`, "not-open");
     }
     data.stage = ctx.args.stage ?? candidate.stage;
     return pass({ task: candidate.task, stage: data.stage });
@@ -804,7 +880,7 @@ async function preconditions(
     if (!repository.ok) {
         return repository;
     }
-    const refused = await scopeRefusal(read, stage, repository.value.path, data);
+    const refused = await scopeRefusal(ctx, read, stage, repository.value.path, data);
     if (refused !== null) {
         return refused;
     }
@@ -812,7 +888,7 @@ async function preconditions(
     const env = stageEnv(ctx, config, task, repository.value.path, records);
     const ready = await stage.prerequisites(env);
     if (!ready.ok) {
-        return unmet(ready);
+        return unmet(ctx, repository.value.path, ready);
     }
     // Already an exclusion of readUnit; kept so the order of D2 reads here.
     if (task.labels.includes(TAKEN)) {
@@ -833,6 +909,7 @@ async function preconditions(
 
 // Report repository failures first so the task loop can stop instead of retrying a scope refusal.
 async function scopeRefusal(
+    ctx: RunContext,
     { task, machineScope }: Read,
     stage: Stage,
     repository: string,
@@ -842,7 +919,7 @@ async function scopeRefusal(
         return null;
     }
     const held = await stage.repositoryPrerequisites?.(repository);
-    return held?.ok === false ? unmet(held) : scopeWait(task, data);
+    return held?.ok === false ? unmet(ctx, repository, held) : scopeWait(task, data);
 }
 
 function doesAcceptScope(machine: Scope, task: WorkTask): boolean {
@@ -853,12 +930,19 @@ function scopeWait(task: WorkTask, data: LaunchData): Stop {
     return excludedWait(excludedTask(task, { reason: "scope-not-accepted" }), data);
 }
 
-function unmet(failed: Extract<StagePrerequisites, { ok: false }>): Stop {
-    return wait(
-        failed.reason,
-        failed.unreadable === true ? "unreadable-prerequisites" : "prerequisites",
-    );
-}
+const unmet = async (
+    ctx: RunContext,
+    repository: string,
+    failed: Extract<StagePrerequisites, { ok: false }>,
+): Promise<Stop> => {
+    if (failed.unreadable !== true) {
+        return wait(failed.reason, "prerequisites");
+    }
+    const failure = await ctx.io.forges.failureOf(repository);
+    return failure === null
+        ? wait(failed.reason, "unreadable-prerequisites")
+        : wait(failure.reason, "forge-failure");
+};
 
 async function readRecords(state: string): Promise<Gate<AttemptRecord[]>> {
     try {
@@ -866,22 +950,6 @@ async function readRecords(state: string): Promise<Gate<AttemptRecord[]>> {
     } catch (error) {
         return broken(messageOf(error));
     }
-}
-
-async function inferFor(
-    root: string,
-    task: WorkTask,
-): Promise<Gate<{ path: string; inferredFrom: string }>> {
-    let repositories: string[];
-    try {
-        repositories = await listRepositories(root);
-    } catch (error) {
-        return broken(messageOf(error));
-    }
-    const inferred = inferRepository(task, repositories);
-    return inferred.ok
-        ? pass({ path: inferred.repository, inferredFrom: inferred.inferredFrom })
-        : wait(inferred.reason, "repository");
 }
 
 function dryRun({ task, stage, repository, branch, naming, advice, agentArgs }: Plan): string[] {
