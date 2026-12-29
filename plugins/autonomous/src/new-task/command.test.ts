@@ -97,7 +97,16 @@ describe("Settling the destination", () => {
             "With several that nothing decides between, ask, offering only those.",
         ],
         ["does not ask when one is possible", "With one, use it without a question."],
+        [
+            "uses the Linear CLI the task loop reads",
+            "In every step use only the `linear` CLI for Linear: the task loop sees only the tasks it lists.",
+        ],
     );
+
+    it("the command offers no other Linear tool than the loop's CLI", () => {
+        expect(TEXT).not.toContain("the session's Linear tool, such as");
+        expect(TEXT).not.toContain("such as an MCP server, needs no file");
+    });
 
     // `/ws/my-app` ends in `app` too, and `check` passes it as a repository of its own.
     it("counts only candidates whose repository folder is exactly the settled one", () => {

@@ -84,8 +84,8 @@ repository than the directory's is a conflict: ask which one.
 A destination is one of these, in an enabled source:
 
 - **Linear:** a project that is neither completed nor cancelled. List them with
-  their teams with the session's Linear tool, such as
-  `linear project list --all-teams --json`.
+  their teams with `linear project list --all-teams --json`. In every step use
+  only the `linear` CLI for Linear: the task loop sees only the tasks it lists.
 - **Beads:** a label. Take one in use that resolves to the repository, from
   `bd -C '<directory>' --readonly label list-all --json` with the `directory` of
   `facts`, or else the repository's folder name.
@@ -176,9 +176,7 @@ mktemp -d && date -u +%Y-%m-%dT%H:%M:%SZ
 Write the description to a file there with the Write tool, and give its absolute
 path as `<file>`. If it cannot be written, refuse. Run the create call as a
 command of its own, joined to no other, so its result is the only one you read.
-Remove the directory in a later call, once this step ends, however it ends. A
-Linear tool with a description field, such as
-an MCP server, needs no file.
+Remove the directory in a later call, once this step ends, however it ends.
 
 - **Linear**, with one `--label` per label and `--label='bug'` for a bug. The id
   is the issue's key. When the output shows no link, read it with
