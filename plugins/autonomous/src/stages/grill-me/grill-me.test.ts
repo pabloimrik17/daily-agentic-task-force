@@ -346,7 +346,7 @@ describe("grill-me prerequisites", () => {
                 {
                     author: "demo-user",
                     createdAt: "2026-11-15T10:00:00Z",
-                    body: "autonomous · grill-me · linear:DOT-121:grill-me:1 · stage summary saved",
+                    body: headerOf(ATTEMPT),
                 },
                 { author: null, createdAt: RETURNED.at, body: RETURN_BODY },
             ],
@@ -378,6 +378,10 @@ describe("grill-me prerequisites", () => {
             LAST_DEFINITION_KEY,
             RETURN_REASON_KEY,
         ]);
+        expect(JSON.parse(context[LAST_DEFINITION_KEY] ?? "null")).toMatchObject({
+            at: "2026-11-15T10:00:00.000Z",
+            from: "grill",
+        });
     });
 
     it("reads no branch or pull request when a skill is missing", async () => {
