@@ -1011,7 +1011,7 @@ describe("main with the real steps", () => {
     const outcomes = (report: TriagedReport) => report.steps.map((s) => [s.step, s.outcome]);
 
     // What a single run that launches says on stderr before its triage.
-    const TOLD = "▶ launched 🔥 grill-me linear:DOT-120 · label-triage follows";
+    const TOLD = "▶ launched 🙋🔥 grill-me linear:DOT-120 · label-triage follows";
 
     // The real steps over one Beads task that lacks its autonomy, for the triage to judge; the
     // reads and writes of the triage, the judgement and the sessions share `calls`.

@@ -343,7 +343,7 @@ describe("main --loop --task: starting a task loop", () => {
 describe("main --loop --task: what a task loop shares with the loop", () => {
     it("Summary line of a launch: ▶ launched, the stage's emoji, the stage, the task and the next time", async () => {
         const stateDir = state();
-        const start = launched("implement", "DOT-120");
+        const start = launched("implement", "DOT-120", "AFK");
         const data = {
             ...(start.data as object),
             task: { ...REF, title: "Task" },
@@ -358,7 +358,7 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
 
         expect(notices(loopDirOf(stateDir))[0]).toBe(
-            `${clock(0)} ▶ launched ${implementStage.emoji} implement ${TASK} · next ${clock(10)}`,
+            `${clock(0)} ▶ launched 🌴${implementStage.emoji} implement ${TASK} · next ${clock(10)}`,
         );
     });
 
@@ -860,7 +860,7 @@ describe("main --loop --task with the real steps", () => {
             data: { attempt: { id: "linear:DOT-120:implement:1", state: "started" } },
         });
         expect(notices(dir)).toEqual([
-            `${clock(0)} ▶ launched ${implementStage.emoji} implement ${TASK} · next ${clock(10)}`,
+            `${clock(0)} ▶ launched 🌴${implementStage.emoji} implement ${TASK} · next ${clock(10)}`,
             `  ✔ ${TASK} proposal → implement`,
             `${clock(0)} ■ loop stopped: received SIGTERM`,
         ]);
@@ -1137,7 +1137,7 @@ describe("main --loop --task with the real steps", () => {
                 data: { attempt: { id: "linear:DOT-120:wrap-up:1", state: "started" } },
             });
             expect(notices(dir)).toEqual([
-                `${clock(0)} ▶ launched ${wrapUpStage.emoji} wrap-up ${TASK} · next ${clock(10)}`,
+                `${clock(0)} ▶ launched 🌴${wrapUpStage.emoji} wrap-up ${TASK} · next ${clock(10)}`,
                 `  ✔ ${TASK} external-review → wrap-up`,
                 `${clock(0)} ■ loop stopped: received SIGTERM`,
             ]);

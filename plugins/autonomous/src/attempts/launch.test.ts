@@ -861,6 +861,7 @@ describe("launch: dry run", () => {
             data: {
                 task: { source: "linear", id: "DOT-109", title: "Stage session manager" },
                 stage: "test",
+                autonomy: null,
                 input: "supplied",
                 excluded: null,
                 repository: { path: join(root, "dotfiles"), inferredFrom: "Dotfiles" },
@@ -1407,6 +1408,17 @@ describe("launch: session identity", () => {
 });
 
 describe("launch: session title and group", () => {
+    it("carries the autonomy of the task it read into the launch data", async () => {
+        const labelled = { ...TASK, labels: [...TASK.labels, "AFK"] };
+        const { ctx } = setup({ tasks: [labelled] });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({
+            data: { autonomy: "AFK", title: { value: "🦾|🌴🧪 Stage manager (DOT-109)" } },
+        });
+    });
+
     it("titles the session with the inferred name and runs at the llm tier", async () => {
         const { ctx } = setup();
 

@@ -24,6 +24,11 @@ The task's definition dates from before loops could dispatch a launch to another
 
 **D5. Only launch notices change.** The `⋯ launch <emoji> <stage>` step line keeps the stage emoji alone: the definition names the launch notice only. The `▶ launched … · label-triage follows` line of a run outside a loop shares `launchedLine`, so it shows the pair too.
 
+## Assumptions made in implementation
+
+- A local launch sets `autonomy` in the same place as the title, so a launch that stops before it reports null even when the task has a label. Nothing reads it then: the notice is shown only for a launch with an attempt.
+- A launch notice for a stage that declares no emoji shows the autonomy emoji alone before the stage name.
+
 ## Risks / Trade-offs
 
 - [`|` or a new emoji is altered by a session manager, so a title no longer matches its record] → QA launches one real session in each manager and checks its title and its reconcile.

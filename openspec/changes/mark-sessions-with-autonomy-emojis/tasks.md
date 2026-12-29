@@ -11,8 +11,8 @@ All paths are under `plugins/autonomous/`.
 
 ## 2. Launch notice
 
-- [ ] 2.1 Add `autonomy` to `LaunchData` in `src/attempts/launch.ts`, set for a local launch and for one on another host (design D3); tests cover both.
-- [ ] 2.2 Show the pair before the stage in `launchedLine` (`src/loop/notices.ts`); tests cover the three autonomies, a launch on another host, and an unchanged `⋯ launch` step line.
+- [x] 2.1 Add `autonomy` to `LaunchData` in `src/attempts/launch.ts`, set for a local launch and for one on another host (design D3); tests cover both.
+- [x] 2.2 Show the pair before the stage in `launchedLine` (`src/loop/notices.ts`); tests cover the three autonomies, a launch on another host, and an unchanged `⋯ launch` step line.
 - [ ] 2.3 Update the summary line, its example and the `label-triage follows` line in `README.md`; they read as the `autonomous-loop` delta says.
 
 ## 3. Logbook heading

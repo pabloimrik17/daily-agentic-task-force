@@ -33,7 +33,12 @@ import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
 import { nameSession, type Naming } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
-import { BY_AUTONOMOUS_LABEL, type StageLabel } from "../label-contract/contract.ts";
+import {
+    BY_AUTONOMOUS_LABEL,
+    isAutonomyLabel,
+    type AutonomyLabel,
+    type StageLabel,
+} from "../label-contract/contract.ts";
 import { CHANGE_KEY } from "../stages/openspec-stage.ts";
 import { STAGES } from "../stages/registry.ts";
 import {
@@ -88,6 +93,7 @@ type LaunchStage = StageId | StageLabel;
 export interface LaunchData {
     task: { source: Source; id: string; title: string } | null;
     stage: LaunchStage | null;
+    autonomy: AutonomyLabel | null; // set with the title or the host; null if the task has none
     input: "selected" | "supplied" | null;
     excluded: Excluded | null;
     repository: { path: string; inferredFrom: string } | null;
@@ -122,6 +128,7 @@ type LaunchWait =
 const EMPTY: LaunchData = {
     task: null,
     stage: null,
+    autonomy: null,
     input: null,
     excluded: null,
     repository: null,
@@ -288,9 +295,9 @@ async function launchThere(
     host: string,
     data: LaunchData,
 ): Promise<StepResult<LaunchData>> {
-    const { source, id, title, stage } = selectedOf(ctx)!; // what dispatch placed
+    const { source, id, title, stage, autonomy } = selectedOf(ctx)!; // what dispatch placed
     const task = { source, id, title };
-    const placed = { ...data, task, stage, host };
+    const placed = { ...data, task, stage, autonomy, host };
     const late = noTimeLeft(ctx.limit);
     if (late !== null) {
         return stopped(late, placed);
@@ -376,6 +383,7 @@ async function plan(
         adviceFor(ctx, config, { ...checked.value, branch }),
     ]);
     Object.assign(data, {
+        autonomy: task.labels.find(isAutonomyLabel) ?? null,
         branch,
         title: titleOf(naming),
         advice: reportedAdvice(advised.advice),

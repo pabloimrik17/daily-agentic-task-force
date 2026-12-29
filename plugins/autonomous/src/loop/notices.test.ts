@@ -198,9 +198,20 @@ describe("iterationNotices", () => {
 
 describe("iterationNotices summary line", () => {
     it("names the stage with its emoji and the task of a launch (launch)", () => {
-        const steps = [reconciled([]), launched("proposal", "X-12")];
+        const steps = [reconciled([]), launched("proposal", "X-12", "AFK")];
         expect(summary(report("advance", steps))).toBe(
-            "10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50",
+            "10:40 ▶ launched 🌴📝 proposal beads:X-12 · next 10:50",
+        );
+    });
+
+    it.each([
+        ["AFK", "🌴"],
+        ["HITL", "🙋"],
+        [null, "❔"],
+    ] as const)("shows the autonomy %s as %s right before the stage", (autonomy, emoji) => {
+        const steps = [launched("grill-me", "X-12", autonomy)];
+        expect(summary(report("advance", steps))).toBe(
+            `10:40 ▶ launched ${emoji}🔥 grill-me beads:X-12 · next 10:50`,
         );
     });
 
@@ -209,7 +220,7 @@ describe("iterationNotices summary line", () => {
         const warned = { ...step, reasons: [...step.reasons, "warning: by-autonomous: exit 1"] };
         const plain = report("advance", [reconciled([]), step]);
         const iteration = report("advance", [reconciled([]), warned]);
-        expect(summary(iteration)).toBe("10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50");
+        expect(summary(iteration)).toBe("10:40 ▶ launched ❔📝 proposal beads:X-12 · next 10:50");
         expect(summary(iteration)).toBe(summary(plain));
         expect(details(iteration)).toEqual(details(plain));
     });
@@ -218,7 +229,7 @@ describe("iterationNotices summary line", () => {
         withoutImplementation("wrap-up");
         const steps = [launched("wrap-up", "X-12")];
         expect(summary(report("advance", steps))).toBe(
-            "10:40 ▶ launched wrap-up beads:X-12 · next 10:50",
+            "10:40 ▶ launched ❔ wrap-up beads:X-12 · next 10:50",
         );
     });
 
@@ -227,7 +238,7 @@ describe("iterationNotices summary line", () => {
     it("names the launch when the triage after it is not evaluable (triage after a launch)", () => {
         const steps = [launched("proposal", "X-12"), unread];
         expect(summary(report("not-evaluable", steps))).toBe(
-            "10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50",
+            "10:40 ▶ launched ❔📝 proposal beads:X-12 · next 10:50",
         );
     });
 
@@ -322,7 +333,7 @@ describe("iterationNotices stuck count in the summary line", () => {
         const steps = [selected(stuckThree), launched("proposal", "X-12")];
         const iteration = report("advance", steps);
         expect(summary(iteration)).toBe(
-            "10:40 ▶ launched 📝 proposal beads:X-12 · 3 need you · next 10:50",
+            "10:40 ▶ launched ❔📝 proposal beads:X-12 · 3 need you · next 10:50",
         );
         expect(details(iteration)).toEqual([]);
     });
@@ -405,7 +416,7 @@ describe("iterationNotices scope counts in the summary line", () => {
         const steps = [selected(notAccepted(12), "personal"), launched("proposal", "X-12")];
         const iteration = report("advance", steps);
         expect(summary(iteration)).toBe(
-            "10:40 ▶ launched 📝 proposal beads:X-12 · 12 scope not accepted · next 10:50",
+            "10:40 ▶ launched ❔📝 proposal beads:X-12 · 12 scope not accepted · next 10:50",
         );
         expect(details(iteration)).toEqual([]);
         expect(stuckNotices(iteration, [])).toEqual({ notices: [], entries: [] });
@@ -418,7 +429,7 @@ describe("iterationNotices scope counts in the summary line", () => {
         ]);
         const iteration = report("advance", [step, launched("proposal", "X-12")]);
         expect(summary(iteration)).toBe(
-            "10:40 ▶ launched 📝 proposal beads:X-12 · 2 lower scope tier · next 10:50",
+            "10:40 ▶ launched ❔📝 proposal beads:X-12 · 2 lower scope tier · next 10:50",
         );
         expect(details(iteration)).toEqual([]);
     });
@@ -430,7 +441,7 @@ describe("iterationNotices scope counts in the summary line", () => {
             setAside(["P-1"]),
         );
         expect(summary(report("advance", [step, launched("proposal", "X-12")]))).toBe(
-            "10:40 ▶ launched 📝 proposal beads:X-12 · 3 scope not accepted · 1 lower scope tier · 1 need you · next 10:50",
+            "10:40 ▶ launched ❔📝 proposal beads:X-12 · 3 scope not accepted · 1 lower scope tier · 1 need you · next 10:50",
         );
     });
 
@@ -1109,11 +1120,11 @@ describe("the host in the lines of an attempt", () => {
         details(report("advance", [reconciled([each])]));
 
     it("Launch on another host: the summary line names it", () => {
-        const step = launched("implement", "X-9");
+        const step = launched("implement", "X-9", "HITL");
         const task = { source: "linear", id: "DOT-9", title: "Dispatch" };
         const data = { ...(step.data as object), task, host: "studio" };
         expect(summary(report("advance", [{ ...step, data }]))).toBe(
-            "10:40 ▶ launched 🛠️ implement linear:DOT-9 on studio · next 10:50",
+            "10:40 ▶ launched 🙋🛠️ implement linear:DOT-9 on studio · next 10:50",
         );
     });
 
