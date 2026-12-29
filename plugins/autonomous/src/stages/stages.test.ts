@@ -171,7 +171,7 @@ const CHANGE = { name: "x", archived: false, dir: "openspec/changes/x", unchecke
 
 const LAST_DEFINITION: LastDefinition = {
     at: "2026-11-20T09:00:00.000Z",
-    from: "grill",
+    from: "creation",
     ageDays: 10,
     fullJudgement: false,
     fullJudgementAfterDays: 30,
@@ -224,7 +224,7 @@ const READY_TO_MERGE: ReadyToMergeContext = {
 const EVERY_CONTEXT: StageContext = {
     ...Object.fromEntries(GRILL_ME_SKILLS.map((skill) => [skill, `The ${skill} skill.`])),
     [LAST_DEFINITION_KEY]: JSON.stringify(LAST_DEFINITION),
-    [CONTEXT_KEY]: JSON.stringify(emptyContext()),
+    [CONTEXT_KEY]: JSON.stringify({ ...emptyContext(), createdAt: LAST_DEFINITION.at }),
     [CHANGE_KEY]: CHANGE.name,
     [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
     [WORKFLOW_KEY]: "/opsx:propose",

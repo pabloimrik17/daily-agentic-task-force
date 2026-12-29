@@ -46,6 +46,7 @@ import {
     type LastDefinition,
     type ReturnReason,
 } from "../../obsolescence/definition.ts";
+import { headerOf } from "../../persist/persist.ts";
 import { SKILLS_PLUGIN } from "./prompt.ts";
 import { grillMeStage } from "./stage.ts";
 
@@ -1154,10 +1155,10 @@ describe("The briefing of the grill-me prompt", () => {
         ["an AFK", ["personal", "AFK", "grill-me"]],
         ["an HITL", ["personal", "HITL", "grill-me"]],
         ["no autonomy", ["personal", "grill-me"]],
-    ])("is the detailed one, with the creation date, for %s task", (_, labels) => {
+    ])("First grill: is the detailed one, with the creation date, for %s task", (_, labels) => {
         const briefing = briefingOf(
             grillMeStage.prompt({
-                ...linearInput(),
+                ...withDefinition(NEVER_GRILLED),
                 task: workTask("linear", "DOT-121", labels),
             }),
         );
@@ -1166,6 +1167,18 @@ describe("The briefing of the grill-me prompt", () => {
             "In at most 150 words, say where the task comes from and when it was created (2026-10-20), the problem it solves, and what is already decided.",
         );
         expect(briefing).not.toContain(repeated);
+    });
+
+    it("Grilled on another machine: asks for the extra sentence at attempt number 1", () => {
+        const summary = {
+            author: "demo-user",
+            createdAt: DEFINITION.at,
+            body: `${headerOf(ATTEMPT)}\n\nThe summary.`,
+        };
+        const input = withContext({ ...TASK_CONTEXT, comments: [summary] });
+
+        expect(input.attempt.attempt).toBe(1);
+        expect(briefingOf(grillMeStage.prompt(input))).toContain(repeated);
     });
 
     it("Returned task: asks for the extra sentence at attempt number 1", () => {
