@@ -10,10 +10,10 @@ import type { StagePromptInput } from "./stage.ts";
 type BriefingVersion = "detailed" | "short" | "short with pull request";
 
 // The comment's attempt id is not compared: two machines number apart, so it may equal this one's.
-function isRepeatedStage(
+const isRepeatedStage = (
     { attempt, context }: StagePromptInput,
     read: TaskContext | null,
-): boolean {
+): boolean => {
     const { stage } = attempt;
     if (attempt.attempt > 1) {
         return true;
@@ -25,28 +25,28 @@ function isRepeatedStage(
         return false; // neither leaves a stage summary
     }
     return read?.comments.some((comment) => summaryOf(comment, stage) !== null) ?? false;
-}
+};
 
 // An unreadable date is left out: it must not fail the launch.
-function createdOn(read: TaskContext | null): string {
-    const time = Date.parse(read?.createdAt ?? "");
-    return Number.isNaN(time)
+const createdOn = (read: TaskContext | null): string => {
+    const created = new Date(read?.createdAt ?? "");
+    return Number.isNaN(created.getTime())
         ? ""
-        : ` (${new Date(time).toISOString().slice(0, "YYYY-MM-DD".length)})`;
-}
+        : ` (${created.toISOString().slice(0, "YYYY-MM-DD".length)})`;
+};
 
 const SHORT = "In two or three sentences and at most 60 words, say what the task is for";
 
-function content(version: BriefingVersion, read: TaskContext | null): string {
+const content = (version: BriefingVersion, read: TaskContext | null): string => {
     if (version === "detailed") {
         return `In at most 150 words, say where the task comes from and when it was created${createdOn(read)}, the problem it solves, and what is already decided.`;
     }
     return version === "short"
         ? `${SHORT} and where it stands.`
         : `${SHORT}, where it stands and what its pull request changes. Read the pull request for that first (\`gh pr view\`, \`gh pr diff\`), changing nothing on it; if you cannot read it, use its title and the description above.`;
-}
+};
 
-export function briefingLines(input: StagePromptInput, version: BriefingVersion): string[] {
+export const briefingLines = (input: StagePromptInput, version: BriefingVersion): string[] => {
     const json = input.context[CONTEXT_KEY];
     // Absent for a stage that reads no context.
     const read = json === undefined ? null : (JSON.parse(json) as TaskContext);
@@ -67,13 +67,12 @@ export function briefingLines(input: StagePromptInput, version: BriefingVersion)
         "",
         ...points.map((point) => `- ${point}`),
     ];
-}
+};
 
 // Goes right after the section on working with the human; an `AFK` prompt stays without it.
-export function briefingSections(
+export const briefingSections = (
     input: StagePromptInput,
     autonomy: AutonomyLabel,
     version: BriefingVersion,
-): Section[] {
-    return autonomy === "AFK" ? [] : [{ title: "Briefing", lines: briefingLines(input, version) }];
-}
+): Section[] =>
+    autonomy === "AFK" ? [] : [{ title: "Briefing", lines: briefingLines(input, version) }];

@@ -21,7 +21,7 @@ interface Options {
     returned?: true;
 }
 
-function input(options: Options = {}): StagePromptInput {
+const input = (options: Options = {}): StagePromptInput => {
     const { stage = "verify", attempt = 1, context, returned } = options;
     const id: AttemptId = `linear:DOT-121:${stage}:${attempt}`;
     const read = { ...emptyContext(), createdAt: "2026-11-15T10:00:00Z", ...context };
@@ -35,7 +35,7 @@ function input(options: Options = {}): StagePromptInput {
             ...(returned && { [RETURN_REASON_KEY]: "{}" }),
         },
     };
-}
+};
 
 const summaryComment = (attempt: AttemptId): AuthoredComment => ({
     author: "demo-user",

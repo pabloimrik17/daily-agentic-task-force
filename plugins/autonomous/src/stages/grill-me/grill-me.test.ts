@@ -1072,13 +1072,13 @@ const withContext = (
 ): StagePromptInput => linearInput({ ...CONTEXT, [CONTEXT_KEY]: JSON.stringify(read), ...extra });
 
 // From an unnumbered heading to the one that follows it.
-function between(prompt: string, from: string, to: string): string {
+const between = (prompt: string, from: string, to: string): string => {
     const start = prompt.indexOf(`${from}\n`);
     const end = prompt.indexOf(`${to}\n`);
     expect(start, from).toBeGreaterThanOrEqual(0);
     expect(end, to).toBeGreaterThan(start);
     return prompt.slice(start, end);
-}
+};
 
 const contextOf = (prompt: string): string => between(prompt, "### Context", "### Briefing");
 const briefingOf = (prompt: string): string =>

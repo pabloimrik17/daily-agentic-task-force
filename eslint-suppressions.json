@@ -2560,9 +2560,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "unicorn/no-array-sort": {
-      "count": 1
-    },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
     }

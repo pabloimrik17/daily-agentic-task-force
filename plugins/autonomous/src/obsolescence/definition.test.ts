@@ -79,9 +79,11 @@ describe("A stage summary comment", () => {
     it.each(SUMMARY_STAGES)("that only quotes a header of %s is not one", (stage) => {
         const header = headerOf(`linear:DOT-121:${stage}:1`);
 
-        for (const body of [`> ${header}`, `It said:\n\n${header}`]) {
-            expect(summaryOf({ ...remark("2026-11-15T10:00:00Z"), body }, stage)).toBeNull();
-        }
+        const found = [`> ${header}`, `It said:\n\n${header}`].map((body) =>
+            summaryOf({ ...remark("2026-11-15T10:00:00Z"), body }, stage),
+        );
+
+        expect(found).toEqual([null, null]);
     });
 });
 

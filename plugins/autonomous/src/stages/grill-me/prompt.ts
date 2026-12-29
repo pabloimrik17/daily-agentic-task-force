@@ -67,19 +67,21 @@ function returned({ attempt, at, author, body }: ReturnReason): string[] {
 }
 
 // Unnumbered, like the briefing, so the numbers the other sections cite each other by stay.
-function material(context: StageContext): string[] {
+const material = (context: StageContext): string[] => {
     const { title, lines } = contextSection(
         context,
         "grill-me",
         "Weigh it all with the description above during the grill.",
     );
     return [`### ${title}`, "", ...lines];
-}
+};
 
 // Ahead of the check, whose outcome can be the first thing the human is asked.
-function briefing(input: StagePromptInput): string[] {
-    return ["### Briefing", "", ...briefingLines(input, "detailed")];
-}
+const briefing = (input: StagePromptInput): string[] => [
+    "### Briefing",
+    "",
+    ...briefingLines(input, "detailed"),
+];
 
 function check(attempt: string, context: StageContext): string[] {
     const reason = returnReasonOf(context);
