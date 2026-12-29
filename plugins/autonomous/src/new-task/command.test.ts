@@ -96,6 +96,11 @@ describe("Settling the destination", () => {
             "offers only the trackers where the repository resolves",
             "With several that nothing decides between, ask, offering only those.",
         ],
+        // `/ws/my-app` ends in `app` too, and `check` passes it as a repository of its own.
+        [
+            "counts only candidates whose repository folder is exactly the settled one",
+            "Those that pass and whose `repository`'s last path segment is exactly that folder name are the possible ones.",
+        ],
         ["does not ask when one is possible", "With one, use it without a question."],
         [
             "says why when none is possible, with or without reasons",
@@ -110,13 +115,6 @@ describe("Settling the destination", () => {
     it("the command offers no other Linear tool than the loop's CLI", () => {
         expect(TEXT).not.toContain("the session's Linear tool, such as");
         expect(TEXT).not.toContain("such as an MCP server, needs no file");
-    });
-
-    // `/ws/my-app` ends in `app` too, and `check` passes it as a repository of its own.
-    it("counts only candidates whose repository folder is exactly the settled one", () => {
-        const rule = /Those that pass and (.*?) are the possible ones\./.exec(TEXT)?.[1];
-
-        expect(rule).toMatch(/\b(?:exactly|equals?|same|last (?:segment|part|folder)|is that)\b/);
     });
 });
 
