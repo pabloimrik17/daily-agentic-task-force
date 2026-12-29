@@ -104,6 +104,12 @@ Added during the implementation, with no person following it either:
 10. A list the command needs and cannot read, such as the Linear projects, ends it with no task, unless the destination is settled without the list. Without `--apply`, a failure of `facts` is a refusal line of the preview, and the draft is still shown.
 11. The create call runs as a command of its own, and the temporary directory is removed in a later call: a real session joined the two, which could hide the result of the creation (`evidence/real-sessions.md`).
 12. The real sessions ran through `claude plugin eval` only, since a nested `claude -p` cannot log in under a scratch `HOME`. Task 3 allows either.
+13. `--interval=5` is an error, as in the task loop, and a repeated `--apply`, `--force` or `--json` counts once.
+14. A prompt that names another repository than the current directory's always leads to a question, as the spec's scenario says.
+15. The description ends with the line `Original prompt:` and the prompt in a fenced block. Absolute paths in the prompt become placeholders, as secrets do.
+16. The Linear create call names the project by its id. The look after an unclear error also reads each candidate with `linear issue view`, because the list carries no description.
+17. `check` judges the stage and the scope only when it is given them, and lists every reason of a refusal at once.
+18. The `--flag='<value>'` form is kept to the command's own calls, since the labelling skill's helper does not accept it.
 
 ## Risks / Trade-offs
 
