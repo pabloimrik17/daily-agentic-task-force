@@ -107,6 +107,10 @@ describe("Settling the destination", () => {
             "With none, refuse with the `reasons`. If `check` gave no `reasons`, say that no enabled tracker has a destination for that repository.",
         ],
         [
+            "refuses an unreadable list",
+            "A list you cannot read is a refusal, unless the destination is settled without it.",
+        ],
+        [
             "uses the Linear CLI the task loop reads",
             "In every step use only the `linear` CLI for Linear: the task loop sees only the tasks it lists.",
         ],
@@ -258,6 +262,35 @@ describe("Creating the task", () => {
             "Run the create call as a command of its own, joined to no other,",
         ],
         [
+            "quotes every value of a shell command",
+            "In shell commands, put every value in single quotes, and write a single quote inside a value as `'\\''`.",
+        ],
+        [
+            "gives the description through a file",
+            "Write the description to a file there with the Write tool, and give its absolute path as `<file>`.",
+        ],
+        [
+            "marks a bug in Linear",
+            "- **Linear**, with one `--label` per label and `--label='bug'` for a bug.",
+        ],
+        [
+            "creates a Linear task",
+            "```bash linear issue create --no-input --yes --no-use-default-template --team='<key>' --project='<project id>' --title='<title>' --label='<name>' --description-file='<file>' ```",
+        ],
+        ["marks a bug in Beads", "- **Beads**, with `--type bug` for a bug."],
+        [
+            "creates a Beads task",
+            "```bash bd -C '<directory>' create --silent --title='<title>' --labels='<name>,<name>' --body-file='<file>' ```",
+        ],
+        [
+            "marks a bug in GitHub",
+            "- **GitHub**, with one `--label` per label and `--type Bug` for a bug.",
+        ],
+        [
+            "creates a GitHub task",
+            "```bash gh issue create --repo='<owner/name>' --title='<title>' --label='<name>' --body-file='<file>' ```",
+        ],
+        [
             "gives the labelling helper the flag form it accepts",
             "the labelling skill's own take `--label '<name>'`, with a space.",
         ],
@@ -296,10 +329,18 @@ describe("A label the tracker lacks", () => {
 
 describe("Unclear creation errors", () => {
     states(
+        [
+            "refuses when nothing was created",
+            "- **It clearly created nothing**, a call the person's permissions refuse included: refuse with the reason.",
+        ],
+        [
+            "takes any other result as unclear",
+            "- **Anything else is unclear**, such as a timeout or an output without an id.",
+        ],
         ["looks for the task first", "Then look for the task before anything else,"],
         [
             "takes only a task of the settled destination",
-            "and, for Beads, the settled repository label or, for Linear, the settled team.",
+            "The task is the one with the exact title, the original prompt at the end of its description and, for Beads, the settled repository label or, for Linear, the settled team.",
         ],
         ["does not choose between several matches", "More than one match is a failed look."],
         [
@@ -311,6 +352,7 @@ describe("Unclear creation errors", () => {
             "retries once, after a look that found nothing",
             "If the look worked and found none, make the create call once more, never a third time,",
         ],
+        ["looks again after an unclear retry", "If it is unclear too, look again."],
         [
             "ends saying the task may exist",
             "When a look fails, or the second one finds none, end the command, starting no loop, and say that the task may exist, with its title and destination.",
@@ -336,6 +378,10 @@ describe("Report of the created task", () => {
             "starts the loop in the next turn",
             "the report ends this turn and the loop starts in the next.",
         ],
+        [
+            "starts a cue that ends at once",
+            "Start this cue in the background (Bash `run_in_background`), which ends at once: ```bash bun --version ```",
+        ],
         ["shows the title and link", "- the task's title and link;"],
         [
             "shows the destination",
@@ -355,6 +401,14 @@ describe("Hand-over to the task loop", () => {
         [
             "calls the loop through the Skill tool",
             "Call the Skill tool with `autonomous:loop` and the args `--apply <flags> --task <source>:<id>`.",
+        ],
+        [
+            "says nothing when the cue ends",
+            "When the cue ends, write nothing and show nothing of its output.",
+        ],
+        [
+            "follows the loop's file when the tool cannot run it",
+            "If the tool cannot run it, follow the steps of `${CLAUDE_PLUGIN_ROOT}/commands/loop.md` with those arguments.",
         ],
         ["follows it to its end", "Either way follow that command to its end:"],
         [
