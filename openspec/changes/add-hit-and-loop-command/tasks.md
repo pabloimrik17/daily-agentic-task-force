@@ -4,13 +4,13 @@
 
 - [x] 1.1 Add the `facts` mode in `plugins/autonomous/src/new-task/` (design D2), built on `loadConfig`, `listRepositories`, `readMachineScope` and `acceptedScopes`. Verify with tests for a `work` and a `personal` machine, an unreadable machine scope, a disabled source, a missing configuration (exit 3, naming its path) and an unreadable workspace root.
 - [x] 1.2 Add the `check` mode on `inferRepository`, the stage's `repositoryPrerequisites` and `acceptedScopes`, with no comparison rule of its own. Verify with one test per scenario of the spec's requirements "The destination resolves to one repository", "Repository ready for the stage" and "The machine accepts the scope", plus a pass per tracker, a disabled source and each usage error (exit 1); and with a test that gives the same task to `inferRepository` and to `check` and gets the same answer.
-- [ ] 1.3 Add `src/new-task/cli.ts!` to the plugin's entries in `knip.config.ts`, and describe both modes, their output and exit codes in `plugins/autonomous/README.md`. Verify with `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck` and `bun run lint:markdownlint`.
+- [x] 1.3 Add `src/new-task/cli.ts!` to the plugin's entries in `knip.config.ts`, and describe both modes, their output and exit codes in `plugins/autonomous/README.md`. Verify with `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck` and `bun run lint:markdownlint`.
 
 ## 2. The command
 
 - [x] 2.1 Write `plugins/autonomous/commands/hit-and-loop.md` from the spec and design D1 and D3 to D6. Verify by reading it against every requirement of the spec, and with `bun run lint:markdownlint` and `bun run lint:oxfmt`.
 - [x] 2.2 Test the command's text, in the way of `src/loop/relay-text.test.ts`, and its frontmatter, in the way of `plugins/stonks/src/command.test.ts`: `disable-model-invocation: true` and the exact `allowed-tools`; the flags accepted and refused; where the prompt starts; the three options of the stage and that it is never inferred; the end with no task when something is undecided; no retry without a contract label; the look before a retry; the report ending its turn before the hand-over; the link and command when the loop does not start; and nothing created, started or asked without `--apply`. Verify with `bun run test`, and that removing a tested sentence makes its test fail.
-- [ ] 2.3 Document the command in `plugins/autonomous/README.md`: the usage block, the count of commands, a section beside "The task loop" with an example of the preview and of a creation, what ends it with no task, and an upgrade note with `/reload-plugins`. Verify against the spec, and with `bun run lint:markdownlint` and `bun run lint:oxfmt`.
+- [x] 2.3 Document the command in `plugins/autonomous/README.md`: the usage block, the count of commands, a section beside "The task loop" with an example of the preview and of a creation, what ends it with no task, and an upgrade note with `/reload-plugins`. Verify against the spec, and with `bun run lint:markdownlint` and `bun run lint:oxfmt`.
 
 ## 3. Real sessions, in a sandbox
 
