@@ -855,7 +855,7 @@ describe("launch: dry run", () => {
             tier: "llm",
             outcome: "advance",
             reasons: [
-                `would launch test for linear:DOT-109 in ${join(root, "dotfiles")} on feature/DOT-109-stage-session-manager as "auto 🧪 Stage manager (DOT-109)"`,
+                `would launch test for linear:DOT-109 in ${join(root, "dotfiles")} on feature/DOT-109-stage-session-manager as "🦾|❔🧪 Stage manager (DOT-109)"`,
                 "name inferred by the LLM",
             ],
             data: {
@@ -867,7 +867,7 @@ describe("launch: dry run", () => {
                 branch: "feature/DOT-109-stage-session-manager",
                 manager: "aoe",
                 group: "Dotfiles",
-                title: { value: "auto 🧪 Stage manager (DOT-109)", source: "llm", error: null },
+                title: { value: "🦾|❔🧪 Stage manager (DOT-109)", source: "llm", error: null },
                 advice: null,
                 recommendation: null,
                 agentArgs: ["--model", "haiku", "--effort", "low"],
@@ -889,7 +889,7 @@ describe("launch: the sequence", () => {
 
         expect(result).toMatchObject({
             outcome: "advance",
-            reasons: [`launched ${ATTEMPT} as "auto 🧪 Stage manager (DOT-109)" in ${worktree}`],
+            reasons: [`launched ${ATTEMPT} as "🦾|❔🧪 Stage manager (DOT-109)" in ${worktree}`],
             data: {
                 workspace: { path: worktree, created: true },
                 attempt: { id: ATTEMPT, state: "started", session: SESSION },
@@ -1131,7 +1131,7 @@ describe("launch: marks the task as worked on", () => {
 
 describe("launch: a failure to mark the task is a warning", () => {
     const LAUNCHED = () =>
-        `launched ${ATTEMPT} as "auto 🧪 Stage manager (DOT-109)" in ${worktree}`;
+        `launched ${ATTEMPT} as "🦾|❔🧪 Stage manager (DOT-109)" in ${worktree}`;
     const FAILED = "linear issue update DOT-109: 503";
     const HINT = "; run /autonomous:run --bootstrap-labels to create it";
     const LABEL = { scope: "workspace", name: "by-autonomous", colour: null };
@@ -1414,13 +1414,13 @@ describe("launch: session title and group", () => {
 
         expect(result).toMatchObject({
             tier: "llm",
-            data: { title: { value: "auto 🧪 Stage manager (DOT-109)", source: "llm" } },
+            data: { title: { value: "🦾|❔🧪 Stage manager (DOT-109)", source: "llm" } },
         });
         expect((await readAttempt()).session).toMatchObject({
-            title: "auto 🧪 Stage manager (DOT-109)",
+            title: "🦾|❔🧪 Stage manager (DOT-109)",
             titleSource: "llm",
         });
-        expect(renderLaunch(result)).toContain("title       auto 🧪 Stage manager (DOT-109) (llm)");
+        expect(renderLaunch(result)).toContain("title       🦾|❔🧪 Stage manager (DOT-109) (llm)");
     });
 
     it("titles with llm-retry when the second answer is the valid one, at the llm tier", async () => {
@@ -1434,7 +1434,7 @@ describe("launch: session title and group", () => {
             tier: "llm",
             data: {
                 title: {
-                    value: "auto 🧪 Stage manager (DOT-109)",
+                    value: "🦾|❔🧪 Stage manager (DOT-109)",
                     source: "llm-retry",
                     error: null,
                 },
@@ -1464,7 +1464,7 @@ describe("launch: session title and group", () => {
             outcome: "advance",
             data: {
                 title: {
-                    value: "auto 🧪 Stage session manager (DOT-109)",
+                    value: "🦾|❔🧪 Stage session manager (DOT-109)",
                     source: "fallback",
                     error: "claude: timed out after 10000 ms",
                 },
@@ -1979,7 +1979,7 @@ describe("launch: session creation arguments", () => {
         expect(specs).toEqual([
             {
                 path: worktree,
-                title: "auto 🧪 Stage manager (DOT-109)",
+                title: "🦾|❔🧪 Stage manager (DOT-109)",
                 project: "dotfiles",
                 attempt: ATTEMPT,
                 tool: "claude",
@@ -2499,12 +2499,12 @@ describe("renderLaunch", () => {
                 "  branch      feature/DOT-109-stage-session-manager",
                 "  manager     aoe",
                 "  group       Dotfiles",
-                "  title       auto 🧪 Stage manager (DOT-109) (llm)",
+                "  title       🦾|❔🧪 Stage manager (DOT-109) (llm)",
                 "  session     --model haiku --effort low",
                 `  workspace   ${worktree} (created)`,
                 `  attempt     ${ATTEMPT} started, session ${SESSION}`,
                 "  reasons:",
-                `    - launched ${ATTEMPT} as "auto 🧪 Stage manager (DOT-109)" in ${worktree}`,
+                `    - launched ${ATTEMPT} as "🦾|❔🧪 Stage manager (DOT-109)" in ${worktree}`,
             ].join("\n"),
         );
     });

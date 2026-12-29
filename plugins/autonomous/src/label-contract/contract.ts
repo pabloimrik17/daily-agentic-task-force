@@ -128,6 +128,12 @@ export function isAutonomyLabel(value: string): value is AutonomyLabel {
     return (AUTONOMY_LABELS as readonly string[]).includes(value);
 }
 
+const AUTONOMY_EMOJIS: Record<AutonomyLabel, string> = { AFK: "🌴", HITL: "🙋" };
+
+// The autonomy as titles show it; null is a task with no autonomy label.
+export const autonomyEmoji = (label: AutonomyLabel | null): string =>
+    label === null ? "❔" : AUTONOMY_EMOJIS[label];
+
 export function isStageLabel(value: string): value is StageLabel {
     return (STAGE_LABELS as readonly string[]).includes(value);
 }

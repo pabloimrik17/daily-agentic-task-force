@@ -4,9 +4,9 @@ All paths are under `plugins/autonomous/`.
 
 ## 1. Autonomy emojis and session title
 
-- [ ] 1.1 Add the autonomy emoji function to `src/label-contract/contract.ts` (design D1); a test covers `AFK` 🌴, `HITL` 🙋 and null ❔.
-- [ ] 1.2 Title sessions `🦾|<autonomy><stage> <name> (<task id>)`, with `⌂ ` right after `🦾|` when dispatched (design D2), in `src/sessions/naming.ts`; tests in `naming.test.ts` cover each autonomy, a provisional label on `grill-me` and the dispatched title.
-- [ ] 1.3 Update the titles the other tests and fixtures expect (`src/attempts/test-fixtures.ts` among them), keeping one reconcile test on an `auto …` title; `bun run test` passes.
+- [x] 1.1 Add the autonomy emoji function to `src/label-contract/contract.ts` (design D1); a test covers `AFK` 🌴, `HITL` 🙋 and null ❔.
+- [x] 1.2 Title sessions `🦾|<autonomy><stage> <name> (<task id>)`, with `⌂ ` right after `🦾|` when dispatched (design D2), in `src/sessions/naming.ts`; tests in `naming.test.ts` cover each autonomy, a provisional label on `grill-me` and the dispatched title.
+- [x] 1.3 Update the titles the other tests and fixtures expect (`src/attempts/test-fixtures.ts` among them), keeping one reconcile test on an `auto …` title; `bun run test` passes.
 - [ ] 1.4 Update the titles in `README.md` (each stage section, the report example and "The title"); ``grep -nE '[`"]auto |title +auto ' README.md`` returns no session title.
 
 ## 2. Launch notice

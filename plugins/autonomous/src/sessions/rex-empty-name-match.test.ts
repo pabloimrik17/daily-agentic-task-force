@@ -46,7 +46,7 @@ describe("Rex placement of a project whose name has no ASCII letters", () => {
         expect(await rex.placement("日本")).toEqual({ ok: true, value: "日本" });
         await rex.create({
             path: "/repos/日本-worktrees/feature-X-1",
-            title: "auto X-1",
+            title: "🦾|❔🧪 X-1",
             project: "日本",
             attempt: "linear:X-1:test:1",
             tool: "claude",

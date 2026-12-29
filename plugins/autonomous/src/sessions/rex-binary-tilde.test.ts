@@ -11,7 +11,7 @@ const BLOCK = "block:01a246da-cfd9-77cc-a0b4-d98242775d10";
 
 const SPEC: SessionSpec = {
     path: "/repos/repo-worktrees/feature-X-1-fixture",
-    title: "auto 🧪 Fixture (X-1)",
+    title: "🦾|❔🧪 Fixture (X-1)",
     project: "someNewRepo",
     attempt: "linear:X-1:test:1",
     tool: "claude",

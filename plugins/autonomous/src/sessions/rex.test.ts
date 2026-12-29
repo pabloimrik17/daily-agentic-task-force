@@ -110,7 +110,7 @@ const NONE = { records: [] };
 
 const SPEC: SessionSpec = {
     path: "/repos/repo-worktrees/feature-X-1-fixture",
-    title: "auto 🧪 Fixture (X-1)",
+    title: "🦾|❔🧪 Fixture (X-1)",
     project: "daily-agentic-task-force",
     attempt: "linear:X-1:test:1",
     tool: "claude",

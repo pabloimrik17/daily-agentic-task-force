@@ -806,7 +806,7 @@ describe("launch: a grill-me unit", () => {
         });
         expect(specs).toMatchObject([
             {
-                title: "auto 🔥 Login fix (DOT-121)",
+                title: "🦾|❔🔥 Login fix (DOT-121)",
                 tool: "claude",
                 args: ["--model", "opus", "--effort", "high"],
             },

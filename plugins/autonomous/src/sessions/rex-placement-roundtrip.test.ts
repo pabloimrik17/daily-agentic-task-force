@@ -46,7 +46,7 @@ function rexServer(): Exec & { methods: string[] } {
 function spec(project: string, n: number): SessionSpec {
     return {
         path: `/repos/${project}-worktrees/feature-X-${n}`,
-        title: `auto X-${n}`,
+        title: `🦾|❔🧪 X-${n}`,
         project,
         attempt: `linear:X-${n}:test:1`,
         tool: "claude",
