@@ -1,6 +1,7 @@
 // The briefing a session gives before its first request (spec session-briefing; design D1, D4,
 // D6). Written once, so that no two stages word it apart.
 
+import { parseAttemptId, taskKey, type TaskRef } from "../attempts/record.ts";
 import type { TaskContext } from "../context/types.ts";
 import { RETURN_REASON_KEY, summaryOf } from "../obsolescence/definition.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
@@ -10,7 +11,12 @@ import type { StagePromptInput } from "./stage.ts";
 
 type BriefingVersion = "detailed" | "short" | "short with pull request";
 
-// The comment's attempt id is not compared: two machines number apart, so it may equal this one's.
+const comparableKey = ({ source, id }: TaskRef): string =>
+    taskKey(source, source === "github" ? id.toLowerCase() : id);
+
+// Of a comment's attempt id only the task is compared: two machines number apart, so the number may
+// equal this one's. A GitHub task is compared ignoring case: GitHub ignores it in `owner/name`, and
+// the id spells that as the machine's configuration does.
 const isRepeatedStage = (
     { attempt, context }: StagePromptInput,
     read: TaskContext | null,
@@ -25,7 +31,12 @@ const isRepeatedStage = (
     if (stage === "test" || stage === "ready-to-merge") {
         return false; // neither leaves a stage summary
     }
-    return read?.comments.some((comment) => summaryOf(comment, stage) !== null) ?? false;
+    return (
+        read?.comments.some((comment) => {
+            const summary = parseAttemptId(summaryOf(comment, stage) ?? "");
+            return summary !== null && comparableKey(summary.task) === comparableKey(attempt.task);
+        }) ?? false
+    );
 };
 
 // The return's reason goes first: only a grill's context holds it, and only with a last definition.

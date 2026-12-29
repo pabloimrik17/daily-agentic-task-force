@@ -134,6 +134,38 @@ describe("The briefing of a repeated stage", () => {
         expect(isRepeated(briefingLines(input({ context: { comments } }), "short"))).toBe(true);
     });
 
+    it.each<AttemptId>(["linear:DOT-7:verify:1", "beads:DOT-121:verify:1"])(
+        "First attempt: a summary of the same stage of another task does not count, %s",
+        (attempt) => {
+            const comments = [summaryComment(attempt)];
+
+            expect(isRepeated(briefingLines(input({ context: { comments } }), "short"))).toBe(
+                false,
+            );
+        },
+    );
+
+    it.each<[AttemptId, boolean]>([
+        ["github:Example/Tidy-Notes#42:verify:1", true],
+        ["github:Example/Tidy-Notes#7:verify:1", false],
+    ])("GitHub ids are compared ignoring case: a summary of %s counts: %s", (attempt, counts) => {
+        const base = input({ context: { comments: [summaryComment(attempt)] } });
+        const task = {
+            ...base.attempt.task,
+            source: "github",
+            id: "example/tidy-notes#42",
+        } as const;
+        const github = { ...base, attempt: { ...base.attempt, task } };
+
+        expect(isRepeated(briefingLines(github, "short"))).toBe(counts);
+    });
+
+    it("First attempt: the case of a Linear id is not ignored", () => {
+        const comments = [summaryComment("linear:dot-121:verify:1")];
+
+        expect(isRepeated(briefingLines(input({ context: { comments } }), "short"))).toBe(false);
+    });
+
     it("First attempt: a summary of another stage does not count", () => {
         const comments = [summaryComment("linear:DOT-121:implement:1")];
 
