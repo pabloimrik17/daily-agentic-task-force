@@ -816,8 +816,9 @@ describe("Orchestration is stated as intent", () => {
 
             expect(text).not.toMatch(/\b(?:one|two|three|four|five|\d+) teammates?\b/i);
             expect(text).not.toMatch(/agent definition|\.claude\/agents|subagent_type/i);
-            // The briefing is for the human, not a teammate's brief.
-            expect(text).not.toMatch(/\bbrief(?!ing)|report format/i);
+            // The Briefing section is for the human, not a teammate's brief.
+            const rest = autonomy === "HITL" ? text.replace(section(text, "Briefing"), "") : text;
+            expect(rest).not.toMatch(/\bbrief|report format/i);
         },
     );
 
