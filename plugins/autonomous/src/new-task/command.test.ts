@@ -235,6 +235,14 @@ describe("Creating the task", () => {
             "Ask for no confirmation, look for no duplicates, and never split the prompt.",
         ],
         ["never adds no-loop", "Never add `no-loop`."],
+        [
+            "runs the create call alone, so no clean-up hides its result",
+            "Run the create call as a command of its own, joined to no other,",
+        ],
+        [
+            "gives the labelling helper the flag form it accepts",
+            "the labelling skill's own take `--label '<name>'`, with a space.",
+        ],
     );
 });
 
