@@ -23,7 +23,7 @@
 
 ## 5. Every stage together, and the README
 
-- [ ] 5.1 Add one table test over every registered stage, autonomy, and first or repeated attempt: which prompts ask for a briefing, which version, and which ask for the extra sentence; `test` asks for none. Verify: `stages.test.ts` passes.
+- [x] 5.1 Add one table test over every registered stage, autonomy, and first or repeated attempt: which prompts ask for a briefing, which version, and which ask for the extra sentence; `test` asks for none. Verify: `stages.test.ts` passes.
 - [ ] 5.2 Document the briefing in the README: a section with who gives it, when, its two versions and a repeated stage; a link to it from the sections on what the grill-me and ready-to-merge sessions do; the grill's Context section and that it is on trial; and the term in the Domain language list. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
 - [ ] 5.3 Render one prompt per stage for `HITL`, and `grill-me` and `ready-to-merge` for `AFK`, and read each against the acceptance criteria of DOT-290 and the table of first requests in design D2. Verify: the logbook entry says what was read and what, if anything, was reworded.
 - [ ] 5.4 Run every check: `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`, and `openspec validate add-session-briefing --strict`. Verify: all pass.

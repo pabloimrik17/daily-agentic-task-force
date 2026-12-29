@@ -48,6 +48,7 @@ import { stageFor, STAGES } from "./registry.ts";
 import {
     isStageId,
     STAGE_IDS,
+    type Stage,
     type StageContext,
     type StageId,
     type StagePromptInput,
@@ -254,15 +255,20 @@ const PERSISTS: Record<StageId, Record<AutonomyLabel, number>> = {
     "ready-to-merge": { AFK: 0, HITL: 0 },
 };
 
+const promptOf = (stage: Stage, autonomy: AutonomyLabel, number: number): string => {
+    const id: AttemptId = `linear:DOT-121:${stage.id}:${number}`;
+    return stage.prompt({
+        attempt: startedAttempt(id, stage.id, number, "feature/DOT-121-x"),
+        task: workTask("linear", "DOT-121", ["personal", autonomy, stage.id]),
+        resultPath: resultPath(attemptDir("/state", id)),
+        context: EVERY_CONTEXT,
+    });
+};
+
 const EVERY_PROMPT = [...STAGES.values()].flatMap((stage) =>
     AUTONOMY_OPTIONS.map((autonomy) => {
         const id: AttemptId = `linear:DOT-121:${stage.id}:1`;
-        const text = stage.prompt({
-            attempt: startedAttempt(id, stage.id, 1, "feature/DOT-121-x"),
-            task: workTask("linear", "DOT-121", ["personal", autonomy, stage.id]),
-            resultPath: resultPath(attemptDir("/state", id)),
-            context: EVERY_CONTEXT,
-        });
+        const text = promptOf(stage, autonomy, 1);
         return { stage: stage.id, autonomy, id, text, persists: PERSISTS[stage.id][autonomy] };
     }),
 );
@@ -329,6 +335,53 @@ describe("the session recommendation in every registered stage's prompt", () => 
         "$stage ($autonomy): names no recommendation and no persist mode",
         ({ text }) => {
             expect(text).not.toMatch(/recommend|--persist/i);
+        },
+    );
+});
+
+const BRIEFINGS: Record<StageId, Record<AutonomyLabel, "detailed" | "short" | "merge" | null>> = {
+    test: { AFK: null, HITL: null },
+    "grill-me": { AFK: "detailed", HITL: "detailed" },
+    proposal: { AFK: null, HITL: "detailed" },
+    implement: { AFK: null, HITL: "short" },
+    verify: { AFK: null, HITL: "short" },
+    "code-review": { AFK: null, HITL: "short" },
+    qa: { AFK: null, HITL: "short" },
+    "external-review": { AFK: null, HITL: "short" },
+    "wrap-up": { AFK: null, HITL: "short" },
+    "ready-to-merge": { AFK: "merge", HITL: "merge" },
+};
+
+describe("the briefing in every registered stage's prompt", () => {
+    const cases = STAGES.values()
+        .toArray()
+        .flatMap((stage) =>
+            AUTONOMY_OPTIONS.flatMap((autonomy) =>
+                [1, 2].map((number) => ({
+                    stage: stage.id,
+                    autonomy,
+                    number,
+                    version: BRIEFINGS[stage.id][autonomy],
+                    text: promptOf(stage, autonomy, number),
+                })),
+            ),
+        );
+
+    it.each(cases.filter(({ version }) => version === null))(
+        "$stage ($autonomy), attempt $number: mentions none",
+        ({ text }) => {
+            expect(text).not.toMatch(/briefing/i);
+        },
+    );
+
+    it.each(cases.filter(({ version }) => version !== null))(
+        "$stage ($autonomy), attempt $number: asks for the $version version",
+        ({ text, version, number }) => {
+            expect(text.split("remind them of the task with a briefing")).toHaveLength(2);
+            expect(text.includes("In at most 150 words")).toBe(version === "detailed");
+            expect(text.includes("at most 60 words")).toBe(version !== "detailed");
+            expect(text.includes("what its pull request changes")).toBe(version === "merge");
+            expect(text.includes("This stage ran before for this task.")).toBe(number === 2);
         },
     );
 });
