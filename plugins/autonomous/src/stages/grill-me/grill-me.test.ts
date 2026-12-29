@@ -1133,11 +1133,13 @@ describe("The Context section of the grill-me prompt", () => {
         expect(check(prompt)).toContain(reason);
     });
 
-    it("Section removed: the other sections keep their numbers and none refers to it", () => {
-        const prompt = grillMeStage.prompt(withContext(FULL));
+    it("Section removed: the rest is the same whatever it held, keeps its numbers and names none of its material", () => {
+        const [rest = "", restOfEmpty] = [FULL, TASK_CONTEXT].map((read) => {
+            const prompt = grillMeStage.prompt(withContext(read));
+            return prompt.replace(contextOf(prompt), "");
+        });
 
-        const rest = prompt.replace(contextOf(prompt), "");
-
+        expect(rest).toBe(restOfEmpty);
         expect(rest.match(/^### .*\d\. .+$|^### (?:Context|Briefing)$/gm)).toEqual([
             "### Briefing",
             "### 1. Obsolescence check",
@@ -1146,9 +1148,10 @@ describe("The Context section of the grill-me prompt", () => {
             "### 4. Stage summary",
             "### 5. Constraints",
         ]);
-        expect(rest).not.toContain("Context");
-        expect(rest).not.toContain("comments in");
-        expect(rest).not.toContain("Comment 1");
+        // "a comment on the task" and "the task's parent" are the closing's and the check's own.
+        expect(rest).not.toMatch(
+            /\b(?:context|comments|comment \d+|remarks?|quoted|material|related|relations|parent tasks?|parent's)\b/i,
+        );
     });
 });
 
