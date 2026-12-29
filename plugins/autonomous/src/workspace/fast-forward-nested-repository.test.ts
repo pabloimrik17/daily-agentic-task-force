@@ -204,6 +204,11 @@ describe("A file of a nested repository that blocks the fast-forward is refused"
     it.each([
         ["of directories", ["mods"]],
         ["of patterns", ["--no-cone", "lib/"]],
+        ["of patterns that leave out its files", ["--no-cone", "/*", "!/mods/lib/*"]],
+        [
+            "of patterns with its directory but not its files",
+            ["--no-cone", "/openspec/", "/mods/lib/", "!/mods/lib/*"],
+        ],
     ])(
         "a file of a submodule that a file replaces inside a sparse checkout %s",
         async (_kind, set) => {
@@ -213,6 +218,36 @@ describe("A file of a nested repository that blocks the fast-forward is refused"
             replaceSubmodule(clones, ["mods/lib"], "mods/lib");
 
             expect(await refusalOf(clones)).toContain("mods/lib/notes.md");
+        },
+    );
+
+    it("a directory of it where a file goes, with patterns and no setting for cone mode", async () => {
+        const { clones, worktree } = withNestedRepository(["a/b"]);
+        const patterns = ["/*", "!/vendor/**", "/vendor/x/a/"];
+        gitSync(["-C", worktree, "sparse-checkout", "set", "--no-cone", ...patterns]);
+        gitSync(["-C", worktree, "config", "--worktree", "--unset", "core.sparseCheckoutCone"]);
+        pushFiles(clones, ["vendor/x/a"]);
+
+        expect(await refusalOf(clones)).toContain("vendor/x/a");
+    });
+
+    it("a directory of it where a file goes beside the directories of a sparse checkout", async () => {
+        const { clones, worktree } = withNestedRepository(["a/b"]);
+        gitSync(["-C", worktree, "sparse-checkout", "set", "vendor/x/c"]);
+        pushFiles(clones, ["vendor/x/a"]);
+
+        expect(await refusalOf(clones)).toContain("vendor/x/a");
+    });
+
+    // Git deletes it in the first two cases and keeps it in the last; its answers do not tell which.
+    it.each([[["!/vendor/x/a/*"]], [["!/vendor/**", "/vendor/x/a/"]], [["!a/"]]])(
+        "a directory of it where a file goes, with the sparse patterns %j",
+        async (patterns) => {
+            const { clones, worktree } = withNestedRepository(["a/b"]);
+            gitSync(["-C", worktree, "sparse-checkout", "set", "--no-cone", "/*", ...patterns]);
+            pushFiles(clones, ["vendor/x/a"]);
+
+            expect(await refusalOf(clones)).toContain("vendor/x/a");
         },
     );
 });
@@ -264,6 +299,17 @@ describe("What does not block the fast-forward is not refused", SLOW, () => {
 
         await expectForwards(clones, worktree);
         expect(readFileSync(join(worktree, "mods/lib/notes.md"), "utf8")).toBe("mine\n");
+    });
+
+    it("a file of a nested clone that a sparse pattern includes only as a directory", async () => {
+        const { clones, worktree } = withNestedRepository(["a"]);
+        const kept = join(worktree, "vendor/x/a");
+        writeFileSync(kept, "mine\n");
+        gitSync(["-C", worktree, "sparse-checkout", "set", "--no-cone", "/openspec/", "a/"]);
+        pushFiles(clones, ["vendor/x/a"]);
+
+        await expectForwards(clones, worktree);
+        expect(readFileSync(kept, "utf8")).toBe("mine\n");
     });
 
     it("a rename that changes only letter case", async () => {

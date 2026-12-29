@@ -154,10 +154,12 @@ async function dotGitAbove(worktree: string, path: string): Promise<string[]> {
     return [];
 }
 
-async function isSparse(git: Exec, worktree: string): Promise<boolean> {
-    const args = ["config", "--type=bool", "--default=false", "--get", "core.sparseCheckout"];
+async function isSet(git: Exec, worktree: string, name: string): Promise<boolean> {
+    const args = ["config", "--type=bool", "--default=false", "--get", name];
     return (await gitOutput(git, worktree, args)).trim() === "true";
 }
+
+const isSparse = (git: Exec, worktree: string) => isSet(git, worktree, "core.sparseCheckout");
 
 const inTheWay = (files: readonly string[]) =>
     `has ignored files where the missing commits add theirs: ${shown(files)}; move or remove them`;
@@ -166,9 +168,23 @@ const inTheWay = (files: readonly string[]) =>
 const submoduleInTheWay = (files: readonly string[], submodules: ReadonlySet<string>) =>
     `has submodule files where the missing commits add theirs: ${shown(files)}; save what you need, commits included, then empty these directories, .git included, without removing them: ${shown([...submodules])}`;
 
+// In a sparse checkout the merge can overwrite a file inside another repository, and delete a
+// directory where it writes a file. Outside the checkout it writes nothing.
+async function overwritten(git: Exec, worktree: string, commits: Commits): Promise<Occupant[]> {
+    const files = await written(git, worktree, await addedPaths(git, worktree, commits));
+    const lost: Occupant[] = [];
+    for (const occupant of await occupantsOf(worktree, files)) {
+        const { path, isDirectory } = occupant;
+        if (!isDirectory || (await filesUnder(join(worktree, path))).length > 0) {
+            lost.push(occupant);
+        }
+    }
+    return lost;
+}
+
 // `ls-files --others` lists nothing inside another repository. The merge refuses a file there; it
 // refuses a directory, even an empty one, only in an untracked repository and where a file goes.
-// In a sparse checkout it refuses neither, although it overwrites a file inside the checkout.
+// In a sparse checkout the tracked files of a submodule are not checked; `replaced` sees the others.
 async function hidden(
     git: Exec,
     worktree: string,
@@ -177,9 +193,11 @@ async function hidden(
 ): Promise<string | null> {
     const above = await Promise.all(occupants.map(({ path }) => dotGitAbove(worktree, path)));
     const asked = new Set(above.flat());
-    if (asked.size === 0 || (await isSparse(git, worktree))) {
+    if (asked.size === 0) {
         return null;
     }
+    const sparse = await isSparse(git, worktree);
+    const reached = sparse ? await overwritten(git, worktree, commits) : occupants;
     // Git lists an untracked repository as `name/`, a submodule as `name`, and the files of a
     // directory that it does not take for a repository.
     const listing = await listed(git, worktree, ["--cached", "--others"], asked);
@@ -189,12 +207,15 @@ async function hidden(
     const outermost = ({ path }: Occupant) =>
         parentsOf(path).find((name) => isUntracked(name) || isSubmodule(name)) ?? "";
     const files = new Set(await addedPaths(git, worktree, commits, ["--ignore-submodules=all"]));
-    const inUntracked = occupants.filter(
+    const inUntracked = reached.filter(
         (occupant) =>
             isUntracked(outermost(occupant)) && (!occupant.isDirectory || files.has(occupant.path)),
     );
     if (inUntracked.length > 0) {
         return inTheWay(inUntracked.map(({ path }) => path));
+    }
+    if (sparse) {
+        return null;
     }
     const inSubmodule = occupants.filter(
         (occupant) => isSubmodule(outermost(occupant)) && !occupant.isDirectory,
@@ -219,15 +240,31 @@ async function ignored(git: Exec, worktree: string, commits: Commits): Promise<s
     return files.length === 0 ? hidden(git, worktree, commits, occupants) : inTheWay(files);
 }
 
-// In a sparse checkout the merge writes only the files that its patterns include, and a pattern that
-// ends in `/` includes one where a directory is now. Without patterns to read it writes them all.
+// In a sparse checkout the merge writes only the files that its patterns include. Where a directory is
+// now, it matches the path as a directory, which `check-rules` cannot be asked: without cone mode
+// every such file counts, also one that Git leaves out. Without patterns to read it writes them all.
 async function written(git: Exec, worktree: string, files: string[]): Promise<string[]> {
     if (!(await isSparse(git, worktree))) {
         return files;
     }
     const args = ["-C", worktree, "sparse-checkout", "check-rules", "-z"];
-    const included = await git(args, files.map((file) => `${file}\0${file}/\0`).join(""));
-    return included.ok ? paths(included.stdout).map((path) => path.replace(/\/$/, "")) : files;
+    // Git takes unset for cone mode, but patterns written by hand can be there without the setting.
+    const isCone = await isSet(git, worktree, "core.sparseCheckoutCone");
+    const onDirectories: string[] = [];
+    const asked: string[] = [];
+    for (const file of files) {
+        const found = await ifPresent(lstat(join(worktree, file)));
+        const isDirectory = found?.isDirectory() === true;
+        if (isDirectory && !isCone) {
+            onDirectories.push(file);
+        } else {
+            asked.push(isDirectory ? `${file}\0${file}/\0` : `${file}\0`);
+        }
+    }
+    const included = await git(args, asked.join(""));
+    return included.ok
+        ? [...onDirectories, ...paths(included.stdout).map((path) => path.replace(/\/$/, ""))]
+        : files;
 }
 
 async function submodulesIn(git: Exec, directory: string): Promise<string[]> {
