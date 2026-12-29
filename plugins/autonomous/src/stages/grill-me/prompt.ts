@@ -37,6 +37,8 @@ export const GRILL_ME_SKILLS: readonly string[] = [GRILL_SKILL, HANDOFF_SKILL];
 
 const RECOMMENDS = { stage: "grill-me" } as const satisfies Recommends;
 
+const NO_COMMENTS = "The task has no comments.";
+
 interface Closing {
     attempt: string;
     task: TaskKey;
@@ -77,9 +79,7 @@ const unrelated = (context: StageContext): string[] => {
     const isAlone =
         parent === null && around.length === 0 && (read.project !== null || rest.length > 0);
     const sentence =
-        read.notes.length === 0
-            ? "The task has no comments and no related tasks."
-            : "The task has no comments.";
+        read.notes.length === 0 ? "The task has no comments and no related tasks." : NO_COMMENTS;
     return isAlone ? [sentence, ""] : [];
 };
 
@@ -89,6 +89,7 @@ const material = (context: StageContext): string[] => {
         context,
         "grill-me",
         "Weigh it all with the description above during the grill.",
+        NO_COMMENTS,
     );
     // Ahead of the rendered context, which is last: after it, it would read as a heading's body.
     return [`### ${title}`, "", ...lines.toSpliced(-1, 0, ...unrelated(context))];

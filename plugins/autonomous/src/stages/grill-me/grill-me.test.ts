@@ -1171,6 +1171,16 @@ describe("The Context section of the grill-me prompt", () => {
         expect(context.match(/has no comments/g)).toHaveLength(1);
     });
 
+    it("claims no absence of relations when a note says some were not read", () => {
+        const read = { ...TASK_CONTEXT, notes: ["github: dependencies were not read"] };
+
+        const context = contextOf(grillMeStage.prompt(withContext(read)));
+
+        expect(context).toMatch(/The task has no comments\b/);
+        expect(context).toContain("#### Not read\n\n- github: dependencies were not read");
+        expect(context).not.toMatch(/has no [^.\n]*\b(?:relations|related tasks)\b/);
+    });
+
     it("Returned task: section 1 still quotes the return, which the comments hold as well", () => {
         const comment = { author: null, createdAt: RETURNED.at, body: RETURN_BODY };
         const prompt = grillMeStage.prompt(
