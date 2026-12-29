@@ -10,12 +10,13 @@ import {
     recommendationPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
+import type { TaskContext } from "../../context/types.ts";
 import { MAX_WORDS } from "../../logbook/body.ts";
 import { DEFINITION_HEADING } from "../../persist/splice.ts";
 import type { ReturnReason } from "../../obsolescence/definition.ts";
 import { briefingLines } from "../briefing-prompt.ts";
 import { checkLines, lastDefinitionOf, returnReasonOf } from "../obsolescence-prompt.ts";
-import { contextSection } from "../openspec-stage.ts";
+import { CONTEXT_KEY, contextSection, contextValue } from "../openspec-stage.ts";
 import { renderPrompt } from "../prompt.ts";
 import {
     closingTarget,
@@ -66,6 +67,22 @@ function returned({ attempt, at, author, body }: ReturnReason): string[] {
     ];
 }
 
+// `renderContext` calls a task empty only with nothing at all, and a Linear task has a project.
+// A note names something that was not read, so with one nothing is said of the related tasks.
+const unrelated = (context: StageContext): string[] => {
+    const read = JSON.parse(contextValue(context, "grill-me", CONTEXT_KEY)) as TaskContext;
+    const { comments, parent, children, blockedBy, blocks, related, duplicates } = read;
+    const around = [comments, children, blockedBy, blocks, related, duplicates].flat();
+    const rest = [...read.attachments, ...read.pullRequests];
+    const isAlone =
+        parent === null && around.length === 0 && (read.project !== null || rest.length > 0);
+    const sentence =
+        read.notes.length === 0
+            ? "The task has no comments and no related tasks."
+            : "The task has no comments.";
+    return isAlone ? [sentence, ""] : [];
+};
+
 // Unnumbered, like the briefing, so the numbers the other sections cite each other by stay.
 const material = (context: StageContext): string[] => {
     const { title, lines } = contextSection(
@@ -73,7 +90,8 @@ const material = (context: StageContext): string[] => {
         "grill-me",
         "Weigh it all with the description above during the grill.",
     );
-    return [`### ${title}`, "", ...lines];
+    // Ahead of the rendered context, which is last: after it, it would read as a heading's body.
+    return [`### ${title}`, "", ...lines.toSpliced(-1, 0, ...unrelated(context))];
 };
 
 // Ahead of the check, whose outcome can be the first thing the human is asked.

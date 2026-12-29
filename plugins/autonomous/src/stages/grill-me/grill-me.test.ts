@@ -1119,6 +1119,58 @@ describe("The Context section of the grill-me prompt", () => {
         );
     });
 
+    const unrelated = "The task has no comments and no related tasks.";
+
+    it("Empty context: a Linear task with only a project says it has no comments and no related tasks", () => {
+        const prompt = grillMeStage.prompt(withContext({ ...TASK_CONTEXT, project: "Dotfiles" }));
+
+        expect(isInOrder(contextOf(prompt), [unrelated, "#### Project\n\nDotfiles"])).toBe(true);
+    });
+
+    it.each<[string, Partial<TaskContext>]>([
+        [
+            "a project and a note",
+            { project: "Dotfiles", notes: ["linear: relations were not read"] },
+        ],
+        [
+            "a pull request and the GitHub note",
+            {
+                pullRequests: [{ title: "demo/dotfiles#12", url: MERGED_URL }],
+                notes: ["github: dependencies were not read"],
+            },
+        ],
+    ])("claims nothing about the related tasks of a task with %s", (_, held) => {
+        const context = contextOf(grillMeStage.prompt(withContext({ ...TASK_CONTEXT, ...held })));
+
+        expect(context).toContain("\n\nThe task has no comments.\n\n");
+        expect(context).not.toContain("related tasks");
+    });
+
+    const other = { id: "DOT-90", title: "Read the session cookie", state: "Done", url: null };
+
+    it.each<[string, Partial<TaskContext>]>([
+        ["a comment", { comments: FULL.comments }],
+        ["a parent", { parent: FULL.parent }],
+        ["a child", { children: [other] }],
+        ["a blocker", { blockedBy: [other] }],
+        ["a blocked task", { blocks: [other] }],
+        ["a related task", { related: [other] }],
+        ["a duplicate", { duplicates: [other] }],
+    ])("does not say the task has none when it has %s", (_, held) => {
+        const read = { ...TASK_CONTEXT, project: "Dotfiles", ...held };
+
+        expect(contextOf(grillMeStage.prompt(withContext(read)))).not.toContain(unrelated);
+    });
+
+    it.each<[string, string[]]>([
+        ["nothing at all", []],
+        ["only a note", ["github: dependencies were not read"]],
+    ])("says it once of a task with %s", (_, notes) => {
+        const context = contextOf(grillMeStage.prompt(withContext({ ...TASK_CONTEXT, notes })));
+
+        expect(context.match(/has no comments/g)).toHaveLength(1);
+    });
+
     it("Returned task: section 1 still quotes the return, which the comments hold as well", () => {
         const comment = { author: null, createdAt: RETURNED.at, body: RETURN_BODY };
         const prompt = grillMeStage.prompt(
