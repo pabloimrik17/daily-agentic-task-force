@@ -3329,9 +3329,9 @@ them all.
 The agent never writes the header. Code writes it from the attempt's record and
 its files, and puts it above the body:
 
+<!-- prettier-ignore -->
 ```markdown
 <!-- autonomous:logbook linear:DOT-121:grill-me:1 -->
-
 ### 🙋🔥 grill-me · attempt 1
 
 `HITL` · `--model opus --effort high` · 2026-11-13 10:02 → 10:40 UTC (38 min) · answered `HITL` · 1 commit (`a1b2c3d`)
