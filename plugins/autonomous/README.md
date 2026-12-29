@@ -6772,7 +6772,9 @@ given at the start of the session, and it is given once. A session that asks not
 gives none. When the first request is a question that a command asks, such as
 the transition, approval or merge question, the agent writes the briefing just
 before it runs the command, and does not repeat it if the command then asks
-nothing.
+nothing. A longer text written there can reach the human condensed, so a short
+briefing is then two sentences of at most 12 words each, or three of at most 8
+when the attempt repeats its stage, with nothing else in its message.
 
 - **Detailed:** at most 150 words. Where the task comes from and when it was
   created, the problem it solves, and what is already decided. The prompt gives

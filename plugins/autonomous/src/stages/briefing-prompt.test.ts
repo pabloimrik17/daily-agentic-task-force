@@ -110,6 +110,35 @@ describe("The briefing's rules", () => {
         expect(text).toContain("If the command then asks nothing, do not repeat the briefing.");
     });
 
+    it("is short enough before a command to reach the human as written", () => {
+        const limit =
+            "make that message the briefing alone, with no word on your own work, in two plain sentences of at most 12 words each: the first on what the task is for, the second on where it stands";
+        const merge = input({ stage: "ready-to-merge" });
+
+        expect(text).toContain(`${limit}, such as whether its pull request is still open. If`);
+        expect(briefingLines(merge, "short with pull request").join("\n")).toContain(
+            `${limit} and what its pull request changes. If`,
+        );
+    });
+
+    it("Repeated stage: is three shorter sentences before a command, the third on what changed", () => {
+        const lines = briefingLines(input({ attempt: 2 }), "short").join("\n");
+
+        expect(lines).toContain(
+            "in three plain sentences of at most 8 words each: the first on what the task is for, the second on where it stands, such as whether its pull request is still open, the third on what changed. If",
+        );
+        expect(lines).not.toContain("12 words");
+    });
+
+    it("Detailed: sets no such limit before a command", () => {
+        const lines = briefingLines(input({ stage: "grill-me", attempt: 2 }), "detailed");
+
+        expect(lines.join("\n")).not.toContain("words each");
+        expect(lines.join("\n")).toContain(
+            "there is no room for it afterwards. If the command then asks nothing",
+        );
+    });
+
     it("leaves out the stage and its questions, and is saved nowhere", () => {
         expect(text).toContain("Leave out what this stage does and what you will ask");
         expect(text).toContain(

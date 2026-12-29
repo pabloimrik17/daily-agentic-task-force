@@ -68,15 +68,33 @@ const content = (version: BriefingVersion, read: TaskContext | null): string => 
         : `${SHORT}, where it stands and what its pull request changes. Read the pull request for that first (\`gh pr view\`, \`gh pr diff\`), changing nothing on it; if you cannot read it, use its title and the description above.`;
 };
 
+// The agent's longer texts right before a tool call can reach the human condensed, as a progress
+// update, and points get lost; two or three short sentences mostly arrive as written. Not for the
+// detailed version, whose points do not fit in so few words.
+const beforeCommand = (version: BriefingVersion, isRepeated: boolean): string => {
+    if (version === "detailed") {
+        return "";
+    }
+    const second =
+        version === "short"
+            ? "where it stands, such as whether its pull request is still open"
+            : "where it stands and what its pull request changes";
+    const [size, third] = isRepeated
+        ? ["three plain sentences of at most 8 words each", ", the third on what changed"]
+        : ["two plain sentences of at most 12 words each", ""];
+    return ` A text longer than a sentence or two written there can reach the human condensed, with points missing. So make that message the briefing alone, with no word on your own work, in ${size}: the first on what the task is for, the second on ${second}${third}.`;
+};
+
 export const briefingLines = (input: StagePromptInput, version: BriefingVersion): string[] => {
     const json = input.context[CONTEXT_KEY];
     // Absent for a stage that reads no context.
     const read = json === undefined ? null : (JSON.parse(json) as TaskContext);
+    const isRepeated = isRepeatedStage(input, read);
     const points = [
         "Put it at the top of the first message that asks them for anything: a question, a choice, a confirmation, a failure for them to decide on, or a look at your work, such as a plan, a finding triage or the finished result. Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.",
-        "When that first request is a question a command or a tool asks for you, such as the one `/autonomous:run --apply --transition` hands off, write the briefing in the session just before you run it: there is no room for it afterwards. If the command then asks nothing, do not repeat the briefing.",
+        `When that first request is a question a command or a tool asks for you, such as the one \`/autonomous:run --apply --transition\` hands off, write the briefing in the session just before you run it: there is no room for it afterwards.${beforeCommand(version, isRepeated)} If the command then asks nothing, do not repeat the briefing.`,
         content(version, read),
-        ...(isRepeatedStage(input, read) ? [repeatedSentence(input)] : []),
+        ...(isRepeated ? [repeatedSentence(input)] : []),
         "Leave out what this stage does and what you will ask: the human knows the stages, and the request follows right below.",
         "Write it as plain text in this session only: never in the task, the pull request or a file.",
     ];
