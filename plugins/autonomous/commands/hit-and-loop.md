@@ -108,7 +108,8 @@ of yours to correct.
   whose `repository`'s last path segment is exactly that folder name are the
   possible ones. With one, use it without a question. With several that nothing
   decides between, ask, offering only those. With none, refuse with the
-  `reasons`.
+  `reasons`. If `check` gave no `reasons`, say that no enabled tracker has a
+  destination for that repository.
 - A list you cannot read is a refusal, unless the destination is settled without
   it.
 - A Linear project with several teams: ask which, unless the prompt or the

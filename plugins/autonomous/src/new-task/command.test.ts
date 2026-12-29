@@ -98,6 +98,10 @@ describe("Settling the destination", () => {
         ],
         ["does not ask when one is possible", "With one, use it without a question."],
         [
+            "says why when none is possible, with or without reasons",
+            "With none, refuse with the `reasons`. If `check` gave no `reasons`, say that no enabled tracker has a destination for that repository.",
+        ],
+        [
             "uses the Linear CLI the task loop reads",
             "In every step use only the `linear` CLI for Linear: the task loop sees only the tasks it lists.",
         ],
