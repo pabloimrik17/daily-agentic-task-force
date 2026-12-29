@@ -175,12 +175,3 @@ export function obsolescenceContext(
         ? withReturnReason(context, definition.value)
         : { ok: true, value: { [LAST_DEFINITION_KEY]: JSON.stringify(definition.value) } };
 }
-
-// Grill-me reads the task context only for the check; proposal reads it for its prompt anyway.
-export async function readObsolescence(env: StageEnv): Promise<ReadResult<StageContext>> {
-    const { task, readers } = env;
-    const read = await readers.context.read(task);
-    return read.ok
-        ? obsolescenceContext(env, read.value, "grill-me")
-        : unreadable(`cannot read the context of ${task.source} ${task.id}: ${read.error}`);
-}

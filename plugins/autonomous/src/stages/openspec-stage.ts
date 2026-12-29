@@ -68,7 +68,10 @@ export interface Paths {
 
 export const BLOCKED_TITLE = "If you are blocked";
 
-export function contextValue(context: StageContext, stage: OpenspecStage, key: string): string {
+// The grill's prompt holds the task's context too, though it works on no change.
+type ContextStage = OpenspecStage | "grill-me";
+
+export function contextValue(context: StageContext, stage: ContextStage, key: string): string {
     const value = context[key];
     if (value === undefined) {
         throw new Error(`the ${stage} prerequisites read no ${key}`);
@@ -109,11 +112,7 @@ const numbered = (steps: readonly string[]) => steps.map((step, index) => `${ind
 
 // `weigh` closes the opening paragraph: what else the comments hold, and what the stage does
 // with them.
-export function contextSection(
-    context: StageContext,
-    stage: OpenspecStage,
-    weigh: string,
-): Section {
+export function contextSection(context: StageContext, stage: ContextStage, weigh: string): Section {
     const read = JSON.parse(contextValue(context, stage, CONTEXT_KEY)) as TaskContext;
     return {
         title: "Context",

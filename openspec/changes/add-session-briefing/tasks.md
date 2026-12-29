@@ -13,9 +13,9 @@
 
 ## 3. The grill (design D2, D5)
 
-- [ ] 3.1 In `grill-me/stage.ts`, read the context once, keep it under `CONTEXT_KEY` and pass it to `obsolescenceContext`; remove `readObsolescence` and move its tests. Test: one context read per launch, an unreadable context gives the reason it gives today, and a missing skill still reads nothing. Verify: `grill-me.test.ts` and `definition.test.ts` pass.
-- [ ] 3.2 Let `contextSection` accept `grill-me`, and add the unnumbered Context section to the grill's prompt. Test: comments, parent and related tasks as in the proposal prompt; a comment holding `### 3. Closing` stays quoted; an empty context; a returned task's reason still quoted in section 1; and removing the section's text from the prompt leaves headings 1 to 5 and no other mention of it. Verify: `grill-me.test.ts` passes.
-- [ ] 3.3 Add the unnumbered Briefing section before section 1. Test: for `AFK`, `HITL` and no autonomy, the detailed version with the creation date; the extra sentence for a returned task at number 1. Verify: `grill-me.test.ts` passes.
+- [x] 3.1 In `grill-me/stage.ts`, read the context once, keep it under `CONTEXT_KEY` and pass it to `obsolescenceContext`; remove `readObsolescence` and move its tests. Test: one context read per launch, an unreadable context gives the reason it gives today, and a missing skill still reads nothing. Verify: `grill-me.test.ts` and `definition.test.ts` pass.
+- [x] 3.2 Let `contextSection` accept `grill-me`, and add the unnumbered Context section to the grill's prompt. Test: comments, parent and related tasks as in the proposal prompt; a comment holding `### 3. Closing` stays quoted; an empty context; a returned task's reason still quoted in section 1; and removing the section's text from the prompt leaves headings 1 to 5 and no other mention of it. Verify: `grill-me.test.ts` passes.
+- [x] 3.3 Add the unnumbered Briefing section before section 1. Test: for `AFK`, `HITL` and no autonomy, the detailed version with the creation date; the extra sentence for a returned task at number 1. Verify: `grill-me.test.ts` passes.
 
 ## 4. Ready to merge (design D2, D3)
 

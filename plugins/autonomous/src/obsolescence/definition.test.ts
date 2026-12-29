@@ -10,7 +10,6 @@ import { TRANSITION_STAGES } from "../transition/table.ts";
 import {
     LAST_DEFINITION_KEY,
     obsolescenceContext,
-    readObsolescence,
     RETURN_REASON_KEY,
     summaryOf,
     type LastDefinition,
@@ -116,52 +115,6 @@ describe("The last definition", () => {
     it("counts the age in whole days from the last definition to the launch", () => {
         expect(definitionOf(task("2026-11-20T12:00:00Z")).ageDays).toBe(14);
         expect(definitionOf(task("2026-11-20T12:00:01Z")).ageDays).toBe(13);
-    });
-
-    it("Comments cannot be read: the prerequisites are unreadable and name the command", async () => {
-        const failing = stageEnv({
-            readers: {
-                ...stageEnv().readers,
-                context: {
-                    source: "linear",
-                    read: async () =>
-                        Promise.resolve({ ok: false, error: "linear failed: comments" }),
-                },
-            },
-            obsolescence: { config: { fullJudgementAfterDays: 30 }, now: NOW },
-        });
-
-        expect(await readObsolescence(failing)).toEqual({
-            ok: false,
-            error: "cannot read the context of linear TEST-1: linear failed: comments",
-            unreadable: true,
-        });
-    });
-
-    it("Returned task: reads the return's reason for the grill, not the proposal's", async () => {
-        const returned = summary(PROPOSAL(1), "2026-11-28T10:00:00Z");
-        const read = task(
-            "2026-08-24T00:00:00Z",
-            summary(GRILL(1), "2026-11-15T10:00:00Z"),
-            returned,
-        );
-        const reading = stageEnv({
-            readers: {
-                ...stageEnv().readers,
-                context: {
-                    source: "linear",
-                    read: async () => Promise.resolve({ ok: true, value: read }),
-                },
-            },
-            obsolescence: { config: { fullJudgementAfterDays: 30 }, now: NOW },
-        });
-
-        const found = await readObsolescence(reading);
-
-        expect(found.ok ? Object.keys(found.value).sort() : found).toEqual([
-            LAST_DEFINITION_KEY,
-            RETURN_REASON_KEY,
-        ]);
     });
 
     it("is unreadable when a stage summary or the task cannot be dated", () => {

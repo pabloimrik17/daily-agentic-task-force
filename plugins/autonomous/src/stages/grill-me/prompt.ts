@@ -13,7 +13,9 @@ import {
 import { MAX_WORDS } from "../../logbook/body.ts";
 import { DEFINITION_HEADING } from "../../persist/splice.ts";
 import type { ReturnReason } from "../../obsolescence/definition.ts";
+import { briefingLines } from "../briefing-prompt.ts";
 import { checkLines, lastDefinitionOf, returnReasonOf } from "../obsolescence-prompt.ts";
+import { contextSection } from "../openspec-stage.ts";
 import { renderPrompt } from "../prompt.ts";
 import {
     closingTarget,
@@ -62,6 +64,21 @@ function returned({ attempt, at, author, body }: ReturnReason): string[] {
         "",
         ...quoted(body),
     ];
+}
+
+// Unnumbered, like the briefing, so the numbers the other sections cite each other by stay.
+function material(context: StageContext): string[] {
+    const { title, lines } = contextSection(
+        context,
+        "grill-me",
+        "Weigh it all with the description above during the grill.",
+    );
+    return [`### ${title}`, "", ...lines];
+}
+
+// Ahead of the check, whose outcome can be the first thing the human is asked.
+function briefing(input: StagePromptInput): string[] {
+    return ["### Briefing", "", ...briefingLines(input, "detailed")];
 }
 
 function check(attempt: string, context: StageContext): string[] {
@@ -183,14 +200,15 @@ export function grillMePrompt(input: StagePromptInput): string {
     const dir = dirname(resultPath);
     const summary = stageSummaryPath(dir);
     const recommendation = recommendationPath(dir);
-    const instructions = [
-        "Refine the task above with the human: run the obsolescence check (section 1), grill it (section 2), then close the stage (sections 3 to 5).",
-        "",
-        ...check(attempt.id, context),
-        "",
-        ...grill(context),
-        "",
-        ...closing({
+    const blocks = [
+        [
+            "Refine the task above with the human: run the obsolescence check (section 1), grill it (section 2), then close the stage (sections 3 to 5).",
+        ],
+        material(context),
+        briefing(input),
+        check(attempt.id, context),
+        grill(context),
+        closing({
             attempt: attempt.id,
             task: taskKey(attempt.task.source, attempt.task.id),
             definition: definitionPath(dir),
@@ -198,11 +216,8 @@ export function grillMePrompt(input: StagePromptInput): string {
             recommendation,
             entry: logbookEntryPath(dir),
         }),
-        "",
-        ...stageSummary(context, summary, recommendation),
-        "",
-        ...CONSTRAINTS,
-        PUBLIC_ISSUE,
+        stageSummary(context, summary, recommendation),
+        [...CONSTRAINTS, PUBLIC_ISSUE],
     ];
-    return renderPrompt(input, instructions.join("\n"));
+    return renderPrompt(input, blocks.map((lines) => lines.join("\n")).join("\n\n"));
 }
