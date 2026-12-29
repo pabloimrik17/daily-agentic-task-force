@@ -22,7 +22,9 @@ Starting the loop on work thought of on the spot takes two steps: create the tas
 
 ### Modified Capabilities
 
-None. `task-loop` and `label-at-creation` are used as they are: the command stops before the create call where that skill would create a task without a label (design D4).
+- `autonomous-run`: "Single entry command" counts five commands, with `/autonomous:hit-and-loop` as the fifth.
+
+`task-loop` and `label-at-creation` are used as they are: the command stops before the create call where that skill would create a task without a label (design D4).
 
 ## Impact
 

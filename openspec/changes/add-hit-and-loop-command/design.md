@@ -81,9 +81,9 @@ The description goes to the tracker's tool through a file or a structured field,
 
 A result that does not show the new task's id is unclear too, and leads to the same look. With the `linear` CLI (4.0.0), `issue create` has no `--json` option, can ask for confirmation and applies the team's default template, which can add labels. So the command file passes `--no-input`, `--yes` and `--no-use-default-template`, with `--team`, `--project` and `--description-file`, and reads the link with `linear issue url <id>` when the output does not show it.
 
-### D7. A new capability, with no change to existing specs
+### D7. A new capability, and one changed requirement
 
-`hit-and-loop` has its own spec. `task-loop` and `label-at-creation` keep their requirements, and another open pull request already modifies `task-loop`.
+`hit-and-loop` has its own spec. The only existing requirement that changes is `autonomous-run`'s "Single entry command": it lists the plugin's commands and allows no other, and this change adds a fifth. `task-loop` and `label-at-creation` keep their requirements, and another open pull request already modifies `task-loop`.
 
 ### Assumptions
 
@@ -110,6 +110,10 @@ Added during the implementation, with no person following it either:
 16. The Linear create call names the project by its id. The look after an unclear error also reads each candidate with `linear issue view`, because the list carries no description.
 17. `check` judges the stage and the scope only when it is given them, and lists every reason of a refusal at once.
 18. The `--flag='<value>'` form is kept to the command's own calls, since the labelling skill's helper does not accept it.
+
+Added during the verification, with no person following it either:
+
+19. The proposal had no delta for `autonomous-run`, and archiving would have left the main spec saying there are four commands. The scenario keeps its old title "Three commands", because OpenSpec refuses a renamed scenario in a modified requirement.
 
 ## Risks / Trade-offs
 
