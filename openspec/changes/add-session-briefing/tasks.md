@@ -2,12 +2,12 @@
 
 ## 1. The briefing's text and its facts (design D1, D4, D6)
 
-- [ ] 1.1 In `obsolescence/definition.ts`, let the function that recognises a stage summary comment take any stage that persist mode accepts, and export it. Test: a header of each such stage is recognised for its own stage only, and a comment that only quotes a header is not. Verify: `definition.test.ts` passes.
-- [ ] 1.2 Add `stages/briefing-prompt.ts`: whether an attempt repeats its stage (D4), the creation date (D6) and the briefing's lines for the three versions (D1). Settle the wording with the `mattpocock-skills:writing-for-agents` skill. Test: each version's points and word limit; the pull request only in its own version; the extra sentence only for a repeated stage; the rules on the moment, on a command's question, on giving it once and on what to leave out; number 2; number 1 with a summary of the same stage, with one of another stage and with none; a returned grill at number 1; an unreadable date. Verify: `briefing-prompt.test.ts` passes and `bun run lint:knip` reports no new import cycle.
+- [x] 1.1 In `obsolescence/definition.ts`, let the function that recognises a stage summary comment take any stage that persist mode accepts, and export it. Test: a header of each such stage is recognised for its own stage only, and a comment that only quotes a header is not. Verify: `definition.test.ts` passes.
+- [x] 1.2 Add `stages/briefing-prompt.ts`: whether an attempt repeats its stage (D4), the creation date (D6) and the briefing's lines for the three versions (D1). Settle the wording with the `mattpocock-skills:writing-for-agents` skill. Test: each version's points and word limit; the pull request only in its own version; the extra sentence only for a repeated stage; the rules on the moment, on a command's question, on giving it once and on what to leave out; number 2; number 1 with a summary of the same stage, with one of another stage and with none; a returned grill at number 1; an unreadable date. Verify: `briefing-prompt.test.ts` passes and `bun run lint:knip` reports no new import cycle.
 
 ## 2. The stages from proposal to wrap-up (design D2)
 
-- [ ] 2.1 Before changing any prompt, save the `AFK` prompt each of the seven stages renders from its tests' fixtures, outside the repository. Verify: seven files exist.
+- [x] 2.1 Before changing any prompt, save the `AFK` prompt each of the seven stages renders from its tests' fixtures, outside the repository. Verify: seven files exist.
 - [ ] 2.2 Add the `Briefing` section after the `HITL` section in the seven prompts, detailed for `proposal` and short for the others, and update the tests that name section numbers. Verify: the seven stages' tests pass.
 - [ ] 2.3 Compare the `AFK` prompts with the ones saved in 2.1. Verify: `diff` finds no difference in any of the seven.
 

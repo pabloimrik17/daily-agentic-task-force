@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+
+import type { AttemptId } from "../attempts/record.ts";
+import { emptyContext } from "../context/shared.ts";
+import type { TaskContext } from "../context/types.ts";
+import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
+import { RETURN_REASON_KEY } from "../obsolescence/definition.ts";
+import { headerOf } from "../persist/persist.ts";
+import { workTask } from "../select/test-fixtures.ts";
+import { briefingLines } from "./briefing-prompt.ts";
+import { CONTEXT_KEY } from "./openspec-stage.ts";
+import type { StageId, StagePromptInput } from "./stage.ts";
+import { startedAttempt } from "./test-fixtures.ts";
+
+const BRANCH = "feature/DOT-121-read-github-blockers";
+
+interface Options {
+    stage?: StageId;
+    attempt?: number;
+    context?: Partial<TaskContext>;
+    returned?: true;
+}
+
+function input(options: Options = {}): StagePromptInput {
+    const { stage = "verify", attempt = 1, context, returned } = options;
+    const id: AttemptId = `linear:DOT-121:${stage}:${attempt}`;
+    const read = { ...emptyContext(), createdAt: "2026-11-15T10:00:00Z", ...context };
+    return {
+        attempt: startedAttempt(id, stage, attempt, BRANCH),
+        task: workTask("linear", "DOT-121"),
+        resultPath: "/state/result.json",
+        context: {
+            // Ready to merge reads no context.
+            ...(stage !== "ready-to-merge" && { [CONTEXT_KEY]: JSON.stringify(read) }),
+            ...(returned && { [RETURN_REASON_KEY]: "{}" }),
+        },
+    };
+}
+
+const summaryComment = (attempt: AttemptId): AuthoredComment => ({
+    author: "demo-user",
+    createdAt: "2026-11-20T10:00:00Z",
+    body: `${headerOf(attempt)}\n\nThe summary.`,
+});
+
+const DETAILED =
+    "- In at most 150 words, say where the task comes from and when it was created (2026-11-15), the problem it solves, and what is already decided.";
+const SHORT =
+    "- In two or three sentences and at most 60 words, say what the task is for and where it stands.";
+const WITH_PULL_REQUEST =
+    "- In two or three sentences and at most 60 words, say what the task is for, where it stands and what its pull request changes. Read the pull request for that first (`gh pr view`, `gh pr diff`), changing nothing on it; if you cannot read it, use its title and the description above.";
+
+const isRepeated = (lines: readonly string[]): boolean =>
+    lines.some((line) => line.startsWith("- This stage ran before for this task."));
+
+describe("The briefing's versions", () => {
+    it("Detailed: asks for the three points in at most 150 words, with the creation date", () => {
+        const lines = briefingLines(input({ stage: "grill-me" }), "detailed");
+
+        expect(lines).toContain(DETAILED);
+        expect(lines.join("\n")).not.toContain("pull request changes");
+    });
+
+    it("Short: asks what the task is for and where it stands in at most 60 words", () => {
+        const lines = briefingLines(input({ stage: "implement" }), "short");
+        const text = lines.join("\n");
+
+        expect(lines).toContain(SHORT);
+        expect(text).not.toContain("150 words");
+        expect(text).not.toContain("pull request changes");
+        expect(text).not.toContain("gh pr");
+        expect(text).not.toContain("2026-11-15");
+    });
+
+    it("Short with pull request: also asks what the pull request changes, read without changing it", () => {
+        const lines = briefingLines(input({ stage: "ready-to-merge" }), "short with pull request");
+
+        expect(lines).toContain(WITH_PULL_REQUEST);
+        expect(lines).not.toContain(SHORT);
+    });
+
+    it("Unreadable date: asks for the three points and names no creation date", () => {
+        const lines = briefingLines(input({ context: { createdAt: "soon" } }), "detailed");
+
+        expect(lines).toContain(DETAILED.replace(" (2026-11-15)", ""));
+    });
+});
+
+describe("The briefing's rules", () => {
+    const text = briefingLines(input(), "short").join("\n");
+
+    it("names the moment: the first request, not the start, and only once", () => {
+        expect(text).toContain("Before you first ask the human for anything");
+        expect(text).toContain("at the top of the first message that asks them for anything");
+        expect(text).toContain(
+            "Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.",
+        );
+    });
+
+    it("goes before a command that asks a question, and is not repeated", () => {
+        expect(text).toContain("write the briefing in the session just before you run it");
+        expect(text).toContain("If the command then asks nothing, do not repeat the briefing.");
+    });
+
+    it("leaves out the stage and its questions, and is saved nowhere", () => {
+        expect(text).toContain("Leave out what this stage does and what you will ask");
+        expect(text).toContain(
+            "in this session only: never in the task, the pull request or a file.",
+        );
+    });
+});
+
+describe("The briefing of a repeated stage", () => {
+    it("Second attempt: asks for one more sentence beyond the limit", () => {
+        const lines = briefingLines(input({ attempt: 2 }), "short");
+
+        expect(isRepeated(lines)).toBe(true);
+        expect(lines.join("\n")).toContain(
+            "Add one sentence, beyond that limit, on what changed since the previous attempt",
+        );
+    });
+
+    it("Stage repeated on another machine: a summary of the same stage counts at number 1", () => {
+        const comments = [summaryComment("linear:DOT-121:verify:1")];
+
+        expect(isRepeated(briefingLines(input({ context: { comments } }), "short"))).toBe(true);
+    });
+
+    it("First attempt: a summary of another stage does not count", () => {
+        const comments = [summaryComment("linear:DOT-121:implement:1")];
+
+        expect(isRepeated(briefingLines(input({ context: { comments } }), "short"))).toBe(false);
+    });
+
+    it("First attempt: with no summary, does not ask for the sentence", () => {
+        expect(isRepeated(briefingLines(input(), "short"))).toBe(false);
+    });
+
+    it("Returned to a grill for the first time: asks for the sentence", () => {
+        const returned = input({ stage: "grill-me", returned: true });
+
+        expect(isRepeated(briefingLines(returned, "detailed"))).toBe(true);
+    });
+});

@@ -1,0 +1,69 @@
+// The briefing a session gives before its first request (spec session-briefing; design D1, D4,
+// D6). Written once, so that no two stages word it apart.
+
+import type { TaskContext } from "../context/types.ts";
+import { RETURN_REASON_KEY, summaryOf } from "../obsolescence/definition.ts";
+import { CONTEXT_KEY } from "./openspec-stage.ts";
+import type { StagePromptInput } from "./stage.ts";
+
+type BriefingVersion = "detailed" | "short" | "short with pull request";
+
+// The comment's attempt id is not compared: two machines number apart, so it may equal this one's.
+function isRepeatedStage(
+    { attempt, context }: StagePromptInput,
+    read: TaskContext | null,
+): boolean {
+    const { stage } = attempt;
+    if (attempt.attempt > 1) {
+        return true;
+    }
+    if (stage === "grill-me" && context[RETURN_REASON_KEY] !== undefined) {
+        return true;
+    }
+    if (stage === "test" || stage === "ready-to-merge") {
+        return false; // neither leaves a stage summary
+    }
+    return read?.comments.some((comment) => summaryOf(comment, stage) !== null) ?? false;
+}
+
+// An unreadable date is left out: it must not fail the launch.
+function createdOn(read: TaskContext | null): string {
+    const time = Date.parse(read?.createdAt ?? "");
+    return Number.isNaN(time)
+        ? ""
+        : ` (${new Date(time).toISOString().slice(0, "YYYY-MM-DD".length)})`;
+}
+
+const SHORT = "In two or three sentences and at most 60 words, say what the task is for";
+
+function content(version: BriefingVersion, read: TaskContext | null): string {
+    if (version === "detailed") {
+        return `In at most 150 words, say where the task comes from and when it was created${createdOn(read)}, the problem it solves, and what is already decided.`;
+    }
+    return version === "short"
+        ? `${SHORT} and where it stands.`
+        : `${SHORT}, where it stands and what its pull request changes. Read the pull request for that first (\`gh pr view\`, \`gh pr diff\`), changing nothing on it; if you cannot read it, use its title and the description above.`;
+}
+
+export function briefingLines(input: StagePromptInput, version: BriefingVersion): string[] {
+    const json = input.context[CONTEXT_KEY];
+    // Absent for a stage that reads no context.
+    const read = json === undefined ? null : (JSON.parse(json) as TaskContext);
+    const points = [
+        "Put it at the top of the first message that asks them for anything: a question, a choice, a confirmation or a look at finished work. Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.",
+        "When that first request is a question a command or a tool asks for you, such as the one `/autonomous:run --apply --transition` hands off, write the briefing in the session just before you run it: there is no room for it afterwards. If the command then asks nothing, do not repeat the briefing.",
+        content(version, read),
+        ...(isRepeatedStage(input, read)
+            ? [
+                  "This stage ran before for this task. Add one sentence, beyond that limit, on what changed since the previous attempt, or since the task last left this stage. If you find no trace of it, say only that the stage is running again.",
+              ]
+            : []),
+        "Leave out what this stage does and what you will ask: the human knows the stages, and the request follows right below.",
+        "Write it as plain text in this session only: never in the task, the pull request or a file.",
+    ];
+    return [
+        "Before you first ask the human for anything, remind them of the task with a briefing: they filed it a while ago, and its id and title may not bring it back.",
+        "",
+        ...points.map((point) => `- ${point}`),
+    ];
+}

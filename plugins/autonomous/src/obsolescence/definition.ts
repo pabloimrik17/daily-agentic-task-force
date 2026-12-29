@@ -5,6 +5,7 @@ import type { TaskContext } from "../context/types.ts";
 import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
 import { headerOf } from "../persist/persist.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";
+import type { TransitionStage } from "../transition/table.ts";
 
 export const LAST_DEFINITION_KEY = "lastDefinition";
 // Grill-me only, and absent when no proposal attempt left a stage summary since the last definition.
@@ -37,7 +38,10 @@ const DAY_MS = 86_400_000;
 
 const unreadable = (error: string) => ({ ok: false as const, error, unreadable: true as const });
 
-function summaryOf({ body }: AuthoredComment, stage: SummaryStage): AttemptId | null {
+export function summaryOf(
+    { body }: AuthoredComment,
+    stage: Exclude<TransitionStage, "ready-to-merge">,
+): AttemptId | null {
     const line = (body.split("\n", 1)[0] ?? "").trim();
     const parsed = parseAttemptId(line.split(" · ", 3)[2] ?? "");
     return parsed?.stage === stage && headerOf(parsed.id) === line ? parsed.id : null;

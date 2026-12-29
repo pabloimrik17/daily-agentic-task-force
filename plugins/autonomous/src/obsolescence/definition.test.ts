@@ -6,11 +6,13 @@ import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
 import { headerOf } from "../persist/persist.ts";
 import type { StageEnv } from "../stages/stage.ts";
 import { stageEnv } from "../stages/test-fixtures.ts";
+import { TRANSITION_STAGES } from "../transition/table.ts";
 import {
     LAST_DEFINITION_KEY,
     obsolescenceContext,
     readObsolescence,
     RETURN_REASON_KEY,
+    summaryOf,
     type LastDefinition,
     type ReturnReason,
 } from "./definition.ts";
@@ -58,6 +60,31 @@ function definitionOf(
 
 const DAYS_AGO = (days: number) =>
     new Date(NOW.getTime() - (days * 24 + 3) * 3_600_000).toISOString();
+
+// The stages persist mode accepts.
+const SUMMARY_STAGES = TRANSITION_STAGES.filter((stage) => stage !== "ready-to-merge");
+
+describe("A stage summary comment", () => {
+    it.each(SUMMARY_STAGES)("of %s is recognised for its own stage only", (stage) => {
+        const attempt = `linear:DOT-121:${stage}:1` as const;
+        const comment = {
+            ...remark("2026-11-15T10:00:00Z"),
+            body: `${headerOf(attempt)}\n\nDone.`,
+        };
+
+        expect(SUMMARY_STAGES.map((other) => summaryOf(comment, other))).toEqual(
+            SUMMARY_STAGES.map((other) => (other === stage ? attempt : null)),
+        );
+    });
+
+    it.each(SUMMARY_STAGES)("that only quotes a header of %s is not one", (stage) => {
+        const header = headerOf(`linear:DOT-121:${stage}:1`);
+
+        for (const body of [`> ${header}`, `It said:\n\n${header}`]) {
+            expect(summaryOf({ ...remark("2026-11-15T10:00:00Z"), body }, stage)).toBeNull();
+        }
+    });
+});
 
 describe("The last definition", () => {
     it("Grilled task: is the last grill's comment, from the grill", () => {
