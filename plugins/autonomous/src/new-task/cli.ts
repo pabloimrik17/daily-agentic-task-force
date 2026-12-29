@@ -13,6 +13,7 @@ export const USAGE = `Usage:
   cli.ts check --source github --repo <owner/name>     [--stage <grill-me|proposal>] [--scope <work|personal>]
 
 Prints one JSON object. Exit code 0: pass. 3: refused, or something cannot be read. 1: usage error.
+When only the machine scope cannot be read, facts still exits 0 and gives the reason in scopes.error.
 A value that starts with a dash is given as --label=<value>.`;
 
 const DESTINATION_FLAGS = { linear: "project", beads: "label", github: "repo" } as const;
