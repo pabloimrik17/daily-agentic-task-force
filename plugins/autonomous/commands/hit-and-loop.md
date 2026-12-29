@@ -161,6 +161,17 @@ autonomy included. `--stage` and `--scope` repeat the task's own labels: `check`
 does not compare them. Go on only with exit code 0. Refuse with its `reasons` on
 exit code 3.
 
+For GitHub, also read the repository's label names:
+
+```bash
+gh label list --repo='<owner/name>' --limit=1000 --json name
+```
+
+Refuse when the task's scope, stage or autonomy label is there only in another
+case, such as `Proposal` for `proposal`: GitHub would accept it, and the task loop
+would not. Name both spellings, and say that the label must be renamed by hand. A
+list you cannot read is a refusal too.
+
 ### 5. Create the task
 
 Create one task, in one call that carries every label and the bug mark. It is the

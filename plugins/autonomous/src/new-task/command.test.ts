@@ -265,6 +265,19 @@ describe("Creating the task", () => {
 describe("A label the tracker lacks", () => {
     states(
         [
+            "reads the label names of a GitHub repository",
+            "For GitHub, also read the repository's label names: ```bash gh label list --repo='<owner/name>' --limit=1000 --json name ```",
+        ],
+        [
+            "refuses a scope, stage or autonomy label that is there only in another case",
+            "Refuse when the task's scope, stage or autonomy label is there only in another case, such as `Proposal` for `proposal`:",
+        ],
+        [
+            "names both spellings and the rename",
+            "Name both spellings, and say that the label must be renamed by hand.",
+        ],
+        ["refuses unreadable label names", "A list you cannot read is a refusal too."],
+        [
             "does not retry without the label",
             "A label the tracker lacks is a refusal there, never a retry without it.",
         ],

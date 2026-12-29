@@ -1827,6 +1827,8 @@ questions, the start and the notices, as in [The task loop](#the-task-loop).
   destination, cannot be read;
 - something is still undecided, because the person dismissed the question or the
   session cannot ask;
+- the GitHub repository has the task's scope, stage or autonomy label only in
+  another case, such as `Proposal`, or its labels cannot be read;
 - the tracker rejects the creation. For a missing label it names the label and
   `/autonomous:run --bootstrap-labels`. A GitHub repository without the issue
   type `Bug` does not stop it: the task is created without the type.
