@@ -216,12 +216,14 @@ Read the result:
     - Beads: `bd -C '<directory>' --readonly list --all --created-after=<time> --limit=0 --json`.
     - GitHub: `gh issue list --repo='<owner/name>' --state=all --limit=50 --json number,title,body,createdAt,url`.
 
-    The task is the one with the exact title and the original prompt at the end of
-    its description. If you find it, go to step 6 with it. If the look worked and
-    found none, make the create call once more, never a third time, and read its
-    result the same way. If it is unclear too, look again. When a look fails, or
-    the second one finds none, end the command, starting no loop, and say that the
-    task may exist, with its title and destination.
+    The task is the one with the exact title, the original prompt at the end of
+    its description and, for Beads, the settled repository label or, for Linear,
+    the settled team. More than one match is a failed look. If you find it, go to
+    step 6 with it. If the look worked and found none, make the create call once
+    more, never a third time, and read its result the same way. If it is unclear
+    too, look again. When a look fails, or the second one finds none, end the
+    command, starting no loop, and say that the task may exist, with its title and
+    destination.
 
 ### 6. Report the task
 

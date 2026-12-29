@@ -282,6 +282,11 @@ describe("A label the tracker lacks", () => {
 describe("Unclear creation errors", () => {
     states(
         ["looks for the task first", "Then look for the task before anything else,"],
+        [
+            "takes only a task of the settled destination",
+            "and, for Beads, the settled repository label or, for Linear, the settled team.",
+        ],
+        ["does not choose between several matches", "More than one match is a failed look."],
         ["goes on with a task it finds", "If you find it, go to step 6 with it."],
         [
             "retries once, after a look that found nothing",
@@ -292,6 +297,11 @@ describe("Unclear creation errors", () => {
             "When a look fails, or the second one finds none, end the command, starting no loop, and say that the task may exist, with its title and destination.",
         ],
     );
+
+    it("the command compares the destination of a task it finds", () => {
+        const rule = /The task is the one with .*?\./.exec(TEXT)?.[0] ?? "";
+        expect(rule).toMatch(/label|team|repository|destination/);
+    });
 });
 
 describe("Report of the created task", () => {
