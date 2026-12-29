@@ -33,7 +33,7 @@ The text, for a detailed briefing of a repeated stage:
 ```markdown
 Before you first ask the human for anything, remind them of the task with a briefing: they filed it a while ago, and its id and title may not bring it back.
 
-- Put it at the top of the first message that asks them for anything: a question, a choice, a confirmation or a look at finished work. Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.
+- Put it at the top of the first message that asks them for anything: a question, a choice, a confirmation, a failure for them to decide on, or a look at your work, such as a plan, a finding triage or the finished result. Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.
 - When that first request is a question a command or a tool asks for you, such as the one `/autonomous:run --apply --transition` hands off, write the briefing in the session just before you run it: there is no room for it afterwards. If the command then asks nothing, do not repeat the briefing.
 - In at most 150 words, say where the task comes from and when it was created (2026-11-15), the problem it solves, and what is already decided.
 - This stage ran before for this task. Add one sentence, beyond that limit, on what changed since the previous attempt, or since the task last left this stage. If you find no trace of it, say only that the stage is running again.
@@ -118,6 +118,12 @@ Made while preparing the proposal, with no human to ask:
 - A repeated stage is recognised by its stage summaries as well as by its number (D4). The definition names only the returned grill as an exception to the number.
 - In `ready-to-merge`, the session itself reads the pull request. The definition's limit is on what a launch reads.
 - An `AFK` prompt "does not mention" a briefing in its own instructions. The task's description and comments, which it quotes, may hold the word, as this task's do.
+
+Made while implementing it:
+
+- The list of what counts as a request is wider than the proposal had it ("a question, a choice, a confirmation or a look at finished work"). Reading the rendered prompts showed that the first request of `verify`, `code-review`, `qa`, `external-review` and `wrap-up` can be a finding triage or a plan, which are not finished work, and that a failure taken to the person was not named. D1 and the spec now name them.
+- The creation date is the UTC day of `createdAt`, so near midnight it can differ by one from the person's own calendar.
+- In the grill, the Context section tells the agent to weigh the material "with the description above during the grill". The later stages each have a sentence of their own there, and the design named none for this one.
 
 ## Risks / Trade-offs
 

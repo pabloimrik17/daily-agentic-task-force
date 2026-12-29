@@ -6766,8 +6766,9 @@ says. A launch makes no extra model call or tracker read for it.
 | `ready-to-merge`                                                         | Always                  | Short    |
 
 It goes at the top of the first message that asks the human for anything: a
-question, a choice, a confirmation or a look at finished work. It is not given at
-the start of the session, and it is given once. A session that asks nothing
+question, a choice, a confirmation, a failure to decide on, or a look at the
+agent's work, such as a plan, a finding triage or the finished result. It is not
+given at the start of the session, and it is given once. A session that asks nothing
 gives none. When the first request is a question that a command asks, such as
 the transition, approval or merge question, the agent writes the briefing just
 before it runs the command, and does not repeat it if the command then asks

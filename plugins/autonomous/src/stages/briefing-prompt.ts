@@ -51,7 +51,7 @@ export const briefingLines = (input: StagePromptInput, version: BriefingVersion)
     // Absent for a stage that reads no context.
     const read = json === undefined ? null : (JSON.parse(json) as TaskContext);
     const points = [
-        "Put it at the top of the first message that asks them for anything: a question, a choice, a confirmation or a look at finished work. Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.",
+        "Put it at the top of the first message that asks them for anything: a question, a choice, a confirmation, a failure for them to decide on, or a look at your work, such as a plan, a finding triage or the finished result. Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.",
         "When that first request is a question a command or a tool asks for you, such as the one `/autonomous:run --apply --transition` hands off, write the briefing in the session just before you run it: there is no room for it afterwards. If the command then asks nothing, do not repeat the briefing.",
         content(version, read),
         ...(isRepeatedStage(input, read)

@@ -32,12 +32,17 @@ The prompts of `grill-me` and `ready-to-merge` SHALL ask for a briefing whatever
 
 ### Requirement: The briefing opens the first request
 
-A prompt that asks for a briefing SHALL place it at the top of the first message that asks the person for anything: a question, a choice, a confirmation or a look at finished work. It SHALL tell the agent not to give it at the start of the session and to give it only once. A session that asks the person nothing SHALL give none.
+A prompt that asks for a briefing SHALL place it at the top of the first message that asks the person for anything: a question, a choice, a confirmation, a failure for them to decide on, or a look at the agent's work, such as a plan, a finding triage or the finished result. It SHALL tell the agent not to give it at the start of the session and to give it only once. A session that asks the person nothing SHALL give none.
 
 #### Scenario: Work before the first request
 
 - **WHEN** an `implement` session of an `HITL` task works for hours before it shows the person the finished work
 - **THEN** its briefing opens the message that shows them the work
+
+#### Scenario: Finding triage or plan as the first request
+
+- **WHEN** the first thing an `HITL` `verify` session shows the person is its finding triage, or an `HITL` `qa` session its checked plan
+- **THEN** the briefing opens that message, although the work is not finished
 
 #### Scenario: The grill opens with a close proposal
 

@@ -92,6 +92,7 @@ describe("The briefing's rules", () => {
     it("names the moment: the first request, not the start, and only once", () => {
         expect(text).toContain("Before you first ask the human for anything");
         expect(text).toContain("at the top of the first message that asks them for anything");
+        expect(text).toContain("such as a plan, a finding triage or the finished result");
         expect(text).toContain(
             "Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.",
         );
