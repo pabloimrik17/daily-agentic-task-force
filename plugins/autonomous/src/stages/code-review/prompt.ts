@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { FINDINGS_FILE } from "../../publish/receipt.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
+import { briefingSections } from "../briefing-prompt.ts";
 import {
     ACCEPTED_FIXES,
     afkReviewSection,
@@ -79,7 +80,7 @@ export interface ReviewWork {
 
 export function reviewWork(
     input: StagePromptInput,
-    stage: Parameters<typeof contextValue>[1],
+    stage: Parameters<typeof requiredPullRequest>[1],
 ): ReviewWork {
     const { context, attempt, resultPath } = input;
     const dir = dirname(resultPath);
@@ -404,7 +405,8 @@ function blocked(attempt: string): Blocked {
 export function codeReviewPrompt(input: StagePromptInput): string {
     const { context } = input;
     const paths = promptPaths(input);
-    const autonomy = AUTONOMIES[promptAutonomy(input, STAGE)];
+    const label = promptAutonomy(input, STAGE);
+    const autonomy = AUTONOMIES[label];
     const work = workOf(input);
     const sections = [
         contextSection(
@@ -421,6 +423,7 @@ export function codeReviewPrompt(input: StagePromptInput): string {
         ORCHESTRATION,
         COMMITS,
         autonomy.section,
+        ...briefingSections(input, label, "short"),
         closingSection(paths, closing(paths, autonomy)),
         summarySection(context, {
             paths,

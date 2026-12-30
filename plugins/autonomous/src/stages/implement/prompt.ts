@@ -16,6 +16,7 @@ import {
     stringArray,
     type Json,
 } from "../../validate.ts";
+import { briefingSections } from "../briefing-prompt.ts";
 import {
     afkTransition,
     BLOCKED_TITLE,
@@ -246,6 +247,7 @@ export function implementPrompt(input: StagePromptInput): string {
         }),
         COMMITS,
         autonomy.section(work),
+        ...briefingSections(input, label, "short"),
         closingSection(paths, closing(paths, autonomy)),
         summarySection(context, {
             paths,

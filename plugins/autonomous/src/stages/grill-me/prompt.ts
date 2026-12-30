@@ -10,10 +10,13 @@ import {
     recommendationPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
+import type { TaskContext } from "../../context/types.ts";
 import { MAX_WORDS } from "../../logbook/body.ts";
 import { DEFINITION_HEADING } from "../../persist/splice.ts";
 import type { ReturnReason } from "../../obsolescence/definition.ts";
+import { briefingLines } from "../briefing-prompt.ts";
 import { checkLines, lastDefinitionOf, returnReasonOf } from "../obsolescence-prompt.ts";
+import { CONTEXT_KEY, contextSection, contextValue } from "../openspec-stage.ts";
 import { renderPrompt } from "../prompt.ts";
 import {
     closingTarget,
@@ -33,6 +36,8 @@ const GRILL_SKILL = "grill-with-docs";
 export const GRILL_ME_SKILLS: readonly string[] = [GRILL_SKILL, HANDOFF_SKILL];
 
 const RECOMMENDS = { stage: "grill-me" } as const satisfies Recommends;
+
+const NO_COMMENTS = "The task has no comments.";
 
 interface Closing {
     attempt: string;
@@ -63,6 +68,40 @@ function returned({ attempt, at, author, body }: ReturnReason): string[] {
         ...quoted(body),
     ];
 }
+
+// `renderContext` calls a task empty only with nothing at all, and a Linear task has a project.
+// A note names something that was not read, so with one nothing is said of the related tasks.
+const unrelated = (context: StageContext): string[] => {
+    const read = JSON.parse(contextValue(context, "grill-me", CONTEXT_KEY)) as TaskContext;
+    const { comments, parent, children, blockedBy, blocks, related, duplicates } = read;
+    const around = [comments, children, blockedBy, blocks, related, duplicates].flat();
+    const rest = [...read.attachments, ...read.pullRequests];
+    const isAlone =
+        parent === null && around.length === 0 && (read.project !== null || rest.length > 0);
+    const sentence =
+        read.notes.length === 0 ? "The task has no comments and no related tasks." : NO_COMMENTS;
+    return isAlone ? [sentence, ""] : [];
+};
+
+// Unnumbered, like the briefing, so the numbers the other sections cite each other by stay.
+const material = (context: StageContext): string[] => {
+    const { title, lines } = contextSection(
+        context,
+        "grill-me",
+        "Weigh it all with the description above during the grill.",
+        NO_COMMENTS,
+    );
+    // Ahead of the rendered context, which is last: after it, it would read as a heading's body.
+    return [`### ${title}`, "", ...lines.toSpliced(-1, 0, ...unrelated(context))];
+};
+
+// Ahead of the check, whose outcome can be the first thing the human is asked.
+const briefing = (input: StagePromptInput): string[] => [
+    "### Briefing",
+    "",
+    ...briefingLines(input, "detailed"),
+    "- A message that opens the grill with what drifted, or with the reason of a return, counts as the first request even when it asks nothing: put the briefing at its top.",
+];
 
 function check(attempt: string, context: StageContext): string[] {
     const reason = returnReasonOf(context);
@@ -183,14 +222,15 @@ export function grillMePrompt(input: StagePromptInput): string {
     const dir = dirname(resultPath);
     const summary = stageSummaryPath(dir);
     const recommendation = recommendationPath(dir);
-    const instructions = [
-        "Refine the task above with the human: run the obsolescence check (section 1), grill it (section 2), then close the stage (sections 3 to 5).",
-        "",
-        ...check(attempt.id, context),
-        "",
-        ...grill(context),
-        "",
-        ...closing({
+    const blocks = [
+        [
+            "Refine the task above with the human: run the obsolescence check (section 1), grill it (section 2), then close the stage (sections 3 to 5).",
+        ],
+        material(context),
+        briefing(input),
+        check(attempt.id, context),
+        grill(context),
+        closing({
             attempt: attempt.id,
             task: taskKey(attempt.task.source, attempt.task.id),
             definition: definitionPath(dir),
@@ -198,11 +238,8 @@ export function grillMePrompt(input: StagePromptInput): string {
             recommendation,
             entry: logbookEntryPath(dir),
         }),
-        "",
-        ...stageSummary(context, summary, recommendation),
-        "",
-        ...CONSTRAINTS,
-        PUBLIC_ISSUE,
+        stageSummary(context, summary, recommendation),
+        [...CONSTRAINTS, PUBLIC_ISSUE],
     ];
-    return renderPrompt(input, instructions.join("\n"));
+    return renderPrompt(input, blocks.map((lines) => lines.join("\n")).join("\n\n"));
 }

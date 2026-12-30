@@ -816,7 +816,9 @@ describe("Orchestration is stated as intent", () => {
 
             expect(text).not.toMatch(/\b(?:one|two|three|four|five|\d+) teammates?\b/i);
             expect(text).not.toMatch(/agent definition|\.claude\/agents|subagent_type/i);
-            expect(text).not.toMatch(/\bbrief|report format/i);
+            // The Briefing section is for the human, not a teammate's brief.
+            const rest = autonomy === "HITL" ? text.replace(section(text, "Briefing"), "") : text;
+            expect(rest).not.toMatch(/\bbrief|report format/i);
         },
     );
 
@@ -1359,5 +1361,21 @@ describe("The session recommendation of the implement prompt", () => {
         expect(
             isInOrder(blocked, recommendationStep("a new attempt of `implement`", ATTEMPT)),
         ).toBe(true);
+    });
+});
+
+describe("The implementation's briefing", () => {
+    it("HITL: a short briefing right after the HITL section", () => {
+        const text = prompt({ autonomy: "HITL" });
+        const titles: string[] = text.match(/(?<=^### \d+\. ).+$/gm) ?? [];
+        const briefing = section(text, "Briefing");
+
+        expect(titles[titles.indexOf("Working with the human (HITL)") + 1]).toBe("Briefing");
+        expect(briefing).toContain("at most 60 words");
+        expect(briefing).not.toContain("pull request changes");
+    });
+
+    it("AFK: asks for no briefing", () => {
+        expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });

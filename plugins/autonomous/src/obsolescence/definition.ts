@@ -5,6 +5,7 @@ import type { TaskContext } from "../context/types.ts";
 import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
 import { headerOf } from "../persist/persist.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";
+import type { TransitionStage } from "../transition/table.ts";
 
 export const LAST_DEFINITION_KEY = "lastDefinition";
 // Grill-me only, and absent when no proposal attempt left a stage summary since the last definition.
@@ -25,7 +26,10 @@ export interface ReturnReason {
     body: string; // as the tracker holds it, header included
 }
 
-type SummaryStage = "grill-me" | "proposal";
+// The stages that leave a stage summary.
+type SummaryStage = Exclude<TransitionStage, "ready-to-merge">;
+// The stages that run the obsolescence check.
+type CheckedStage = "grill-me" | "proposal";
 
 interface Summary {
     attempt: AttemptId;
@@ -37,7 +41,7 @@ const DAY_MS = 86_400_000;
 
 const unreadable = (error: string) => ({ ok: false as const, error, unreadable: true as const });
 
-function summaryOf({ body }: AuthoredComment, stage: SummaryStage): AttemptId | null {
+export function summaryOf({ body }: AuthoredComment, stage: SummaryStage): AttemptId | null {
     const line = (body.split("\n", 1)[0] ?? "").trim();
     const parsed = parseAttemptId(line.split(" · ", 3)[2] ?? "");
     return parsed?.stage === stage && headerOf(parsed.id) === line ? parsed.id : null;
@@ -47,7 +51,7 @@ function summaryOf({ body }: AuthoredComment, stage: SummaryStage): AttemptId | 
 // that failed rather than a comment to skip.
 function summaries(
     comments: readonly AuthoredComment[],
-    stage: SummaryStage,
+    stage: CheckedStage,
 ): ReadResult<Summary[]> {
     const found = comments.flatMap((comment) => {
         const attempt = summaryOf(comment, stage);
@@ -154,7 +158,7 @@ function withReturnReason(
 export function obsolescenceContext(
     { obsolescence }: StageEnv,
     context: TaskContext,
-    stage: SummaryStage,
+    stage: CheckedStage,
 ): ReadResult<StageContext> {
     if (obsolescence === undefined) {
         return {
@@ -170,13 +174,4 @@ export function obsolescenceContext(
     return stage === "grill-me"
         ? withReturnReason(context, definition.value)
         : { ok: true, value: { [LAST_DEFINITION_KEY]: JSON.stringify(definition.value) } };
-}
-
-// Grill-me reads the task context only for the check; proposal reads it for its prompt anyway.
-export async function readObsolescence(env: StageEnv): Promise<ReadResult<StageContext>> {
-    const { task, readers } = env;
-    const read = await readers.context.read(task);
-    return read.ok
-        ? obsolescenceContext(env, read.value, "grill-me")
-        : unreadable(`cannot read the context of ${task.source} ${task.id}: ${read.error}`);
 }

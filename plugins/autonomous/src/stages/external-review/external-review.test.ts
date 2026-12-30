@@ -979,3 +979,19 @@ describe("The session recommendation of the external-review prompt", () => {
         },
     );
 });
+
+describe("The external review's briefing", () => {
+    it("HITL: a short briefing right after the HITL section", () => {
+        const text = prompt({ autonomy: "HITL" });
+        const titles: string[] = text.match(/(?<=^### \d+\. ).+$/gm) ?? [];
+        const briefing = section(text, "Briefing");
+
+        expect(titles[titles.indexOf("Working with the human (HITL)") + 1]).toBe("Briefing");
+        expect(briefing).toContain("at most 60 words");
+        expect(briefing).not.toContain("pull request changes");
+    });
+
+    it("AFK: asks for no briefing", () => {
+        expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
+    });
+});

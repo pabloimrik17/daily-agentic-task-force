@@ -6,11 +6,12 @@ import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
 import { headerOf } from "../persist/persist.ts";
 import type { StageEnv } from "../stages/stage.ts";
 import { stageEnv } from "../stages/test-fixtures.ts";
+import { TRANSITION_STAGES } from "../transition/table.ts";
 import {
     LAST_DEFINITION_KEY,
     obsolescenceContext,
-    readObsolescence,
     RETURN_REASON_KEY,
+    summaryOf,
     type LastDefinition,
     type ReturnReason,
 } from "./definition.ts";
@@ -59,6 +60,33 @@ function definitionOf(
 const DAYS_AGO = (days: number) =>
     new Date(NOW.getTime() - (days * 24 + 3) * 3_600_000).toISOString();
 
+// The stages persist mode accepts.
+const SUMMARY_STAGES = TRANSITION_STAGES.filter((stage) => stage !== "ready-to-merge");
+
+describe("A stage summary comment", () => {
+    it.each(SUMMARY_STAGES)("of %s is recognised for its own stage only", (stage) => {
+        const attempt = `linear:DOT-121:${stage}:1` as const;
+        const comment = {
+            ...remark("2026-11-15T10:00:00Z"),
+            body: `${headerOf(attempt)}\n\nDone.`,
+        };
+
+        expect(SUMMARY_STAGES.map((other) => summaryOf(comment, other))).toEqual(
+            SUMMARY_STAGES.map((other) => (other === stage ? attempt : null)),
+        );
+    });
+
+    it.each(SUMMARY_STAGES)("that only quotes a header of %s is not one", (stage) => {
+        const header = headerOf(`linear:DOT-121:${stage}:1`);
+
+        const found = [`> ${header}`, `It said:\n\n${header}`].map((body) =>
+            summaryOf({ ...remark("2026-11-15T10:00:00Z"), body }, stage),
+        );
+
+        expect(found).toEqual([null, null]);
+    });
+});
+
 describe("The last definition", () => {
     it("Grilled task: is the last grill's comment, from the grill", () => {
         const found = definitionOf(
@@ -89,52 +117,6 @@ describe("The last definition", () => {
     it("counts the age in whole days from the last definition to the launch", () => {
         expect(definitionOf(task("2026-11-20T12:00:00Z")).ageDays).toBe(14);
         expect(definitionOf(task("2026-11-20T12:00:01Z")).ageDays).toBe(13);
-    });
-
-    it("Comments cannot be read: the prerequisites are unreadable and name the command", async () => {
-        const failing = stageEnv({
-            readers: {
-                ...stageEnv().readers,
-                context: {
-                    source: "linear",
-                    read: async () =>
-                        Promise.resolve({ ok: false, error: "linear failed: comments" }),
-                },
-            },
-            obsolescence: { config: { fullJudgementAfterDays: 30 }, now: NOW },
-        });
-
-        expect(await readObsolescence(failing)).toEqual({
-            ok: false,
-            error: "cannot read the context of linear TEST-1: linear failed: comments",
-            unreadable: true,
-        });
-    });
-
-    it("Returned task: reads the return's reason for the grill, not the proposal's", async () => {
-        const returned = summary(PROPOSAL(1), "2026-11-28T10:00:00Z");
-        const read = task(
-            "2026-08-24T00:00:00Z",
-            summary(GRILL(1), "2026-11-15T10:00:00Z"),
-            returned,
-        );
-        const reading = stageEnv({
-            readers: {
-                ...stageEnv().readers,
-                context: {
-                    source: "linear",
-                    read: async () => Promise.resolve({ ok: true, value: read }),
-                },
-            },
-            obsolescence: { config: { fullJudgementAfterDays: 30 }, now: NOW },
-        });
-
-        const found = await readObsolescence(reading);
-
-        expect(found.ok ? Object.keys(found.value).sort() : found).toEqual([
-            LAST_DEFINITION_KEY,
-            RETURN_REASON_KEY,
-        ]);
     });
 
     it("is unreadable when a stage summary or the task cannot be dated", () => {

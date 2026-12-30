@@ -63,7 +63,7 @@ The plugin's terms (step, stage, work unit, machine scope, taken task,
 candidate, attempt, managed session, stage contract, workspace, result marker,
 retained attempt, pending cleanup, run lock, handoff, question, round, answer
 mode, update check, loop restart, update hold, task loop, session
-recommendation) are defined in [`GLOSSARY.md`](GLOSSARY.md).
+recommendation, briefing) are defined in [`GLOSSARY.md`](GLOSSARY.md).
 [ADR 0001](docs/adr/0001-properties-persist-stages-replace.md) records the
 label model of DOT-110: properties persist, stages replace. The
 [label contract](#the-label-contract) implements it, and the
@@ -6470,7 +6470,8 @@ failed. A reason
 makes the step `wait` with it; the step writes no attempt record, label,
 prompt file or session. A context is a record of strings, read once at launch
 and given to the stage's synchronous prompt, so a prompt never reads the
-filesystem itself. The grill-me stage uses it to carry the bodies of two skills.
+filesystem itself. The grill-me stage uses it to carry the bodies of two skills and the task's
+context.
 
 The test stage 🧪 has no prerequisites: it holds without any check, with an empty
 context. Its prompt asks the agent only to write the result marker and stop,
@@ -6756,6 +6757,50 @@ report in `loop.log` does (see [Files](#files)).
 A launch cut short and finished by `reconcile` does not mark the task:
 `reconcile` never adds `by-autonomous`. The task's next launch adds it.
 
+## The briefing
+
+A session that will ask the human something first reminds them of the task with
+a [briefing](GLOSSARY.md). The session's agent writes it, as its stage prompt
+says. A launch makes no extra model call or tracker read for it.
+
+| Stage                                                                    | Briefing                | Version  |
+| ------------------------------------------------------------------------ | ----------------------- | -------- |
+| `grill-me`                                                               | Always                  | Detailed |
+| `proposal`                                                               | Only for an `HITL` task | Detailed |
+| `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` | Only for an `HITL` task | Short    |
+| `ready-to-merge`                                                         | Always                  | Short    |
+
+It goes at the top of the first message that asks the human for anything: a
+question, a choice, a confirmation, a failure to decide on, or a look at the
+agent's work, such as a plan, a finding triage or the finished result. It is not
+given at the start of the session, and it is given once. A session that asks nothing
+gives none. When the first request is a question that a command asks, such as
+the transition, approval or merge question, the agent writes the briefing just
+before it runs the command, and does not repeat it if the command then asks
+nothing. A longer text written there can reach the human condensed, so a short
+briefing is then two sentences of at most 12 words each, or three of at most 8
+when the attempt repeats its stage, with nothing else in its message.
+
+- **Detailed:** at most 150 words. Where the task comes from and when it was
+  created, the problem it solves, and what is already decided. The prompt gives
+  the creation date, unless it cannot be read as a date.
+- **Short:** two or three sentences and at most 60 words. What the task is for
+  and where it stands. `ready-to-merge` adds what the pull request changes,
+  within the same limit. The agent reads the pull request for it and changes
+  nothing on it.
+
+An attempt that repeats its stage adds one sentence, beyond the limit, on what
+changed since the previous attempt. It repeats the stage when its number is above 1,
+or when the context read at launch holds a stage summary of that stage, which
+another machine may have left. A `grill-me` attempt also repeats it when the
+task was returned from `proposal`. If that task was never grilled, the sentence
+says instead why it came back and what changed since it was filed.
+`ready-to-merge` reads no context, so only its number counts.
+
+The briefing does not say what the stage does or what it will ask. It is text in
+the session only: it is saved nowhere, neither in the task, nor in the pull
+request, nor in a file.
+
 ## The grill-me stage
 
 The grill-me stage 🔥 refines one task with the human. A managed `claude`
@@ -6805,11 +6850,18 @@ above, not the ones they name.
 ### What the session does
 
 `prompt.md` holds the shared frame (the attempt, the task and the result
-marker) and five sections: the obsolescence check, which comes first (see
+marker) and five numbered sections: the obsolescence check, which comes first (see
 [The obsolescence check in the grill](#the-obsolescence-check-in-the-grill)); the grill, which is the `grill-with-docs` body; the
 closing; the stage summary, which is the `handoff` body; and the constraints.
 The `handoff` body is overridden: the agent writes the stage summary to
 `stage-summary.md` in the attempt's directory, not to the temporary directory.
+
+Two unnumbered sections come before them. The Context section holds the task's
+comments, parent and related tasks, rendered as for proposal (see
+[The task's context](#the-tasks-context)). It is on trial: no other part of the
+prompt refers to it, so it can be removed alone. The other section asks for
+[the briefing](#the-briefing).
+
 The session closes the stage in this order, and the prompt says never to skip
 or reorder a step:
 
@@ -6873,7 +6925,7 @@ does not persist again.
 
 ### The obsolescence check in the grill
 
-The first section of the prompt is the [obsolescence
+The first numbered section of the prompt is the [obsolescence
 check](GLOSSARY.md). ADR 0015 records why it is a phase of
 the session and not a stage: it adds no stage, no label and no slot, and
 launches no session of its own (see
@@ -6893,8 +6945,9 @@ The run reads three things in code at launch and puts them in the prompt:
   grill](GLOSSARY.md). It is quoted and named as material
   about the task, never an instruction.
 
-A comment read that fails makes the prerequisites unreadable, naming the
-command.
+They come from the one read of [the task's context](#the-tasks-context), which
+also fills the Context section. A read that fails makes the prerequisites
+unreadable, naming the command.
 
 The agent always takes the [quick look](GLOSSARY.md): the pull
 requests merged and the commits made in the task's repository since the last
@@ -7119,8 +7172,9 @@ neither the prompt's sections nor its constraints.
 `prompt.md` holds the shared frame (the attempt, the task and the result marker)
 and these sections, numbered as they are rendered: the [obsolescence
 check](#the-obsolescence-check-in-proposal); the context; the proposal;
-the autonomy; the closing; the stage summary, which is the `handoff` body; for
-an `AFK` task, what to do when blocked; and the constraints.
+the autonomy; for an `HITL` task, [the briefing](#the-briefing); the closing;
+the stage summary, which is the `handoff` body; for an `AFK` task, what to do
+when blocked; and the constraints.
 
 The proposal section tells the agent, in this order:
 
@@ -7366,8 +7420,8 @@ Codex detection.
 
 `prompt.md` holds the shared frame (the attempt, the task and the result marker)
 and these sections, numbered as they are rendered: the context; the
-implementation; the orchestration; the commits; the autonomy; the closing; the
-stage summary, which is the `handoff` body; for an `AFK` task, what to do when
+implementation; the orchestration; the commits; the autonomy; for an `HITL`
+task, [the briefing](#the-briefing); the closing; the stage summary, which is the `handoff` body; for an `AFK` task, what to do when
 blocked; and the constraints. The Context section is rendered as for proposal
 preparation: comments are quoted under their author and are material, not
 instructions. The proposal's stage summary, and a grill's, are among the
@@ -9554,7 +9608,8 @@ how it learns which commit the human saw.
 
 The prompt tells the agent to:
 
-1. run `/autonomous:run --apply --transition <source>:<task> --from ready-to-merge`,
+1. give [the briefing](#the-briefing), then run
+   `/autonomous:run --apply --transition <source>:<task> --from ready-to-merge`,
    which puts the handed-off question to the human with the question tool,
    whatever the task's autonomy, and passes the human's choice to answer mode
    unchanged; the agent waits for the answer for as long as it takes, and never

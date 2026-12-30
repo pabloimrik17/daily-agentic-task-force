@@ -50,7 +50,7 @@ function parent(value: TaskContext["parent"]): string[] {
     return [section("Parent", `${relatedLine(value)}${description}`)];
 }
 
-export function renderContext(context: TaskContext): string {
+export function renderContext(context: TaskContext, emptyWithNotes = EMPTY): string {
     const content = [
         ...comments(context.comments),
         ...parent(context.parent),
@@ -64,5 +64,6 @@ export function renderContext(context: TaskContext): string {
         ...links("Pull requests", context.pullRequests),
     ];
     const notes = context.notes.length === 0 ? [] : [section("Not read", bullets(context.notes))];
-    return [...(content.length === 0 ? [EMPTY] : content), ...notes].join("\n\n");
+    const empty = context.notes.length === 0 ? EMPTY : emptyWithNotes;
+    return [...(content.length === 0 ? [empty] : content), ...notes].join("\n\n");
 }

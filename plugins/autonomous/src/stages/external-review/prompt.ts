@@ -8,6 +8,7 @@ import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { FINDINGS_FILE } from "../../publish/receipt.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import { botStateText, reportLines } from "../../review-bots/render.ts";
+import { briefingSections } from "../briefing-prompt.ts";
 import { ADVERSARIAL_REVIEW_KEY, recordJson } from "../code-review/prompt.ts";
 import { publishedThreadLines } from "../code-review/threads.ts";
 import {
@@ -368,6 +369,7 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         ORCHESTRATION,
         COMMITS,
         autonomy.section,
+        ...briefingSections(input, promptAutonomy(input, STAGE), "short"),
         closingSection(paths, closing(paths, autonomy)),
         summarySection(input.context, {
             paths,
