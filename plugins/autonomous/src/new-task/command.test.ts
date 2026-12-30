@@ -404,6 +404,14 @@ describe("Unclear creation errors", () => {
         ],
         ["does not choose between several matches", "More than one match is a failed look."],
         [
+            "takes no match that lacks one of the task's labels, and creates no second",
+            "A match that lacks one of the task's scope, stage or autonomy labels is a failed look, not a look that found none.",
+        ],
+        [
+            "reads the labels of the GitHub issues",
+            "`gh issue list --repo='<owner/name>' --state=all --limit=50 --json number,title,body,createdAt,url,labels`",
+        ],
+        [
             "does not trust a full page of GitHub issues",
             "If it returns 50 issues, all newer than `<time>`, without the task among them, the look failed.",
         ],

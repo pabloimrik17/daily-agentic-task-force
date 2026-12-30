@@ -251,18 +251,19 @@ Read the result:
     - Linear: `linear issue query --all-teams --project='<project id>' --created-after=<time> --limit=all --json`,
       then `linear issue view <id> --json` for the description.
     - Beads: `bd -C '<directory>' --readonly list --all --created-after=<time> --limit=0 --json`.
-    - GitHub: `gh issue list --repo='<owner/name>' --state=all --limit=50 --json number,title,body,createdAt,url`.
+    - GitHub: `gh issue list --repo='<owner/name>' --state=all --limit=50 --json number,title,body,createdAt,url,labels`.
       If it returns 50 issues, all newer than `<time>`, without the task among
       them, the look failed.
 
     The task is the one with the exact title, the original prompt at the end of
     its description and, for Beads, the settled repository label or, for Linear,
-    the settled team. More than one match is a failed look. If you find it, go to
-    step 6 with it. If the look worked and found none, make the create call once
-    more, never a third time, and read its result the same way. If it is unclear
-    too, look again. When a look fails, or the second one finds none, end the
-    command, starting no loop, and say that the task may exist, with its title and
-    destination.
+    the settled team. More than one match is a failed look. A match that lacks one
+    of the task's scope, stage or autonomy labels is a failed look, not a look that
+    found none. If you find it, go to step 6 with it. If the look worked and found
+    none, make the create call once more, never a third time, and read its result
+    the same way. If it is unclear too, look again. When a look fails, or the
+    second one finds none, end the command, starting no loop, and say that the task
+    may exist, with its title and destination.
 
 ### 6. Report the task
 
