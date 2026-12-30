@@ -241,6 +241,14 @@ describe("Nothing undecided is created", () => {
             "To **refuse** is to end the command with the reason, no task created",
         ],
         [
+            "favours no option in a refusal",
+            "A refusal over a missing choice names it and may list its options, all alike. The choice is the person's: recommend or favour none, even for a person who is unsure.",
+        ],
+        [
+            "favours none in a later message either",
+            "The same holds for every later message about the refused run.",
+        ],
+        [
             "asks only through AskUserQuestion",
             "Ask every question with AskUserQuestion, never in plain text.",
         ],
