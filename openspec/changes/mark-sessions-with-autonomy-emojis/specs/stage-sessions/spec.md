@@ -24,7 +24,7 @@ A managed session SHALL be titled `🦾|<autonomy><stage> <name> (<task id>)`, w
 
 #### Scenario: Session launched by a loop on another machine
 
-- **WHEN** the loop of another machine asks this host to launch Linear `DOT-109`, which carries `HITL`, at stage `test`
+- **WHEN** the loop of another machine asks this host to launch Linear `DOT-109`, which carries `HITL`, at stage `qa`
 - **THEN** the session is titled `📡|🙋🧪 <name> (DOT-109)`, in the project's group on this host
 
 #### Scenario: Grill with a provisional label
