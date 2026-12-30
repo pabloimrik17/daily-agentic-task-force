@@ -112,8 +112,8 @@ For itself, a task loop SHALL follow what the loop's requirements say of the int
 
 #### Scenario: Summary line of a launch
 
-- **WHEN** an iteration of the task loop of `linear:DOT-120` ends at 10:40, launches `implement` and the interval is 10 minutes
-- **THEN** its summary line is `10:40 ▶ launched`, the emoji the `implement` stage declares, `implement linear:DOT-120 · next 10:50`
+- **WHEN** an iteration of the task loop of `linear:DOT-120` ends at 10:40, launches `implement` and the interval is 10 minutes, and the task carries `AFK`
+- **THEN** its summary line is `10:40 ▶ launched`, 🌴 and the emoji the `implement` stage declares, `implement linear:DOT-120 · next 10:50`
 
 #### Scenario: Release published while the task loop runs
 

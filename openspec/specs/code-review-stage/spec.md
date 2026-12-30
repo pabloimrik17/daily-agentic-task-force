@@ -12,8 +12,8 @@ The system SHALL register a stage with the id `code-review` and the emoji 🧐. 
 
 #### Scenario: Selected code-review unit
 
-- **WHEN** a work unit whose stage is `code-review` reaches `launch` and every precondition holds
-- **THEN** an attempt `<source>:<task>:code-review:<n>` is launched, and its session is created with the pair of its advice and titled `auto 🧐 <name> (<task id>)`
+- **WHEN** a work unit whose stage is `code-review` reaches `launch` and every precondition holds, and the task carries `AFK`
+- **THEN** an attempt `<source>:<task>:code-review:<n>` is launched, and its session is created with the pair of its advice and titled `🦾|🌴🧐 <name> (<task id>)`
 
 #### Scenario: Supplied task
 
