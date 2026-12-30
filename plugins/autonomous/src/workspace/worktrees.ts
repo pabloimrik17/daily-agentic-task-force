@@ -22,8 +22,13 @@ export async function ifPresent<T>(reading: Promise<T>): Promise<T | null> {
 }
 
 // Throws an error that names the command.
-export async function gitOutput(git: Exec, directory: string, args: string[]): Promise<string> {
-    const run = await git(["-C", directory, ...args]);
+export async function gitOutput(
+    git: Exec,
+    directory: string,
+    args: string[],
+    input?: string,
+): Promise<string> {
+    const run = await git(["-C", directory, ...args], input);
     if (!run.ok) {
         const command = `git ${args.map(shellWord).join(" ")}`;
         throw new Error(`cannot run \`${command}\` in ${directory}: ${run.error}`);
@@ -152,6 +157,23 @@ async function operatedHolder(
 async function worktreesOf(git: Exec, repository: string): Promise<Worktree[]> {
     const args = ["worktree", "list", "--porcelain", "-z"];
     return parseWorktrees(await gitOutput(git, repository, args));
+}
+
+// The worktrees whose directory is there, on a branch that `isWanted`. No other one is looked at on
+// the disk, which may not let it be read.
+export async function attachedWorktrees(
+    git: Exec,
+    repository: string,
+    isWanted: (branch: string) => boolean,
+): Promise<{ path: string; branch: string }[]> {
+    const attached: { path: string; branch: string }[] = [];
+    for (const worktree of await worktreesOf(git, repository)) {
+        const { path, branch } = worktree;
+        if (branch !== null && isWanted(branch) && !(await isGone(worktree))) {
+            attached.push({ path, branch });
+        }
+    }
+    return attached;
 }
 
 // Also one whose worktree has since moved to another branch: `git fetch` still refuses to move the

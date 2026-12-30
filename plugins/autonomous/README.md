@@ -5830,6 +5830,11 @@ A person releases a stuck task by removing what excludes it:
       ``the worktree <path> is on <branch>, which has no commit on this machine; switch it to another branch with `git switch -c <new branch>`, then, unless it is the main worktree, move it with `git worktree move <path> <new path>`, which keeps its files, or, if Git refuses because it has an initialised submodule, save what you need, its commits and the submodule's included, and remove it with `git worktree remove --force <path>` ``.
       When the worktree is locked, `move it` becomes
       ``unlock it with `git worktree unlock <path>` and move it``.
+    - A worktree on the same branch under another spelling, on a disk that ignores
+      letter case:
+      ``the worktree <path> is on <other spelling>, which on this disk is the same branch as <branch>, because the disk ignores letter case; run `git switch <branch>` there to use it for the task, or switch it to another branch``.
+      When the task's branch has its own worktree too, only a branch behind GitHub
+      is refused, and the remedy is only `switch it to another branch`.
 - **Lagging stage label:** a task in `grill-me` or `proposal` whose branch, or
   the uncommitted changes of its workspace, change a file other than a
   `GLOSSARY.md`, `GLOSSARY-MAP.md`, `CONTEXT.md` or `CONTEXT-MAP.md` at any
@@ -10513,6 +10518,9 @@ task's branch. A branch is also refused, whatever its row, when the directory of
 its worktree is gone, when it is in a main worktree that wt cannot find, when a
 rebase of it is in progress in a worktree, when a bisect of it has taken a
 worktree off the branch, or when a worktree is on it and it has no local commit.
+On a disk that ignores letter case, so is one that a worktree holds under
+another spelling, such as `Feature/...`, if the launch would check it out again
+or move it.
 
 A refusal is a failed prerequisite of that task alone: `select` excludes it and
 chooses again in the same run, and `launch` waits. [Stuck tasks](#stuck-tasks)

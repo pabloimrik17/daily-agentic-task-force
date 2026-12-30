@@ -12,7 +12,15 @@ import type { StagePrerequisites } from "../stages/stage.ts";
 import { forwardObstacle } from "./fast-forward.ts";
 import { type FetchedBranches, lastFetched } from "./fetch-head.ts";
 import { branchFor, branchPrefix } from "./infer.ts";
-import { gitOutput, type Holder, holderOf, openOperation } from "./worktrees.ts";
+import {
+    branchRefs,
+    isOneBranch,
+    localBranches,
+    localCommit,
+    originBranches,
+    sameButCase,
+} from "./letter-case.ts";
+import { attachedWorktrees, gitOutput, type Holder, holderOf, openOperation } from "./worktrees.ts";
 
 export type BranchPlan =
     | { action: "create" } // it exists nowhere: from the default branch, with no expected commit
@@ -87,68 +95,35 @@ export async function fetchBranches(
         : { ok: false, error: `fetching the branches of ${repository}: ${fetched.error}` };
 }
 
-const LOCAL = "refs/heads/";
-const REMOTE = "refs/remotes/origin/";
-
-async function commitsByRef(git: Exec, repository: string): Promise<Map<string, string>> {
-    const args = ["for-each-ref", "--format=%(refname) %(objectname)", LOCAL, REMOTE];
-    const listed = await gitOutput(git, repository, args);
-    return new Map(
-        listed
-            .split("\n")
-            .filter((line) => line !== "")
-            .map((line) => line.split(" ", 2) as [string, string]),
-    );
-}
-
-// The branches of the task's id on this machine and on GitHub, each once. A ref of origin that is
-// only another spelling of a fetched name is that same branch.
-function matchesOf(
-    refs: ReadonlyMap<string, string>,
-    fetched: FetchedBranches,
-    id: string,
-): string[] {
-    const matching = (names: string[]) => names.filter((name) => name.startsWith(branchPrefix(id)));
-    const under = (prefix: string) =>
-        matching(
-            [...refs.keys()]
-                .filter((ref) => ref.startsWith(prefix))
-                .map((ref) => ref.slice(prefix.length)),
-        );
-    const exact = matching([...fetched.keys()]);
-    const respelt = new Set(
-        exact.filter((name) => !refs.has(REMOTE + name)).map((name) => name.toLowerCase()),
-    );
-    const listed = under(REMOTE).filter((name) => !respelt.has(name.toLowerCase()));
-    return [...new Set([...under(LOCAL), ...exact, ...listed])].sort();
-}
-
 // The task's branch as the last fetch left it. A branch that exists nowhere is one with no commit.
-// What was fetched goes before the refs of origin, whose names a disk can confuse.
 export function findTaskBranch(
     git: Exec,
     repository: string,
     { task, recorded, fetched = new Map() }: BranchLookup,
 ): Promise<{ ok: true; value: TaskBranch } | BranchRefusal> {
     return readable(async () => {
-        const refs = await commitsByRef(git, repository);
-        const branchNamed = (name: string) => ({
+        const expected = recorded ?? branchFor(task);
+        const refs = await branchRefs(git, repository);
+        const remote = originBranches(refs, fetched);
+        const branchNamed = async (name: string) => ({
             name,
-            local: refs.get(LOCAL + name) ?? null,
-            remote: fetched.get(name) ?? refs.get(REMOTE + name) ?? null,
+            local: await localCommit(git, repository, refs, { name, fetched }),
+            remote: remote.get(name) ?? null,
         });
-        const named = branchNamed(recorded ?? branchFor(task));
+        const named = await branchNamed(expected);
         if (recorded !== null || named.local !== null || named.remote !== null) {
             return { ok: true, value: named };
         }
-        const matches = matchesOf(refs, fetched, task.id);
+        const matches = [...new Set([...localBranches(refs).keys(), ...remote.keys()])]
+            .filter((name) => name.startsWith(branchPrefix(task.id)))
+            .sort();
         if (matches.length > 1) {
             return refused(
                 `several branches match ${task.id}: ${matches.join(", ")}; delete or rename the ones that are not the task's`,
             );
         }
         const [only] = matches;
-        return { ok: true, value: only === undefined ? named : branchNamed(only) };
+        return { ok: true, value: only === undefined ? named : await branchNamed(only) };
     });
 }
 
@@ -268,6 +243,42 @@ async function compared(
     return forwarded(git, repository, branch, { worktree, behind });
 }
 
+// A worktree on another spelling of the branch, where both are one ref. Git takes it for another
+// branch, so it would check this one out a second time, or move it under that worktree.
+async function respeltReason(
+    git: Exec,
+    repository: string,
+    name: string,
+    isHeld: boolean,
+): Promise<string | null> {
+    const isRespelt = (branch: string) => sameButCase(branch, name);
+    for (const { path, branch } of await attachedWorktrees(git, repository, isRespelt)) {
+        if (await isOneBranch(git, repository, branch, name)) {
+            const use = `run \`git switch ${shellWord(name)}\` there to use it for the task, or `;
+            return `the worktree ${path} is on ${branch}, which on this disk is the same branch as ${name}, because the disk ignores letter case; ${isHeld ? "" : use}switch it to another branch`;
+        }
+    }
+    return null;
+}
+
+async function planOfLocal(
+    git: Exec,
+    repository: string,
+    branch: TaskBranch & { local: string },
+    worktree: string | null,
+): Promise<BranchPlan | BranchRefusal> {
+    const { name, local, remote } = branch;
+    const plan: BranchPlan | BranchRefusal =
+        remote === null || remote === local
+            ? { action: "use", commit: local }
+            : await compared(git, repository, { name, local, remote }, worktree);
+    if (!("action" in plan) || (worktree !== null && plan.action === "use")) {
+        return plan;
+    }
+    const reason = await respeltReason(git, repository, name, worktree !== null);
+    return reason === null ? plan : refused(reason);
+}
+
 async function planOf(
     git: Exec,
     repository: string,
@@ -282,9 +293,7 @@ async function planOf(
     if (local === null) {
         return remote === null ? { action: "create" } : { action: "track", commit: remote };
     }
-    return remote === null || remote === local
-        ? { action: "use", commit: local }
-        : compared(git, repository, { name, local, remote }, holder?.path ?? null);
+    return planOfLocal(git, repository, { name, local, remote }, holder?.path ?? null);
 }
 
 export interface BranchRequest extends BranchTask {
