@@ -182,9 +182,10 @@ bun "${CLAUDE_PLUGIN_ROOT}/src/new-task/cli.ts" check --source <linear|beads|git
 ```
 
 For Beads, `<destination>` is now the full label list, the scope, stage and
-autonomy included. `--stage` and `--scope` repeat the task's own labels: `check`
-does not compare them. Go on only with exit code 0. Refuse with its `reasons` on
-exit code 3.
+autonomy included. Refuse when any label of that list holds a comma, which `bd`
+would split in two, and name the label. `--stage` and `--scope` repeat the task's
+own labels: `check` does not compare them. Go on only with exit code 0. Refuse
+with its `reasons` on exit code 3.
 
 For GitHub, also read the repository's label names:
 

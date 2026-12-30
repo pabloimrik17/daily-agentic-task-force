@@ -176,10 +176,19 @@ describe("The destination resolves to one repository", () => {
             "For Beads, `<destination>` is now the full label list, the scope, stage and autonomy included.",
         ],
         [
+            "refuses any Beads label with a comma, naming it",
+            "Refuse when any label of that list holds a comma, which `bd` would split in two, and name the label.",
+        ],
+        [
             "creates only after a pass",
             "Go on only with exit code 0. Refuse with its `reasons` on exit code 3.",
         ],
     );
+
+    it("the command refuses any Beads label with a comma before it creates", () => {
+        const step = TEXT.slice(TEXT.indexOf("### 4."), TEXT.indexOf("### 5."));
+        expect(step).toMatch(/\bcomma\b/);
+    });
 });
 
 describe("The team of a Linear task", () => {
