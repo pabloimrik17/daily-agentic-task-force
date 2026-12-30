@@ -1810,9 +1810,11 @@ Labels: personal, grill-me; not a bug
 /autonomous:loop --apply --interval 5 --task linear:DOT-120
 ```
 
-A Beads task has no link, so its id is shown instead. After the report the
-command runs that loop command and follows it to its end: the update check, the
-questions, the start and the notices, as in [The task loop](#the-task-loop).
+A Beads task has no link, so its id is shown instead. The command does not push
+it: the task stays on this machine until something else pushes that Beads
+database. After the report the command runs that loop command and follows it to
+its end: the update check, the questions, the start and the notices, as in
+[The task loop](#the-task-loop).
 
 **What ends it with no task.** It says why, and creates nothing, when:
 
