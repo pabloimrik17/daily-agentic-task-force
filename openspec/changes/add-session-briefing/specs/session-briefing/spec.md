@@ -78,6 +78,25 @@ When the first request is a question that a command or a tool puts to the person
 - **WHEN** a `ready-to-merge` session gave its briefing and the transition then exits non-zero with no question
 - **THEN** the agent tells the person the reason without repeating the briefing
 
+### Requirement: The length of a briefing before a command
+
+For the short version, that of `ready-to-merge` included, the prompt SHALL tell the agent to make the message before a command the briefing alone: two sentences of at most 12 words each or, when the attempt repeats its stage, three of at most 8 words each, the third on what changed. Longer text there can reach the person condensed, with points missing. In any other message, only the limits of the short briefing and of a repeated stage hold. The detailed version SHALL get no such limit.
+
+#### Scenario: Short briefing before a command, first attempt
+
+- **WHEN** the prompt of a first `ready-to-merge` attempt is written
+- **THEN** it asks that the message before the command hold the briefing alone, with no word on the agent's own work, in two sentences of at most 12 words each
+
+#### Scenario: Short briefing before a command, repeated stage
+
+- **WHEN** the prompt of `linear:DOT-9:external-review:2` is written for an `HITL` task
+- **THEN** it asks that the message before the command hold the briefing alone, in three sentences of at most 8 words each, the third on what changed
+
+#### Scenario: Detailed briefing before a command
+
+- **WHEN** a `grill-me` prompt is written, whether or not the attempt repeats its stage
+- **THEN** it tells the agent to write the briefing just before the command, and sets no limit of words per sentence
+
 ### Requirement: The detailed briefing
 
 The prompts of `grill-me` and `proposal` SHALL ask for the detailed version, at most 150 words: where the task comes from and when it was created, the problem it solves, and what is already decided. They SHALL give the task's creation date, as the run read it from the tracker at launch.
@@ -122,7 +141,7 @@ No prompt SHALL ask the briefing to list what the stage does or which questions 
 
 ### Requirement: The briefing of a repeated stage
 
-The prompt of an attempt that repeats a stage SHALL ask for the same version plus one sentence, beyond its word limit, on what changed since the previous attempt. An attempt repeats its stage when its number is above 1, or when the context read at launch holds a stage summary comment of that stage. A `grill-me` attempt also repeats it when the task was returned from `proposal`. The prompt of any other attempt SHALL not ask for that sentence.
+The prompt of an attempt that repeats a stage SHALL ask for the same version plus one sentence, beyond its word limit, on what changed since the previous attempt. An attempt repeats its stage when its number is above 1, or when the context read at launch holds a stage summary comment of that stage for the same task, whatever its attempt number. A `grill-me` attempt also repeats it when the task was returned from `proposal`. The prompt of any other attempt SHALL not ask for that sentence.
 
 #### Scenario: Second round of external review
 
@@ -143,6 +162,16 @@ The prompt of an attempt that repeats a stage SHALL ask for the same version plu
 
 - **WHEN** the prompt of a first `wrap-up` attempt on one machine is written for an `HITL` task whose comments hold the stage summary of a `wrap-up` attempt of another machine
 - **THEN** it asks for that sentence
+
+#### Scenario: Summary of another task
+
+- **WHEN** the prompt of `linear:DOT-9:verify:1` is written for an `HITL` task whose only `verify` stage summary among its comments is that of `linear:DOT-7:verify:1`
+- **THEN** it does not ask for that sentence
+
+#### Scenario: GitHub task written in another case
+
+- **WHEN** the prompt of a first `verify` attempt of the GitHub task `example/tidy-notes#42` is written for an `HITL` task whose comments hold the stage summary of `github:Example/Tidy-Notes#42:verify:1`
+- **THEN** it asks for that sentence, since the ids of GitHub tasks are compared ignoring case
 
 #### Scenario: Merge asked again
 

@@ -36,12 +36,14 @@ Before you first ask the human for anything, remind them of the task with a brie
 - Put it at the top of the first message that asks them for anything: a question, a choice, a confirmation, a failure for them to decide on, or a look at your work, such as a plan, a finding triage or the finished result. Do not give it at the start of the session, and give it only once. If this session asks the human nothing, give none.
 - When that first request is a question a command or a tool asks for you, such as the one `/autonomous:run --apply --transition` hands off, write the briefing in the session just before you run it: there is no room for it afterwards. If the command then asks nothing, do not repeat the briefing.
 - In at most 150 words, say where the task comes from and when it was created (2026-11-15), the problem it solves, and what is already decided.
-- This stage ran before for this task. Add one sentence, beyond that limit, on what changed since the previous attempt, or since the task last left this stage. If you find no trace of it, say only that the stage is running again.
+- This is another attempt at this stage for this task. Add one sentence, beyond that limit, on what changed since the previous attempt, or since the task last left this stage. If you find no trace of it, say only that this is a new attempt.
 - Leave out what this stage does and what you will ask: the human knows the stages, and the request follows right below.
 - Write it as plain text in this session only: never in the task, the pull request or a file.
 ```
 
-For a returned grill whose last definition is the task's creation, the fourth line reads instead: "The task was returned to this stage without ever having been grilled. Add one sentence, beyond that limit, on why it came back and what changed since it was filed." Section 1 of the same prompt says that such a task has never been grilled, so "This stage ran before" would contradict it.
+For a returned grill whose last definition is the task's creation, the fourth line reads instead: "The task was returned to this stage without ever having been grilled. Add one sentence, beyond that limit, on why it came back and what changed since it was filed." Section 1 of the same prompt says that such a task has never been grilled. The usual line asks what changed "since the previous attempt, or since the task last left this stage", and such a task has no finished grill to compare with. What it has is the reason it came back and the time since it was filed.
+
+The short version differs in two lines, the second and the third. In the second, before "If the command then asks nothing", it adds a limit for the message written before the command: "A text longer than a sentence or two written there can reach the human condensed, with points missing. So make that message the briefing alone, with no word on your own work, in two plain sentences of at most 12 words each: the first on what the task is for, the second on where it stands, such as whether its pull request is still open." For `ready-to-merge` the second sentence is on "where it stands and what its pull request changes". For a repeated stage the size is "three plain sentences of at most 8 words each", and the line ends with ", the third on what changed". The limit is there because the agent's longer texts right before a tool call can reach the person as a condensed progress update, while two or three short sentences mostly arrive as written. The detailed version has no such limit: its points do not fit in so few words.
 
 The third line of the short version reads: "In two or three sentences and at most 60 words, say what the task is for and where it stands." For `ready-to-merge` it goes on: "…, where it stands and what its pull request changes. Read the pull request for that first (`gh pr view`, `gh pr diff`), changing nothing on it; if you cannot read it, use its title and the description above."
 
@@ -86,10 +88,10 @@ The agent writes the briefing and then runs `/autonomous:run --apply --transitio
 A function in the same module answers yes when any of these holds:
 
 1. the attempt's number is above 1;
-2. the context holds a stage summary comment of the same stage, recognised by the header persist mode writes;
+2. the context holds a stage summary comment of the same stage for this same task, recognised by the header persist mode writes;
 3. for `grill-me`, the context the stage kept holds a return's reason.
 
-The second covers a stage repeated on another machine, at no cost: the comments are already read. `definition.ts` recognises such a header for `grill-me` and `proposal`; the function is exported and takes any stage that persists. The comment's attempt id may equal this attempt's own, since two machines number apart, so ids are not compared.
+The second covers a stage repeated on another machine, at no cost: the comments are already read. `definition.ts` recognises such a header for `grill-me` and `proposal`; the function is exported and takes any stage that persists. Of the comment's attempt id only the task is compared, so a comment that holds another task's summary does not count. The attempt number is not compared: two machines number apart, so it may equal this attempt's own. GitHub task ids are compared ignoring case, because GitHub ignores it in `owner/name` and the id spells that as the machine's configuration does.
 
 `ready-to-merge` has no context and leaves no stage summary, so only its number counts. Reading its comments for this would be a new tracker read.
 
