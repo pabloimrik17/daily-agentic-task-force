@@ -605,7 +605,7 @@ describe("The merge leaves a logbook entry", () => {
         expect(comments).toEqual([
             [
                 logbookMarker(ATTEMPT),
-                "### 🚢 ready-to-merge · attempt 1",
+                "### 🌴🚢 ready-to-merge · attempt 1",
                 "",
                 "`AFK` · `--model sonnet --effort low` · 2026-11-29 10:05 → 10:15 UTC (10 min) · no commits",
                 "",
@@ -621,6 +621,14 @@ describe("The merge leaves a logbook entry", () => {
             pullRequest: { number: NUMBER, url: URL },
             at: ANSWERED.toISOString(),
         });
+    });
+
+    it("marks the entry of a task with no autonomy label ❔", async () => {
+        const calls: string[] = [];
+        const { tools, comments } = fakeGitHub(calls);
+        const tracker = fakeTracker(calls, { labels: ["personal", "ready-to-merge"] });
+        await answering(await openAttempt(), { ...tracker, tools }, MERGE);
+        expect(comments[0]?.split("\n", 2)[1]).toBe("### ❔🚢 ready-to-merge · attempt 1");
     });
 
     it("Entry cannot be published: the answer is applied and the report carries the failure as a note", async () => {

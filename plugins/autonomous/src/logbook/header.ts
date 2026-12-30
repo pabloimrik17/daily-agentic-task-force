@@ -1,4 +1,5 @@
 import type { AttemptId } from "../attempts/record.ts";
+import { autonomyEmoji, type AutonomyLabel } from "../label-contract/contract.ts";
 import type { StageId } from "../stages/stage.ts";
 import { RETURN_ANSWER } from "../transition/return.ts";
 import type { TransitionedBy } from "../transition/transitioned.ts";
@@ -11,7 +12,7 @@ export interface HeaderInput {
     /** The attempt number. */
     number: number;
     /** The task's autonomy label, null when it has none. */
-    autonomy: string | null;
+    autonomy: AutonomyLabel | null;
     agentArgs: string[] | null;
     /** ISO; the record's first `started` entry. */
     start: string | null;
@@ -112,7 +113,7 @@ function facts(input: HeaderInput): string[] {
 export function renderHeader(input: HeaderInput): string {
     return [
         logbookMarker(input.attempt),
-        `### ${input.emoji} ${input.stage} · attempt ${input.number}`,
+        `### ${autonomyEmoji(input.autonomy)}${input.emoji} ${input.stage} · attempt ${input.number}`,
         "",
         facts(input).join(SEPARATOR),
     ].join("\n");

@@ -112,6 +112,11 @@ describe("The time left of a run that waited for the run lock", () => {
 });
 
 describe("Launch on another host", () => {
+    it("carries the autonomy of the selected unit into the launch data", async () => {
+        const { data } = await launch(LAUNCHED, { autonomy: "HITL" });
+        expect(data.autonomy).toBe("HITL");
+    });
+
     it("Launched on a host: this machine holds an open pointer and nothing else", async () => {
         const { outcome, reasons, data, text } = await launch(LAUNCHED);
 

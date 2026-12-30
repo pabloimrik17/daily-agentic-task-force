@@ -37,7 +37,7 @@ function answering(output: unknown) {
 }
 
 const FALLBACK = {
-    title: "auto 🧪 Stage session manager for (DOT-109)",
+    title: "🦾|❔🧪 Stage session manager for (DOT-109)",
     name: "Stage session manager for",
     source: "fallback",
 };
@@ -47,11 +47,33 @@ describe("nameSession", () => {
         expect(NAMING_TIMEOUT_MS).toBe(10_000);
     });
 
-    it("Session launched by a loop on another machine: carries ⌂ right after auto", async () => {
-        const exec = answering({ title: "Stage session manager" });
+    it.each([
+        ["AFK", "🦾|🌴🧪 Stage manager (DOT-109)"],
+        ["HITL", "🦾|🙋🧪 Stage manager (DOT-109)"],
+        ["no-loop", "🦾|❔🧪 Stage manager (DOT-109)"],
+    ])("puts the autonomy of a task labelled %s before the stage", async (autonomy, title) => {
+        const task = workTask("linear", "DOT-109", ["personal", autonomy]);
 
-        expect(await nameSession(exec, SETTINGS, TASK, STAGE, true)).toMatchObject({
-            title: "auto ⌂ 🧪 Stage session manager (DOT-109)",
+        expect(
+            await nameSession(answering({ title: "Stage manager" }), SETTINGS, task, STAGE),
+        ).toMatchObject({ title });
+    });
+
+    it("Grill with a provisional label: shows its autonomy", async () => {
+        const task = workTask("linear", "DOT-121", ["personal", "AFK", "grill-me"]);
+        const stage = { id: "grill-me", emoji: "🔥" } as const;
+
+        expect(
+            await nameSession(answering({ title: "Login fix" }), SETTINGS, task, stage),
+        ).toMatchObject({ title: "🦾|🌴🔥 Login fix (DOT-121)" });
+    });
+
+    it("Session launched by a loop on another machine: carries 📡 instead of 🦾", async () => {
+        const exec = answering({ title: "Stage session manager" });
+        const task = workTask("linear", "DOT-109", ["personal", "HITL"]);
+
+        expect(await nameSession(exec, SETTINGS, task, STAGE, true)).toMatchObject({
+            title: "📡|🙋🧪 Stage session manager (DOT-109)",
             name: "Stage session manager",
         });
     });
@@ -60,7 +82,7 @@ describe("nameSession", () => {
         const exec = answering({ title: "Stage Session MANAGER" });
 
         expect(await nameSession(exec, SETTINGS, TASK, STAGE)).toEqual({
-            title: "auto 🧪 Stage session manager (DOT-109)",
+            title: "🦾|❔🧪 Stage session manager (DOT-109)",
             name: "Stage session manager",
             source: "llm",
             error: null,
@@ -180,7 +202,7 @@ describe("nameSession", () => {
             );
 
             expect(await nameSession(exec, SETTINGS, TASK, STAGE)).toEqual({
-                title: "auto 🧪 Stage manager (DOT-109)",
+                title: "🦾|❔🧪 Stage manager (DOT-109)",
                 name: "Stage manager",
                 source: "llm-retry",
                 error: null,
@@ -283,7 +305,7 @@ describe("nameSession", () => {
         });
 
         expect(await nameSession(exec, SETTINGS, task, STAGE)).toMatchObject({
-            title: "auto 🧪 agentic-task-kc2.29 (agentic-task-kc2.29)",
+            title: "🦾|❔🧪 agentic-task-kc2.29 (agentic-task-kc2.29)",
             name: "agentic-task-kc2.29",
             source: "fallback",
         });

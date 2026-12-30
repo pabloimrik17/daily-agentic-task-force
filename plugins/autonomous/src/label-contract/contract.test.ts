@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+    autonomyEmoji,
     COLOURS,
     DECIDED_GROUPS,
     GROUPS,
@@ -25,6 +26,16 @@ import {
 function normalise(text: string): string {
     return text.replaceAll("`", "").replaceAll(/\s+/g, " ").toLowerCase();
 }
+
+describe("autonomyEmoji", () => {
+    it.each([
+        ["AFK", "🌴"],
+        ["HITL", "🙋"],
+        [null, "❔"],
+    ] as const)("shows %s as %s", (label, emoji) => {
+        expect(autonomyEmoji(label)).toBe(emoji);
+    });
+});
 
 describe("LABELS, GROUPS and COLOURS", () => {
     it("lists exactly the eighteen contract labels", () => {

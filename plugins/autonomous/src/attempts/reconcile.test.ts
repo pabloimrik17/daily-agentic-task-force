@@ -47,7 +47,7 @@ const AGENT = "4daf1b40-6249-4a25-bdd7-0a69bc77e342";
 const ID = "linear:DOT-109:test:1";
 const PATH = "/w/dotfiles-worktrees/feature-DOT-109-stage-session-manager";
 const NOTE = `attempt ${ID} left no logbook entry (no logbook.json)`;
-const TITLE = "auto 🧪 Stage session manager (DOT-109)";
+const TITLE = "🦾|❔🧪 Stage session manager (DOT-109)";
 // What a pending attempt's recovery asks its manager, as the fake logs it.
 const FIND = `find ${JSON.stringify({ path: PATH, title: TITLE, attempt: ID })}`;
 
@@ -1378,6 +1378,18 @@ describe("reconcile: recovery of a pending attempt", () => {
         expect((await stored()).session?.id).toBe(SESSION);
     });
 
+    it("Session opened with the former title: matched by it and not renamed", async () => {
+        const title = "auto 🧪 Stage session manager (DOT-109)";
+        await given(pending({ session: { ...pending().session!, title } }));
+        const calls: string[] = [];
+        const sessions = fakeSessions({ calls, find: async () => ok([listed(SESSION, title)]) });
+        const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
+        expect(calls).toEqual([`find ${JSON.stringify({ path: PATH, title, attempt: ID })}`]);
+        expect(result.data.attempts[0]).toMatchObject({ action: "adopted", detail: SESSION });
+        const { session } = await stored();
+        expect(session).toMatchObject({ id: SESSION, title });
+    });
+
     it("never adopts a session its manager does not find, and aborts", async () => {
         await given(pending());
         const calls: string[] = [];
@@ -1537,7 +1549,7 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
     const REX_ID: AttemptId = "linear:DOT-110:test:1";
     const BLOCK = "01900000-0000-7000-8000-000000000110";
     const REX_PATH = "/w/dotfiles-worktrees/feature-DOT-110-rex-tab";
-    const REX_TITLE = "auto 🧪 Rex tab (DOT-110)";
+    const REX_TITLE = "🦾|❔🧪 Rex tab (DOT-110)";
     const working: Observed = {
         state: "open",
         status: "working",

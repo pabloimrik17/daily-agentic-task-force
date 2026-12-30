@@ -12,8 +12,8 @@ The system SHALL register a stage with the id `qa` and the emoji 🧪. Its Claud
 
 #### Scenario: Selected qa unit
 
-- **WHEN** a work unit whose stage is `qa` reaches `launch` and every precondition holds
-- **THEN** an attempt `<source>:<task>:qa:<n>` is launched, and its session is created with the pair of its advice and titled `auto 🧪 <name> (<task id>)`
+- **WHEN** a work unit whose stage is `qa` reaches `launch` and every precondition holds, and the task carries `AFK`
+- **THEN** an attempt `<source>:<task>:qa:<n>` is launched, and its session is created with the pair of its advice and titled `🦾|🌴🧪 <name> (<task id>)`
 
 #### Scenario: Supplied task
 

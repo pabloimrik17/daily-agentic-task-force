@@ -1027,7 +1027,7 @@ describe("runLoop with the triage after the launch", () => {
         ];
         await runLoop(harness(dir, piped(results), 1).io);
         expect(stepIds(dir)).toEqual(EVERY_STEP);
-        expect(notices(dir).at(-2)).toBe(summary("▶ launched 📝 proposal beads:X-12"));
+        expect(notices(dir).at(-2)).toBe(summary("▶ launched ❔📝 proposal beads:X-12"));
         expect(logLines(dir)).toContain(
             "2026-11-14T09:00:00Z ⋯ label-triage ended: not-evaluable in 0.0s",
         );

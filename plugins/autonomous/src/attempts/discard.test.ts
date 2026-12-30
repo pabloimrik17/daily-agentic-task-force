@@ -700,7 +700,7 @@ describe("the discard entry", () => {
         ]);
         expect(published).toHaveLength(1);
         expect(published[0]).toContain(MARKER);
-        expect(published[0]).toContain("🧪 test · attempt 1 · discarded");
+        expect(published[0]).toContain("### 🧪 test · attempt 1 · discarded");
         expect(published[0]).toContain("Discarded at 2026-10-17 13:00 UTC.");
     });
 

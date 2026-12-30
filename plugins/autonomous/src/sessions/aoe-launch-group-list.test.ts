@@ -6,7 +6,7 @@ import { aoeManager } from "./aoe.ts";
 
 const SPEC: SessionSpec = {
     path: "/repos/dotfiles-worktrees/feature-DOT-109",
-    title: "auto 🧪 Stage manager (DOT-109)",
+    title: "🦾|❔🧪 Stage manager (DOT-109)",
     project: "dotfiles",
     attempt: "linear:DOT-109:test:1",
     tool: "claude",

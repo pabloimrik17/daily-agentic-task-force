@@ -40,7 +40,7 @@ export function record(overrides: Partial<AttemptRecord> = {}): AttemptRecord {
             profile: null,
             id: "ef3fde3ca69c4b8b",
             group: "Dotfiles",
-            title: "auto 🧪 Stage session manager (DOT-109)",
+            title: "🦾|❔🧪 Stage session manager (DOT-109)",
             titleSource: "fallback",
             tool: "claude",
             agentSessionId: null,

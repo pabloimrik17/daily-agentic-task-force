@@ -288,7 +288,7 @@ describe("The external review stage", () => {
         expect(specs).toMatchObject([
             { tool: "claude", args: ["--model", "opus", "--effort", "high"] },
         ]);
-        expect(specs[0]?.title).toMatch(/^auto 🤖 .+ \(DOT-121\)$/);
+        expect(specs[0]?.title).toMatch(/^🦾\|🌴🤖 .+ \(DOT-121\)$/);
         const written = readFileSync(promptPath(attemptDir(state, ATTEMPT)), "utf8");
         expect(written).toContain(
             `Run one round of external review of the OpenSpec change \`${CHANGE}\``,

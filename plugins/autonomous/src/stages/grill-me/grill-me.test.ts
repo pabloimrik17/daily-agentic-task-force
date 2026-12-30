@@ -658,7 +658,7 @@ describe("launch: a grill-me unit", () => {
     const SESSION = "5f0c1d2e3a4b5c6d";
 
     // Listed without its project, as the Linear reader lists; detail fills it.
-    const TASK: WorkTask = workTask("linear", "DOT-121", ["personal", "grill-me"], {
+    const TASK: WorkTask = workTask("linear", "DOT-121", ["personal", "AFK", "grill-me"], {
         title: "Login fix",
     });
 
@@ -687,7 +687,7 @@ describe("launch: a grill-me unit", () => {
                 id: "DOT-121",
                 title: "Login fix",
                 stage: "grill-me",
-                autonomy: null,
+                autonomy: "AFK",
                 scope: "personal",
                 explanation: "The only candidate.",
             },
@@ -806,7 +806,7 @@ describe("launch: a grill-me unit", () => {
         });
         expect(specs).toMatchObject([
             {
-                title: "auto 🔥 Login fix (DOT-121)",
+                title: "🦾|🌴🔥 Login fix (DOT-121)",
                 tool: "claude",
                 args: ["--model", "opus", "--effort", "high"],
             },

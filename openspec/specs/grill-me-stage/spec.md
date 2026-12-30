@@ -12,8 +12,8 @@ A stage `grill-me` with emoji 🔥 SHALL be registered. It SHALL run only with t
 
 #### Scenario: Selected grill-me unit
 
-- **WHEN** selection picks Linear `DOT-121` for its `grill-me` stage and every launch precondition holds
-- **THEN** a managed session is created with the pair of its advice and titled `auto 🔥 <name> (DOT-121)`
+- **WHEN** selection picks Linear `DOT-121` for its `grill-me` stage and every launch precondition holds, and the task carries `AFK`
+- **THEN** a managed session is created with the pair of its advice and titled `🦾|🌴🔥 <name> (DOT-121)`
 
 #### Scenario: Supplied grill-me unit
 

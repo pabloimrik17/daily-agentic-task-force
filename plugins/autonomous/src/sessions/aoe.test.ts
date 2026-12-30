@@ -8,21 +8,21 @@ import type { Exec, ExecResult } from "../exec.ts";
 import { aoeManager, mapStatus } from "./aoe.ts";
 import type { SessionSpec } from "./manager.ts";
 
-// Recorded from aoe 1.14.0 on 2026-10-17; paths shortened.
-const ADD_STDOUT = `✓ Added session: auto 🧪 Fixture (X-1)
+// Recorded from aoe 1.14.0 on 2026-10-17; paths shortened, titles rewritten to the current form.
+const ADD_STDOUT = `✓ Added session: 🦾|❔🧪 Fixture (X-1)
   Profile: main
   Path:    /private/tmp/scratchpad/wtfix/repo
   Group:   Daily agentic task force
   ID:      336c83018fca4d13
 
 Next steps:
-  aoe session start auto 🧪 Fixture (X-1)   # Start the session
+  aoe session start 🦾|❔🧪 Fixture (X-1)   # Start the session
   aoe                         # Open TUI and press Enter to attach
 `;
 
 const SHOW_AFTER_ADD = {
     id: "27f3be7f6a3a4f81",
-    title: "auto 🧪 Fixture two (X-2)",
+    title: "🦾|❔🧪 Fixture two (X-2)",
     path: "/private/tmp/scratchpad/wtfix/repo",
     group: "Daily agentic task force",
     tool: "claude",
@@ -39,7 +39,7 @@ const SHOW_AFTER_START = {
 
 const LIST_ENTRY = {
     id: "336c83018fca4d13",
-    title: "auto 🧪 Fixture (X-1)",
+    title: "🦾|❔🧪 Fixture (X-1)",
     path: "/private/tmp/scratchpad/wtfix/repo",
     group: "Daily agentic task force",
     tool: "claude",
@@ -65,7 +65,7 @@ const NOT_FOUND: ExecResult = { ok: false, error: NOT_FOUND_ERROR };
 
 const SPEC: SessionSpec = {
     path: "/repos/repo-worktrees/feature-X-1-fixture",
-    title: "auto 🧪 Fixture (X-1)",
+    title: "🦾|❔🧪 Fixture (X-1)",
     project: "daily-agentic-task-force",
     attempt: "1",
     tool: "claude",
@@ -99,7 +99,7 @@ function recorded(args: string[]): ExecResult {
         return json(SHOW_AFTER_START);
     }
     if (command.startsWith("session start")) {
-        return { ok: true, stdout: "✓ Started session: auto 🧪 Fixture two (X-2)\n" };
+        return { ok: true, stdout: "✓ Started session: 🦾|❔🧪 Fixture two (X-2)\n" };
     }
     if (command.startsWith("session capture")) {
         return { ok: true, stdout: "pane text\n" };
@@ -110,7 +110,7 @@ function recorded(args: string[]): ExecResult {
     if (command.startsWith("group list")) {
         return json(GROUPS);
     }
-    return { ok: true, stdout: "  Removed session: auto 🧪 Fixture (X-1) (from profile 'main')\n" };
+    return { ok: true, stdout: "  Removed session: 🦾|❔🧪 Fixture (X-1) (from profile 'main')\n" };
 }
 
 async function everyCommand(profile: string | null): Promise<string[][]> {
@@ -228,7 +228,7 @@ describe("aoeManager", () => {
         it("is an error when the output carries no ID line", async () => {
             const exec = fakeExec((args) =>
                 args[0] === "add"
-                    ? { ok: true, stdout: "✓ Added session: auto 🧪 Fixture (X-1)\n" }
+                    ? { ok: true, stdout: "✓ Added session: 🦾|❔🧪 Fixture (X-1)\n" }
                     : recorded(args),
             );
             const result = await aoeManager(exec, null).create(SPEC);
@@ -417,7 +417,7 @@ describe("aoeManager", () => {
             expect(
                 await aoeManager(exec, null).find({
                     path: LIST_ENTRY.path,
-                    title: "auto 🧪 Fixture two (X-2)",
+                    title: "🦾|❔🧪 Fixture two (X-2)",
                     attempt: "1",
                 }),
             ).toEqual({ ok: true, value: [] });

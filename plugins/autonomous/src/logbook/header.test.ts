@@ -23,7 +23,7 @@ describe("renderHeader", () => {
         expect(renderHeader(base)).toBe(
             [
                 "<!-- autonomous:logbook linear:DOT-121:grill-me:1 -->",
-                "### 🔥 grill-me · attempt 1",
+                "### 🙋🔥 grill-me · attempt 1",
                 "",
                 "`HITL` · `--model opus --effort high` · 2026-11-13 10:02 → 10:40 UTC (38 min) · answered `HITL` · 1 commit (`a1b2c3d`)",
             ].join("\n"),
@@ -47,8 +47,14 @@ describe("renderHeader", () => {
         expect(facts).not.toContain("answered");
     });
 
-    it("omits the autonomy when the task has none", () => {
-        const facts = renderHeader({ ...base, autonomy: null }).split("\n", 4)[3];
+    it("marks an AFK task before the stage's emoji", () => {
+        const heading = renderHeader({ ...base, autonomy: "AFK" }).split("\n", 2)[1];
+        expect(heading).toBe("### 🌴🔥 grill-me · attempt 1");
+    });
+
+    it("marks an unlabelled task ❔ and omits the autonomy from its facts", () => {
+        const [, heading, , facts] = renderHeader({ ...base, autonomy: null }).split("\n", 4);
+        expect(heading).toBe("### ❔🔥 grill-me · attempt 1");
         expect(facts).toMatch(/^`--model opus --effort high` · /);
     });
 

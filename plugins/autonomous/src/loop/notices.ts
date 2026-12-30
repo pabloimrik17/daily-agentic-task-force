@@ -10,6 +10,7 @@ import { parseAttemptId, taskKey } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
 import type { ReconcileData } from "../attempts/reconcile.ts";
 import type { Scope } from "../config.ts";
+import { autonomyEmoji } from "../label-contract/contract.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { RunReport } from "../report.ts";
@@ -112,13 +113,13 @@ function launchData(report: Pick<RunReport, "steps">): Partial<LaunchData> | nul
 }
 
 export function launchedLine(report: Pick<RunReport, "steps">): string | null {
-    const { task, stage, attempt, host } = launchData(report) ?? {};
+    const { task, stage, autonomy = null, attempt, host } = launchData(report) ?? {};
     if (!attempt || !task || !stage) {
         return null;
     }
     const emoji = isStageId(stage) ? stageFor(stage)?.emoji : undefined;
     const unit = `${task.source}:${task.id}${onHost(host)}`;
-    return ["▶ launched", emoji, stage, unit].filter(Boolean).join(" ");
+    return `▶ launched ${autonomyEmoji(autonomy)}${emoji ?? ""} ${stage} ${unit}`;
 }
 
 // A step with no reason is named alone. A launch that advanced without an attempt (a dry run)

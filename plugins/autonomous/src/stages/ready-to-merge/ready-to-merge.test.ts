@@ -201,7 +201,7 @@ describe("The ready to merge stage", () => {
         expect(specs).toMatchObject([
             { tool: "claude", args: ["--model", "sonnet", "--effort", "low"] },
         ]);
-        expect(specs[0]?.title).toMatch(/^auto 🚢 .+ \(DOT-121\)$/);
+        expect(specs[0]?.title).toMatch(/^🦾\|🌴🚢 .+ \(DOT-121\)$/);
         const written = readFileSync(promptPath(attemptDir(state, ATTEMPT)), "utf8");
         expect(written).toContain(`--transition linear:DOT-121 --from ready-to-merge`);
     });

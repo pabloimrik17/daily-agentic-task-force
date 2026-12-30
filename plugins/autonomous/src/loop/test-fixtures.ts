@@ -46,14 +46,18 @@ export function reconciled(
     };
 }
 
-export function launched(stage: NonNullable<LaunchData["stage"]>, id: string): StepResult {
+export function launched(
+    stage: NonNullable<LaunchData["stage"]>,
+    id: string,
+    autonomy: LaunchData["autonomy"] = null,
+): StepResult {
     const task = { source: "beads" as const, id, title: `Task ${id}` };
     const attempt = {
         id: `beads:${id}:${stage}:1` as AttemptId,
         state: "started" as const,
         session: null,
     };
-    const data: Partial<LaunchData> = { task, stage, attempt };
+    const data: Partial<LaunchData> = { task, stage, autonomy, attempt };
     return { step: "launch", tier: "code", outcome: "advance", reasons: ["launched"], data };
 }
 

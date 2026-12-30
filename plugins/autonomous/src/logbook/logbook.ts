@@ -15,7 +15,7 @@ import {
 } from "../attempts/state.ts";
 import type { AutonomousConfig } from "../config.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
-import { isAutonomyLabel } from "../label-contract/contract.ts";
+import { isAutonomyLabel, type AutonomyLabel } from "../label-contract/contract.ts";
 import type { PullRequest, PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
@@ -216,7 +216,11 @@ async function buildHeader(logging: Logging): Promise<string | null> {
 }
 
 // Read from the tracker now: the answer may have changed the labels since launch.
-async function readAutonomy({ deps, record, report }: Logging): Promise<Result<string | null>> {
+async function readAutonomy({
+    deps,
+    record,
+    report,
+}: Logging): Promise<Result<AutonomyLabel | null>> {
     const read = await deps.trackers[record.task.source].readTask(record.task.id);
     if (!read.ok) {
         return read;

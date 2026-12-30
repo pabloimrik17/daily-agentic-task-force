@@ -5,6 +5,7 @@
 
 import { claudePrint, parseMessage } from "../claude-print.ts";
 import type { Exec } from "../exec.ts";
+import { autonomyEmoji, isAutonomyLabel } from "../label-contract/contract.ts";
 import type { WorkTask } from "../select/types.ts";
 import type { StageId } from "../stages/stage.ts";
 import { rejectUnknownKeys, string, type Json } from "../validate.ts";
@@ -149,8 +150,9 @@ export async function nameSession(
             : { rejectedAnswer: first.rejected, error: first.error };
     const inferred = rejection ? await infer(exec, settings, task, rejection) : first;
     const name = inferred.ok ? inferred.name : fallbackName(task.title) || task.id;
+    const autonomy = autonomyEmoji(task.labels.find(isAutonomyLabel) ?? null);
     return {
-        title: `auto ${isDispatched ? "⌂ " : ""}${stage.emoji} ${name} (${task.id})`,
+        title: `${isDispatched ? "📡" : "🦾"}|${autonomy}${stage.emoji} ${name} (${task.id})`,
         name,
         source: inferred.ok ? (rejection ? "llm-retry" : "llm") : "fallback",
         error: inferred.ok ? null : inferred.error,
