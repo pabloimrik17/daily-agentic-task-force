@@ -194,7 +194,7 @@ When the tracker rejects the creation because a label the task needs does not ex
 
 ### Requirement: Unclear creation errors
 
-After a create call whose result is unclear, such as a timeout, the command SHALL look for the task in the destination before anything else. A task it finds SHALL be used as the created one. It SHALL retry once, only when that look succeeded and found none. When the look fails, or the retry is unclear too and no task is found, it SHALL end saying that the task may exist, with its title and destination.
+After a create call whose result is unclear, such as a timeout, the command SHALL look for the task in the destination before anything else. A task it finds SHALL be used as the created one. It SHALL look once, and SHALL NOT make the create call again, because the first one may still be stored. When the look fails or finds none, it SHALL end, starting no loop, and say that the task may exist, with its title and destination.
 
 #### Scenario: Timeout after the task was created
 
@@ -205,6 +205,11 @@ After a create call whose result is unclear, such as a timeout, the command SHAL
 
 - **WHEN** the create call times out and the look for the task fails too
 - **THEN** the command creates nothing more, starts no loop, and says that the task may exist
+
+#### Scenario: Task not found
+
+- **WHEN** the create call times out and the look works but finds no task
+- **THEN** the command creates nothing more, starts no loop, and says that the task may exist, with its title and destination
 
 ### Requirement: Report of the created task
 

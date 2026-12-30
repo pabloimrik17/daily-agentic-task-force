@@ -1836,9 +1836,10 @@ its end: the update check, the questions, the start and the notices, as in
   type `Bug` does not stop it: the task is created without the type.
 
 After a create call with an unclear result, such as a timeout, it looks for the
-task in the destination. It goes on with the task it finds, and tries once more
-only when the look worked and found none. If it still cannot tell, it starts no
-loop and says that the task may exist, with its title and destination.
+task in the destination, once. It goes on with the task it finds. It never makes
+the create call again, because the first one may still be stored. When the look
+fails or finds none, it starts no loop and says that the task may exist, with
+its title and destination.
 
 **When the loop does not start**, such as after `Later` to an
 [update hold](#update-holds), the task stays as it is. The last message holds its

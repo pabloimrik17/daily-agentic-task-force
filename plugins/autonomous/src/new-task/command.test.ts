@@ -417,15 +417,23 @@ describe("Unclear creation errors", () => {
         ],
         ["goes on with a task it finds", "If you find it, go to step 6 with it."],
         [
-            "retries once, after a look that found nothing",
-            "If the look worked and found none, make the create call once more, never a third time,",
+            "looks once and creates nothing more",
+            "Look once, and never make the create call again: the first one may still be stored.",
         ],
-        ["looks again after an unclear retry", "If it is unclear too, look again."],
         [
             "ends saying the task may exist",
-            "When a look fails, or the second one finds none, end the command, starting no loop, and say that the task may exist, with its title and destination.",
+            "When the look fails or finds none, end the command, starting no loop, and say that the task may exist, with its title and destination.",
         ],
     );
+
+    it("the command never repeats an unclear create call", () => {
+        const unclear = TEXT.slice(
+            TEXT.indexOf("**Anything else is unclear**"),
+            TEXT.indexOf("### 6."),
+        );
+        expect(unclear).not.toContain("make the create call once more");
+        expect(unclear).toMatch(/\bnever\b[^.:;]+\b(?:again|second|repeat)/i);
+    });
 
     it("the command compares the destination of a task it finds", () => {
         const rule = /The task is the one with .*?\./.exec(TEXT)?.[0] ?? "";

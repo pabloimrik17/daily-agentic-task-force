@@ -75,7 +75,7 @@ The report already holds the exact loop command, so the person has it even if th
 
 ### D6. Looking for a task after an unclear error
 
-Full-text search can lag behind a creation. So the agent lists the newest tasks of the destination (the project, the repository or the database), from shortly before the create call, and compares the exact title, the original prompt at the end of the description and, for Beads, the settled repository label or, for Linear, the settled team. More than one match is a failed look. It retries once, only after a look that worked and found nothing.
+Full-text search can lag behind a creation. So the agent lists the newest tasks of the destination (the project, the repository or the database), from shortly before the create call, and compares the exact title, the original prompt at the end of the description and, for Beads, the settled repository label or, for Linear, the settled team. More than one match is a failed look. It looks once and never makes the create call again, because the first one may still be stored.
 
 The description goes to the tracker's tool through a file, never pasted into a shell command, because the prompt is free text.
 

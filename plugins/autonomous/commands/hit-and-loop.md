@@ -259,11 +259,10 @@ Read the result:
     its description and, for Beads, the settled repository label or, for Linear,
     the settled team. More than one match is a failed look. A match that lacks one
     of the task's scope, stage or autonomy labels is a failed look, not a look that
-    found none. If you find it, go to step 6 with it. If the look worked and found
-    none, make the create call once more, never a third time, and read its result
-    the same way. If it is unclear too, look again. When a look fails, or the
-    second one finds none, end the command, starting no loop, and say that the task
-    may exist, with its title and destination.
+    found none. If you find it, go to step 6 with it. Look once, and never make the
+    create call again: the first one may still be stored. When the look fails or
+    finds none, end the command, starting no loop, and say that the task may exist,
+    with its title and destination.
 
 ### 6. Report the task
 
