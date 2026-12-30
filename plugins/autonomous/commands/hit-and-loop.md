@@ -107,7 +107,10 @@ A destination is one of these, in an enabled source:
   only the `linear` CLI for Linear: the task loop sees only the tasks it lists.
 - **Beads:** a label. Take one in use that resolves to the repository, from
   `bd -C '<directory>' --readonly label list-all --json` with the `directory` of
-  `facts`, or else the repository's folder name.
+  `facts`, or else the repository's folder name. A repository label with a comma,
+  which `bd` would split in two, is no destination. If the person named Beads or
+  that label, or no other destination is left, refuse: name the folder and say
+  that it must be renamed.
 - **GitHub:** an entry of `repos`, spelt exactly as `facts` prints it.
 
 Whether it resolves is the answer of `check`, never your own comparison:

@@ -120,6 +120,14 @@ describe("Settling the destination", () => {
         ],
         ["offers only enabled trackers", "A destination is one of these, in an enabled source:"],
         [
+            "takes no Beads repository label with a comma",
+            "A repository label with a comma, which `bd` would split in two, is no destination.",
+        ],
+        [
+            "refuses a comma label only when nothing else will do",
+            "If the person named Beads or that label, or no other destination is left, refuse: name the folder and say that it must be renamed.",
+        ],
+        [
             "offers only the trackers where the repository resolves",
             "With several that nothing decides between, ask, offering only those.",
         ],
