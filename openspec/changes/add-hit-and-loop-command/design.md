@@ -75,9 +75,9 @@ The report already holds the exact loop command, so the person has it even if th
 
 ### D6. Looking for a task after an unclear error
 
-Full-text search can lag behind a creation. So the agent lists the newest tasks of the destination (the project, the repository or the database), from shortly before the create call, and compares the exact title and the original prompt at the end of the description. It retries once, only after a look that worked and found nothing.
+Full-text search can lag behind a creation. So the agent lists the newest tasks of the destination (the project, the repository or the database), from shortly before the create call, and compares the exact title, the original prompt at the end of the description and, for Beads, the settled repository label or, for Linear, the settled team. More than one match is a failed look. It retries once, only after a look that worked and found nothing.
 
-The description goes to the tracker's tool through a file or a structured field, never pasted into a shell command, because the prompt is free text.
+The description goes to the tracker's tool through a file, never pasted into a shell command, because the prompt is free text.
 
 A result that does not show the new task's id is unclear too, and leads to the same look. With the `linear` CLI (4.0.0), `issue create` has no `--json` option, can ask for confirmation and applies the team's default template, which can add labels. So the command file passes `--no-input`, `--yes` and `--no-use-default-template`, with `--team`, `--project` and `--description-file`, and reads the link with `linear issue url <id>` when the output does not show it.
 

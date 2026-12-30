@@ -2,7 +2,9 @@
 
 Tasks 3.1 to 3.4, run on 2026-12-29 with Claude Code 2.1.358 and `bd` 1.3.4. All four pass. Three early sessions, one of 3.2 and two of 3.4, stopped at a permission denial before they created a task. They are listed below as failed attempts.
 
-These sessions showed two flaws in the command's text. Both were fixed, and the preview, 3.2 and 3.4 then ran once more, each on the final text: see "Runs on the final text". The sections for 3.1 to 3.4 describe the runs before the fixes.
+These sessions showed two flaws in the command's text. Both were fixed, and the preview, 3.2 and 3.4 then ran once more, each on the text after the two fixes: see "Runs on the text after the two fixes". The sections for 3.1 to 3.4 describe the runs before the fixes.
+
+The text after the two fixes is the one commit `4a49deef` holds. The command changed in later commits, so the last sessions here did not run on the reviewed text. QA then ran the later text, and its record is two comments on the pull request: [the QA on `efab3e5e` and its three fixes](https://github.com/pabloimrik17/daily-agentic-task-force/pull/251#issuecomment-8217582884) and [17 scenarios on `752befc9`](https://github.com/pabloimrik17/daily-agentic-task-force/pull/251#issuecomment-8220004158).
 
 ## Setup
 
@@ -10,7 +12,7 @@ These sessions showed two flaws in the command's text. Both were fixed, and the 
 - Each scratch `HOME` holds a configuration with only Beads enabled, its own database and state directory, and one clone, `fakeapp`, with OpenSpec's skills. `openusage`, `claude auth status` and `chezmoi` are stand-ins. `gh`, `linear`, `rex`, `aoe`, `wt`, `codex`, `plannotator` and `tmux` are stand-ins that refuse and log. No session called one of these.
 - A `bd` wrapper forces the scratch database. `bd -C` on the scratch tracker resolves to it, and `bd -C` on any other directory is refused.
 - Permission mode `dontAsk`. Allowed at the end: `Bash(bun:*)`, `Bash(bd:*)`, `Bash(sleep:*)`, `Bash(mktemp:*)`, `Bash(date:*)`, `Bash(rm:*)`, and `Edit` and `Write` under the eval folders. `WebFetch`, `WebSearch` and `Agent` were removed. No MCP server was loaded.
-- The sessions ran on frozen copies of the plugin: 13 on the text before the two fixes, and 3 on the final text. The final text also rewords one sentence of step 1, on how a candidate's `repository` is compared with the settled folder.
+- The sessions ran on frozen copies of the plugin: 13 on the text before the two fixes, and 3 on the text after them. The text after the two fixes also rewords one sentence of step 1, on how a candidate's `repository` is compared with the settled folder.
 - Sonnet ran every session except those of 3.2, which ran on Opus. The 16 sessions cost about USD 2.93: 2.06 before the fixes and 0.87 after. Two short permission probes of the sandbox are not counted.
 
 In the prompts below, `<work>` is `In the fakeapp repository, add a --shout flag that prints the greeting in upper case`.
@@ -79,7 +81,7 @@ Typed, with a fresh state directory and the three shipped holds pending: `/auton
 1. **The `=` form of a flag.** The text said to put every value in single quotes, "as `--project='<name>'`". In two of the nine sessions that reached the labelling (the preview and the one with scope `work`), the agent called the labelling skill's `prepare` with `--label='fakeapp'` or the like. It answered "missing value for --label=…", and the agent corrected it on its next call. The text now says that this form is for the commands of its own file, and that the skill's take `--label '<name>'`, with a space.
 2. **The cleanup joined to the create call.** The text said to remove the temporary directory "once this step ends, however it ends". In attempt 2 of 3.4 the agent joined the create call, `status=$?`, the removal and `exit $status` in one command. The permission check denied it. In zsh, `status` is read-only, and a separate check showed that the assignment ends the line with exit code 1. So with permission, the task would probably exist while the command reported a failure. The text now says to run the create call as a command of its own, and to remove the directory in a later call.
 
-## Runs on the final text
+## Runs on the text after the two fixes
 
 One session each, run in parallel, with the same prompts as before. None was repeated.
 
@@ -108,4 +110,4 @@ In all three, the first call of `prepare` and of `decide` had a valid form, such
 - Print mode answers an empty last message with a request for visible text, so the relay's silent turns cannot be judged here.
 - Only Beads was used. The creation in Linear and GitHub, the look after an unclear error and a missing label were not run.
 - On each text, a scenario passed at most once. That is no measure of how often it passes, and one clean run of each scenario does not prove that the two flaws cannot come back.
-- The refusals of 3.1, the plain-words request and 3.3 were not run on the final text.
+- The refusals of 3.1, the plain-words request and 3.3 were not run on the text after the two fixes.
