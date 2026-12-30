@@ -425,8 +425,8 @@ A managed session SHALL be titled `🦾|<autonomy><stage> <name> (<task id>)`, w
 
 #### Scenario: Session opened with the former title
 
-- **WHEN** a run reconciles an open attempt whose record holds the title `auto 🔥 <name> (DOT-121)`
-- **THEN** its session is matched by that title, and the session is not renamed
+- **WHEN** a run reconciles open attempts whose records hold the title `auto 🔥 <name> (DOT-121)`
+- **THEN** a `started` attempt's session is observed by its recorded id, a `pending` Agent of Empires attempt's session is matched by its workspace path and that title, and no session is renamed
 
 ### Requirement: One more try for an invalid session name
 
