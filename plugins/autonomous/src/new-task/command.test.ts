@@ -252,6 +252,19 @@ describe("Nothing undecided is created", () => {
             "refuses what the skill would leave undecided",
             "What the skill would leave undecided or for triage is a refusal that names it.",
         ],
+        // Esc on a question ends the turn, and only the question's text and its option labels stay.
+        [
+            "says in the question itself what is missing without an answer",
+            "End the text of every question of steps 1 to 3, not its header or an option, with one short sentence that says which is missing, the repository, tracker, team, stage or autonomy, such as `Without an answer, the stage is missing and no task is created.`",
+        ],
+        [
+            "says it in each question of one call",
+            "With several questions in one call, each carries its own.",
+        ],
+        [
+            "says it in the questions the skill composes",
+            "Its scope and bug questions also end by saying that without an answer the scope or the bug mark is missing and no task is created.",
+        ],
     );
 });
 

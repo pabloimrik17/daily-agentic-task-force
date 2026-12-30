@@ -76,6 +76,13 @@ Follow the steps in order. Ask every question with AskUserQuestion, never in
 plain text. When that tool is not available, the question is dismissed, or the
 answer does not settle it, refuse, naming what is missing.
 
+A dismissed question can end the turn before you can refuse, and only its text
+stays on the screen. End the text of every question of steps 1 to 3, not its
+header or an option, with one short sentence that says which is missing, the
+repository, tracker, team, stage or autonomy, such as `Without an answer, the
+stage is missing and no task is created.` With several questions in one call,
+each carries its own.
+
 ### 1. Settle the destination
 
 ```bash
@@ -156,6 +163,8 @@ Where the skill differs, this file wins:
 - What the skill would leave undecided or for triage is a refusal that names it.
 - The create call is step 5 of this file. A label the tracker lacks is a refusal
   there, never a retry without it.
+- Its scope and bug questions also end by saying that without an answer the scope
+  or the bug mark is missing and no task is created.
 
 Never add `no-loop`.
 
