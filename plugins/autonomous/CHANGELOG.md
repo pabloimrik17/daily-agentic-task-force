@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.14.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.13.0...autonomous--v3.14.0) (2026-12-30)
+
+
+### Features
+
+* **autonomous:** brief the person on the task before a session's first question (DOT-290) ([#252](https://github.com/pabloimrik17/daily-agentic-task-force/issues/252)) ([2f0308b](https://github.com/pabloimrik17/daily-agentic-task-force/commit/2f0308bdebd77ee097ba76c0b920c89d46219e71))
+* **autonomous:** dispatch the loop's launches to hosts (DOT-271) ([#224](https://github.com/pabloimrik17/daily-agentic-task-force/issues/224)) ([82a07b3](https://github.com/pabloimrik17/daily-agentic-task-force/commit/82a07b3cc663b9c60bb456c97dcd1b2ea20a96a0))
+* **autonomous:** mark sessions with the loop, autonomy and stage emojis (DOT-192) ([#250](https://github.com/pabloimrik17/daily-agentic-task-force/issues/250)) ([8fcb168](https://github.com/pabloimrik17/daily-agentic-task-force/commit/8fcb168e90b30d2f04a13a165a99db6a5166d3bc))
+
 ## [3.13.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.12.0...autonomous--v3.13.0) (2026-12-24)
 
 
