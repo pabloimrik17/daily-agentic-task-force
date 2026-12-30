@@ -349,7 +349,7 @@ describe("A label the tracker lacks", () => {
     states(
         [
             "reads the label names of a GitHub repository",
-            "For GitHub, also read the repository's label names: ```bash gh label list --repo='<owner/name>' --limit=1000 --json name ```",
+            "For GitHub, also read the repository's label names: ```bash gh label list --repo='<owner/name>' --limit=1001 --json name ```",
         ],
         [
             "refuses a scope, stage or autonomy label that is there only in another case",
@@ -360,6 +360,10 @@ describe("A label the tracker lacks", () => {
             "Name both spellings, and say that the label must be renamed by hand.",
         ],
         ["refuses unreadable label names", "A list you cannot read is a refusal too."],
+        [
+            "refuses a label list that is not whole",
+            "With more than 1000 names the list is not whole: refuse.",
+        ],
         [
             "does not retry without the label",
             "A label the tracker lacks is a refusal there, never a retry without it.",

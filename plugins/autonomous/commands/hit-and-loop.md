@@ -186,13 +186,14 @@ exit code 3.
 For GitHub, also read the repository's label names:
 
 ```bash
-gh label list --repo='<owner/name>' --limit=1000 --json name
+gh label list --repo='<owner/name>' --limit=1001 --json name
 ```
 
 Refuse when the task's scope, stage or autonomy label is there only in another
 case, such as `Proposal` for `proposal`: GitHub would accept it, and the task loop
 would not. Name both spellings, and say that the label must be renamed by hand. A
-list you cannot read is a refusal too.
+list you cannot read is a refusal too. With more than 1000 names the list is not
+whole: refuse.
 
 ### 5. Create the task
 
