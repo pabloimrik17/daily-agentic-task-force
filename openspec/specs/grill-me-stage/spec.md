@@ -284,7 +284,7 @@ The grill-me prompt SHALL hold a Context section with the task's comments, paren
 #### Scenario: Empty context
 
 - **WHEN** a grill-me prompt is written for a task with no comment and no relation
-- **THEN** the Context section says so
+- **THEN** the Context section says that it has no comments and, when the read left nothing unread, that it has no related tasks
 
 #### Scenario: Section removed
 
