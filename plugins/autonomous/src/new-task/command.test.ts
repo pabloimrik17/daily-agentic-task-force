@@ -53,18 +53,41 @@ describe("Flags and prompt", () => {
             "Do this first, with or without `--apply`, by reading: never paste the arguments into a shell command.",
         ],
         [
+            "writes the reading once, before any tool call",
+            "Your first output, before any tool call, is the reading, written once, in a few short lines:",
+        ],
+        [
+            "gives each word before the prompt a verdict",
+            "- each word before the prompt, as typed, with its verdict: an accepted flag, the value of the flag before it, or refused;",
+        ],
+        [
+            "says where the prompt starts",
+            "- the first word of the prompt, or that the prompt is missing;",
+        ],
+        [
+            "creates only with an accepted `--apply`",
+            "- creation if `--apply` is among the accepted flags, or else preview.",
+        ],
+        ["refuses in the reading's own message", "Then refuse in that same message, or go on."],
+        [
             "starts the prompt at the first word that is no flag or value",
             "The prompt starts at the first word that is neither a flag nor a flag's value.",
         ],
         [
             "takes everything after it as prompt",
-            "From there on everything is prompt, even a word that looks like a flag.",
+            "From there on everything is prompt, even a word that looks like a flag: an `--apply` there is text.",
         ],
         [
             "accepts the task loop's flags and values",
             "The flags are `--apply`, `--force`, `--json`, `--interval <minutes>`, an integer from 1 to 9007199254740991 in digits, and `--session-manager <rex|aoe>`.",
         ],
     );
+
+    it("asks for the reading ahead of the first command", () => {
+        const reading = TEXT.indexOf("Your first output, before any tool call,");
+        expect(reading).toBeGreaterThan(-1);
+        expect(reading).toBeLessThan(TEXT.indexOf("cli.ts"));
+    });
 });
 
 describe("Input errors", () => {
@@ -76,6 +99,10 @@ describe("Input errors", () => {
         [
             "refuses a missing, invalid or repeated value",
             "when a value is missing or invalid, or when `--interval` or `--session-manager` is given twice.",
+        ],
+        [
+            "refuses a value joined with an equals sign, as typed",
+            "Judge each word as typed: `--interval=5` is refused, never read as `--interval 5`.",
         ],
         ["refuses an empty prompt", "Refuse when the prompt is empty, saying that it is missing."],
     );

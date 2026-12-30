@@ -25,11 +25,19 @@ command from the working directory you are in, never after a `cd`.
 ## Read the arguments
 
 Do this first, with or without `--apply`, by reading: never paste the arguments
-into a shell command.
+into a shell command. Your first output, before any tool call, is the reading,
+written once, in a few short lines:
+
+- each word before the prompt, as typed, with its verdict: an accepted flag, the
+  value of the flag before it, or refused;
+- the first word of the prompt, or that the prompt is missing;
+- creation if `--apply` is among the accepted flags, or else preview.
+
+Then refuse in that same message, or go on. The rules of the reading:
 
 - Flags come first. The prompt starts at the first word that is neither a flag
   nor a flag's value. From there on everything is prompt, even a word that looks
-  like a flag.
+  like a flag: an `--apply` there is text.
 - The flags are `--apply`, `--force`, `--json`, `--interval <minutes>`, an
   integer from 1 to 9007199254740991 in digits, and
   `--session-manager <rex|aoe>`. The last four change nothing here: they are for
@@ -39,6 +47,8 @@ into a shell command.
   are not), when a value is missing or invalid, or when `--interval` or
   `--session-manager` is given twice. A repeated `--apply`, `--force` or
   `--json` counts once.
+- Judge each word as typed: `--interval=5` is refused, never read as
+  `--interval 5`.
 - Refuse when the prompt is empty, saying that it is missing.
 
 ## Without `--apply`
