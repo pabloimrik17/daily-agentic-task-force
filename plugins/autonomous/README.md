@@ -5030,7 +5030,7 @@ A task is a **bug task** when its tracker marks it as one, by its own means:
 
 Linear has no issue types, so it uses the label. Nothing else makes a task a bug
 task: a Beads task labelled `bug` with another type is not one, nor is a GitHub
-issue labelled `bug` with no issue type. Triage and selection never read the
+issue labelled `bug` with no issue type. Triage and selection never use the
 mark, and stage sessions advance a bug task like any other. The runner adds and
 removes `bug` only on pull requests, where it follows whether the task is a bug
 task (see [The pull request labels](#the-pull-request-labels)). It never adds or

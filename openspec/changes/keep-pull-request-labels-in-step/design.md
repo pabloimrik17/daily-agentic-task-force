@@ -161,3 +161,4 @@ Decided without a person, while implementing:
 ## Deviations found by the verification
 
 - The proposal had no delta for "One spelling per label" of `label-contract`, which asks for exact, case-sensitive matching without limiting it to tasks, while D5 lets a repository's `afk` serve as `AFK` on a pull request. A modified requirement was added that limits the exact matching to tasks and leaves pull requests to `pull-request-labels`, and the proposal names it, because otherwise the two specs would contradict each other once archived.
+- The proposal had no delta for "Triage and selection ignore whether a task is a bug" of `label-contract`, which says triage does not read the bug mark, while the `Tracker.readTask` that triage calls now returns it (D3). A modified requirement was added that forbids using it instead of reading it, and the proposal names it, because nothing in triage uses it.
