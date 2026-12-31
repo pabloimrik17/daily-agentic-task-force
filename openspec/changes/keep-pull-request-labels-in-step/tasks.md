@@ -42,7 +42,7 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 ## 8. The contract's documentation
 
 - [ ] 8.1 Update "The label contract" in the README: the pull request labels, that they follow the task, creation on demand and its colour, the case rule, and that nothing reads them. Correct the sentences that say `bug` is added only to a pull request the runner opens, and the meaning of `bug` in `contract.ts` if it no longer holds. Add an "Upgrading to the pull request labels" note: nothing to run, each pull request catches up at its next launch or stage change, and labels appear in repositories the bootstrap does not cover. Correct "Upgrading to the bug label" where it says such repositories stay without the label. Verify by reading every hit of `grep -n "relabel\|labels added\|add-label bug" README.md commands/run.md`, and with the two linters.
-- [ ] 8.2 Cover "Nothing reads the labels of a pull request" with a test that fails when a file outside `src/pull-request/` calls the port's read of a pull request's labels. Verify that it fails with a made-up offender and passes without it.
+- [x] 8.2 Cover "Nothing reads the labels of a pull request" with a test that fails when a file outside `src/pull-request/` calls the port's read of a pull request's labels. Verify that it fails with a made-up offender and passes without it.
 
 ## 9. Whole change
 
