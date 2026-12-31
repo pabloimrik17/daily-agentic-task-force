@@ -248,6 +248,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>] [--session-manager <rex|aoe>]
 /autonomous:loop-stop [--task <source>:<id>]
 /autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]
+/autonomous:hit-and-loop [--apply] [--force] [--json] [--interval <minutes>] [--session-manager <rex|aoe>] <prompt>
 bun src/run.ts --update-check [--apply] [--accept-hold <id>[,<id>]...] [--json]
 bun src/run.ts --host-status
 bun src/run.ts --host-request <json|path>
@@ -256,9 +257,11 @@ bun src/run.ts --stop-loop [--task <source>:<id>]
 bun src/run.ts --notices <n> [--task <source>:<id>]
 ```
 
-The plugin has four commands: `/autonomous:run`, `/autonomous:loop`,
-`/autonomous:loop-stop` and `/autonomous:loop-restart`. All four execute the same
-step runner.
+The plugin has five commands: `/autonomous:run`, `/autonomous:loop`,
+`/autonomous:loop-stop`, `/autonomous:loop-restart` and
+`/autonomous:hit-and-loop`. The first four execute the same step runner. The
+fifth creates a task and hands over to `/autonomous:loop` (see
+[Hit and loop](#hit-and-loop)).
 
 | Flag                                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1732,6 +1735,174 @@ the files the loop keeps in the state directory, with the same contents (see
 `loop.args.json`. The attempts, the run lock and the configuration stay in the
 state directory. The directories of ended task loops are not removed: they keep
 the notices a person may read later.
+
+### Hit and loop
+
+`/autonomous:hit-and-loop` turns one free-text prompt into one task and starts
+the [task loop](#the-task-loop) of that task. It settles the repository, the
+stage and the labels before the task exists, so `launch` does not refuse the task
+for them afterwards. Only a person can start it, by typing it: the model cannot
+invoke it.
+
+```text
+/autonomous:hit-and-loop --apply --interval 5 in Linear, grill me on a retry for the dotfiles sync
+```
+
+Flags come first. The prompt starts at the first word that is neither a flag nor
+a flag's value, and everything after it is prompt, even a word that looks like a
+flag. `--force`, `--json`, `--interval` and `--session-manager` go to the task
+loop, with the values it accepts. Any other flag, `--task`, `--grills` and
+`--parallel` included, is an error.
+
+**What it settles and asks.** It asks only what it cannot settle:
+
+- **The repository and the tracker**, from the prompt, the conversation and the
+  current directory, which is only a hint. It asks when its confidence is below
+  `judgement.threshold` or the evidence conflicts, and offers only enabled
+  trackers where the repository resolves. A Beads task can always take the
+  clone's folder name as its label, so with Beads enabled beside another tracker
+  that fits, it asks for the tracker unless the prompt or the conversation
+  settles it.
+- **The team** of a Linear project that has several, when nothing names one.
+- **The stage**, unless the prompt says it: `grill-me`, `proposal` with `AFK` or
+  `proposal` with `HITL`. It never infers or suggests one. A prompt that says
+  only `proposal` gets the question between `AFK` and `HITL`.
+- **The scope and the bug mark**, by the rules of
+  [Labelling at creation](#labelling-at-creation), with two differences: a group
+  left undecided, or a label the tracker lacks, ends the command instead of
+  creating the task without it.
+
+The title and the description are in English. The description ends with the
+original prompt in its own language, and secrets, absolute paths and other
+details of the machine become placeholders.
+
+**The preview.** Without `--apply` it creates, starts and asks nothing. The
+session writes the preview, so its layout varies. It holds the draft, what is
+settled, each question it would ask, each refusal it already knows and the loop
+command. For `/autonomous:hit-and-loop in Linear, add a retry to the dotfiles sync`:
+
+```text
+Title: Retry the dotfiles sync when it fails
+Description:
+  Add a retry to the dotfiles sync.
+
+  Original prompt:
+  in Linear, add a retry to the dotfiles sync
+
+Destination: Linear, project Dotfiles, team DOT, repository dotfiles
+Labels: personal; not a bug
+
+It would ask:
+  Stage: grill-me / proposal with AFK / proposal with HITL
+
+/autonomous:loop --apply --task linear:<id>
+```
+
+**The creation.** With `--apply` and everything settled it creates exactly one
+task, with every label and the bug mark in the create call. It asks for no
+confirmation, looks for no duplicates and never adds `no-loop`. Then it reports
+the task, before the loop starts:
+
+```text
+Created: Retry the dotfiles sync when it fails
+https://linear.app/example/issue/DOT-120
+Destination: Linear, project Dotfiles, team DOT, repository dotfiles
+Labels: personal, grill-me; not a bug
+
+/autonomous:loop --apply --interval 5 --task linear:DOT-120
+```
+
+A Beads task has no link, so its id is shown instead. The command does not push
+it: the task stays on this machine until something else pushes that Beads
+database. After the report the command runs that loop command and follows it to
+its end: the update check, the questions, the start and the notices, as in
+[The task loop](#the-task-loop).
+
+**What ends it with no task.** It says why, and creates nothing, when:
+
+- a flag is not accepted, has a missing or invalid value, or is a flag with a
+  value given twice, or the prompt is empty;
+- the destination does not resolve to exactly one cloned repository, its tracker
+  is not enabled, or its GitHub repository is not in `sources.github.repos`;
+- the repository does not meet the prerequisites `launch` reads from it alone for
+  the stage: `proposal` needs an `openspec` directory;
+- this machine does not accept the scope, or its scope cannot be read;
+- the configuration, or a list of projects or labels it needs to settle the
+  destination, cannot be read;
+- something is still undecided, because the person dismissed the question or the
+  session cannot ask;
+- the GitHub repository has the task's scope, stage or autonomy label only in
+  another case, such as `Proposal`, or its labels cannot be read;
+- the tracker rejects the creation. For a missing label it names the label and
+  `/autonomous:run --bootstrap-labels`. A GitHub repository without the issue
+  type `Bug` does not stop it: the task is created without the type.
+
+After a create call with an unclear result, such as a timeout, it looks for the
+task in the destination, once. It goes on with the task it finds. It never makes
+the create call again, because the first one may still be stored. When the look
+fails or finds none, it starts no loop and says that the task may exist, with
+its title and destination.
+
+**When the loop does not start**, such as after `Later` to an
+[update hold](#update-holds), the task stays as it is. The last message holds its
+link and the loop command, to run when you are ready.
+
+**The new-task helper.** The command takes `launch`'s own answer on the
+repository, the stage and the scope from a small CLI. It is read-only, reads no
+tracker and creates nothing:
+
+```text
+bun plugins/autonomous/src/new-task/cli.ts facts
+bun plugins/autonomous/src/new-task/cli.ts check --source linear --project <name>    [--stage <grill-me|proposal>] [--scope <work|personal>]
+bun plugins/autonomous/src/new-task/cli.ts check --source beads  --label <name>...   [--stage <grill-me|proposal>] [--scope <work|personal>]
+bun plugins/autonomous/src/new-task/cli.ts check --source github --repo <owner/name> [--stage <grill-me|proposal>] [--scope <work|personal>]
+```
+
+Each prints one JSON object on one line, wrapped in the samples here. `facts`
+prints the judgement threshold, the scopes this machine accepts, the sources and
+the folder names of the cloned repositories. When the machine scope cannot be
+read, `scopes` holds an `error` instead of `accepted`, and the exit code is still
+0:
+
+```json
+{
+    "ok": true,
+    "threshold": 0.95,
+    "scopes": { "accepted": ["personal"] },
+    "sources": {
+        "linear": { "enabled": true },
+        "beads": { "enabled": true, "directory": "/path/to/beads/repo" },
+        "github": { "enabled": true, "repos": ["owner/repo"] }
+    },
+    "repositories": ["dotfiles", "notes"]
+}
+```
+
+`check` says whether a task with that destination would resolve, and to which
+clone. For Beads, repeat `--label` for every label the task will carry, since any
+label outside the contract can match a clone. `--stage` adds the repository's
+prerequisites for that stage and `--scope` the machine's scope. A pass, then a
+refusal, which lists every reason at once:
+
+```json
+{ "ok": true, "repository": "/home/me/WebstormProjects/dotfiles", "inferredFrom": "Dotfiles" }
+```
+
+```json
+{
+    "ok": false,
+    "reasons": [
+        "the repository /home/me/WebstormProjects/notes has no OpenSpec root: /home/me/WebstormProjects/notes/openspec is not a directory",
+        "this machine does not accept work, only personal"
+    ]
+}
+```
+
+| Code | Outcome                                                                                                   |
+| ---- | --------------------------------------------------------------------------------------------------------- |
+| 0    | `facts` were read, or the destination passes                                                              |
+| 3    | The destination is refused, or the configuration, the workspace root or the scope to check cannot be read |
+| 1    | Invalid arguments; the message and the usage text go to standard error                                    |
 
 ## Update holds
 
@@ -9859,6 +10030,14 @@ before this release. In that case, before step 2 and before the first launch,
 rename the old `by-autonomous` label in the tracker and put its new name in the
 alias. On Beads, which has no label rename, add the new name to each task that
 carries it and remove `by-autonomous`.
+
+### Upgrading to the hit-and-loop command
+
+[`/autonomous:hit-and-loop`](#hit-and-loop) is a new command. Nothing else
+changes, and there is no new configuration key or label. After updating the
+plugin, run `/reload-plugins` to have the command in a session that is already
+open. To roll back, revert the release: the tasks it created stay ordinary tasks,
+and `/autonomous:loop --apply --task <source>:<id>` still follows them.
 
 ## The adversarial review
 
