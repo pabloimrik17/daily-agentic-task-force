@@ -17,14 +17,18 @@ usage error in every mode that launches nothing, such as `--discard`.
 Every decision is made by the script; this
 command only runs it, relays what it prints, and asks the user the questions
 the report hands off. The steps are `reconcile`, `capacity`, `quota-gate`,
-`select`, `launch` and `label-triage`: `reconcile` brings earlier attempts up
-to date, `capacity` counts the ones that occupy slots (a named launch, `--task` or a task loop, occupies none, and the report lists its attempts apart as `named, not counted`), `select`
-chooses the next work unit and writes nothing, except what `--apply` lets it finish (below), and `launch` starts one session
-for it. `label-triage` runs last, and still runs when `select` or `launch` does
-not advance; the run's outcome is that of the first step that did not advance,
-and in a run with a handoff `select` and `launch` read Beads before the pull
-`label-triage` makes. `--task` supplies a task to `launch` in place of `label-triage` and
-`select`; `--discard` discards an attempt and runs no step. A run launches only on
+`select`, `launch` and `label-triage`, plus `beads-pull` after `quota-gate` with
+`--apply` and Beads enabled (never with a `--task` of another source), which
+pulls Beads before a task is chosen or launched. `reconcile` brings earlier
+attempts up to date, `capacity` counts the ones that occupy slots (a named
+launch, `--task` or a task loop, occupies none, and the report lists its attempts
+apart as `named, not counted`), `select` chooses the next work unit and writes
+nothing, except what `--apply` lets it finish (below), and `launch` starts one
+session for it. `label-triage` runs last, and still runs when `select` or
+`launch` does not advance; the run's outcome is that of the first step that did
+not advance. After a failed pull no Beads task is launched. `--task` supplies a
+task to `launch` in place of `label-triage` and `select`; `--discard` discards an
+attempt and runs no step. A run launches only on
 this machine. For an attempt or a task that the loop sent to another host,
 `--discard`, `--transition` and the answer to its question are carried out by that
 host, and the report names it. `--apply` lets the
