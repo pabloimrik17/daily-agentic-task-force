@@ -21,4 +21,4 @@ export const pullBeads = async (sync: BeadsSync, timeoutMs?: number): Promise<Be
 };
 
 export const beadsPullReason = ({ kind, error }: BeadsPullFailure): string =>
-    kind === "conflict" ? `a conflict is unresolved: ${error}` : `the pull failed: ${error}`;
+    kind === "pull" ? `the pull failed: ${error}` : `a conflict is unresolved: ${error}`;

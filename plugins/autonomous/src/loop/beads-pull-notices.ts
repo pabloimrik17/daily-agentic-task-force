@@ -6,7 +6,7 @@ import type { RunReport } from "../report.ts";
 import { DETAIL, shortDetail } from "./notices.ts";
 
 // The kind of the failure told, null while none is.
-export type PullFailing = BeadsPullFailure["kind"] | null;
+export type PullFailing = "pull" | "conflict" | null;
 
 const failedLine = ({ kind, error }: BeadsPullFailure): string => {
     const [what, until] =
@@ -30,9 +30,11 @@ export const beadsPullNotices = (
         const works = `${DETAIL}✔ Beads: the pull no longer fails · its tasks can be launched again`;
         return { notices: before === null ? [] : [works], failing: null };
     }
+    // A check that could not run found no conflict, so it is told as a plain failure.
+    const kind = pull.kind === "conflict" ? "conflict" : "pull";
     // A conflict stays told through a plain failure that follows it.
-    const isTold = before === "conflict" || before === pull.kind;
+    const isTold = before === "conflict" || before === kind;
     return isTold
         ? { notices: [], failing: before }
-        : { notices: [failedLine(pull)], failing: pull.kind };
+        : { notices: [failedLine(pull)], failing: kind };
 };

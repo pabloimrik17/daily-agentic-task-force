@@ -21,6 +21,11 @@ After its other detail lines, an iteration SHALL record one line when the Beads 
 - **WHEN** the Beads pull fails in one iteration because the remote cannot be reached, and leaves an unresolved conflict in the next two
 - **THEN** the first and the second record one `⚠ Beads:` line each, and the third none
 
+#### Scenario: Conflict after a check that cannot run
+
+- **WHEN** the Beads pull works but the check for conflicts cannot run in one iteration, and the next one finds an unresolved conflict
+- **THEN** the first records a detail line that starts with `⚠ Beads: the pull failed:`, and the second one that starts with `⚠ Beads: a conflict is unresolved:`
+
 #### Scenario: Iteration that does not reach the pull
 
 - **WHEN** the Beads pull fails in one iteration, the next waits at `quota-gate`, and the pull fails again in the one after

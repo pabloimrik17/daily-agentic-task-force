@@ -1299,12 +1299,13 @@ it starts to fail, and one when it no longer fails, with none in between:
 ✔ Beads: the pull no longer fails · its tasks can be launched again
 ```
 
-A conflict that follows another failure is told once more; another failure that
-follows a conflict is not. The line cuts the error to 160 characters, and
-`loop.log` has it whole. An iteration without the `beads-pull` step records
-none of these lines and changes nothing about the next one. A new loop process
-tells a failure again, and a [task loop](#the-task-loop) records these lines in
-its own notices.
+A check for conflicts that cannot be made is told as a failed pull, since it
+found no conflict. A conflict that follows another failure is told once more;
+another failure that follows a conflict is not. The line cuts the error to 160
+characters, and `loop.log` has it whole. An iteration without the `beads-pull`
+step records none of these lines and changes nothing about the next one. A new
+loop process tells a failure again, and a [task loop](#the-task-loop) records
+these lines in its own notices.
 
 A session that waits for the person produces no line. The summary line and the
 detail lines of an iteration are recorded in one write, the summary line first;
@@ -5556,16 +5557,18 @@ The step lists the database's remotes, pulls and checks that no conflict is
 unresolved. A database with no remote is not pulled, gets no warning and the step
 is `advance`. It pushes nothing and never resolves a conflict. The data of the
 step has a `result`: `pulled`, `no-remote` or `failed`, the last with the `kind`,
-`pull` or `conflict`, and the `error`.
+`pull`, `conflict` or `unchecked` (the check for conflicts could not be made),
+and the `error`.
 
 It ends within 2 minutes, while the run holds the [run lock](#the-run-lock): the
 pull itself has 60 s, and listing the remotes and checking for conflicts 30 s
 each. A pull stopped by its limit has failed.
 
 **A failure.** The pull fails when the remotes cannot be listed, when the pull
-itself fails or when a conflict is unresolved after it. The step's reason is
-`the pull failed: <error>` or `a conflict is unresolved: <error>`. Nothing is
-retried within the run: the next run or iteration pulls again.
+itself fails, when a conflict is unresolved after it or when the check for
+conflicts cannot be made. The step's reason is `the pull failed: <error>` or
+`a conflict is unresolved: <error>`, the second also for a check that cannot be
+made. Nothing is retried within the run: the next run or iteration pulls again.
 
 Without `--task` the step is still `advance`, so the other sources go on, and no
 Beads task is launched:

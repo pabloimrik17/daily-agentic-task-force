@@ -41,9 +41,9 @@ const MERGE_CONFLICT = /merge conflict|in conflict/i;
 
 export type PullResult =
     | { ok: true }
-    // `pull`: the pull itself failed. `conflict`: it left a conflict unresolved, or the check
-    // for one could not say there is none.
-    | { ok: false; kind: "pull" | "conflict"; error: string };
+    // `pull`: the pull itself failed. `conflict`: it left a conflict unresolved. `unchecked`: the
+    // check for one could not say there is none.
+    | { ok: false; kind: "pull" | "conflict" | "unchecked"; error: string };
 
 export type PushResult =
     // `noRemote`: bd exited 0 without pushing, because the database has no remote.
@@ -152,27 +152,31 @@ function nameOf(remote: unknown): string | undefined {
     return typeof name === "string" ? name : undefined;
 }
 
-// A count above 0, a failed check and output that does not parse all count as a conflict:
-// the pull is not safe to build on until the check says there is none.
+// A count above 0 is a conflict. A failed check and output that does not parse are `unchecked`:
+// they found no conflict, but the pull is not safe to build on until the check says there is none.
 async function unresolvedConflict(exec: Exec): Promise<PullResult> {
     const command = "bd conflicts list --json";
-    const unresolved = (error: string): PullResult => ({ ok: false, kind: "conflict", error });
+    const unchecked = (error: string): PullResult => ({ ok: false, kind: "unchecked", error });
     const result = await exec(["conflicts", "list", "--json"]);
     if (!result.ok) {
-        return unresolved(`${command}: ${result.error}; a conflict is treated as unresolved`);
+        return unchecked(`${command}: ${result.error}; a conflict is treated as unresolved`);
     }
     const parsed = parseJson(command, result.stdout);
     if (!parsed.ok) {
-        return unresolved(`${parsed.error}; a conflict is treated as unresolved`);
+        return unchecked(`${parsed.error}; a conflict is treated as unresolved`);
     }
     let conflicts: number;
     try {
         conflicts = number(object(parsed.value, "$"), "conflicts", "$");
     } catch (error) {
-        return unresolved(`${parseError(command, error)}; a conflict is treated as unresolved`);
+        return unchecked(`${parseError(command, error)}; a conflict is treated as unresolved`);
     }
     return conflicts > 0
-        ? unresolved(`a conflict is unresolved after the pull: ${conflicts} in ${command}`)
+        ? {
+              ok: false,
+              kind: "conflict",
+              error: `a conflict is unresolved after the pull: ${conflicts} in ${command}`,
+          }
         : { ok: true };
 }
 

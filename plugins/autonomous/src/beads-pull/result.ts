@@ -5,8 +5,8 @@ export const BEADS_PULL = "beads-pull";
 export type BeadsPullData =
     | { result: "pulled" }
     | { result: "no-remote" }
-    // `conflict`: a conflict is unresolved, or the check could not say there is none.
-    | { result: "failed"; kind: "pull" | "conflict"; error: string };
+    // `conflict`: a conflict is unresolved. `unchecked`: the check could not say there is none.
+    | { result: "failed"; kind: "pull" | "conflict" | "unchecked"; error: string };
 
 export type BeadsPullFailure = Extract<BeadsPullData, { result: "failed" }>;
 

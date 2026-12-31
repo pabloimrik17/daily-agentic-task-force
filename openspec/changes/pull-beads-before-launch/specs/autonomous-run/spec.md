@@ -62,7 +62,7 @@ A run without `--apply`, a run whose `--task` names a task of another source, a 
 
 ### Requirement: A failed Beads pull
 
-The pull SHALL count as failed when the remotes cannot be listed, when the pull fails, or when a conflict is unresolved after it. The step SHALL give the reason, saying whether it is a conflict, and SHALL NOT resolve one. Without `--task` it SHALL still be `advance`, and no Beads task SHALL be launched. With `--task` it SHALL be `not-evaluable`, so nothing is launched.
+The pull SHALL count as failed when the remotes cannot be listed, when the pull fails, when a conflict is unresolved after it, or when the check for conflicts cannot be made. The step SHALL give the reason, saying whether it is a conflict, with a check that cannot be made given as one, and SHALL NOT resolve one. Without `--task` it SHALL still be `advance`, and no Beads task SHALL be launched. With `--task` it SHALL be `not-evaluable`, so nothing is launched.
 
 #### Scenario: Other trackers go on
 

@@ -39,7 +39,7 @@ The step's data is one of three results, read by the others through `ctx.results
 type BeadsPullData =
     | { result: "pulled" }
     | { result: "no-remote" }
-    | { result: "failed"; kind: "pull" | "conflict"; error: string };
+    | { result: "failed"; kind: "pull" | "conflict" | "unchecked"; error: string };
 ```
 
 It lives in `src/beads-pull/step.ts`, with a helper that returns the failure in a list of results, or null. DOT-272 needs exactly this: a pull after `reconcile` that says whether it worked and whether there is a remote.
@@ -94,6 +94,8 @@ A module beside `loop/silent-hosts.ts` reads the step's data from the report and
 | `conflict` | failed, either | none |
 | `pull` or `conflict` | pulled or no remote | `✔ Beads: the pull no longer fails · its tasks can be launched again` |
 
+A failure of kind `unchecked`, a check for conflicts that could not be made, counts as `pull` here, in the line and in the memory.
+
 The error is cut to 160 characters, as in the other lines, and `loop.log` has it whole. A task loop uses the same driver, so it records the same lines in its own notices.
 
 The second row can add one more `⚠` in a stretch that began as a plain failure. A laptop that was offline and then pulls into a conflict is the case: the first line says that it ends by itself, and a conflict does not.
@@ -117,6 +119,7 @@ The second row can add one more `⚠` in a stretch that began as a plain failure
 - **A13.** (Implementation.) The helper that finds the failure in a list of results lives in `src/beads-pull/result.ts`, with the data's type, and not in the step's module (D1), so that its readers do not import the step.
 - **A14.** (Implementation.) `select`'s text report puts each of its reasons on one line, whatever the source of the text, and not only the one about Beads, since the error of a pull can have several lines.
 - **A15.** (Implementation.) The README still counts "six steps" and names `beads-pull` beside `dispatch`, as a step that only some runs have, which is how "Ordered steps stop at the first non-advance" words it.
+- **A16.** (Verification.) A check for conflicts that fails, or whose output cannot be read, has its own kind, `unchecked`. The step's reason and the triage texts keep the conflict wording for it. The loop's line and memory take it as `pull` (D6): it found no conflict, so there is nothing to ask a person to resolve, and a real conflict found later is still told.
 
 ## Risks / Trade-offs
 
