@@ -16,6 +16,7 @@ import { acquireLoopLock } from "../attempts/lock.ts";
 import { exitCodeFor, type RunReport } from "../report.ts";
 import { rootHeldLine } from "../update/check.ts";
 import type { UpdateCheck } from "../update/types.ts";
+import { beadsPullNotices, type PullFailing } from "./beads-pull-notices.ts";
 import { failingAttemptNotices, type FailingAttempts } from "./failing-attempts.ts";
 import {
     appendLog,
@@ -111,11 +112,12 @@ interface LoopMemory extends HostMemory {
     announced: Announcement | null;
     failed: boolean; // whether the last check that ran failed
     skippedTold: boolean;
-    noLoopTold: boolean; // whether a select step has read the tasks, so the no-loop line is settled
+    noLoopTold: boolean; // whether a select step has read every source, so the no-loop line is settled
     firstOther: Date | null; // the first check that found another installed version
     firstIteration: boolean; // until the process's first iteration ends, even with no step run
     silent: SilentHosts; // the hosts told as not answering
     failing: FailingAttempts; // the dispatched attempts their host could not reconcile
+    pullFailing: PullFailing; // the failure of the Beads pull told
     withheld: readonly StuckEntry[]; // the stuck tasks recorded and not told yet
 }
 
@@ -292,8 +294,8 @@ async function after(
     return end === null ? next : { ...next, reason: end };
 }
 
-// The no-loop line, told once per loop process: once a select step has read the tasks the line is
-// settled, whether or not any task carries the label.
+// The no-loop line, told once per loop process: once a select step has read the tasks of every
+// source the line is settled, whether or not any task carries the label.
 function noLoopLines(report: RunReport, memory: LoopMemory): string[] {
     if (memory.noLoopTold) {
         return [];
@@ -314,6 +316,12 @@ function failingLines(report: RunReport, memory: LoopMemory): string[] {
     memory.failing = failing;
     return notices;
 }
+
+const beadsPullLines = (report: RunReport, memory: LoopMemory): string[] => {
+    const { notices, failing } = beadsPullNotices(report, memory.pullFailing);
+    memory.pullFailing = failing;
+    return notices;
+};
 
 // The inventory's lines, timed when it ended, go to the log here and to the notices with the
 // record they belong to; a stop during it leaves none.
@@ -395,6 +403,7 @@ async function iteration(
         ...noLoopLines(report, memory),
         ...silentLines(report, memory),
         ...failingLines(report, memory),
+        ...beadsPullLines(report, memory),
     ];
     const lines = iterationNotices(report, stuck.notices, times, last);
     await tell(io, [...lines, ...told.announced, ...told.hosts]);
@@ -448,6 +457,7 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
         firstIteration: true,
         silent: new Set(),
         failing: new Map(),
+        pullFailing: null,
         withheld: [],
     };
     await tell(io, await inventory(io, memory, null, stop));

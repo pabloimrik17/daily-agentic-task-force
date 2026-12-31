@@ -18,9 +18,9 @@ Paths are relative to `plugins/autonomous/`. Write each test before its code, an
 
 ## 3. What the loop tells
 
-- [ ] 3.1 Add the detail lines of design D6 in a module beside `src/loop/silent-hosts.ts`, with their memory in `LoopMemory` (`src/loop/loop.ts`), after the other detail lines. Verify with a unit test per row of D6's table, a long error cut to 160 characters, and an iteration without the step that leaves the memory as it was; and in a loop test: three failures and a success give one `⚠` and one `✔`, a new loop tells the failure again, and a task loop writes the lines in its own notices.
-- [ ] 3.2 Make `noLoopNotice` (`src/loop/notices.ts`) wait while `select` skipped a source (D3). Verify in `src/loop/loop-no-loop.test.ts`: Beads skipped in the first iteration, and the line with the tasks of both sources in the second.
-- [ ] 3.3 Cover the step line and stuck tasks with no source change expected: the first iteration's notices hold `⋯ beads-pull` between `quota-gate` and `select`; `loop.log` has its start and end; a Beads task told as stuck before a failed pull is not told again after it; and no failed pull writes to `loop.stuck`. Verify in `src/loop/loop.test.ts`.
+- [x] 3.1 Add the detail lines of design D6 in a module beside `src/loop/silent-hosts.ts`, with their memory in `LoopMemory` (`src/loop/loop.ts`), after the other detail lines. Verify with a unit test per row of D6's table, a long error cut to 160 characters, and an iteration without the step that leaves the memory as it was; and in a loop test: three failures and a success give one `⚠` and one `✔`, a new loop tells the failure again, and a task loop writes the lines in its own notices.
+- [x] 3.2 Make `noLoopNotice` (`src/loop/notices.ts`) wait while `select` skipped a source (D3). Verify in `src/loop/loop-no-loop.test.ts`: Beads skipped in the first iteration, and the line with the tasks of both sources in the second.
+- [x] 3.3 Cover the step line and stuck tasks with no source change expected: the first iteration's notices hold `⋯ beads-pull` between `quota-gate` and `select`; `loop.log` has its start and end; a Beads task told as stuck before a failed pull is not told again after it; and no failed pull writes to `loop.stuck`. Verify in `src/loop/loop.test.ts`.
 - [ ] 3.4 Update "Notices", its symbol table and its example, "Start and step lines" and "What keeps it going" in `README.md`. Verify with `bun run lint:markdownlint` and `bun run lint:oxfmt`, and that each line quoted there is one that a test of 3.1 expects.
 
 ## 4. Integration

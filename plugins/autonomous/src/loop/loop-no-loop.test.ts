@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import type { BeadsPullData } from "../beads-pull/result.ts";
+import { beadsPull } from "../beads-pull/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { selectStep } from "../select/step.ts";
 import { excludedTask } from "../select/excluded.ts";
@@ -60,6 +62,20 @@ const otherScope = async (): Promise<RunReport> => {
     return report("wait", [step]);
 };
 const capacity = (): RunReport => report("wait", []);
+// The select step's own output after `pull`, with one no-loop task in each of two sources.
+const afterPull = async (pull: BeadsPullData): Promise<RunReport> => {
+    const calls: string[] = [];
+    const readers = [DOT_142, X_3].map(({ source, id }) =>
+        locatedReader(
+            source,
+            [workTask(source, id, ["personal", "AFK", "implement", "no-loop"])],
+            calls,
+        ),
+    );
+    const results = [beadsPull(pull)];
+    const step = await selectStep.run(selectContext({ workspace, calls, readers, results }));
+    return report("wait", [beadsPull(pull), step]);
+};
 
 async function notices(...reports: RunReport[]): Promise<string[]> {
     const dir = temporaryState();
@@ -121,6 +137,14 @@ describe("the no-loop line", () => {
     it("waits when the select step could not read the tasks (selection not evaluable)", async () => {
         const lines = await notices(await unread(), withNoLoop([DOT_142]));
         expect(noLoopLines(lines)).toEqual(["  ⏭ no-loop 1: linear:DOT-142"]);
+    });
+
+    it("waits while the Beads tasks are skipped (Beads left out of the first iteration)", async () => {
+        const down = await afterPull({ result: "failed", kind: "pull", error: "unreachable" });
+        const lines = await notices(down, await afterPull({ result: "pulled" }));
+        expect(noLoopLines(lines)).toEqual(["  ⏭ no-loop 2: linear:DOT-142, beads:X-3"]);
+        // After the second summary line, and before the pull's line that follows it.
+        expect(lines.indexOf("  ⏭ no-loop 2: linear:DOT-142, beads:X-3")).toBe(3);
     });
 
     it("names a task of the other scope (other scope)", async () => {
