@@ -126,6 +126,21 @@ The second row can add one more `⚠` in a stretch that began as a plain failure
 - [DOT-272 (#255) also changes "Notice symbols" in `autonomous-loop`, and pushes from the hosts before the pull] → it waits for this change. Whichever is archived second merges both texts of that requirement. The pull has its own requirement for its detail lines, so nothing else overlaps.
 - [Tests and tools that list the steps by position] → the step exists only when a sync is wired, which most tests do not do. `run-nobody-to-ask`, a recorded eval, keeps its old report, as its graders do not read the steps.
 
+## Trial with the real `bd` (task 4.1)
+
+`bd` 1.3.4, two throwaway databases that share a local directory as their remote, and a state directory, configuration and workspace root of their own. The session, tracker and model commands were stand-ins that fail, so nothing could start. No run created an attempt.
+
+| The other database | `--apply --no-handoff` | `--apply --task` |
+| --- | --- | --- |
+| no change (control) | excluded as repository | not tried |
+| adds `taken` | excluded as taken | `launch` waits: taken |
+| adds `no-loop` | excluded as no-loop | not tried |
+| closes the task | not read as open | `launch` waits: not an open task |
+| remote moved away | `beads skipped: the pull failed: …` | not evaluable, exit 3 |
+| edits the title, edited here too | pulled, last write wins (A10) | not tried |
+| deletes the task, edited here | `beads skipped: a conflict is unresolved: …` | not evaluable, exit 3 |
+| adds `taken`, with unpushed writes here to other tasks | excluded as taken, local writes kept | not tried |
+
 ## Migration Plan
 
 None. The step takes effect with the release, when the loop restarts on it. Going back is reverting the change; no file or label is left behind.
