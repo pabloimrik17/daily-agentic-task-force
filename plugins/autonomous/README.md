@@ -5999,28 +5999,27 @@ The text report shows:
   `<source> → <id> → <title> → pid <pid>`.
 
 With `--json`, the step's data carries the same information, the wait of each
-task waiting for review bots included, with the ready
-to close tasks as `readyToClose`, `{ source, id, title }` each, and `noLoop`,
-every open task the step read that carries `no-loop`, of every scope and
-whatever its exclusion, `{ source, id, title }` each, and `skipped`, a `{
-source, reason }` for each source left out (only Beads, after a failed pull),
-plus the selection model and effort when the LLM was called, with the `host`
-that compared when it was another one. In an iteration with hosts,
-`acceptedScopes` holds the
-scopes it accepts and `hostEligibility` the machines that can take the selected
-task and why each other one cannot. Each task set aside
-carries its `reason`, `lower-scope-tier` or `less-advanced-stage`, and the
-data carries no exception. Every excluded task carries
-`detail`, the reason text of its exclusion (`null` when it has none), and
-`stuck`, whether it is a stuck task. A draft that another host marked ready is
-told by the `host` of a task waiting for review bots with that host's `wait`, and
-on any other task, candidates and those set aside included, by `markedReady`,
-`{ host, pullRequest }`. A task whose open attempt is on another host has
-`elsewhere: true`. A task a live task loop follows has the reason
-`task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
-that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
-could not be read, `{ source, id, reason }`, when that made the step
-`not-evaluable`, and `null` otherwise.
+task waiting for review bots included, with the ready to close tasks as
+`readyToClose`, `{ source, id, title }` each, and `noLoop`, every open task the
+step read that carries `no-loop`, of every scope and whatever its exclusion,
+`{ source, id, title }` each, and `skipped`, a `{ source, reason }` for each
+source left out (only Beads, after a failed pull), plus the selection model and
+effort when the LLM was called, with the `host` that compared when it was
+another one. In an iteration with hosts, `acceptedScopes` holds the scopes it
+accepts and `hostEligibility` the machines that can take the selected task and
+why each other one cannot. Each task set aside carries its `reason`,
+`lower-scope-tier` or `less-advanced-stage`, and the data carries no exception.
+Every excluded task carries `detail`, the reason text of its exclusion (`null`
+when it has none), and `stuck`, whether it is a stuck task. A draft that another
+host marked ready is told by the `host` of a task waiting for review bots with
+that host's `wait`, and on any other task, candidates and those set aside
+included, by `markedReady`, `{ host, pullRequest }`. A task whose open attempt
+is on another host has `elsewhere: true`. A task a live task loop follows has
+the reason `task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists
+the task loops that could not be read, and is absent when there are none.
+`unreadable` is the task whose prerequisites could not be read,
+`{ source, id, reason }`, when that made the step `not-evaluable`, and `null`
+otherwise.
 
 ## The `reconcile` step
 
@@ -6712,13 +6711,13 @@ With `--task`, only `reconcile`, `capacity`, `quota-gate` and `launch` run, and
 `--apply`; `label-triage` and `select` do not. The task is given to `launch`,
 with `input` `supplied`, and the stage is `--stage`, or the task's next stage
 when it is omitted. `launch` applies every precondition as usual: a supplied
-task without a scope label waits with the exclusion's reason, and a task that
-is not an open task of
-an enabled source waits too. A supplied task with a `retained` attempt waits
-first, before every exclusion, with `attempt <id> is retained`, as a task loop's
-stop line names it; with a running attempt it waits as excluded: `taken`. A run given a task does not wait for the review bots, does not hold back a task
-asked later and does not finish a task merged by hand; a
-[task loop](#the-task-loop) does all three, as `select` does.
+task without a scope label waits with the exclusion's reason, and a task that is
+not an open task of an enabled source waits too. A supplied task with a
+`retained` attempt waits first, before every exclusion, with
+`attempt <id> is retained`, as a task loop's stop line names it; with a running
+attempt it waits as excluded: `taken`. A run given a task does not wait for the
+review bots, does not hold back a task asked later and does not finish a task
+merged by hand; a [task loop](#the-task-loop) does all three, as `select` does.
 
 A named launch ignores `no-loop`: a task supplied with `--task`, or followed by
 a task loop, is launched although it carries the label. Every other exclusion
