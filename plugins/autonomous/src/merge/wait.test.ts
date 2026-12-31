@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { listRecords } from "../attempts/state.ts";
 import type { Exec } from "../exec.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
+import type { PullRequestsFactory } from "../pull-request/port.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import { linearWorkReader } from "../select/readers/linear.ts";
 import {
@@ -62,6 +63,7 @@ async function setup(options: Setup = {}) {
         TASK.id,
         options.labels ?? ["personal", "ready-to-merge"],
     );
+    const pullRequests = vi.fn(fakePullRequests(calls, options.facts ?? { any: MERGED }));
     const check = mergeCheck({
         state,
         records,
@@ -69,7 +71,7 @@ async function setup(options: Setup = {}) {
         askAgainIterations: 10,
         intervalMinutes: options.interval ?? 10,
         apply: options.apply ?? false,
-        pullRequests: fakePullRequests(calls, options.facts ?? { any: MERGED }),
+        pullRequests,
         git:
             options.git ??
             (async (args) => {
@@ -79,18 +81,18 @@ async function setup(options: Setup = {}) {
         aliases: () => undefined,
         tracker: () => ({ ...trackers.linear, ...options.tracker }),
     });
-    return { check, calls };
+    return { check, calls, pullRequests };
 }
 
 async function verdictOf(
     options: Setup = {},
-): Promise<{ verdict: MergeVerdict | null; calls: string[] }> {
-    const { check, calls } = await setup(options);
+): Promise<{ verdict: MergeVerdict | null; calls: string[]; pullRequests: PullRequestsFactory }> {
+    const { check, calls, pullRequests } = await setup(options);
     const checked = await check(TASK);
     if (!checked.ok) {
         throw new Error(checked.error);
     }
-    return { verdict: checked.value, calls };
+    return { verdict: checked.value, calls, pullRequests };
 }
 
 const detailOf = (verdict: MergeVerdict | null) =>
@@ -307,12 +309,14 @@ describe("mergeCheck: a merged pull request keeps no stage label", () => {
 
     it("Merged by hand: no stage label, and the task's autonomy label and by-autonomous", async () => {
         const shows = fakeLabels({ carries });
-        const { verdict } = await verdictOf({
+        const { verdict, pullRequests } = await verdictOf({
             apply: true,
             labels,
             facts: { any: MERGED, labels: shows },
         });
 
+        // The repository, not the worktree: that one is removed before the labels are set.
+        expect(pullRequests).toHaveBeenCalledExactlyOnceWith("/w/dotfiles");
         expect(detailOf(verdict)).not.toContain("warning");
         expect(shows.carries).toEqual(["AFK", "by-autonomous"]);
         expect(shows.calls.at(-1)).toBe("changeLabels 12 +[by-autonomous] -[ready-to-merge]");
