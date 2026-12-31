@@ -39,7 +39,7 @@ export default {
         },
         // Production entries are the files commands, skills and hooks run with `bun`.
         "plugins/autonomous": {
-            entry: ["src/run.ts!", "src/label-at-creation/cli.ts!"],
+            entry: ["src/run.ts!", "src/label-at-creation/cli.ts!", "src/new-task/cli.ts!"],
             project: ["src/**/*.ts!", "!src/**/*.test.ts!", "!src/**/*fixtures.ts!"],
         },
         // The stonks hooks module is loaded by Claude Code from hooks.json
