@@ -1,0 +1,145 @@
+# Design
+
+## Context
+
+See proposal.md for the motivation. What exists today:
+
+- **The primitives** (`label-triage/trackers/beads-sync.ts`): `remotes`, `pull` with its conflict check, `push`. The order that uses them, with the one retry, is private to `triage-push.ts`. Its worst case, 570 s, was built for a command with 600 s.
+- **Host requests** (`hosts/`) have limits of 120 s (`status`), 3 min (`discard`), 5 min (`transition`) and 10 min (`launch`). `status`, `launch` and `discard` hold the host's run lock. The contract ends the Rex session of a request when its command ends, so nothing can go on pushing in the background.
+- **The parsers of the exchange are strict**: a key the other side does not know makes the answer malformed.
+- **Beads tasks stay on the loop's machine** through one check, `beads` in `dispatch/eligible.ts`.
+- **`agentic-task-5k9t5`** is defined and not built. It adds the loop's pull before `select`. This design needs only that this pull exists, comes after `reconcile`, and tells `select` whether it worked and whether there is a remote.
+
+### Tried on throwaway databases
+
+Two embedded databases of bd 1.3.4 with a local directory as their remote:
+
+| Case | Result |
+| --- | --- |
+| Each side adds another label to the same task | Second push rejected as behind; after a pull, no conflict, and both labels are there |
+| The host writes the state and removes `taken`; the loop's side adds a label and a comment | The pull merges them, with no conflict |
+| A task created on one side and not pushed | The other side does not find it, before or after its own pull |
+| The same task once pushed | Found only after the other side pulls |
+| A push with nothing to push | Exit 0 |
+| `bd sql`, to compare the local head with the remote's | Refused in embedded mode, which is bd's default |
+
+Not covered: the time of a push on a large database (33 s is the definition's measure), a server-mode database as a remote's client, and two real hosts.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- The loop never decides on Beads data that a host has already changed, once that host can push.
+- No launch, status or transition is lost or repeated because a push was slow or failed.
+- One push sequence in the code.
+
+**Non-Goals:**
+
+- Making a push faster.
+- Checking that two machines use the same Beads database. A different one shows as D7's mismatch.
+
+## Decisions
+
+### D1. The machine that asked requests the push
+
+Requests never push. Their answers carry `beads.unpushed`, and the asker then sends `push`, an operation of its own.
+
+- `status` has 120 s and its loss makes the host unreachable for the iteration. A push of 33 s, up to 225 s when bd's integrity check is slow, does not fit.
+- A `launch` that runs out of time puts the host out. A slow push must not do that to a session that started well.
+- `status`, `launch` and `discard` hold the host's run lock, which a push does not need.
+- It also repairs itself: after a crash or a failure, the next `status` still says `unpushed`.
+
+In an iteration the call is chained to each host's own `status` promise, so the hosts push in parallel and a slow one holds back only the end of `reconcile`. The person's `--discard` and `--transition` do the same through `dispatch/ask-for.ts`.
+
+*Alternative:* push inside each request, with longer limits. Rejected: every iteration would wait longer for a host that hangs, and a lost answer would hide a finished launch.
+
+*Alternative:* always send `push` after `status`, with no flag. Rejected: 2 to 3 s and a Rex call per host in every iteration, and it says nothing about failures.
+
+### D2. What counts as a write
+
+The Beads tracker is wrapped once, where the trackers are made. Before `addLabel`, `removeLabel`, `closeTask`, `cancelTask`, `updateDescription`, `addComment` or `writeState`, the wrapper checks whether the task has an attempt with a `dispatch` here. If so, it writes the record of D3. No mode has to remember to push, and modes added later are covered.
+
+`dispatch.json` is written before the attempt's record, and the record before `taken`, so the first write of a launch is already seen as dispatched. `--transition <source>:<task>` takes no attempt id, and the check by task covers it.
+
+An attempt launched by hand on that machine has no `dispatch`, so nothing changes there.
+
+*Alternative:* a list of modes that push. Rejected: the definition's own list missed `status`, `discard` and `return`.
+
+### D3. The record: `beads-unpushed.json`
+
+One file in the host's state directory, written atomically, with a schema and a random token that changes with each write to Beads. A push reads the token first and, when it succeeds, removes the file only if the token is still the same, so a write made meanwhile keeps its record. `noRemote` also removes it.
+
+It is written before the write to Beads. A crash between the two costs one push with nothing in it.
+
+*Alternative:* ask bd whether the local head is ahead of the remote's. Rejected: `bd sql` does not work in embedded mode, and other sessions' writes would make the loop push for them.
+
+*Alternative:* reuse `triage-unpushed.json`. The definition excludes it, and the start of each triage phase deletes it.
+
+### D4. One sequence, with a deadline
+
+`pushBeads(sync, { left })` in a module beside `beads-sync.ts`: `remotes`, `push`, and on `behind` a `pull` and one more `push`. It returns `pushed`, `no remote` or `failed`, and whether it retried. `left` bounds each call by what remains, and no call starts without time. `push` and `remotes` gain an optional time limit, as `pull` has.
+
+| Caller | Time for the sequence |
+| --- | --- |
+| Triage push | No deadline: today's limits, unchanged |
+| A command on the host | What is left of 9 minutes from its start, the bound the runner already uses under the Bash tool's 10 |
+| `push` request | 280 s, inside its limit of 5 minutes |
+| The loop's machine before a launch | 280 s |
+
+`runTriagePush` keeps its record, its report and its texts, and its tests must pass unchanged.
+
+### D5. Commands on the host push in `run.ts`
+
+After the mode returns and before it prints, `run.ts` pushes if this process wrote (the wrapper of D2 says so). The result goes in the report's reasons, and in the notes of a discard. The report's outcome is decided before the push. This covers persist, transition, answers, return, close, discard and a pipeline run by a person on the host. `--host-request` is the one mode that skips it (D1).
+
+### D6. A host pulls in `status` and before a Beads `launch`
+
+`status` pulls because the host judges its waiting tasks from its own copy. Without a pull, a label changed on another machine would leave a task excluded for good: the loop sees one stage and the host answers for another.
+
+The pull runs under the run lock, before the attempts are reconciled, within 45 s in all. It takes 2 to 3 s on the real database. The answer gains:
+
+```text
+beads: { state: "in step" | "not enabled" | "no remote" | "failed" | "not checked", reason?, unpushed: boolean }
+```
+
+`not checked` is for a run lock held by another run. A failed pull makes the host's Beads tasks `unreadable`, which the loop already tells as "its host is out" with the reason, and does not touch the other sources.
+
+`launch` pulls again, since the loop's machine has just pushed (D7). On failure it answers `waits` with a new code, `beads-pull`, before it writes anything.
+
+### D7. The loop's machine pushes first
+
+`launch` pushes the local database before it writes the pointer. It pushes always, because no file or bd command says whether other sessions left something unpushed, and a push with nothing to do succeeds.
+
+After a failed push the loop's memory (`HostMemory`) keeps the reason, and `eligible.ts` refuses Beads tasks to every other host until the next inventory. Without this, the most advanced Beads task would be selected in each iteration and nothing would launch.
+
+For the same reason, a host that answers `not-open` or `stage-moved` for a Beads task, after a push here and a pull there, is remembered like an unmet prerequisite: that task, at that stage, not on that host, until the next inventory. The two databases then differ for a cause that another iteration does not change.
+
+*Alternative:* only the host pulls, and a task it does not have is set aside until somebody pushes. No wait, but `label-triage` writes labels that nobody pushes, so new tasks would usually be set aside. The person was asked; see Deviations in proposal.md.
+
+### D8. Eligibility
+
+The `beads` check of `dispatch/eligible.ts` no longer refuses every other host. It refuses one whose `beads.state` is not `in step`, or all of them when the loop's machine has no remote or its last push failed, always with the detail. `select` and `dispatch` read it as they do now.
+
+A task whose own host is refused for Beads is excluded as `no host`. It is not stuck, since the reason is the host's and goes away by itself or shows in the report.
+
+### D9. Version 2 of the exchange
+
+New operation, new key in three answers, new `waits` code: a version 1 loop would call these malformed, so both schemas go to `v2`. The existing rule then applies: an updated host is out as `version unreadable`, with its attempts and slots kept, until the loop restarts.
+
+### D10. Notices
+
+The first failed push of a host records `⚠ <host> cannot push Beads: <reason> · its Beads changes are not seen here yet`, and the first that works again `⌂ <host> pushes Beads again`. The memory follows `loop/silent-hosts.ts`. The report of every iteration has the reason in `reconcile` or `launch`.
+
+## Risks / Trade-offs
+
+- [This merges before `agentic-task-5k9t5`] → the loop would launch finished stages again. Task 1.1 stops the work until that one is on `main`.
+- [Two pushes and one launch in the same iteration hold the loop's run lock about 70 s more] → only when a Beads task goes to another host. A run by hand waits up to 5 minutes for the lock.
+- [A host whose push always hangs costs up to 5 minutes in every iteration] → it is told once with `⚠` and named in every report. Emptying `hosts` or fixing the remote ends it.
+- [The push carries everything in the host's database, a person's own unpushed writes included] → that is how `bd dolt push` works, and the triage push does the same.
+- [Both machines write the same field of the same task and the pull conflicts] → the runner never resolves it. The host is out for Beads tasks with that reason, and its other tasks go on.
+- [A process killed in the middle of a push] → the record is still there, so the next command or iteration pushes again.
+- [A person who works on the task from a third machine sees `taken` only after its push and their own pull] → as today between machines, but shorter.
+
+## Migration Plan
+
+None. The hosts get the version through the inventory. Rollback: let the open dispatched attempts of Beads tasks end or discard them, then go back. An earlier version ignores `beads-unpushed.json`, and one `bd dolt push` on each host sends what is left.

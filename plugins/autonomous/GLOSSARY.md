@@ -540,6 +540,13 @@ reads what the one before left on that machine. A task with no such attempt has
 none.
 _Avoid_: home host, owner, affinity
 
+**Beads push**:
+The push of a machine's Beads database, to its remote, around dispatched work. A
+host makes one after each command that wrote to a Beads task dispatched to it, and
+the loop's machine makes one before it asks a host to launch a Beads task. One that
+fails is made again later. The push that ends a triage phase is the triage push.
+_Avoid_: sync (alone), Beads sync, host sync
+
 **Update hold**:
 A release's declaration that a person must accept it before a loop moves to
 it, with the reason. A loop that finds one not yet accepted on its machine
