@@ -20,5 +20,6 @@ export const pullBeads = async (sync: BeadsSync, timeoutMs?: number): Promise<Be
         : { result: "failed", kind: pulled.kind, error: pulled.error };
 };
 
+// By the spec autonomous-run, a check that cannot be made is given as a conflict.
 export const beadsPullReason = ({ kind, error }: BeadsPullFailure): string =>
     kind === "pull" ? `the pull failed: ${error}` : `a conflict is unresolved: ${error}`;

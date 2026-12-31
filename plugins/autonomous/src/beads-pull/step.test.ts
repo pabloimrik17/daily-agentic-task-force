@@ -82,6 +82,7 @@ describe("beads-pull", () => {
         it.each([
             ["pull", "the pull failed: bd dolt pull: exit 1"],
             ["conflict", "a conflict is unresolved: bd dolt pull: exit 1"],
+            ["unchecked", "a conflict is unresolved: bd dolt pull: exit 1"],
         ] as const)(`is ${onFailure} on a failure of kind %s`, async (kind, reason) => {
             const error = "bd dolt pull: exit 1";
             const { result } = await run(args, { pull: { ok: false, kind, error } });

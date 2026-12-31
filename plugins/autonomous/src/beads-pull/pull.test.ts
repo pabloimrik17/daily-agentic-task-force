@@ -50,16 +50,24 @@ describe("pullBeads", () => {
         expect(calls).toEqual(["remotes"]);
     });
 
-    it.each(["pull", "conflict"] as const)("reports a failure of kind %s", async (kind) => {
-        const { sync } = fakeSync(REMOTE, { ok: false, kind, error: "exit 1" });
-        expect(await pullBeads(sync, 60_000)).toEqual({ result: "failed", kind, error: "exit 1" });
-    });
+    it.each(["pull", "conflict", "unchecked"] as const)(
+        "reports a failure of kind %s",
+        async (kind) => {
+            const { sync } = fakeSync(REMOTE, { ok: false, kind, error: "exit 1" });
+            expect(await pullBeads(sync, 60_000)).toEqual({
+                result: "failed",
+                kind,
+                error: "exit 1",
+            });
+        },
+    );
 });
 
 describe("beadsPullReason", () => {
     it.each([
         ["pull", "the pull failed: exit 1"],
         ["conflict", "a conflict is unresolved: exit 1"],
+        ["unchecked", "a conflict is unresolved: exit 1"],
     ] as const)("says that a failure is of kind %s", (kind, reason) => {
         expect(beadsPullReason({ result: "failed", kind, error: "exit 1" })).toBe(reason);
     });

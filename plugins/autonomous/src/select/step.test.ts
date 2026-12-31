@@ -1849,6 +1849,7 @@ describe("select: after a failed Beads pull", () => {
     it.each([
         ["pull", REASON],
         ["conflict", "a conflict is unresolved: bd dolt pull: timed out"],
+        ["unchecked", "a conflict is unresolved: bd dolt pull: timed out"],
     ] as const)(
         "never calls the Beads reader after a %s failure, selects the Linear candidate and names Beads as skipped",
         async (kind, reason) => {
