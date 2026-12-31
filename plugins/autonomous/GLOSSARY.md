@@ -406,7 +406,7 @@ A task that is never a candidate because no session could be launched for it,
 for a reason that only a person can remove: no repository can be inferred for
 it, its stage's prerequisites fail (as with a lagging stage label) or cannot be
 read twice in a loop, or one of
-its attempts is retained. A task
+its attempts is blocked or retained. A task
 that waits for something that ends by itself, such as a free slot, is not
 stuck.
 _Avoid_: blocked, unlaunchable
@@ -491,7 +491,10 @@ _Avoid_: advice, suggestion, next-stage advice
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
 it is finalised or discarded, when selection chose its task; an attempt of a
-named launch and a session made by hand occupy none. Only the loop is bound by
+named launch and a session made by hand occupy none. A blocked attempt and a
+retained attempt occupy none either: a slot limits the work in progress, and
+the blocked limit what waits for a person
+([ADR 0023](docs/adr/0023-blocked-and-retained-attempts-release-their-slot.md)). Only the loop is bound by
 the slot limits: a named launch, a task loop's included, is never refused for
 capacity
 ([ADR 0005](docs/adr/0005-slot-limits-bind-only-the-loop.md),
@@ -595,11 +598,13 @@ force. It never deletes the branch.
 **Result marker**:
 The file `result.json` that the agent writes in the attempt's directory, with
 the schema `autonomous.result.v1`, the attempt's id and the outcome
-`completed`, `round-ended` or `deferred`. It is valid only when it parses, names
-that attempt and reports one of the three. `round-ended` is valid only for a
+`completed`, `round-ended`, `deferred` or `blocked`. It is valid only when it
+parses, names that attempt and reports one of the four. `blocked` declares a
+blocked attempt, with its reason, and proves no completion; the agent replaces
+it when the stage completes after all. `round-ended` is valid only for a
 stage that declares the check of an ended round, which only the external review
 does, and `deferred` only for a stage that declares the check of a deferred
-merge, which only ready to merge does; any other marker counts as absent. It is one of the two proofs that a stage
+merge, which only ready to merge does; any other marker counts as absent. Except for `blocked`, it is one of the two proofs that a stage
 completed, the other being the stage's own check against the tracker. An
 attempt that ended a round is completed only when its directory also holds a
 persistence receipt and a publish receipt whose digest is its record's. An
@@ -609,8 +614,35 @@ attempt that deferred a merge is completed when the task still carries
 **Retained attempt**:
 A started attempt whose session exited, or is gone, without the stage having
 completed. It keeps its session and the taken label, and no run retries,
-relaunches or removes it. Every run lists it until a person discards it.
+relaunches or removes it. It occupies no slot, and every run lists it until a
+person discards it.
 _Avoid_: failed attempt
+
+**Blocked attempt**:
+An attempt whose agent has declared that it did all it could alone, did not
+pass its stage, and cannot go on until a person acts, whatever the cause: a
+decision or an access only a person can give, a result that does not pass, or
+an operation that keeps failing. Its session stays open and its task keeps the
+taken label, but it occupies no slot. The person either goes on in that
+session or discards the attempt. When the session works again it is a resumed
+attempt. An agent that asks a question in its session, or leaves a decision
+thread, has not declared a block.
+_Avoid_: failed attempt, stuck attempt, paused attempt
+
+**Resumed attempt**:
+A blocked attempt whose session works again because a person went on in it. It
+occupies a slot again, even above the limit, and keeps it between the turns of
+the conversation. It is a blocked attempt once more when its agent declares a
+new block, or when its session stays idle for a set time without having passed
+the stage.
+_Avoid_: reopened attempt, retried attempt
+
+**Blocked limit**:
+The number of blocked and retained attempts at which the loop launches no more
+sessions, until a person resumes or discards enough of them. It keeps one
+general fault from blocking task after task while nobody watches. Attempts of
+named launches do not count, and a named launch is never refused for it.
+_Avoid_: slot limit, error budget
 
 **Pending cleanup**:
 A completed attempt whose session could not be removed. The taken label stays
