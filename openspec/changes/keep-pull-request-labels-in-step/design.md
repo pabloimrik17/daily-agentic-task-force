@@ -149,8 +149,11 @@ Merged on 2026-12-31. None of #234, #239 and #254 had landed, so the port is sti
 Decided without a person, while implementing:
 
 - Task 9.2 writes to an outside service, but only to this task's own draft pull request and through the mode the task delivers, so it was run without a person.
-- The missing attempt record reads `warning: pull request labels: finding the pull request: no attempt record of the task on this machine`. Attempts that cannot be read, or a port that cannot be made, warn in the same form.
+- The missing attempt record reads `warning: pull request labels: finding the pull request: no attempt record of the task on this machine`. Attempts that cannot be read, or a port that cannot be made, warn in the same form; a launch words the second as `reaching the pull requests of <branch>`.
 - When the 60 s pass, the warning names the step that was running, the warnings already gathered are kept, and no further command starts.
 - The merge answer sets the labels after its logbook entry, and the merge by hand after it removes the workspace.
 - A merged pull request loses every stage label, not only `ready-to-merge`, even when the task still carries another one.
 - The test that nothing else reads the labels of a pull request searches the source text, so an indirect access could escape it.
+- In the pull-request report, `labels` is empty when the update ran out of time, and holds the labels read before when the change itself failed.
+- Nothing is changed on the pull request when every addition failed and there is nothing to remove.
+- A pull request left behind by an attempt that `reconcile` completed catches up at the task's next launch or at its next stage change, whichever comes first.
