@@ -6,7 +6,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { TrackerResult } from "./trackers/tracker.ts";
 import {
-    RETRY_PULL_TIMEOUT_MS,
+    SHORT_PULL_TIMEOUT_MS,
     type BeadsSync,
     type PullResult,
     type PushResult,
@@ -217,7 +217,7 @@ describe("runTriagePush, the retry", () => {
     it("a push behind the remote pulls with the retry limit, pushes once more and reports pushed, retried", async () => {
         const { report, calls } = await run({ pushes: [behind, { ok: true }] });
         expect(report).toMatchObject({ outcome: "pushed", retried: true });
-        expect(calls).toEqual(["remotes", "push", `pull:${RETRY_PULL_TIMEOUT_MS}`, "push"]);
+        expect(calls).toEqual(["remotes", "push", `pull:${SHORT_PULL_TIMEOUT_MS}`, "push"]);
         expect(await hasUnpushed(state)).toBe(false);
     });
 
@@ -231,7 +231,7 @@ describe("runTriagePush, the retry", () => {
             reason: "bd dolt push: rejected twice",
         });
         expect(calls.filter((call) => call === "push")).toHaveLength(2);
-        expect(calls).toEqual(["remotes", "push", `pull:${RETRY_PULL_TIMEOUT_MS}`, "push"]);
+        expect(calls).toEqual(["remotes", "push", `pull:${SHORT_PULL_TIMEOUT_MS}`, "push"]);
         expect(await hasUnpushed(state)).toBe(false);
     });
 
@@ -245,7 +245,7 @@ describe("runTriagePush, the retry", () => {
             retried: false,
             reason: "a conflict is unresolved: 1",
         });
-        expect(calls).toEqual(["remotes", "push", `pull:${RETRY_PULL_TIMEOUT_MS}`]);
+        expect(calls).toEqual(["remotes", "push", `pull:${SHORT_PULL_TIMEOUT_MS}`]);
         expect(await hasUnpushed(state)).toBe(false);
     });
 

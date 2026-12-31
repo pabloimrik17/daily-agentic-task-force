@@ -811,6 +811,18 @@ describe("main --triage-questions", () => {
     });
 });
 
+// One pull, and before the reader of the Beads tasks lists them.
+const expectPulledFirst = (calls: string[]): void => {
+    expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
+    expect(calls).toContain("beads:list");
+    expect(calls.indexOf("beads-sync:pull")).toBeLessThan(calls.indexOf("beads:list"));
+};
+
+const resultOf = <Result extends { step: string }>(
+    report: { steps: Result[] },
+    id: string,
+): Result | undefined => report.steps.find(({ step }) => step === id);
+
 describe("main with the real steps", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-steps-"));
     const configPath = join(dir, "config.json");
@@ -1095,20 +1107,34 @@ describe("main with the real steps", () => {
         ]);
     });
 
-    it("Beads pull after the launch: pulls once, after the session starts", async () => {
+    const PULLED_AND_LAUNCHED = [
+        ...LAUNCHED.slice(0, 3),
+        ["beads-pull", "advance"],
+        ...LAUNCHED.slice(3),
+        ["label-triage", "advance"],
+    ];
+
+    it("One pull in a run that asks: pulls once, before the first Beads read", async () => {
         const calls: string[] = [];
         const { report } = await triaged(["--apply"], calls, {
             ...launching(calls),
             beadsSync: () => fakeBeadsSync(calls),
         });
-        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
-        expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
-        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
-        expect(started).toBeGreaterThan(-1);
-        expect(calls.indexOf("beads-sync:pull")).toBeGreaterThan(started);
+        expect(outcomes(report)).toEqual(PULLED_AND_LAUNCHED);
+        expect(calls).toContain("start 5f0c1d2e3a4b5c6d");
+        expect(report.handoff?.questions.map(({ id }) => id)).toEqual([
+            "label-triage:beads:T-1:autonomy",
+        ]);
+        expect(calls.filter((call) => call.startsWith("beads-sync:"))).toEqual([
+            "beads-sync:remotes",
+            "beads-sync:pull",
+        ]);
+        const firstRead = calls.findIndex((call) => call.startsWith("beads:"));
+        expect(firstRead).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads-sync:pull")).toBeLessThan(firstRead);
     });
 
-    it("Beads pull that fails after the launch: keeps the launch and says why no question is asked", async () => {
+    it("Other trackers go on: a failed pull launches the Linear task, asks no Beads question and exits 0", async () => {
         const calls: string[] = [];
         const { exit, report } = await triaged(["--apply"], calls, {
             ...launching(calls),
@@ -1116,11 +1142,228 @@ describe("main with the real steps", () => {
                 fakeBeadsSync(calls, { pull: { ok: false, kind: "pull", error: "exit 1" } }),
         });
         expect(exit).toBe(0);
-        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(outcomes(report)).toEqual(PULLED_AND_LAUNCHED);
+        expect(report.steps.find(({ step }) => step === "beads-pull")?.reasons).toEqual([
+            "the pull failed: exit 1",
+        ]);
+        expect(report.steps.find(({ step }) => step === "launch")?.data).toMatchObject(STARTED);
+        // Only the triage, after the launch, reads Beads.
+        const firstRead = calls.findIndex((call) => call.startsWith("beads:"));
+        expect(firstRead).toBeGreaterThan(calls.indexOf("start 5f0c1d2e3a4b5c6d"));
         expect(report.handoff).toBeUndefined();
         expect(report.steps.at(-1)?.reasons).toContain(
             "beads questions skipped: the pull failed: exit 1",
         );
+    });
+
+    it("Supplied Beads task with apply: pulls after quota-gate and before launch", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply", "--task", "beads:B-7"], calls, {
+            beadsSync: () => fakeBeadsSync(calls),
+        });
+        expect(report.steps.map(({ step }) => step)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "beads-pull",
+            "launch",
+        ]);
+        expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
+    });
+
+    it("Beads pulled without a handoff: --no-handoff keeps the pull before select", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply", "--no-handoff"], calls, {
+            ...launching(calls),
+            beadsSync: () => fakeBeadsSync(calls),
+        });
+        expect(outcomes(report)).toEqual(PULLED_AND_LAUNCHED);
+        expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
+    });
+
+    describe("Runs that do not pull Beads", () => {
+        const withoutBeads = join(dir, "without-beads.json");
+        const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+        const beads = { ...example.sources.beads, enabled: false };
+        writeFileSync(
+            withoutBeads,
+            JSON.stringify({ ...example, sources: { ...example.sources, beads } }),
+        );
+        const spent = limits({ claude: provider({ session: session(100), weekly: weekly(30) }) });
+
+        it.each<[string, string[], Partial<MainDependencies>, string]>([
+            ["Dry run", [], {}, "label-triage"],
+            ["Dry run of a Beads task", ["--task", "beads:B-7"], {}, "launch"],
+            ["Task of another source", ["--apply", "--task", "linear:DOT-120"], {}, "launch"],
+            [
+                "Beads not enabled",
+                ["--apply"],
+                {
+                    env: { AUTONOMOUS_CONFIG: withoutBeads, AUTONOMOUS_STATE: state(), HOME: dir },
+                },
+                "label-triage",
+            ],
+            ["Stopped by the quota", ["--apply"], capacity(fakeExec(spent)), "quota-gate"],
+        ])("%s: no beads-pull step and no sync call", async (_name, argv, overrides, last) => {
+            const calls: string[] = [];
+            const { report } = await triaged(argv, calls, {
+                beadsSync: () => fakeBeadsSync(calls),
+                ...overrides,
+            });
+            const ran = report.steps.map(({ step }) => step);
+            expect(ran).not.toContain("beads-pull");
+            expect(ran.at(-1)).toBe(last);
+            expect(calls.filter((call) => call.startsWith("beads-sync:"))).toEqual([]);
+        });
+    });
+
+    // Spec autonomous-run, "The Beads pull step": the only Beads candidate, free on this machine
+    // until a pull brings what another machine did with it.
+    describe("what a pull brings", () => {
+        const FREE_LABELS = ["personal", "HITL", "grill-me", "monolab"];
+        const FREE = workTask("beads", "B-7", FREE_LABELS);
+        const TAKEN = workTask("beads", "B-7", [...FREE_LABELS, "taken"]);
+        const NO_LOOP = workTask("beads", "B-7", [...FREE_LABELS, "no-loop"]);
+        const CLOSED = workTask("beads", "B-7", FREE_LABELS, { closed: true });
+
+        // The run or the one iteration of the loop, over a reader that lists what the last pull left.
+        const pulling = async (
+            flags: readonly string[],
+            brought: typeof FREE,
+            pull?: PullResult,
+        ): Promise<{
+            exit: number;
+            report: TriagedReport;
+            calls: string[];
+            sessions: string[];
+        }> => {
+            const calls: string[] = [];
+            const listed = [FREE];
+            const stateDirectory = state();
+            const controller = new AbortController();
+            const { d, out, err } = dependencies(undefined, {
+                env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDirectory, HOME: dir },
+                ...capacity(),
+                trackers: () => trackers(calls, { beads: [task("beads", "B-7", FREE_LABELS)] }),
+                ...selecting(calls),
+                ...launching(calls),
+                work: () => [fakeReader("beads", listed, calls)],
+                beadsSync: () =>
+                    fakeBeadsSync(calls, {
+                        ...(pull !== undefined && { pull }),
+                        onPull: () => {
+                            listed[0] = brought;
+                        },
+                    }),
+                wait: async () => {
+                    controller.abort("received SIGTERM");
+                    return Promise.resolve();
+                },
+                stopSignal: () => controller.signal,
+            });
+            const exit = await main([...flags, "--json"], d);
+            const printed = flags.includes("--loop")
+                ? readFileSync(join(stateDirectory, "loop.log"), "utf8")
+                      .split("\n")
+                      .find((line) => line.includes('"autonomous.run.v2"'))
+                : out[0];
+            expect(printed, err.join("\n")).toBeDefined();
+            return {
+                exit,
+                report: JSON.parse(printed ?? "") as TriagedReport,
+                calls,
+                sessions: calls.filter((call) => /^(?:create|start)\b/.test(call)),
+            };
+        };
+
+        describe.each([
+            ["--apply", ["--apply"]],
+            ["--apply --no-handoff", ["--apply", "--no-handoff"]],
+            ["an iteration of --loop --apply", ["--loop", "--apply"]],
+        ])("%s", (_name, flags) => {
+            it.each([
+                ["taken", TAKEN, "1 taken", [{ id: "B-7", reason: "taken" }]],
+                ["no-loop", NO_LOOP, "1 no-loop", [{ id: "B-7", reason: "no-loop" }]],
+                ["closed", CLOSED, "no open task", []],
+            ])(
+                "the only Beads candidate comes as %s: no session starts, for that reason",
+                async (_state, brought, reason, excluded) => {
+                    const { report, calls, sessions } = await pulling(flags, brought);
+                    expect(sessions).toEqual([]);
+                    expect(resultOf(report, "select")).toMatchObject({
+                        outcome: "wait",
+                        reasons: [reason],
+                        data: { selected: null, excluded },
+                    });
+                    expect(resultOf(report, "launch")).toBeUndefined();
+                    expectPulledFirst(calls);
+                },
+            );
+
+            it("control: a pull that changes nothing leaves the candidate, and its session starts", async () => {
+                const { report, calls, sessions } = await pulling(flags, FREE);
+                expect(sessions).toContain("start 5f0c1d2e3a4b5c6d");
+                expect(resultOf(report, "launch")?.data).toMatchObject({
+                    attempt: { state: "started" },
+                    task: { source: "beads", id: "B-7" },
+                });
+                expectPulledFirst(calls);
+            });
+        });
+
+        describe("--apply --task beads:B-7", () => {
+            const NAMED = ["--apply", "--task", "beads:B-7"];
+
+            it.each([
+                [
+                    "Named task taken on another machine",
+                    TAKEN,
+                    "beads:B-7 is excluded: taken",
+                    { waited: "excluded", excluded: { reason: "taken" } },
+                ],
+                [
+                    "Named task closed on another machine",
+                    CLOSED,
+                    "beads:B-7 is not an open task",
+                    { waited: "not-open" },
+                ],
+            ])("%s: launch waits and no session starts", async (_name, brought, reason, data) => {
+                const { exit, report, calls, sessions } = await pulling(NAMED, brought);
+                expect(sessions).toEqual([]);
+                expect(exit).toBe(2);
+                expect(resultOf(report, "launch")).toMatchObject({
+                    outcome: "wait",
+                    reasons: [reason],
+                    data,
+                });
+                expectPulledFirst(calls);
+            });
+
+            it("Named task marked no-loop on another machine: it is launched", async () => {
+                const { exit, report, calls, sessions } = await pulling(NAMED, NO_LOOP);
+                expect(exit).toBe(0);
+                expect(sessions).toContain("start 5f0c1d2e3a4b5c6d");
+                expect(resultOf(report, "launch")?.outcome).toBe("advance");
+                expectPulledFirst(calls);
+            });
+
+            it("Named task: a failed pull launches nothing, names the reason and exits 3", async () => {
+                const { exit, report, calls, sessions } = await pulling(NAMED, FREE, {
+                    ok: false,
+                    kind: "pull",
+                    error: "exit 1",
+                });
+                expect(sessions).toEqual([]);
+                expect(exit).toBe(3);
+                expect(report.outcome).toBe("not-evaluable");
+                expect(report.steps.at(-1)).toMatchObject({
+                    step: "beads-pull",
+                    outcome: "not-evaluable",
+                    reasons: ["the pull failed: exit 1"],
+                });
+                expect(calls).not.toContain("beads:list");
+            });
+        });
     });
 
     it("Triage not evaluable after a launch: exits 3 with the launch in the report and its attempt kept", async () => {
@@ -1374,6 +1617,7 @@ describe("main with the real steps", () => {
             unreadable: null,
             readyToClose: [],
             noLoop: [],
+            skipped: [],
         } satisfies SelectData);
     });
 
@@ -5104,9 +5348,9 @@ describe("main --apply --triage-push", () => {
     });
 });
 
-// The Beads sync of the triage phase reaches its consumers through `MainDeps`: the questions
-// mode builds it from the configuration, and the steps get the factory through the context.
-describe("main passes the Beads sync to the triage phase", () => {
+// The Beads sync reaches its consumers through `MainDeps`: the questions mode builds it from the
+// configuration, and the steps get the factory through the context.
+describe("main passes the Beads sync to its consumers", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-pull-"));
     const configPath = join(dir, "config.json");
     writeFileSync(

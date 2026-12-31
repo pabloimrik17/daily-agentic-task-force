@@ -1,5 +1,5 @@
-// Beads database sync (spec triage-sync): `bd dolt pull` and `bd dolt push` around the triage
-// phase, with the checks that make a pull or a push safe to act on. The port is three primitives;
+// Beads database sync (specs autonomous-run and triage-sync): the `bd dolt pull` of a run and of a
+// triage phase, and the `bd dolt push` that ends one, with the checks that make a pull or a push safe to act on. The port is three primitives;
 // when each runs, and in which order, is the caller's (design D1 to D3, D7, D8).
 //
 // Every call runs with the Beads directory as its working directory and no `-C` (design D2).
@@ -17,7 +17,8 @@ import type { TrackerResult } from "./tracker.ts";
 const REMOTE_LIST_TIMEOUT_MS = 30_000;
 const CONFLICTS_TIMEOUT_MS = 30_000;
 const PUSH_TIMEOUT_MS = 225_000;
-export const RETRY_PULL_TIMEOUT_MS = 60_000;
+// For the pull of the triage push's retry and for a run's own, which holds the run lock.
+export const SHORT_PULL_TIMEOUT_MS = 60_000;
 
 // bd checks the local store before a push and stops that check after 30 s unless told
 // otherwise. It reads a Go duration or a number of seconds, and ignores a value it cannot read.
@@ -30,9 +31,10 @@ const REJECTED = /updates were rejected/i;
 // bd 1.3.4 exits 0 when a push finds no remote, saying so on stdout (design A6).
 const NO_REMOTE = /no remote is configured/i;
 
-// bd 1.3.4 aborts a pull that collides on the same field of an issue with exit 1 and "merge
-// conflicts in issues require operator resolution"; the conflict list is then empty, because the
-// working set was restored. When an earlier merge left a conflict in the working set, it refuses
+// bd 1.3.4 settles the same field edited on both sides by itself, the last write winning. It aborts
+// a pull it cannot settle, such as an issue deleted on one side and edited on the other, with exit 1
+// and "merge conflicts in issues require operator resolution"; the conflict list is then empty,
+// because the working set was restored. When an earlier merge left a conflict in the working set, it refuses
 // the pull before merging anything, with exit 1 and "the table(s) issues are in conflict".
 const MERGE_CONFLICT = /merge conflict|in conflict/i;
 

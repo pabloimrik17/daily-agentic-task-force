@@ -111,6 +111,10 @@ The second row can add one more `⚠` in a stretch that began as a plain failure
 - **A7.** A host's launch request makes no pull, since no Beads task reaches a host today.
 - **A8.** The line that says the pull no longer fails starts with `✔` (D6). The definition gives a symbol only to the failure. No command text or relay reads `✔` as "an attempt finalised".
 - **A9.** While the pull fails, stuck Beads tasks leave the `need you` count (D3), since `select` does not see them.
+- **A10.** (Implementation.) A same-field edit on both sides is not a conflict for `bd` 1.3.4: the pull succeeds and the last write wins, with a notice. A task deleted on one side and edited on the other is one: the pull exits with 1, "merge conflicts in issues require operator resolution", and restores the working set. Task 4.1 tries that collision instead. The behaviour of the step does not change.
+- **A11.** (Implementation.) `bd conflicts list` is empty after such an aborted pull, so the reason comes from the pull's own error, as the existing primitive already did. The next pull finds the same conflict again.
+- **A12.** (Implementation.) After a conflict, a plain failure leaves the loop's memory at `conflict` (D6), so a conflict that returns before any pull worked is not told again.
+- **A13.** (Implementation.) The helper that finds the failure in a list of results lives in `src/beads-pull/result.ts`, with the data's type, and not in the step's module (D1), so that its readers do not import the step.
 
 ## Risks / Trade-offs
 

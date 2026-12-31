@@ -9,7 +9,7 @@ import type { ExecResult } from "../../exec.ts";
 import {
     beadsSync,
     cliBeadsSync,
-    RETRY_PULL_TIMEOUT_MS,
+    SHORT_PULL_TIMEOUT_MS,
     type BeadsSync,
     type PullResult,
     type PushResult,
@@ -120,8 +120,8 @@ describe("beadsSync.pull", () => {
 
     it("gives the pull the limit it is asked for, and the conflict check its own", async () => {
         const { sync, calls } = fake(byCommand(clean));
-        await sync.pull(RETRY_PULL_TIMEOUT_MS);
-        expect(RETRY_PULL_TIMEOUT_MS).toBe(60_000);
+        await sync.pull(SHORT_PULL_TIMEOUT_MS);
+        expect(SHORT_PULL_TIMEOUT_MS).toBe(60_000);
         expect(calls.map((call) => call.options.timeoutMs)).toEqual([60_000, 30_000]);
     });
 
@@ -137,7 +137,7 @@ describe("beadsSync.pull", () => {
         expect(calls).toHaveLength(1);
     });
 
-    // What bd 1.3.4 prints when both sides changed the same field; `bd conflicts list` then says 0.
+    // What bd 1.3.4 prints when one side deleted an issue the other edited; `bd conflicts list` then says 0.
     const MERGE_CONFLICT_STDERR =
         "Error: merge conflicts in issues require operator resolution; merge aborted and working set restored";
 

@@ -41,6 +41,7 @@ export function selecting(
             readyToClose: [],
             comparison: null,
             unreadable: null,
+            skipped: [],
         },
     };
 }

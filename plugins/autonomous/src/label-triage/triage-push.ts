@@ -4,7 +4,7 @@
 // quota and takes no lock (design D6). The sequence is design D3 and D8: the remote is checked
 // first, one push may be retried after a pull, and a failure only warns.
 
-import { RETRY_PULL_TIMEOUT_MS, type BeadsSync } from "./trackers/beads-sync.ts";
+import { SHORT_PULL_TIMEOUT_MS, type BeadsSync } from "./trackers/beads-sync.ts";
 import { clearUnpushed, hasUnpushed } from "./unpushed.ts";
 
 const TRIAGE_PUSH_SCHEMA = "autonomous.triage-push.v1";
@@ -110,7 +110,7 @@ async function push(beads: BeadsSource, report: Report): Promise<TriagePushRepor
     if (!first.behind) {
         return report("failed", false, first.error);
     }
-    const pulled = await sync.pull(RETRY_PULL_TIMEOUT_MS);
+    const pulled = await sync.pull(SHORT_PULL_TIMEOUT_MS);
     if (!pulled.ok) {
         return report("failed", false, pulled.error);
     }

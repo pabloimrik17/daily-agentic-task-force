@@ -6,6 +6,8 @@
 
 import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
+import { beadsPullReason } from "../beads-pull/pull.ts";
+import { beadsPullFailure } from "../beads-pull/result.ts";
 import type { HostEligibility } from "../dispatch/eligible.ts";
 import { readPointers } from "../dispatch/pointers.ts";
 import type { CapacityData } from "../capacity/step.ts";
@@ -58,6 +60,14 @@ const EMPTY: SelectData = {
     readyToClose: [],
     comparison: null,
     unreadable: null,
+    skipped: [],
+};
+
+// Design D3 of pull-beads-before-launch: after a failed pull, the local Beads data is known to be
+// old, so nothing is selected or finished from it.
+const skippedSources = (results: readonly StepResult[]): SelectData["skipped"] => {
+    const failure = beadsPullFailure(results);
+    return failure === null ? [] : [{ source: "beads", reason: beadsPullReason(failure) }];
 };
 
 function result(
@@ -83,8 +93,10 @@ async function evaluate(
     ctx: RunContext,
     changes: readonly HostChange[],
 ): Promise<StepResult<SelectData>> {
+    // Said from the start, so every way out of the step carries it.
+    const start = { ...EMPTY, skipped: skippedSources(ctx.results) };
     if (!ctx.config.ok) {
-        return result("not-evaluable", [ctx.config.error], EMPTY);
+        return result("not-evaluable", [ctx.config.error], start);
     }
     const { config } = ctx.config;
 
@@ -92,10 +104,13 @@ async function evaluate(
     // machine fails fast and builds no reader.
     const scope = await readMachineScope(ctx.io.chezmoi);
     if (!scope.ok) {
-        return result("not-evaluable", [scope.error], EMPTY);
+        return result("not-evaluable", [scope.error], start);
     }
-    const read = await readTasks(ctx.io.work(config));
-    const known = { ...EMPTY, machineScope: scope.scope };
+    const readers = ctx.io
+        .work(config)
+        .filter(({ source }) => start.skipped.every((left) => left.source !== source));
+    const read = await readTasks(readers);
+    const known = { ...start, machineScope: scope.scope };
     if (!read.ok) {
         return result("not-evaluable", [read.error], known);
     }
@@ -183,8 +198,11 @@ function summary({ task, scope, stage }: Candidate): SelectData["candidates"][nu
     return { source: task.source, id: task.id, title: task.title, scope, stage };
 }
 
-function waitReasons(excluded: readonly Excluded[]): string[] {
-    const reasons = byReason(excluded).map((group) => `${group.tasks.length} ${group.name}`);
+function waitReasons({ excluded, skipped }: Pick<SelectData, "excluded" | "skipped">): string[] {
+    const reasons = [
+        ...byReason(excluded).map((group) => `${group.tasks.length} ${group.name}`),
+        ...skipped.map(({ source, reason }) => `${source} skipped: ${reason}`),
+    ];
     return reasons.length > 0 ? reasons : ["no open task"];
 }
 
@@ -321,7 +339,7 @@ async function selectAmong(
         placed: ctx.hosts !== undefined,
     };
     return kept.value.candidates.length === 0
-        ? result("wait", waitReasons(excluded), data)
+        ? result("wait", waitReasons(data), data)
         : elect(kept.value.candidates, election, data);
 }
 
@@ -389,14 +407,9 @@ async function elect(
         remaining = remaining.filter((candidate) => candidate !== next.chosen);
     }
     const split = splitForChoice(remaining, tiers);
-    const excluded = [...data.excluded, ...failed];
-    const reasons = [choicesFailed(failed.length), ...waitReasons(excluded)];
-    return result(
-        "wait",
-        reasons,
-        outcomeData({ data, failed, tier, settings: election.settings }, split),
-        tier,
-    );
+    const found = outcomeData({ data, failed, tier, settings: election.settings }, split);
+    const reasons = [choicesFailed(failed.length), ...waitReasons(found)];
+    return result("wait", reasons, found, tier);
 }
 
 interface Outcome {
