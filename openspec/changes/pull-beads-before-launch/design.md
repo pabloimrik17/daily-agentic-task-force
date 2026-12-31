@@ -111,10 +111,12 @@ The second row can add one more `⚠` in a stretch that began as a plain failure
 - **A7.** A host's launch request makes no pull, since no Beads task reaches a host today.
 - **A8.** The line that says the pull no longer fails starts with `✔` (D6). The definition gives a symbol only to the failure. No command text or relay reads `✔` as "an attempt finalised".
 - **A9.** While the pull fails, stuck Beads tasks leave the `need you` count (D3), since `select` does not see them.
-- **A10.** (Implementation.) A same-field edit on both sides is not a conflict for `bd` 1.3.4: the pull succeeds and the last write wins, with a notice. A task deleted on one side and edited on the other is one: the pull exits with 1, "merge conflicts in issues require operator resolution", and restores the working set. Task 4.1 tries that collision instead. The behaviour of the step does not change.
+- **A10.** (Implementation.) `bd` 1.3.4 can settle a same-field edit on both sides by itself: in the trial, on embedded databases with edits seconds apart, the title, the description, the priority and the status each went to the last write, with a notice, and the pull succeeded. Its help says that its resolver may still decline such a case, and other storage modes were not tried. A task deleted on one side and edited on the other was declined: exit 1, "merge conflicts in issues require operator resolution", working set restored. Task 4.1 tries that collision instead. The behaviour of the step does not change.
 - **A11.** (Implementation.) `bd conflicts list` is empty after such an aborted pull, so the reason comes from the pull's own error, as the existing primitive already did. The next pull finds the same conflict again.
 - **A12.** (Implementation.) After a conflict, a plain failure leaves the loop's memory at `conflict` (D6), so a conflict that returns before any pull worked is not told again.
 - **A13.** (Implementation.) The helper that finds the failure in a list of results lives in `src/beads-pull/result.ts`, with the data's type, and not in the step's module (D1), so that its readers do not import the step.
+- **A14.** (Implementation.) `select`'s text report puts each of its reasons on one line, whatever the source of the text, and not only the one about Beads, since the error of a pull can have several lines.
+- **A15.** (Implementation.) The README still counts "six steps" and names `beads-pull` beside `dispatch`, as a step that only some runs have, which is how "Ordered steps stop at the first non-advance" words it.
 
 ## Risks / Trade-offs
 
@@ -140,6 +142,8 @@ The second row can add one more `⚠` in a stretch that began as a plain failure
 | edits the title, edited here too | pulled, last write wins (A10) | not tried |
 | deletes the task, edited here | `beads skipped: a conflict is unresolved: …` | not evaluable, exit 3 |
 | adds `taken`, with unpushed writes here to other tasks | excluded as taken, local writes kept | not tried |
+
+The last write also wins on the status: a task closed on the other side and then set to `in_progress` here, unpushed, stayed `in_progress` after a pull that succeeded. So a close that is older than a local, unpushed status change can be lost in the merge, and the step cannot tell. `taken` and `no-loop` are labels, which merge apart from the status.
 
 ## Migration Plan
 

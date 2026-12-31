@@ -137,7 +137,7 @@ describe("beadsSync.pull", () => {
         expect(calls).toHaveLength(1);
     });
 
-    // What bd 1.3.4 prints when one side deleted an issue the other edited; `bd conflicts list` then says 0.
+    // What bd 1.3.4 prints for a collision it declines to settle; `bd conflicts list` then says 0.
     const MERGE_CONFLICT_STDERR =
         "Error: merge conflicts in issues require operator resolution; merge aborted and working set restored";
 

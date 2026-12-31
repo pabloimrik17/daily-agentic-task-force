@@ -31,11 +31,12 @@ const REJECTED = /updates were rejected/i;
 // bd 1.3.4 exits 0 when a push finds no remote, saying so on stdout (design A6).
 const NO_REMOTE = /no remote is configured/i;
 
-// bd 1.3.4 settles the same field edited on both sides by itself, the last write winning. It aborts
-// a pull it cannot settle, such as an issue deleted on one side and edited on the other, with exit 1
-// and "merge conflicts in issues require operator resolution"; the conflict list is then empty,
-// because the working set was restored. When an earlier merge left a conflict in the working set, it refuses
-// the pull before merging anything, with exit 1 and "the table(s) issues are in conflict".
+// bd 1.3.4 can settle the same field edited on both sides by itself, the last write winning. A
+// collision it declines, such as an issue deleted on one side and edited on the other, aborts the
+// pull with exit 1 and "merge conflicts in issues require operator resolution"; the conflict list
+// is then empty, because the working set was restored. When an earlier merge left a conflict in the
+// working set, it refuses the pull before merging anything, with exit 1 and "the table(s) issues are
+// in conflict".
 const MERGE_CONFLICT = /merge conflict|in conflict/i;
 
 export type PullResult =
