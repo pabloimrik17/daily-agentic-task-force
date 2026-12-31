@@ -78,7 +78,7 @@ Consequences:
 
 ### D5. Two minutes at most under the run lock
 
-The pull now runs while the run lock is held and before the launch. The step passes 60 s as the limit of the pull itself; with the 30 s of the remote list and the 30 s of the conflict check, the worst case is 120 s instead of 180 s. Measured: 0.2 to 0.7 s, 2.2 to 2.3 s and 0.25 s. 60 s is the limit the retry of the triage push already uses for the same command, so the constant is renamed and shared. `--triage-questions` keeps 120 s, since it holds no lock.
+The pull now runs while the run lock is held and before the launch. The step passes 55 s as the limit of the pull itself, a constant of its own module. The remote list and the conflict check have 30 s each, and `src/exec.ts` settles a call whose exit is never reported 5 s after its limit. Such a call has failed and ends the step, so those 5 s count once: the worst case is 30 + 55 + 30 + 5 = 120 s instead of 185 s. Measured: 0.2 to 0.7 s, 2.2 to 2.3 s and 0.25 s. The retry of the triage push keeps its 60 s for the same command. The two limits answer to different bounds, so they share no constant. `--triage-questions` keeps 120 s, since it holds no lock.
 
 A run by hand that waited for the lock has a deadline of 9 minutes. It bounds model calls, not tracker reads, and the pull is of the second kind. `launch` still checks the time left before its first write.
 
@@ -109,7 +109,7 @@ The second row can add one more `⚠` in a stretch that began as a plain failure
 - **A3.** A Beads task merged by hand is not finished while the pull fails (D3).
 - **A4.** The no-loop line waits until Beads is read (D3). While the pull keeps failing, no task's `no-loop` is named, Linear's included; the `⚠` line says that Beads is out.
 - **A5.** A conflict that follows a plain failure is told once more (D6). The definition asks for one `⚠` line when the pull starts to fail. This keeps its purpose, no line per iteration, and tells the person the one thing they must act on.
-- **A6.** The pull is cut at 60 s (D5). The definition keeps "the existing pull", and the grill's handoff suggested a shorter cap.
+- **A6.** The pull is cut at 55 s (D5). The definition keeps "the existing pull", and the grill's handoff suggested a shorter cap.
 - **A7.** A host's launch request makes no pull, since no Beads task reaches a host today.
 - **A8.** The line that says the pull no longer fails starts with `✔` (D6). The definition gives a symbol only to the failure. No command text or relay reads `✔` as "an attempt finalised".
 - **A9.** While the pull fails, stuck Beads tasks leave the `need you` count (D3), since `select` does not see them.
@@ -120,6 +120,7 @@ The second row can add one more `⚠` in a stretch that began as a plain failure
 - **A14.** (Implementation.) `select`'s text report puts each of its reasons on one line, whatever the source of the text, and not only the one about Beads, since the error of a pull can have several lines.
 - **A15.** (Implementation.) The README still counts "six steps" and names `beads-pull` beside `dispatch`, as a step that only some runs have, which is how "Ordered steps stop at the first non-advance" words it.
 - **A16.** (Verification.) A check for conflicts that fails, or whose output cannot be read, has its own kind, `unchecked`. The step's reason and the triage texts keep the conflict wording for it. The loop's line and memory take it as `pull` (D6): it found no conflict, so there is nothing to ask a person to resolve, and a real conflict found later is still told.
+- **A17.** (Verification.) The change proposed 60 s for the pull, and it is 55 s (D5). With 60 s, a call whose exit is never reported could make the step end after about 125 s, past the 120 s of the spec.
 
 ## Risks / Trade-offs
 

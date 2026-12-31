@@ -39,12 +39,12 @@ const run = async (
 };
 
 describe("beads-pull", () => {
-    it("pulls the configured database once, with 60 s as the limit of the pull", async () => {
+    it("pulls the configured database once, with 55 s as the limit of the pull", async () => {
         const { calls } = await run({ apply: true });
         expect(calls).toEqual([
             `sync:${config().sources.beads.directory}`,
             "remotes",
-            "pull:60000",
+            "pull:55000",
         ]);
     });
 
@@ -73,7 +73,7 @@ describe("beads-pull", () => {
                 reasons: ["nothing to pull: the Beads database has no remote"],
                 data: { result: "no-remote" },
             });
-            expect(calls).not.toContain("pull:60000");
+            expect(calls).not.toContain("pull:55000");
             expect(beadsPullStep.render(result)).toBe(
                 "[beads-pull] advance (code)\n  reasons:\n    - nothing to pull: the Beads database has no remote",
             );

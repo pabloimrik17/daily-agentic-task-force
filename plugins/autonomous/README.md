@@ -5561,7 +5561,7 @@ step has a `result`: `pulled`, `no-remote` or `failed`, the last with the `kind`
 and the `error`.
 
 It ends within 2 minutes, while the run holds the [run lock](#the-run-lock): the
-pull itself has 60 s, and listing the remotes and checking for conflicts 30 s
+pull itself has 55 s, and listing the remotes and checking for conflicts 30 s
 each. A pull stopped by its limit has failed.
 
 **A failure.** The pull fails when the remotes cannot be listed, when the pull

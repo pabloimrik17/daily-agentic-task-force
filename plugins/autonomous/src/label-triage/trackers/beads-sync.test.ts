@@ -9,7 +9,7 @@ import type { ExecResult } from "../../exec.ts";
 import {
     beadsSync,
     cliBeadsSync,
-    SHORT_PULL_TIMEOUT_MS,
+    RETRY_PULL_TIMEOUT_MS,
     type BeadsSync,
     type PullResult,
     type PushResult,
@@ -120,8 +120,8 @@ describe("beadsSync.pull", () => {
 
     it("gives the pull the limit it is asked for, and the conflict check its own", async () => {
         const { sync, calls } = fake(byCommand(clean));
-        await sync.pull(SHORT_PULL_TIMEOUT_MS);
-        expect(SHORT_PULL_TIMEOUT_MS).toBe(60_000);
+        await sync.pull(RETRY_PULL_TIMEOUT_MS);
+        expect(RETRY_PULL_TIMEOUT_MS).toBe(60_000);
         expect(calls.map((call) => call.options.timeoutMs)).toEqual([60_000, 30_000]);
     });
 

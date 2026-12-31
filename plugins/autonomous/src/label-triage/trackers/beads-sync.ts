@@ -17,8 +17,7 @@ import type { TrackerResult } from "./tracker.ts";
 const REMOTE_LIST_TIMEOUT_MS = 30_000;
 const CONFLICTS_TIMEOUT_MS = 30_000;
 const PUSH_TIMEOUT_MS = 225_000;
-// For the pull of the triage push's retry and for a run's own, which holds the run lock.
-export const SHORT_PULL_TIMEOUT_MS = 60_000;
+export const RETRY_PULL_TIMEOUT_MS = 60_000;
 
 // bd checks the local store before a push and stops that check after 30 s unless told
 // otherwise. It reads a Go duration or a number of seconds, and ignores a value it cannot read.
