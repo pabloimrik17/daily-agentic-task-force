@@ -6,7 +6,9 @@ import type { Result } from "../result.ts";
 import { gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import checkSuitesFixture from "./fixtures/check-suites.json";
+import labelList from "./fixtures/label-list.json";
 import comments from "./fixtures/pr-view-comments.json";
+import viewLabels from "./fixtures/pr-view-labels.json";
 import qaComments from "./fixtures/pr-view-qa-comments.json";
 import ownerOrganization from "./fixtures/repo-owner-organization.json";
 import ownerUser from "./fixtures/repo-owner-user.json";
@@ -205,17 +207,98 @@ it("edits the body, and the title only when given", async () => {
     ]);
 });
 
-it("adds labels to a pull request with gh pr edit --add-label", async () => {
-    const { execs, port } = setup();
-    expect(await port.addLabels(7, ["bug"])).toEqual({ ok: true, value: undefined });
-    expect(execs.gh).toHaveBeenCalledExactlyOnceWith(["pr", "edit", "7", "--add-label", "bug"]);
+it("reads the names of a pull request's labels", async () => {
+    const { execs, port } = setup(JSON.stringify(viewLabels));
+    expect(await port.pullRequestLabels(7)).toEqual({ ok: true, value: ["bug"] });
+    expect(execs.gh).toHaveBeenCalledExactlyOnceWith(["pr", "view", "7", "--json", "labels"]);
 });
 
-it("names the label command when adding a label fails", async () => {
-    expect(await failing("'bug' not found").addLabels(7, ["bug"])).toEqual({
-        ok: false,
-        error: "gh pr edit 7 --add-label bug: 'bug' not found",
+it("reads the names of the repository's labels, asking for one past the cap", async () => {
+    const { execs, port } = setup(JSON.stringify(labelList));
+    expect(await port.repositoryLabels()).toEqual({
+        ok: true,
+        value: labelList.map(({ name }) => name),
     });
+    expect(execs.gh).toHaveBeenCalledExactlyOnceWith([
+        "label",
+        "list",
+        "--json",
+        "name",
+        "--limit",
+        "1001",
+    ]);
+});
+
+it("refuses a listing of the repository's labels over the cap", async () => {
+    const names = Array.from({ length: 1001 }, (_, index) => ({ name: `label-${index}` }));
+    const { port } = setup(JSON.stringify(names));
+    expect(await port.repositoryLabels()).toEqual({
+        ok: false,
+        error: "gh label list: more than 1000 results; the listing would be incomplete",
+    });
+});
+
+it("creates a label with its colour alone, neither forced nor described", async () => {
+    const { execs, port } = setup();
+    expect(await port.createLabel("verify", "#d6409f")).toEqual({ ok: true, value: undefined });
+    expect(execs.gh).toHaveBeenCalledExactlyOnceWith([
+        "label",
+        "create",
+        "verify",
+        "--color",
+        "d6409f",
+    ]);
+});
+
+it("adds and removes the labels of a pull request in one command", async () => {
+    const { execs, port } = setup();
+    const change = { add: ["verify", "by-autonomous"], remove: ["implement", "bug"] };
+    expect(await port.changeLabels(7, change)).toEqual({ ok: true, value: undefined });
+    expect(execs.gh).toHaveBeenCalledExactlyOnceWith([
+        "pr",
+        "edit",
+        "7",
+        "--add-label",
+        "verify,by-autonomous",
+        "--remove-label",
+        "implement,bug",
+    ]);
+});
+
+it("leaves out the flag that has no label to add or remove", async () => {
+    const { execs, port } = setup();
+    await port.changeLabels(7, { add: ["bug"], remove: [] });
+    await port.changeLabels(7, { add: [], remove: ["bug"] });
+    expect(execs.gh).toHaveBeenNthCalledWith(1, ["pr", "edit", "7", "--add-label", "bug"]);
+    expect(execs.gh).toHaveBeenNthCalledWith(2, ["pr", "edit", "7", "--remove-label", "bug"]);
+});
+
+it("names the label command that failed", async () => {
+    const port = failing("gh failed: boom");
+    expect(await port.pullRequestLabels(7)).toEqual({
+        ok: false,
+        error: "gh pr view 7: gh failed: boom",
+    });
+    expect(await port.repositoryLabels()).toEqual({
+        ok: false,
+        error: "gh label list: gh failed: boom",
+    });
+    expect(await port.createLabel("verify", "#d6409f")).toEqual({
+        ok: false,
+        error: "gh label create verify: gh failed: boom",
+    });
+    expect(await port.changeLabels(7, { add: ["verify"], remove: ["implement"] })).toEqual({
+        ok: false,
+        error: "gh pr edit 7 --add-label verify --remove-label implement: gh failed: boom",
+    });
+});
+
+it("names the label read whose output is not what was expected", async () => {
+    const { port } = setup(JSON.stringify([{ id: 1 }]));
+    expect(errorOf(await port.pullRequestLabels(7))).toContain("gh pr view 7: unparseable output");
+    expect(errorOf(await port.repositoryLabels())).toContain(
+        "gh label list: unparseable output: output[0].name must be a string",
+    );
 });
 
 it("comments from a file", async () => {

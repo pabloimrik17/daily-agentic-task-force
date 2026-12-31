@@ -121,7 +121,10 @@ function fakePort(script: PortScript = {}): FakePort {
         commitsSince: async (base, since) =>
             act("commitsSince", [base, since], () => script.commits ?? []),
         emptyCommit: refuse("emptyCommit"),
-        addLabels: refuse("addLabels"),
+        pullRequestLabels: refuse("pullRequestLabels"),
+        repositoryLabels: refuse("repositoryLabels"),
+        createLabel: refuse("createLabel"),
+        changeLabels: refuse("changeLabels"),
         push: refuse("push"),
         open: refuse("open"),
         edit: refuse("edit"),

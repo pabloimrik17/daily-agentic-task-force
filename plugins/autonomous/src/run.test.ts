@@ -2484,7 +2484,10 @@ function fakePullRequests(log: string[]): PullRequests {
         ahead: async () => ok("ahead", 1),
         commitsSince: async () => ok("commitsSince", []),
         emptyCommit: async () => ok("emptyCommit", undefined),
-        addLabels: async () => ok("addLabels", undefined),
+        pullRequestLabels: async () => ok("pullRequestLabels", []),
+        repositoryLabels: async () => ok("repositoryLabels", []),
+        createLabel: async () => ok("createLabel", undefined),
+        changeLabels: async () => ok("changeLabels", undefined),
         push: async () => ok("push", undefined),
         open: async ({ title }) =>
             ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
