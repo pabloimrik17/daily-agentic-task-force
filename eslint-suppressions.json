@@ -4018,9 +4018,6 @@
     },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 2
-    },
-    "unicorn/prefer-logical-operator-over-ternary": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/select/readers/linear.test.ts": {
