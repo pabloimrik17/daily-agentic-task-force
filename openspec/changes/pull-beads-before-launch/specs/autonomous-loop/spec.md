@@ -33,6 +33,40 @@ After its other detail lines, an iteration SHALL record one line when the Beads 
 
 ## MODIFIED Requirements
 
+### Requirement: Detail lines
+
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line; what "Detail lines about a host" and "Detail lines about the Beads pull" name.
+
+#### Scenario: Stage completed
+
+- **WHEN** an iteration finalises `linear:DOT-98:grill-me:1` and the task now carries `proposal`
+- **THEN** a detail line says `✔ linear:DOT-98 grill-me → proposal`
+
+#### Scenario: Attempt retained
+
+- **WHEN** an iteration retains `linear:DOT-77:grill-me:1` because its session exited
+- **THEN** a detail line starts with `⚠ retained linear:DOT-77:grill-me:1:` and gives the reason
+
+#### Scenario: Tasks newly marked
+
+- **WHEN** an iteration adds `triage-me` to `linear:DOT-130` and `beads:X-12`
+- **THEN** a detail line says `⚠ triage-me +2: linear:DOT-130, beads:X-12`
+
+#### Scenario: Many tasks newly marked
+
+- **WHEN** an iteration adds `triage-me` to eight tasks
+- **THEN** the detail line says `⚠ triage-me +8:`, names five of them and ends with `…`
+
+#### Scenario: Stuck task
+
+- **WHEN** an iteration tells `beads:X-12` as stuck for the first time
+- **THEN** a detail line says `⚠ stuck beads:X-12:` followed by the reason
+
+#### Scenario: Nothing beyond the summary
+
+- **WHEN** an iteration launches a session and finalises, retains, marks and newly tells nothing, and records no no-loop line
+- **THEN** it records its summary line and no detail line
+
 ### Requirement: Step lines in the notices
 
 In the first iteration of the loop's process, the loop SHALL record a step line `<time> ⋯ <step>` in its notices as each step that runs starts, in step order. Later iterations of the same process SHALL record no step line in the notices. A restarted loop is a new process, so its first iteration records step lines again.

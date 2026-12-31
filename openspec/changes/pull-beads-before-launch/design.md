@@ -109,10 +109,13 @@ The second row can add one more `⚠` in a stretch that began as a plain failure
 - **A5.** A conflict that follows a plain failure is told once more (D6). The definition asks for one `⚠` line when the pull starts to fail. This keeps its purpose, no line per iteration, and tells the person the one thing they must act on.
 - **A6.** The pull is cut at 60 s (D5). The definition keeps "the existing pull", and the grill's handoff suggested a shorter cap.
 - **A7.** A host's launch request makes no pull, since no Beads task reaches a host today.
+- **A8.** The line that says the pull no longer fails starts with `✔` (D6). The definition gives a symbol only to the failure. No command text or relay reads `✔` as "an attempt finalised".
+- **A9.** While the pull fails, stuck Beads tasks leave the `need you` count (D3), since `select` does not see them.
 
 ## Risks / Trade-offs
 
 - [Every iteration merges remote changes into the local database, so a conflict can appear at any time and not only at a loop's start] → the runner never resolves it; it stops launching Beads tasks and says so once. It stays until a person acts.
+- [A database in conflict may not be readable, and `label-triage` still reads it and fails closed for every source] → as today after a failed pull. It runs after the launch, so it cannot stop one; a run then exits with 3 and shows the launch.
 - [A pull that hangs holds the run lock up to 2 minutes in each iteration] → a run or iteration that starts meanwhile waits up to 5 minutes for the lock. The step's duration is in `loop.log`.
 - [What the runner writes to Beads on this machine is still not pushed, so another machine can take the same task] → a non-goal. This change closes the other direction.
 - [A task changes between the pull and the launch, about 90 s in the loop] → the window was the loop's whole life. `launch` reads the task again, but only from the local copy.
