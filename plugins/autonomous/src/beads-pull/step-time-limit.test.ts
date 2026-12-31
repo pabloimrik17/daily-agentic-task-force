@@ -37,13 +37,19 @@ it("ends within 120 seconds when a call's exit is never reported", async () => {
     );
     const context = triageContext({ trackers: trackers([], {}), args: { apply: true } });
     const started = Date.now();
-    const timeToEnd = async (): Promise<number> => {
-        await beadsPullStep.run({ ...context, io: { ...context.io, beadsSync: cliBeadsSync } });
-        return Date.now() - started;
+    const timeToEnd = async (): Promise<{ data: unknown; elapsedMs: number }> => {
+        const { data } = await beadsPullStep.run({
+            ...context,
+            io: { ...context.io, beadsSync: cliBeadsSync },
+        });
+        return { data, elapsedMs: Date.now() - started };
     };
     const ended = timeToEnd();
 
     await vi.advanceTimersByTimeAsync(300_000);
 
-    expect(await ended).toBeLessThanOrEqual(120_000);
+    const { data, elapsedMs } = await ended;
+    expect(execFileMock).toHaveBeenCalledTimes(3);
+    expect(data).toMatchObject({ result: "failed", kind: "unchecked" });
+    expect(elapsedMs).toBeLessThanOrEqual(120_000);
 });
