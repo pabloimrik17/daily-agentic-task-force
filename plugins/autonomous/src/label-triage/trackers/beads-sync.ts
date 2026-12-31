@@ -1,6 +1,7 @@
 // Beads database sync (specs autonomous-run and triage-sync): the `bd dolt pull` of a run and of a
-// triage phase, and the `bd dolt push` that ends one, with the checks that make a pull or a push safe to act on. The port is three primitives;
-// when each runs, and in which order, is the caller's (design D1 to D3, D7, D8).
+// triage phase, and the `bd dolt push` that ends one, with the checks that make a pull or a push
+// safe to act on. The port is three primitives; when each runs, and in which order, is the caller's
+// (design D1 to D3, D7, D8).
 //
 // Every call runs with the Beads directory as its working directory and no `-C` (design D2).
 
