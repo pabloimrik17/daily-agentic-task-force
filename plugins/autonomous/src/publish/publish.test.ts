@@ -41,7 +41,6 @@ import { PUBLISH_SCHEMA, renderPublishText, type PublishReport } from "./report.
 import {
     ATTEMPT,
     carried,
-    CHANGE,
     decided,
     DECISION,
     DIFF,
@@ -49,6 +48,7 @@ import {
     finding,
     findingsRecord,
     recordText,
+    REVIEWED_CHANGE,
     ROUND_ONE,
 } from "./test-fixtures.ts";
 import type { PlannotatorAccess, WalkthroughInput, WalkthroughOutcome } from "./walkthrough.ts";
@@ -241,7 +241,7 @@ function fakeGit(work: { ahead?: number | undefined; diff?: string | undefined }
     const { ahead = 0, diff = DIFF } = work;
     return async (args) => {
         const [verb] = args.slice(2);
-        const changes = `openspec/changes/${CHANGE}/proposal.md\n`;
+        const changes = `openspec/changes/${REVIEWED_CHANGE}/proposal.md\n`;
         const answers: Record<string, ExecResult> = {
             fetch: { ok: true, stdout: "" },
             "rev-parse": { ok: true, stdout: "0ddba11\n" },
@@ -496,7 +496,7 @@ describe("runPublish: one review per round that opens threads", () => {
             { kind: "line", path: "src/retry.ts", line: 12, side: "RIGHT" },
             { kind: "line", path: "src/retry.ts", line: 12, side: "RIGHT" },
             { kind: "line", path: "src/retry.ts", line: 12, side: "RIGHT" },
-            { kind: "file", path: `openspec/changes/${CHANGE}/proposal.md` },
+            { kind: "file", path: `openspec/changes/${REVIEWED_CHANGE}/proposal.md` },
         ]);
         expect(report.reviews).toEqual([{ round: 1, url: `${PR_URL}#pullrequestreview-1` }]);
         expect(report.threads.opened.map(({ finding: id }) => id)).toEqual([
@@ -1808,7 +1808,7 @@ describe("runPublish: a decision is put to the person in a decision thread", () 
         const harness = await setup({ id: WRAP_UP, port, entries: [FAILED_CHECK] });
         expect((await publish(harness, WRAP_UP)).outcome).toBe("advance");
         expect(port.reviews[0]?.threads.map(({ anchor }) => anchor)).toEqual([
-            { kind: "file", path: `openspec/changes/${CHANGE}/proposal.md` },
+            { kind: "file", path: `openspec/changes/${REVIEWED_CHANGE}/proposal.md` },
         ]);
         const first = port.threads[0]?.comments[0]?.body ?? "";
         expect(first).toContain("The check `main` fails on the pushed head.");
@@ -2527,7 +2527,7 @@ describe("runPublish: a QA publishes its findings as finding threads", () => {
         const harness = await qaRound([qaFinding({ location: { scope: "change" } })]);
         await publish(harness, QA_ATTEMPT);
         expect(harness.fake.reviews[0]?.threads.map(({ anchor }) => anchor)).toEqual([
-            { kind: "file", path: `openspec/changes/${CHANGE}/proposal.md` },
+            { kind: "file", path: `openspec/changes/${REVIEWED_CHANGE}/proposal.md` },
         ]);
     });
 

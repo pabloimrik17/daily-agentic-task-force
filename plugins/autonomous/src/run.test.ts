@@ -81,7 +81,7 @@ import {
     THREE_FILES,
     writeQaFiles,
 } from "./qa-comment/test-fixtures.ts";
-import { carried, CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
+import { carried, DIFF, finding, recordText, REVIEWED_CHANGE } from "./publish/test-fixtures.ts";
 import { openUsageSource } from "./quota-gate/openusage.ts";
 import {
     ANA,
@@ -2784,7 +2784,7 @@ describe("main --publish", () => {
 
     function workspaceGit(ahead: number) {
         return async (args: string[]): Promise<ExecResult> => {
-            const listing = `openspec/changes/${CHANGE}/proposal.md\n`;
+            const listing = `openspec/changes/${REVIEWED_CHANGE}/proposal.md\n`;
             const answers: Record<string, string> = {
                 fetch: "",
                 "rev-parse": "0ddba11\n",
