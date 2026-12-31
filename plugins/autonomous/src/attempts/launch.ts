@@ -14,6 +14,7 @@ import { dispatchedTo, doesDispatch, ONLY_WITH_APPLY } from "../dispatch/step.ts
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { isInTaskLoop } from "../loop/task-loops.ts";
+import { updateBranchLabels, wantedLabels } from "../pull-request/labels.ts";
 import { selectCandidates } from "../select/candidates.ts";
 import { excludedTask, scopeOf } from "../select/excluded.ts";
 import { hostChecks, type HostChecks } from "../select/host-checks.ts";
@@ -929,6 +930,26 @@ const SEQUENCE: [name: string, action: Action][] = [
     ["start the session", startSession],
 ];
 
+// Design D7 of keep-pull-request-labels-in-step: the last step, and only its warnings come back.
+const labelPullRequest = async (
+    ctx: RunContext,
+    config: AutonomousConfig,
+    launching: Launching,
+): Promise<string[]> => {
+    const { task } = launching.plan;
+    const { path, branch } = launching.record.workspace;
+    const wanted = wantedLabels(task, config.sources[task.source].aliases);
+    try {
+        const port = ctx.io.pullRequests(path);
+        const { warnings } = await updateBranchLabels(port, branch, wanted);
+        return warnings;
+    } catch (error) {
+        // The update never rejects: it is the port that could not be made.
+        const step = `reaching the pull requests of ${branch}`;
+        return [`warning: pull request labels: ${step}: ${messageOf(error)}`];
+    }
+};
+
 async function launch(
     ctx: RunContext,
     config: AutonomousConfig,
@@ -950,9 +971,11 @@ async function launch(
         }
     }
     const warning = await markTask(launching);
+    const labelWarnings = await labelPullRequest(ctx, config, launching);
     return pass([
         `launched ${launching.record.id} as "${plan.naming.title}" in ${prepared.value.path}`,
         ...(warning === null ? [] : [warning]),
+        ...labelWarnings,
     ]);
 }
 

@@ -31,7 +31,7 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 6. Launch (design D7)
 
-- [ ] 6.1 Call the operation after `markTask`. Verify in `launch.test.ts` with one test per scenario of "A launch corrects the pull request labels" and the launch scenarios of "Task without an open pull request" and "A label failure is only a warning"; that the first reason stays the launch line when both warnings are present; and, in the reconcile tests, that an attempt it starts touches no pull request label. Verify the other host's warning in the dispatch tests.
+- [x] 6.1 Call the operation after `markTask`. Verify in `launch.test.ts` with one test per scenario of "A launch corrects the pull request labels" and the launch scenarios of "Task without an open pull request" and "A label failure is only a warning"; that the first reason stays the launch line when both warnings are present; and, in the reconcile tests, that an attempt it starts touches no pull request label. Verify the other host's warning in the dispatch tests.
 - [ ] 6.2 Update the README: the launch sequence, and the warning beside that of the `by-autonomous` label. Verify by reading them against the specs, and with the two linters.
 
 ## 7. Merges (design D3, D7)
