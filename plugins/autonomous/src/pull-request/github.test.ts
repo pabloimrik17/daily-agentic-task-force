@@ -238,6 +238,12 @@ it("refuses a listing of the repository's labels over the cap", async () => {
     });
 });
 
+// gh prints nothing, not `[]`, when a listing is empty, and exits 0.
+it("reads a repository without labels as an empty list", async () => {
+    const { port } = setup("");
+    expect(await port.repositoryLabels()).toEqual({ ok: true, value: [] });
+});
+
 it("creates a label with its colour alone, neither forced nor described", async () => {
     const { execs, port } = setup();
     expect(await port.createLabel("verify", "#d6409f")).toEqual({ ok: true, value: undefined });

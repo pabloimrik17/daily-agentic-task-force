@@ -975,12 +975,12 @@ const labelMethods = (exec: Exec): LabelMethods => ({
         const label = "gh label list";
         const args = ["label", "list", "--json", "name", "--limit", LIST_LIMIT];
         const out = await run(exec, label, args);
-        return out.ok
-            ? withinListCap(
-                  label,
-                  parseJson(label, out.value, (json) => readLabelNames(json, "output")),
-              )
-            : out;
+        if (!out.ok) return out;
+        if (out.value.trim() === "") return { ok: true, value: [] };
+        return withinListCap(
+            label,
+            parseJson(label, out.value, (json) => readLabelNames(json, "output")),
+        );
     },
     // No `--force`, which recolours a label that exists, and no description.
     createLabel: async (name, colour) =>
