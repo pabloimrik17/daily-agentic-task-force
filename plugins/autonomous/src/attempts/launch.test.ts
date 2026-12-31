@@ -1503,6 +1503,8 @@ describe("launch: A launch corrects the pull request labels", () => {
 });
 
 describe("launch: Task without an open pull request", () => {
+    // The label update asks only for the open pull request; the closed row fails if it ever falls
+    // back to findAny.
     it.each([
         ["First launch", undefined],
         ["Closed pull request", "CLOSED" as const],
