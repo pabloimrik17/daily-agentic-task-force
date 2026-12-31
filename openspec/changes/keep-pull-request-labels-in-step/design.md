@@ -105,7 +105,7 @@ A warning reads `warning: pull request labels: <what failed>: <error>`, and name
 
 ### D9. The order with the open pull requests
 
-- **#234** splits the port and gives each forge a trait that says whether it has labels. It also changes `labelBug` and modifies the logbook requirement this change removes. It should land first. Then the four operations go with those only GitHub has, the operation asks the trait once it has a pull request and before any label command, and its note is `pull request labels: Bitbucket pull requests have no labels`. If it has not landed when the implementation starts, there is no Bitbucket support to build on: `gh` refuses such a repository, so pull-request mode opens nothing there and no label is written, and at a launch or a stage change the warning gives the error of `gh`. #234 then takes the trait check in when it merges `main`.
+- **#234** splits the port and gives each forge a trait that says whether it has labels. It also changes `labelBug` and modifies the logbook requirement this change removes. It should land first. Then the four operations go with those only GitHub has, the operation asks the trait once it has a pull request and before any label command, and its note is `pull request labels: Bitbucket pull requests have no labels`. If it has not landed when the implementation starts, this change does not wait for it: the lookup fails in a Bitbucket repository, because `gh` 2.106.1 says that no remote points to a known GitHub host. No label command runs and the warning gives that reason, so the Bitbucket scenario holds and is tested either way. #234 then takes the trait check in when it merges `main`. Whichever change is archived second settles the logbook requirement: this one removes it, and `choose-forge-per-repository` modifies it.
 - **#239** will choose the GitHub account per repository. Until then a repository the default account cannot write to gives a warning at each moment.
 - **#254** changes the transition and stage checks. It touches the same files, not the same rule.
 - `add-by-autonomous-label` is not archived yet, and its delta holds the current text of the launch sequence. This change therefore modifies no requirement of `stage-sessions`, and none of `ready-to-merge-stage`: it adds its own.
@@ -123,6 +123,7 @@ The task is `AFK`, so these were decided without a person:
 - A transition looks the pull request up from the repository, so a missing worktree is not a warning; only a machine with no attempt record warns (D6).
 - A failure after the merge is never tried again (D7).
 - An attempt that `reconcile` completes after a cut-short launch, and a stage label added by label triage, wait for the next launch (D7).
+- The change does not wait for #234; until it lands, the reason given on Bitbucket is the error of `gh` (D9).
 - There is no read-back (D4), and one update has 60 s (D8).
 - `labels` in the pull-request report changes its meaning without a new schema version, because its type stays and only a person or an agent reads it (D8).
 

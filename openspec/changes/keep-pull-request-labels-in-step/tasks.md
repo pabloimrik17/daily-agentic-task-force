@@ -4,7 +4,7 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 1. Before the code
 
-- [ ] 1.1 Merge `main`. Copy again, from the main specs as they then stand, every requirement this change modifies or removes, keeping this change's edits. Check whether #234, #239 and #254 have landed, and correct design D6, D7 and D9 where their code differs from what the design says. Verify with `openspec validate keep-pull-request-labels-in-step --strict`, and with `bun run test` and `bun run typecheck` passing before any code change.
+- [ ] 1.1 Merge `main`. Copy again, from the main specs as they then stand, every requirement this change modifies or removes, keeping this change's edits. Check whether #234, #239 and #254 have landed and, for #234, whether its change `choose-forge-per-repository` is archived, since both change the same logbook requirement. Correct design D6, D7 and D9 where their code differs from what the design says. Verify with `openspec validate keep-pull-request-labels-in-step --strict`, and with `bun run test` and `bun run typecheck` passing before any code change.
 
 ## 2. What a pull request should show (design D1, D2, D3)
 
@@ -13,9 +13,9 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 3. Bringing a pull request in line (design D4, D5, D6, D8)
 
-- [ ] 3.1 Replace `addLabels` in `src/pull-request/port.ts` and `github.ts` with the four operations of D4. Verify in `github.test.ts` the exact `gh` arguments, that no command has `--force` or `--description`, the parsing of recorded answers, a listing over the cap, and the error of each command. If #234 has landed, verify also that each one fails as unsupported on Bitbucket.
+- [ ] 3.1 Replace `addLabels` in `src/pull-request/port.ts` and `github.ts` with the four operations of D4. Verify in `github.test.ts` the exact `gh` arguments, that no command has `--force` or `--description`, the parsing of recorded answers, a listing over the cap, and the error of each command. If #234 has landed, add them to its operations only GitHub has, and verify that each one fails as unsupported on Bitbucket.
 - [ ] 3.2 Write the operation: read, compare, create the missing labels, change once. Verify in `labels.test.ts` with one test per scenario of "The pull request labels", "Labels are created on demand" and "One label that fails does not hold back the others", and that nothing but the first read runs when nothing differs.
-- [ ] 3.3 Write the lookup by branch, the limit of 60 s and the warnings. Verify: no open pull request gives no label command and no warning; a failed lookup, a thrown error and an operation that never ends each give one warning and no rejection. If #234 has landed, a forge without labels gives its note and no label command, and none before a pull request is found.
+- [ ] 3.3 Write the lookup by branch, the limit of 60 s and the warnings. Verify: no open pull request gives no label command and no warning; a failed lookup, a thrown error and an operation that never ends each give one warning and no rejection. Verify the Bitbucket scenario too: with #234 on `main`, through its trait, once a pull request is found; without it, through a recorded refusal of `gh` in such a repository. Both run no label command and say why.
 
 ## 4. Pull-request mode (design D7, D8)
 

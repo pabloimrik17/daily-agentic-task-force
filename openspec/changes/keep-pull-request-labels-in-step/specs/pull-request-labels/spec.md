@@ -251,8 +251,8 @@ Where the forge of a task's pull request has no labels, as on Bitbucket, the run
 
 #### Scenario: Bitbucket
 
-- **WHEN** pull-request mode opens a pull request in a Bitbucket repository
-- **THEN** the pull request gets no label, the report says why, and the outcome and exit code are those of a pull request without that note
+- **WHEN** a transition is applied to a task whose repository is on Bitbucket and whose branch has an open pull request
+- **THEN** no label is created, added or removed, the report says why, and the process exits with code 0
 
 ### Requirement: Nothing reads the labels of a pull request
 
