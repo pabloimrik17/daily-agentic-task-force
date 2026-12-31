@@ -50,7 +50,7 @@ const messageOf = (error: unknown): string =>
 // GitHub compares label names without case.
 const isSame = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-const warning = (step: string, error: string): string =>
+export const labelsWarning = (step: string, error: string): string =>
     `warning: pull request labels: ${step}: ${error}`;
 
 const only = (labels: readonly ContractLabel[]): readonly ContractLabel[] =>
@@ -90,7 +90,7 @@ const attempt = async <T>(
         result = { ok: false, error: messageOf(error) };
     }
     if (!result.ok) {
-        update.warnings.push(warning(step, result.error));
+        update.warnings.push(labelsWarning(step, result.error));
     }
     return result;
 };
@@ -176,7 +176,7 @@ const withinLimit = async (
     const limit = new Promise<LabelsUpdate>((resolve) => {
         timer = setTimeout(() => {
             update.expired = true;
-            const late = warning(
+            const late = labelsWarning(
                 update.step,
                 `the update timed out after ${limitMs / MS_PER_SECOND} s`,
             );

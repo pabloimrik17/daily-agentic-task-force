@@ -13,7 +13,7 @@ import {
 } from "../label-contract/contract.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor, missingLabelDetail, READ_BACK_MISMATCH } from "../label-triage/write.ts";
-import { updateBranchLabels, wantedLabels } from "../pull-request/labels.ts";
+import { labelsWarning, updateBranchLabels, wantedLabels } from "../pull-request/labels.ts";
 import type { PullRequestsFactory } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { AnswerStatus } from "../runner.ts";
@@ -64,8 +64,7 @@ const NOTHING_REMOVED = "; nothing was removed";
 
 export const list = (labels: readonly string[]) => `[${labels.join(", ")}]`;
 
-const lookupWarning = (error: string): string =>
-    `warning: pull request labels: finding the pull request: ${error}`;
+const lookupWarning = (error: string): string => labelsWarning("finding the pull request", error);
 
 const messageOf = (error: unknown): string =>
     Error.isError(error) ? error.message : String(error);
@@ -85,7 +84,7 @@ export const labelBranch = async (
     }
 };
 
-const labelPullRequest = async (
+const labelLatestPullRequest = async (
     { ref, bug, state, tools, config }: Applying,
     labels: readonly string[],
 ): Promise<string[]> => {
@@ -125,7 +124,7 @@ export async function applyTransition(applying: Applying): Promise<Settlement> {
     if (notice !== null) {
         notes.push(notice);
     }
-    notes.push(...(await labelPullRequest(applying, labelsAfter(moving, moving.removed))));
+    notes.push(...(await labelLatestPullRequest(applying, labelsAfter(moving, moving.removed))));
     const applied: Settlement = { status: "applied", detail: appliedDetail(moving) };
     return notes.length === 0 ? applied : { ...applied, notes };
 }

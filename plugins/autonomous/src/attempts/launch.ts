@@ -14,7 +14,7 @@ import { dispatchedTo, doesDispatch, ONLY_WITH_APPLY } from "../dispatch/step.ts
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { isInTaskLoop } from "../loop/task-loops.ts";
-import { updateBranchLabels, wantedLabels } from "../pull-request/labels.ts";
+import { labelsWarning, updateBranchLabels, wantedLabels } from "../pull-request/labels.ts";
 import { selectCandidates } from "../select/candidates.ts";
 import { excludedTask, scopeOf } from "../select/excluded.ts";
 import { hostChecks, type HostChecks } from "../select/host-checks.ts";
@@ -946,7 +946,7 @@ const labelPullRequest = async (
     } catch (error) {
         // The update never rejects: it is the port that could not be made.
         const step = `reaching the pull requests of ${branch}`;
-        return [`warning: pull request labels: ${step}: ${messageOf(error)}`];
+        return [labelsWarning(step, messageOf(error))];
     }
 };
 
