@@ -32,9 +32,7 @@ describe("beadsPullNotices after a conflict check that cannot run", () => {
     ])("tells no conflict for a person to resolve when the check %s", async (_name, answer) => {
         const { notices } = beadsPullNotices(await iteration(answer), null);
         expect(notices).toHaveLength(1);
-        expect(notices[0]).toMatch(/^ {2}⚠ Beads: /);
-        expect(notices[0]).not.toContain(CONFLICT);
-        expect(notices[0]).not.toContain("until a person resolves it");
+        expect(notices[0]).toMatch(/^ {2}⚠ Beads: the pull failed: .*until a pull works$/);
     });
 
     it("tells a conflict that the next iteration finds", async () => {
