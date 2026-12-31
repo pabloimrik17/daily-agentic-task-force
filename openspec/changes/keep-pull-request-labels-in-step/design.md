@@ -108,7 +108,7 @@ A warning reads `warning: pull request labels: <what failed>: <error>`, and name
 - **#234** splits the port and gives each forge a trait that says whether it has labels. It also changes `labelBug` and modifies the logbook requirement this change removes. It should land first. Then the four operations go with those only GitHub has, the operation asks the trait once it has a pull request and before any label command, and its note is `pull request labels: Bitbucket pull requests have no labels`. If it has not landed when the implementation starts, this change does not wait for it: the lookup fails in a Bitbucket repository, because `gh` 2.106.1 says that no remote points to a known GitHub host. No label command runs and the warning gives that reason, so the Bitbucket scenario holds and is tested either way. #234 then takes the trait check in when it merges `main`. Whichever change is archived second settles the logbook requirement: this one removes it, and `choose-forge-per-repository` modifies it.
 - **#239** will choose the GitHub account per repository. Until then a repository the default account cannot write to gives a warning at each moment.
 - **#254** changes the transition and stage checks. It touches the same files, not the same rule.
-- `add-by-autonomous-label` is not archived yet, and its delta holds the current text of the launch sequence. This change therefore modifies no requirement of `stage-sessions`, and none of `ready-to-merge-stage`: it adds its own.
+- `add-by-autonomous-label` is not archived yet, and its delta holds the current text of the launch sequence. This change therefore modifies no requirement of `stage-sessions`, and none of `ready-to-merge-stage`: it adds its own. It does modify one requirement of `label-contract` which that change also modifies, "One spelling per label", on top of that change's text, so `add-by-autonomous-label` must be archived first.
 
 The first task merges `main` and copies again every requirement text this change modifies or removes.
 
@@ -157,3 +157,7 @@ Decided without a person, while implementing:
 - In the pull-request report, `labels` is empty when the update ran out of time, and holds the labels read before when the change itself failed.
 - Nothing is changed on the pull request when every addition failed and there is nothing to remove.
 - A pull request left behind by an attempt that `reconcile` completed catches up at the task's next launch or at its next stage change, whichever comes first.
+
+## Deviations found by the verification
+
+- The proposal had no delta for "One spelling per label" of `label-contract`, which asks for exact, case-sensitive matching without limiting it to tasks, while D5 lets a repository's `afk` serve as `AFK` on a pull request. A modified requirement was added that limits the exact matching to tasks and leaves pull requests to `pull-request-labels`, and the proposal names it, because otherwise the two specs would contradict each other once archived.

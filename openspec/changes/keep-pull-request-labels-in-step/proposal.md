@@ -25,7 +25,7 @@ Not in this change: scope, `taken`, `triage-me` and `no-loop` on a pull request;
 ### Modified Capabilities
 
 - `stage-logbook`: the requirement that a pull request carries `bug` only when it is opened for a bug task is removed; `pull-request-labels` replaces it.
-- `label-contract`: who sets `bug`, and the limit on what the system may remove, which now speaks of tasks only.
+- `label-contract`: who sets `bug`, and two rules that now speak of tasks only: the limit on what the system may remove, and the exact, case-sensitive matching of label names.
 - `autonomous-run`: the labels in the pull-request report.
 
 The launch, the transitions, the return and the merge keep their requirements as they are. What each one does to the pull request is a new requirement of `pull-request-labels`, because three open changes already modify those texts (see design.md, D9).

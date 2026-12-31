@@ -2,6 +2,50 @@
 
 ## MODIFIED Requirements
 
+### Requirement: One spelling per label
+
+Each label SHALL have exactly one spelling, used verbatim on every tracker: `work`, `personal`, `AFK`, `HITL`, `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`, `ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug`, `by-autonomous`. On a task, matching SHALL be exact and case-sensitive; a label that differs only in case or spacing (for example `Grill Me`) is not the contract label. On a pull request, `pull-request-labels` says how names compare.
+
+#### Scenario: Near-miss spelling
+
+- **WHEN** a Linear task carries `Grill Me` and the configuration declares no alias for it
+- **THEN** the task is untagged for the stage group
+
+#### Scenario: Near-miss taken
+
+- **WHEN** a task carries `Taken`
+- **THEN** it is not taken
+
+#### Scenario: Near-miss proposal
+
+- **WHEN** a task carries `Proposal`
+- **THEN** the task is untagged for the stage group
+
+#### Scenario: Near-miss code-review
+
+- **WHEN** a task carries `Code Review` and the configuration declares no alias for it
+- **THEN** the task is untagged for the stage group
+
+#### Scenario: Near-miss external-review
+
+- **WHEN** a task carries `External Review` and the configuration declares no alias for it
+- **THEN** the task is untagged for the stage group
+
+#### Scenario: Near-miss no-loop
+
+- **WHEN** a task carries `No-Loop`
+- **THEN** it is not excluded as no-loop
+
+#### Scenario: Near-miss bug
+
+- **WHEN** a Linear task carries `Bug` and not `bug`
+- **THEN** it is not a bug task
+
+#### Scenario: Near-miss by-autonomous
+
+- **WHEN** a launched task carries `By-Autonomous` and not `by-autonomous`
+- **THEN** it does not count as carrying the label, and the launch tries to add `by-autonomous`
+
 ### Requirement: Aliases are evidence, never removed
 
 The configuration MAY declare, per source, alias labels that count as evidence for one contract label (for example Beads `nazaries` for `work`, `human` for `HITL`). An alias SHALL NOT count as the contract label being present. The system SHALL NOT remove, rename or replace an alias or any other label outside the contract. On a task, apart from a transition, the removal of `taken` and the removal of `triage-me` by label triage, it only adds contract labels.
