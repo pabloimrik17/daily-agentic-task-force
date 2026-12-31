@@ -46,5 +46,5 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 9. Whole change
 
-- [ ] 9.1 Run `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `bun run typecheck`, `bun run test` and `openspec validate keep-pull-request-labels-in-step --strict`. All pass.
-- [ ] 9.2 From this branch's code, run pull-request mode for the open attempt of this task, against its own pull request, twice. Verify that the pull request carries exactly its task's pull request labels beside any other it had, that the second run changes nothing, and that no label of the repository was created or recoloured. Record both reports, with no absolute path, in `openspec/changes/keep-pull-request-labels-in-step/evidence/own-pull-request.md`.
+- [x] 9.1 Run `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `bun run typecheck`, `bun run test` and `openspec validate keep-pull-request-labels-in-step --strict`. All pass.
+- [x] 9.2 From this branch's code, run pull-request mode for the open attempt of this task, against its own pull request, twice. Verify that the pull request carries exactly its task's pull request labels beside any other it had, that the second run changes nothing, and that no label of the repository was created or recoloured. Record both reports, with no absolute path, in `openspec/changes/keep-pull-request-labels-in-step/evidence/own-pull-request.md`.

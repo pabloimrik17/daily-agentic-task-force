@@ -143,3 +143,14 @@ Release as a minor. Nothing has to be run: each open pull request catches up at 
 ## State of `main` at the implementation
 
 Merged on 2026-12-31. None of #234, #239 and #254 had landed, so the port is still GitHub's alone and D9 applies in its second form: the reason given on Bitbucket is the error of `gh`. The merge changed no requirement that this change modifies or removes, and none of the code that D6 and D7 name.
+
+## Assumptions of the implementation
+
+Decided without a person, while implementing:
+
+- Task 9.2 writes to an outside service, but only to this task's own draft pull request and through the mode the task delivers, so it was run without a person.
+- The missing attempt record reads `warning: pull request labels: finding the pull request: no attempt record of the task on this machine`. Attempts that cannot be read, or a port that cannot be made, warn in the same form.
+- When the 60 s pass, the warning names the step that was running, the warnings already gathered are kept, and no further command starts.
+- The merge answer sets the labels after its logbook entry, and the merge by hand after it removes the workspace.
+- A merged pull request loses every stage label, not only `ready-to-merge`, even when the task still carries another one.
+- The test that nothing else reads the labels of a pull request searches the source text, so an indirect access could escape it.
