@@ -5539,7 +5539,9 @@ because the prompt carries issue text anyone can write.
 The Beads database can have a remote that other machines share. `beads-pull`
 pulls it once per run, after `quota-gate` and before any step reads a Beads task
 to choose or launch it, so a task that another machine took, closed or marked
-`no-loop` is read as such. No other step of a run pulls.
+`no-loop` is read as such. A close can still be lost: `bd` merges the status by
+last write, so a status change made here later and not pushed yet wins over it,
+and the step cannot tell. No other step of a run pulls.
 
 A run has the step when all of these hold:
 
