@@ -1,6 +1,7 @@
 // Applying a transition (spec label-contract, "A transition replaces the stage"), shared by
 // answer mode and transition mode. Nothing besides the stage left and, when an autonomy is
-// answered, the other autonomy is ever removed, aliases included.
+// answered, the other autonomy is ever removed from the task, aliases included; the labels of its
+// pull request follow pull-request/labels.ts.
 
 import { latestRecord } from "../attempts/latest.ts";
 import type { AttemptRecord, AttemptWorkspace, TaskRef } from "../attempts/record.ts";
