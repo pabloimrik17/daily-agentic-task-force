@@ -4,7 +4,7 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 1. Before the code
 
-- [ ] 1.1 Merge `main`. Copy again, from the main specs as they then stand, every requirement this change modifies or removes, keeping this change's edits. Check whether #234, #239 and #254 have landed and, for #234, whether its change `choose-forge-per-repository` is archived, since both change the same logbook requirement. Correct design D6, D7 and D9 where their code differs from what the design says. Verify with `openspec validate keep-pull-request-labels-in-step --strict`, and with `bun run test` and `bun run typecheck` passing before any code change.
+- [x] 1.1 Merge `main`. Copy again, from the main specs as they then stand, every requirement this change modifies or removes, keeping this change's edits. Check whether #234, #239 and #254 have landed and, for #234, whether its change `choose-forge-per-repository` is archived, since both change the same logbook requirement. Correct design D6, D7 and D9 where their code differs from what the design says. Verify with `openspec validate keep-pull-request-labels-in-step --strict`, and with `bun run test` and `bun run typecheck` passing before any code change.
 
 ## 2. What a pull request should show (design D1, D2, D3)
 

@@ -139,3 +139,7 @@ The task is `AFK`, so these were decided without a person:
 ## Migration Plan
 
 Release as a minor. Nothing has to be run: each open pull request catches up at its task's next launch or stage change. Rollback is a revert; the labels left on pull requests and in repositories are harmless and can be deleted by hand.
+
+## State of `main` at the implementation
+
+Merged on 2026-12-31. None of #234, #239 and #254 had landed, so the port is still GitHub's alone and D9 applies in its second form: the reason given on Bitbucket is the error of `gh`. The merge changed no requirement that this change modifies or removes, and none of the code that D6 and D7 name.
