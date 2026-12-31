@@ -21,6 +21,7 @@ import type { GuardTools } from "./guards.ts";
 import { runTransition, transitionQuestionId, type TransitionReport } from "./mode.ts";
 import { runReturn, type ReturnReport } from "./return.ts";
 import { transitionRow } from "./table.ts";
+import { readTransitioned } from "./transitioned.ts";
 import {
     BRANCH,
     fakeLabels,
@@ -465,7 +466,7 @@ describe("A return to the grill updates the pull request labels", () => {
         expect(arranged.shows.carries).toEqual(["HITL", "grill-me", "by-autonomous"]);
     });
 
-    it("a failure leaves the outcome advance, with the warning among the reasons", async () => {
+    it("a failure leaves the return recorded, with the warning among the reasons", async () => {
         const arranged = await returning({
             labels: ["personal", "AFK", "proposal"],
             shows: { failures: { pullRequestLabels: "gh pr view: HTTP 502" } },
@@ -479,6 +480,10 @@ describe("A return to the grill updates the pull request labels", () => {
         });
         expect(exitCodeFor(report.outcome)).toBe(0);
         expect(await taskLabels(arranged)).toEqual(["personal", "AFK", "grill-me"]);
+        expect(await readTransitioned(attemptDir(arranged.state, ATTEMPT))).toMatchObject({
+            ok: true,
+            value: { answer: ["return"], by: "agent" },
+        });
     });
 
     it("a return that is not applied reads no label", async () => {
