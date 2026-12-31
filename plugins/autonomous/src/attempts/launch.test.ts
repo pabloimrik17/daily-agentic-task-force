@@ -1469,6 +1469,27 @@ describe("launch: A launch corrects the pull request labels", () => {
         },
     );
 
+    it.each([
+        ["brought in line", {}],
+        ["left as it was", { changeLabels: "gh pr edit 7: HTTP 503" }],
+    ])(
+        "the task's stage leads, not a ready-to-merge on its pull request, %s",
+        async (_, failing) => {
+            const { ctx, calls } = withPull({
+                pull: { carries: ["AFK", "ready-to-merge"], failing },
+                tasks: [pullTask("personal", "AFK", "implement")],
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.outcome).toBe("advance");
+            expect(calls.filter((call) => call.includes(":addLabel:"))).toEqual([
+                "linear:addLabel:DOT-109:taken",
+                "linear:addLabel:DOT-109:by-autonomous",
+            ]);
+        },
+    );
+
     it("Dry run: the pull request is neither read nor changed for its labels", async () => {
         const { ctx, asked, bound } = withPull({ args: { apply: false } });
 

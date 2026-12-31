@@ -321,6 +321,31 @@ describe("A label failure is only a warning", () => {
     });
 });
 
+describe("Nothing reads the labels of a pull request", () => {
+    // Only a failed change makes the update return the label put by hand.
+    it.each([
+        ["brought in line", {}],
+        ["left as it was", { changeLabels: "gh pr edit: HTTP 502" }],
+    ])(
+        "the task's stage leads, not a ready-to-merge on its pull request, %s",
+        async (_, failures) => {
+            const arranged = await arrange({
+                labels: ["personal", "AFK", "implement"],
+                shows: { carries: ["AFK", "ready-to-merge", "by-autonomous"], failures },
+            });
+
+            const report = await transitioning(arranged);
+
+            expect(report).toMatchObject({
+                applied: true,
+                task: { labels: ["personal", "AFK", "verify"] },
+            });
+            expect(report).not.toHaveProperty("handoff");
+            expect(await taskLabels(arranged)).toEqual(["personal", "AFK", "verify"]);
+        },
+    );
+});
+
 describe("One label that fails does not hold back the others", () => {
     it("Label that cannot be created: implement goes, the others stay, and verify is named", async () => {
         const arranged = await arrange({
