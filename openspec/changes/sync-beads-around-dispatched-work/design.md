@@ -90,7 +90,7 @@ It is written before the write to Beads. A crash between the two costs one push 
 
 ### D5. Commands on the host push in `run.ts`
 
-After the mode returns and before it prints, `run.ts` pushes if this process wrote (the wrapper of D2 says so). The result goes in the report's reasons, and in the notes of a discard. The report's outcome is decided before the push. This covers persist, transition, answers, return, close, discard and a pipeline run by a person on the host. `--host-request` is the one mode that skips it (D1).
+After the mode has printed its report, `run.ts` pushes if this process wrote (the wrapper of D2 says so), and tells the result in one line on the error output. The report comes first because the session may lose what follows: if the Bash tool stopped the command during the push and no report had been printed, the session would run a transition that already happened. The line stays out of the report, so with `--json` the output is still one document. `commands/run.md` already gives each of these commands 10 minutes. This covers persist, transition, answers, return, close, discard and a pipeline run by a person on the host. `--host-request` is the one mode that skips it (D1).
 
 ### D6. A host pulls in `status` and before a Beads `launch`
 
@@ -110,11 +110,11 @@ beads: { state: "in step" | "not enabled" | "no remote" | "failed" | "not checke
 
 `launch` pushes the local database before it writes the pointer. It pushes always, because no file or bd command says whether other sessions left something unpushed, and a push with nothing to do succeeds.
 
-After a failed push the loop's memory (`HostMemory`) keeps the reason, and `eligible.ts` refuses Beads tasks to every other host until the next inventory. Without this, the most advanced Beads task would be selected in each iteration and nothing would launch.
+After a failed push the loop's memory (`HostMemory`) keeps the reason, and `eligible.ts` refuses Beads tasks to every other host. Without this, the most advanced Beads task would be selected in each iteration and nothing would launch. Each later iteration pushes again beside the hosts' `status` calls and forgets the failure once one succeeds. It does not wait for an inventory, which never comes with the update checks off.
 
-For the same reason, a host that answers `not-open` or `stage-moved` for a Beads task, after a push here and a pull there, is remembered like an unmet prerequisite: that task, at that stage, not on that host, until the next inventory. The two databases then differ for a cause that another iteration does not change.
+For the same reason, a host that answers `not-open` or `stage-moved` for a Beads task, after a push here and a pull there, is remembered beside the unmet prerequisites: that task, at that stage, not on that host, until the next inventory. The exclusion is `no host`, not `prerequisites`, so the task is not told as stuck. The two databases then differ for a cause that another iteration does not change.
 
-*Alternative:* only the host pulls, and a task it does not have is set aside until somebody pushes. No wait, but `label-triage` writes labels that nobody pushes, so new tasks would usually be set aside. The person was asked; see Deviations in proposal.md.
+*Alternative:* only the host pulls, and a task it does not have is set aside until somebody pushes. No wait, but `label-triage` writes labels that nobody pushes, so new tasks would usually be set aside. The person chose the push.
 
 ### D8. Eligibility
 
@@ -128,7 +128,7 @@ New operation, new key in three answers, new `waits` code: a version 1 loop woul
 
 ### D10. Notices
 
-The first failed push of a host records `⚠ <host> cannot push Beads: <reason> · its Beads changes are not seen here yet`, and the first that works again `⌂ <host> pushes Beads again`. The memory follows `loop/silent-hosts.ts`. The report of every iteration has the reason in `reconcile` or `launch`.
+The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host or of the loop's machine starts to fail, `⌂` when it works again. The memory follows `loop/silent-hosts.ts`. The report of every iteration has the reason in `reconcile` or `launch`.
 
 ## Risks / Trade-offs
 
@@ -139,6 +139,8 @@ The first failed push of a host records `⚠ <host> cannot push Beads: <reason> 
 - [Both machines write the same field of the same task and the pull conflicts] → the runner never resolves it. The host is out for Beads tasks with that reason, and its other tasks go on.
 - [A process killed in the middle of a push] → the record is still there, so the next command or iteration pushes again.
 - [A person who works on the task from a third machine sees `taken` only after its push and their own pull] → as today between machines, but shorter.
+
+- [The pull inside `status` takes up to 45 s of its 120 s] → it took 2 to 3 s when measured. A host that runs out of time is unreachable for that iteration only.
 
 ## Migration Plan
 

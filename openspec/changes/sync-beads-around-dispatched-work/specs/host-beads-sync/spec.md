@@ -32,17 +32,22 @@ Each command that writes to a Beads task with a dispatched attempt on the host i
 
 ### Requirement: Commands run on the host push before they end
 
-A command run on the host itself SHALL make that push before it ends, within 9 minutes of its start, and its report SHALL say that it pushed or why it could not. A failed push SHALL NOT change the outcome or the exit code of the command, whose writes stand.
+A command run on the host itself SHALL print its report, unchanged, then make that push, and end within 9 minutes of its start. One line on the error output SHALL say that it pushed or why it could not. A failed push SHALL NOT change the exit code of the command, whose writes stand.
 
 #### Scenario: Persisted and pushed
 
 - **WHEN** a session on `studio` runs persist mode for `beads:X-12:implement:1`
-- **THEN** the comment is saved, the database is pushed, and the report says so
+- **THEN** the comment is saved, the report is printed, the database is pushed, and a line says so
 
 #### Scenario: Push fails after a close
 
 - **WHEN** a grill on `studio` closes `beads:X-12` and the push fails
-- **THEN** the close succeeds with exit code 0, and the report says that the push failed, why, and that the loop does not see the close yet
+- **THEN** the close succeeds with exit code 0, and the line says that the push failed, why, and that the loop does not see the close yet
+
+#### Scenario: Stopped during the push
+
+- **WHEN** a transition on `studio` moved the task and the command is stopped while it pushes
+- **THEN** the report of the transition was already printed, and the next `status` answer says that `studio` has Beads writes to push
 
 ### Requirement: The machine that asked requests the push
 
@@ -105,9 +110,9 @@ When a push of this capability is rejected because the remote has changes the da
 - **WHEN** the pull after the rejection leaves a conflict
 - **THEN** no second push is made, and the push fails with that reason
 
-### Requirement: A failed push of a host is told and repeated
+### Requirement: A failed push is told and repeated
 
-While a host has Beads writes to push, each iteration SHALL ask it to push again, and its report SHALL name the host and the reason of a failure. The loop SHALL record one `⚠` detail line when a host's push starts to fail and one `⌂` line when it works again, none in between. The iteration SHALL go on.
+While a host has Beads writes to push, each iteration SHALL ask it to push again, and its report SHALL name the host and the reason of a failure. The iteration SHALL go on. The loop SHALL record one detail line when the push of a host, or of the loop's own machine, starts to fail and one when it works again, none in between.
 
 #### Scenario: Three failures in a row
 
@@ -135,7 +140,7 @@ A host with Beads enabled SHALL pull its database once in each `status` call tha
 
 ### Requirement: Beads in step on a host
 
-For the choice of a host, the Beads of another machine SHALL be in step when its answer to this iteration's `status` call says so, the Beads database of the loop's machine has a remote, and no push of the loop's machine has failed since the last inventory. Otherwise that host SHALL NOT be able to take a Beads task, and the report SHALL give the reason.
+For the choice of a host, the Beads of another machine SHALL be in step when its answer to this iteration's `status` call says so, the Beads database of the loop's machine has a remote, and the last push of the loop's machine, if any, did not fail. Otherwise that host SHALL NOT be able to take a Beads task, and the report SHALL give the reason.
 
 #### Scenario: No remote on the loop's machine
 
@@ -163,7 +168,7 @@ A host asked to launch a Beads task SHALL pull its database before it reads the 
 
 ### Requirement: The loop's machine pushes before a Beads launch elsewhere
 
-Before it asks another host to launch a Beads task, an iteration SHALL push the Beads database of the loop's machine, once. When that push fails, it SHALL ask for no launch and `launch` SHALL be `wait` with the reason. No other host SHALL then be able to take a Beads task until the next inventory.
+Before it asks another host to launch a Beads task, an iteration SHALL push the Beads database of the loop's machine, once. When that push fails, it SHALL ask for no launch and `launch` SHALL be `wait` with the reason. Each later iteration SHALL then push again, before the choice of a task, until a push succeeds.
 
 #### Scenario: Labels written by the label triage
 
@@ -173,7 +178,7 @@ Before it asks another host to launch a Beads task, an iteration SHALL push the 
 #### Scenario: Push fails
 
 - **WHEN** that push fails
-- **THEN** nothing is launched in this iteration, and in the next ones Beads tasks that have no host can still be launched on the loop's machine
+- **THEN** nothing is launched in this iteration, and until a push succeeds Beads tasks that have no host can still be launched on the loop's machine
 
 #### Scenario: Launch on the loop's machine
 
@@ -182,7 +187,7 @@ Before it asks another host to launch a Beads task, an iteration SHALL push the 
 
 ### Requirement: A Beads task the host reads differently
 
-When a host answers to the launch of a Beads task that the task is not open there or is in another stage, that host SHALL NOT be able to take the task at that stage until the next inventory.
+When a host answers to the launch of a Beads task that the task is not open there or is in another stage, that host SHALL NOT be able to take the task at that stage until the next inventory. While no other host can take it, the task SHALL be excluded as no host, with that answer as the reason, and SHALL NOT be stuck.
 
 #### Scenario: Another database on the host
 

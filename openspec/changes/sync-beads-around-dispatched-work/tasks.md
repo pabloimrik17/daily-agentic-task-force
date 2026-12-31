@@ -12,8 +12,8 @@
 
 - [ ] 3.1 Add the record `beads-unpushed.json` with its token (design D3). Verify with one test per scenario of "The record of what a host has to push", and that neither record touches the other.
 - [ ] 3.2 Wrap the Beads tracker so that a write to a task with a dispatched attempt sets the record first (design D2). Verify with a test per write method, the last two scenarios of "One push after a command that wrote on a host", and a test that a launch's first `taken` is seen as dispatched.
-- [ ] 3.3 Push at the end of the commands run on the host and tell it in their reports (design D5). Verify in `run.test.ts` with a test for each of persist, transition, answers, return, close, discard and a person's pipeline run, counting one push each, and one test per scenario of "Commands run on the host push before they end".
-- [ ] 3.4 Document in the README's Beads section what a host pushes and when, what the reports say, and the record. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt` and a read against the specs.
+- [ ] 3.3 Push at the end of the commands run on the host, after their report, and tell it in one line on the error output (design D5). Verify in `run.test.ts` with a test for each of persist, transition, answers, return, close, discard and a person's pipeline run, counting one push each and checking that the report is printed before it and is unchanged, and one test per scenario of "Commands run on the host push before they end".
+- [ ] 3.4 Document in the README's Beads section what a host pushes and when, the line that tells it, and the record. In `commands/run.md`, say that the line is relayed with the output and that a command stopped after its report is not run again. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt` and a read against the specs.
 
 ## 4. The exchange
 
@@ -25,9 +25,9 @@
 
 ## 5. Dispatching Beads tasks
 
-- [ ] 5.1 Push the loop's machine before a Beads launch elsewhere, and remember a failed push and a task that the host reads differently until the next inventory (design D7). Verify with one test per scenario of "The loop's machine pushes before a Beads launch elsewhere" and "A Beads task the host reads differently".
+- [ ] 5.1 Push the loop's machine before a Beads launch elsewhere, push again in each iteration after a failure, and remember until the next inventory a task that the host reads differently (design D7). Verify with one test per scenario of "The loop's machine pushes before a Beads launch elsewhere" and "A Beads task the host reads differently".
 - [ ] 5.2 Replace the check that keeps Beads tasks on the loop's machine (design D8). Verify with the table test of `eligible.ts` and one test per Beads scenario of the two modified requirements of `host-dispatch`.
-- [ ] 5.3 Report a host's failed push in each iteration and record its two notices (design D10). Verify with one test per scenario of "A failed push of a host is told and repeated".
+- [ ] 5.3 Report a failed push in each iteration and record its two notices, for a host and for the loop's machine (design D10). Verify with one test per scenario of "A failed push is told and repeated" and per new scenario of `autonomous-loop`.
 - [ ] 5.4 Update the README's Dispatch section, which says that Beads tasks stay on the loop's machine, and the lines in the Notices section. Verify as in 3.4.
 
 ## 6. Integration
