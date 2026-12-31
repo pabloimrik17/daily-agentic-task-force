@@ -20,7 +20,7 @@ const READER_FIELDS = `${LIST_FIELDS},blockedBy,blocking`;
 // sub-issue names its own.
 export const ISSUE_URL = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+$/;
 
-// issueType is read here and not in the listing: only pull-request mode needs it, after detail.
+// issueType is read here and not in the listing: only the pull request labels need it, after detail.
 const FIELDS = "subIssues,url,parent,issueType";
 
 export function splitId(id: string): { repository: string; number: string } {
