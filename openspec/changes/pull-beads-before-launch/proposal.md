@@ -38,7 +38,7 @@ None.
 
 ## Impact
 
-- Code in `plugins/autonomous/src/`: a new `beads-pull/` module; `run.ts` (step list and which steps run), `runner.ts` (a comment), `select/step.ts`, `select/types.ts`, `select/render.ts`, `label-triage/step.ts`, `label-triage/questions-mode.ts`, `label-triage/trackers/beads-sync.ts`, `loop/loop.ts` and `loop/notices.ts`, with their tests. `attempts/launch.ts` does not change.
+- Code in `plugins/autonomous/src/`: a new `beads-pull/` module; `run.ts` (step list and which steps run), `runner.ts` (a comment), `select/step.ts`, `select/types.ts`, `select/render.ts`, `label-triage/step.ts`, `label-triage/trackers/beads-sync.ts`, `loop/loop.ts`, `loop/notices.ts` and a new `loop/beads-pull-notices.ts`, with their tests. `attempts/launch.ts` does not change.
 - Docs: `plugins/autonomous/README.md` and `plugins/autonomous/commands/run.md`. `plugins/autonomous/GLOSSARY.md` already defines "Beads pull".
 - An iteration that reaches `select` takes about 3 s more, against the 82 s `select` took when measured.
 - DOT-272 ([#255](https://github.com/pabloimrik17/daily-agentic-task-force/pull/255)) builds on this step and waits for it.
