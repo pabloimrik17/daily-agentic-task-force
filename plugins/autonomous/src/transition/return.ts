@@ -1,6 +1,7 @@
 // `grill-me` is added and read back before `proposal` is removed, so a return cut short leaves both
-// labels and a second run removes `proposal`. No run lock: it writes only the task's stage labels
-// and the attempt's `transition.json`, never the record.
+// labels and a second run removes `proposal`. No run lock: beside the attempt it writes only
+// `transition.json`, never the record; the rest are the task's stage labels and mapped state, and the
+// labels of its pull request, with any label its repository lacks.
 
 import { readOpenAttempt } from "../attempts/open.ts";
 import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
