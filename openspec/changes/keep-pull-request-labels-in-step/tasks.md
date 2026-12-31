@@ -8,7 +8,7 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 2. What a pull request should show (design D1, D2, D3)
 
-- [ ] 2.1 Make the trackers' read of one task return `bug` (Beads `issue_type`, GitHub `issueType` in the view only, Linear's label), with the listings unchanged. Verify in the three trackers' tests with recorded answers: a bug task and another one on each; a Beads task labelled `bug` of another type and a GitHub issue labelled `bug` with no type are not bug tasks.
+- [x] 2.1 Make the trackers' read of one task return `bug` (Beads `issue_type`, GitHub `issueType` in the view only, Linear's label), with the listings unchanged. Verify in the three trackers' tests with recorded answers: a bug task and another one on each; a Beads task labelled `bug` of another type and a GitHub issue labelled `bug` with no type are not bug tasks.
 - [ ] 2.2 Write the pure function of `src/pull-request/labels.ts` from a task and its source's aliases to the wanted labels. Verify in `labels.test.ts` with one test per row of the table of D2, `bug` both ways, the task after a merge, and one that carries every other contract label, none of which is wanted.
 
 ## 3. Bringing a pull request in line (design D4, D5, D6, D8)

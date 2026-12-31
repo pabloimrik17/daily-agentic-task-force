@@ -205,8 +205,19 @@ describe("linearTracker", () => {
                     status: "Triage",
                     updatedAt: "",
                     closed: false,
+                    bug: true,
                 },
             });
+        });
+
+        it.each([
+            ["an issue labelled bug", true, [{ name: "bug" }]],
+            ["an issue without the label", false, [{ name: "work" }]],
+        ])("reads %s: bug is %s", async (_label, bug, labels) => {
+            const exec = readExec({ ...VIEW, labels }, "triage");
+            const result = await linearTracker(exec, CONFIG).readTask("DOT-82");
+
+            expect(result.ok && result.value.bug).toBe(bug);
         });
 
         it.each([
