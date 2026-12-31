@@ -1244,6 +1244,7 @@ async function runReturnMode(
         config,
         trackers: dependencies.trackers(config),
         state: resolveStateDir(dependencies.env),
+        pullRequests: dependencies.pullRequests,
         now: dependencies.now,
     };
     const report = await runReturn(attempt, returnDependencies, startedAt);

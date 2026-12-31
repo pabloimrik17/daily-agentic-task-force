@@ -24,9 +24,9 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 5. Stage changes (design D3, D6, D7)
 
-- [ ] 5.1 Share one helper that gives a task's latest attempt record between `src/transition/guards.ts`, `src/merge/wait.ts` and this change. Verify that their existing tests pass unchanged.
-- [ ] 5.2 Call the operation from the applied transition, for transition mode and answer mode. Verify in the transition tests with one test per scenario of "A stage change updates the pull request labels" but the return's, the grill's scenario of "Task without an open pull request", and the two transition scenarios of "A label failure is only a warning"; and that a removed worktree gives no warning.
-- [ ] 5.3 Call it from return mode, with the pull requests wired in `run.ts`. Verify the return's scenario, the second run after a cut-short return, and that a failure leaves the outcome `advance` with the warning among the reasons.
+- [x] 5.1 Share one helper that gives a task's latest attempt record between `src/transition/guards.ts`, `src/merge/wait.ts` and this change. Verify that their existing tests pass unchanged.
+- [x] 5.2 Call the operation from the applied transition, for transition mode and answer mode. Verify in the transition tests with one test per scenario of "A stage change updates the pull request labels" but the return's, the grill's scenario of "Task without an open pull request", and the two transition scenarios of "A label failure is only a warning"; and that a removed worktree gives no warning.
+- [x] 5.3 Call it from return mode, with the pull requests wired in `run.ts`. Verify the return's scenario, the second run after a cut-short return, and that a failure leaves the outcome `advance` with the warning among the reasons.
 - [ ] 5.4 Update the README: the transition report, the transition answer and return mode. Verify by reading them against the specs, and with the two linters.
 
 ## 6. Launch (design D7)
@@ -36,7 +36,7 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 7. Merges (design D3, D7)
 
-- [ ] 7.1 Make `finishMergedTask` return the task it read back, and call the operation from the merge answer and from the merge by hand, with the aliases wired in `transition/answer.ts` and `select/step.ts`. Verify with one test per scenario of "A merged pull request keeps no stage label" and the merge scenario of "A label failure is only a warning"; that a failed label sets no `retry`; and that a dry run writes nothing.
+- [x] 7.1 Make `finishMergedTask` return the task it read back, and call the operation from the merge answer and from the merge by hand, with the aliases wired in `transition/answer.ts` and `select/step.ts`. Verify with one test per scenario of "A merged pull request keeps no stage label" and the merge scenario of "A label failure is only a warning"; that a failed label sets no `retry`; and that a dry run writes nothing.
 - [ ] 7.2 Update the README: "Merging" and "A pull request merged by hand". Verify by reading them against the specs, and with the two linters.
 
 ## 8. The contract's documentation

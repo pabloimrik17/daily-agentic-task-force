@@ -16,7 +16,7 @@ import { implementStage } from "../stages/implement/stage.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
 import type { Stage } from "../stages/stage.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
-import { stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { fakeLabels, stateWithWorkspace } from "../transition/test-fixtures.ts";
 import blockedByCut from "./readers/fixtures/github-blockedby-cut.json";
 import { githubWorkReader } from "./readers/github.ts";
 import { selectStep } from "./step.ts";
@@ -1395,6 +1395,8 @@ describe("select: a ready-to-merge task", () => {
         facts?: PullRequestFacts;
         args?: Parameters<typeof selectContext>[0]["args"];
         others?: ReturnType<typeof workTask>[];
+        labels?: string[];
+        config?: ReturnType<typeof config>;
         detailErrors?: Record<string, string>;
     }
 
@@ -1414,7 +1416,12 @@ describe("select: a ready-to-merge task", () => {
                     }),
                 ],
                 pullRequests: fakePullRequests(calls, options.facts ?? { any: null }),
-                trackers: closingTrackers(calls, "DOT-7", ["personal", "AFK", "ready-to-merge"]),
+                trackers: closingTrackers(
+                    calls,
+                    "DOT-7",
+                    options.labels ?? ["personal", "AFK", "ready-to-merge"],
+                ),
+                ...(options.config !== undefined && { config: options.config }),
                 state,
                 args: options.args ?? {},
                 selection: fakeSelection((request) => ({
@@ -1428,6 +1435,20 @@ describe("select: a ready-to-merge task", () => {
             }),
         );
     }
+
+    it("Merged by hand: the aliases of the task's source count on its pull request", async () => {
+        const labels = fakeLabels({ carries: ["ready-to-merge"] });
+        const given = config();
+        const linear = { ...given.sources.linear, aliases: { HITL: ["human"] } };
+        await runWith([], {
+            facts: { any: MERGED, labels },
+            args: { apply: true },
+            labels: ["personal", "human", "ready-to-merge"],
+            config: { ...given, sources: { ...given.sources, linear } },
+        });
+
+        expect(labels.carries).toEqual(["HITL", "by-autonomous"]);
+    });
 
     it("Within the wait: the report excludes it as asked later and gives when the wait ends", async () => {
         const result = await runWith([], { laterAt: ago(30) });

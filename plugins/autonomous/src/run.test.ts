@@ -2235,7 +2235,7 @@ describe("main --transition", () => {
             [
                 "transition:beads:B-1",
                 "applied",
-                "added HITL, proposal, removed grill-me on beads B-1, read back",
+                "added HITL, proposal, removed grill-me on beads B-1, read back; warning: pull request labels: finding the pull request: no attempt record of the task on this machine",
             ],
         ]);
     });

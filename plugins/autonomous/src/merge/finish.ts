@@ -3,7 +3,11 @@
 // label, which the next merge answer, or the merged-by-hand rule of `select` (D9), finishes; a failed
 // removal leaves a closed task with the label, which that rule finishes too. Each step is safe to repeat. The first failure is returned naming its step and later steps do not run.
 
-import type { Tracker, TrackerTask } from "../label-triage/trackers/tracker.ts";
+import type { SourceRules } from "../config.ts";
+import { isStageLabel } from "../label-contract/contract.ts";
+import type { ReadTask, Tracker, TrackerTask } from "../label-triage/trackers/tracker.ts";
+import { updateLabels, wantedLabels } from "../pull-request/labels.ts";
+import type { PullRequests } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 
@@ -23,7 +27,12 @@ const isClosedWithoutLabel = ({ closed, labels }: TrackerTask) =>
 export const isLeftToFinish = ({ closed, labels }: TrackerTask) =>
     closed && labels.includes(MERGE_LABEL);
 
-export async function finishMergedTask({ tracker, id, wait }: Finishing): Promise<Result<void>> {
+/** Returns the task as it was read back. */
+export async function finishMergedTask({
+    tracker,
+    id,
+    wait,
+}: Finishing): Promise<Result<ReadTask>> {
     const closing = await tracker.closeTask(id);
     if (!closing.ok) {
         return { ok: false, error: `closing ${id}: ${closing.error}` };
@@ -42,13 +51,13 @@ export async function finishMergedTask({ tracker, id, wait }: Finishing): Promis
     return readBack(tracker, id, wait);
 }
 
-async function readBack(tracker: Tracker, id: string, wait?: Wait): Promise<Result<void>> {
+async function readBack(tracker: Tracker, id: string, wait?: Wait): Promise<Result<ReadTask>> {
     const back = await readUntil(async () => tracker.readTask(id), isClosedWithoutLabel, wait);
     if (!back.ok) {
         return { ok: false, error: `reading ${id} back: ${back.error}` };
     }
     if (isClosedWithoutLabel(back.value)) {
-        return { ok: true, value: undefined };
+        return back;
     }
     const { closed, labels } = back.value;
     const state = `${closed ? "closed" : "open"} with labels [${labels.join(", ")}]`;
@@ -57,3 +66,18 @@ async function readBack(tracker: Tracker, id: string, wait?: Wait): Promise<Resu
         error: `read back of ${id}: ${state}, expected closed without ${MERGE_LABEL} (${READ_BACK_TRIES})`,
     };
 }
+
+/** The merged pull request brought in line with its finished task; returns the warnings. */
+export const labelMerged = async (
+    pullRequests: PullRequests,
+    pullNumber: number,
+    { labels, bug }: ReadTask,
+    aliases: SourceRules["aliases"],
+): Promise<string[]> => {
+    // No later moment corrects a merged pull request, so a stage label the task still carries
+    // would stay on it.
+    const lasting = labels.filter((label) => !isStageLabel(label));
+    const wanted = wantedLabels({ labels: lasting, bug }, aliases);
+    const { warnings } = await updateLabels(pullRequests, pullNumber, wanted);
+    return warnings;
+};
