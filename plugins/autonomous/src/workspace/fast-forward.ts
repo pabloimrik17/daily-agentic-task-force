@@ -240,6 +240,23 @@ async function ignored(git: Exec, worktree: string, commits: Commits): Promise<s
     return files.length === 0 ? hidden(git, worktree, commits, occupants) : inTheWay(files);
 }
 
+// The setting is not enough: Git drops cone mode when one pattern, edited by hand, is no cone pattern,
+// and says so only in a translated warning. It then lists the patterns as they are, not directories.
+// Without patterns both lists are empty, and Git stays in cone mode.
+async function matchesAsCone(git: Exec, worktree: string): Promise<boolean> {
+    // Git takes unset for cone mode, but patterns written by hand can be there without the setting.
+    if (!(await isSet(git, worktree, "core.sparseCheckoutCone"))) {
+        return false;
+    }
+    const list = ["sparse-checkout", "list"];
+    const listing = await git(["-C", worktree, ...list]);
+    const patterns = await git(["-C", worktree, "-c", "core.sparseCheckoutCone=false", ...list]);
+    if (!listing.ok || !patterns.ok) {
+        return false;
+    }
+    return patterns.stdout === "" || listing.stdout !== patterns.stdout;
+}
+
 // In a sparse checkout the merge writes only the files that its patterns include. Where a directory is
 // now, it matches the path as a directory, which `check-rules` cannot be asked: without cone mode
 // every such file counts, also one that Git leaves out. Without patterns to read it writes them all.
@@ -248,8 +265,7 @@ async function written(git: Exec, worktree: string, files: string[]): Promise<st
         return files;
     }
     const args = ["-C", worktree, "sparse-checkout", "check-rules", "-z"];
-    // Git takes unset for cone mode, but patterns written by hand can be there without the setting.
-    const isCone = await isSet(git, worktree, "core.sparseCheckoutCone");
+    const isCone = await matchesAsCone(git, worktree);
     const onDirectories: string[] = [];
     const asked: string[] = [];
     for (const file of files) {

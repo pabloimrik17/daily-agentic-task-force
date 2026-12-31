@@ -10497,8 +10497,8 @@ that the missing commits add, or a file there that belongs to a submodule or to
 another repository inside the worktree. In a sparse checkout a file of another
 repository counts only where the sparse patterns may include it or, unless
 `core.sparseCheckoutCone` is true, in any directory where a file goes. When it is
-true but the patterns were edited by hand into ones that are not cone patterns,
-Git may still delete such a file. The tracked files of a submodule are not
+true but one of the patterns, edited by hand, is not a cone pattern, such a
+directory counts too. The tracked files of a submodule are not
 checked there, so Git may overwrite them. Where the
 missing commits put a file or a link in place of a directory, Git deletes that
 directory. When it is a submodule, or is above or inside one, the branch is

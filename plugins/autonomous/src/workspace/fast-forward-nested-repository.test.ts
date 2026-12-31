@@ -104,6 +104,14 @@ async function ignoreIn(repository: string, pattern: string): Promise<void> {
     appendFileSync(await readGit(repository, ...args), `${pattern}\n`);
 }
 
+// The worktree in cone mode, then `lines` in place of the patterns that Git wrote.
+async function editCone(worktree: string, lines: string[]): Promise<void> {
+    gitSync(["-C", worktree, "sparse-checkout", "set", "--cone", "openspec"]);
+    const args = ["rev-parse", "--path-format=absolute", "--git-path", "info/sparse-checkout"];
+    writeFileSync(await readGit(worktree, ...args), lines.map((line) => `${line}\n`).join(""));
+    gitSync(["-C", worktree, "read-tree", "-mu", "HEAD"]);
+}
+
 // `elsewhere` replaces the submodule with plain `files`.
 function replaceSubmodule(clones: Clones, files: string[], path = "lib"): void {
     gitSync(["-C", clones.elsewhere, "rm", "-f", path]);
@@ -221,6 +229,16 @@ describe("A file of a nested repository that blocks the fast-forward is refused"
         },
     );
 
+    it("a file of a submodule that a file replaces, in cone mode with patterns that are not cone patterns", async () => {
+        const { clones, worktree } = withSubmodule(false, { path: "mods/lib" });
+        await editCone(worktree, ["/*", "!/mods/**", "/mods/lib/"]);
+        mkdirSync(join(worktree, "mods/lib"), { recursive: true });
+        writeFileSync(join(worktree, "mods/lib/notes.md"), "mine\n");
+        replaceSubmodule(clones, ["mods/lib"], "mods/lib");
+
+        expect(await refusalOf(clones)).toContain("mods/lib/notes.md");
+    });
+
     it("a directory of it where a file goes, with patterns and no setting for cone mode", async () => {
         const { clones, worktree } = withNestedRepository(["a/b"]);
         const patterns = ["/*", "!/vendor/**", "/vendor/x/a/"];
@@ -299,6 +317,21 @@ describe("What does not block the fast-forward is not refused", SLOW, () => {
 
         await expectForwards(clones, worktree);
         expect(readFileSync(join(worktree, "mods/lib/notes.md"), "utf8")).toBe("mine\n");
+    });
+
+    it.each([
+        [
+            "with a comment, an empty line and a repeated pattern",
+            ["/*", "!/*/", "# mine", "", "/openspec/", "/openspec/"],
+        ],
+        ["to hold nothing", []],
+    ])("a directory outside a cone edited by hand %s", async (_how, lines) => {
+        const { clones, worktree } = withNestedRepository(["a/b"]);
+        await editCone(worktree, lines);
+        pushFiles(clones, ["vendor/x/a"]);
+
+        await expectForwards(clones, worktree);
+        expect(readFileSync(join(worktree, "vendor/x/a/b"), "utf8")).toBe("x\n");
     });
 
     it("a file of a nested clone that a sparse pattern includes only as a directory", async () => {
