@@ -2,6 +2,7 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import {
     findBranchChange,
@@ -19,6 +20,7 @@ import {
     type DevelopRepository,
 } from "./base-fixtures.ts";
 import { fetchBranches, fetchedBase, readBase } from "./base.ts";
+import { gitHubPullRequests } from "./github.ts";
 
 const BRANCH = "feature/work";
 
@@ -63,10 +65,26 @@ describe("readBase", () => {
     it.each(["CLOSED", "MERGED"] as const)(
         "Only a pull request that is %s: the default branch",
         async (state) => {
-            expect(await readBase(pullRequestInto("develop", state), BRANCH)).toEqual({
+            // The real lookup, over a `gh` that lists its one pull request by the `--state` asked.
+            const ghExec: Exec = async (args) => {
+                const asked = args[args.indexOf("--state") + 1];
+                const isListed = asked === "all" || asked === state.toLowerCase();
+                const list = isListed ? [{ ...PULL_REQUEST, isCrossRepository: false }] : [];
+                return Promise.resolve({ ok: true, stdout: JSON.stringify(list) });
+            };
+            const { find } = gitHubPullRequests(
+                { gh: ghExec, git: ghExec, hooked: ghExec },
+                "/work/tree",
+            );
+            // A listed pull request would still end in the default branch, after this read.
+            const read = vi.fn(pullRequestInto("develop", state).state);
+            const port = { ...pullRequestInto("develop", state), find, state: read };
+
+            expect(await readBase(port, BRANCH)).toEqual({
                 ok: true,
                 value: { name: "main", pullRequest: null },
             });
+            expect(read).not.toHaveBeenCalled();
         },
     );
 
