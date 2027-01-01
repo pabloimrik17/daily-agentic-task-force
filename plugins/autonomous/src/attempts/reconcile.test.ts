@@ -145,6 +145,10 @@ const pending = (overrides: Partial<AttemptRecord> = {}) =>
         ...overrides,
     });
 
+// A started attempt recorded in Rex, the one manager that observes a silent agent.
+const rexRecord = (overrides: Partial<AttemptRecord> = {}): AttemptRecord =>
+    record({ session: { ...record().session!, manager: "rex" }, ...overrides });
+
 describe("reconcile: the step", () => {
     it("is advance with nothing to reconcile and builds no session manager", async () => {
         const base = triageContext({ trackers: linear([]), args: { apply: true } });
@@ -499,6 +503,213 @@ describe("reconcile: completion needs two proofs", () => {
         expect(result.reasons).toEqual([`${ID}: DOT-109 not found`]);
         expect(calls).toEqual([`observe ${SESSION}`, "linear:readTask:DOT-109"]);
         expect((await stored()).state).toBe("started");
+    });
+});
+
+// Spec "Silent agent that needs a person"; design D2, D3 and D6 of observe-silent-agents.
+describe("reconcile: a silent agent", () => {
+    const NOT_WORKING =
+        "the agent reports no status, and its terminal title shows that it is not working";
+    const UNKNOWN =
+        "the agent reports no status, and its terminal title does not show whether it still works";
+    const notWorking: Observed = {
+        state: "open",
+        status: "no status",
+        busy: false,
+        needsHuman: false,
+        agentSessionId: AGENT,
+        silent: "not-working",
+    };
+    const unknown: Observed = { ...notWorking, busy: true, silent: "unknown" };
+    const working: Observed = { ...notWorking, busy: true, silent: undefined };
+    const session = { state: "open", status: "no status", busy: false, needsHuman: false };
+
+    const run = async (
+        observed: Observed,
+        shouldApply: boolean,
+        fakes = linear([]),
+    ): Promise<{ result: Awaited<ReturnType<typeof reconcileStep.run>>; calls: string[] }> => {
+        const sessions = fakeSessions({
+            observe: async () => ok(observed),
+            capture: async () => ok("pane"),
+            remove: async () => ok(undefined),
+        });
+        const result = await reconcileStep.run(
+            context({ sessions, trackers: fakes, apply: shouldApply }),
+        );
+        return { result, calls: sessions.calls };
+    };
+
+    // The report of the one attempt here, listed after one of another host with the same id.
+    const rendered = async (observed: Observed): Promise<string> => {
+        const { result } = await run(observed, true);
+        const { attempts } = result.data;
+        const elsewhere = attempts.map((attempt) => ({
+            ...attempt,
+            host: "work-mac",
+            detail: "a reason of the other host",
+        }));
+        return reconcileStep.render({
+            ...result,
+            data: { ...result.data, attempts: [...elsewhere, ...attempts] },
+        });
+    };
+
+    describe.each([
+        ["with --apply", true],
+        ["without --apply", false],
+    ])("%s", (_mode, shouldApply) => {
+        const expectOnlyObserved = async (calls: string[], id: AttemptId = ID): Promise<void> => {
+            expect(calls).toEqual([`observe ${SESSION}`]);
+            const after = await stored(id);
+            expect(after).toMatchObject({ state: "started", retained: null });
+            expect(after.observed).toEqual(
+                shouldApply
+                    ? { status: "no status", state: "open", needsHuman: false, at: AT }
+                    : null,
+            );
+        };
+
+        it("finalises one that is not working once both proofs hold, and needs no person", async () => {
+            await given(rexRecord());
+            await marker();
+            const { result } = await run(notWorking, shouldApply);
+            expect(result.data.attempts[0]).toMatchObject({
+                action: "finalised",
+                detail: shouldApply ? NOTE : null,
+            });
+            expect(result.data.attempts[0]?.session).toStrictEqual(session);
+            expect(result.data.needsHuman).toEqual([]);
+        });
+
+        it("needs a person when it is not working and left no marker", async () => {
+            await given(rexRecord());
+            const { result, calls } = await run(notWorking, shouldApply);
+            expect(result.data.attempts[0]).toMatchObject({
+                state: "started",
+                marker: { ok: false, reason: "no result marker" },
+                action: "observed",
+                detail: NOT_WORKING,
+            });
+            expect(result.data.attempts[0]?.session).toStrictEqual({
+                ...session,
+                needsHuman: true,
+            });
+            expect(result.data.needsHuman).toEqual([ID]);
+            expect(result.data.retained).toEqual([]);
+            await expectOnlyObserved(calls);
+        });
+
+        it("needs a person when it is not working and the tracker check fails", async () => {
+            const grill = rexRecord({ id: "linear:DOT-109:grill-me:1", stage: "grill-me" });
+            await given(grill);
+            await marker(grill.id);
+            const { result, calls } = await run(notWorking, shouldApply);
+            expect(result.data.attempts[0]).toMatchObject({
+                state: "started",
+                session: { needsHuman: true },
+                marker: { ok: true },
+                action: "observed",
+                detail: NOT_WORKING,
+            });
+            expect(result.data.needsHuman).toEqual([grill.id]);
+            await expectOnlyObserved(calls, grill.id);
+        });
+
+        it("needs a person when its state is unknown and both proofs hold", async () => {
+            await given(rexRecord());
+            await marker();
+            const { result, calls } = await run(unknown, shouldApply);
+            expect(result.data.attempts[0]).toMatchObject({
+                state: "started",
+                action: "completing",
+                detail: UNKNOWN,
+            });
+            expect(result.data.attempts[0]?.session).toStrictEqual({
+                ...session,
+                busy: true,
+                needsHuman: true,
+            });
+            expect(result.data.needsHuman).toEqual([ID]);
+            await expectOnlyObserved(calls);
+        });
+
+        it.each([
+            ["its state is unknown and a proof is missing", unknown, false, "observed"],
+            ["it works and both proofs hold", working, true, "completing"],
+        ])("needs no person when %s", async (_case, observed, isMarked, action) => {
+            await given(rexRecord());
+            if (isMarked) {
+                await marker();
+            }
+            const { result, calls } = await run(observed, shouldApply);
+            expect(result.data.attempts[0]).toMatchObject({ action, detail: null });
+            expect(result.data.attempts[0]?.session).toStrictEqual({ ...session, busy: true });
+            expect(result.data.needsHuman).toEqual([]);
+            await expectOnlyObserved(calls);
+        });
+
+        it("needs no person when its task cannot be read", async () => {
+            await given(rexRecord());
+            await marker();
+            const { result, calls } = await run(
+                notWorking,
+                shouldApply,
+                trackers([], { linear: [] }),
+            );
+            expect(result.outcome).toBe("not-evaluable");
+            expect(result.data.attempts[0]).toMatchObject({
+                action: "none",
+                detail: "DOT-109 not found",
+            });
+            expect(result.data.attempts[0]?.session).toStrictEqual(session);
+            expect(result.data.needsHuman).toEqual([]);
+            await expectOnlyObserved(calls);
+        });
+
+        it.each([true, false])(
+            "needs no person when this build does not implement its stage, its marker written: %s",
+            async (isMarked) => {
+                withoutImplementation("wrap-up");
+                const declared = rexRecord({ id: "linear:DOT-109:wrap-up:1", stage: "wrap-up" });
+                await given(declared);
+                if (isMarked) {
+                    await marker(declared.id);
+                }
+                const { result, calls } = await run(notWorking, shouldApply);
+                expect(result.data.attempts[0]).toMatchObject({ action: "observed", detail: null });
+                expect(result.data.attempts[0]?.session).toStrictEqual(session);
+                expect(result.data.needsHuman).toEqual([]);
+                await expectOnlyObserved(calls, declared.id);
+            },
+        );
+    });
+
+    describe("under needs a person in the report", () => {
+        it("reads its id and the reason when it is not working", async () => {
+            await given(rexRecord());
+            const text = await rendered(notWorking);
+            expect(text).toContain(
+                `  ${ID}  started → started  manager rex  session no status/open, needs a person  marker no result marker  observed: ${NOT_WORKING}`,
+            );
+            expect(text).toContain(`  needs a person:\n    ${ID}: ${NOT_WORKING}\n  reasons:`);
+        });
+
+        it("reads its id and the reason when its state is unknown", async () => {
+            await given(rexRecord());
+            await marker();
+            expect(await rendered(unknown)).toContain(
+                `  needs a person:\n    ${ID}: ${UNKNOWN}\n  reasons:`,
+            );
+        });
+
+        it("is the id alone for a blocked agent, whatever another host says of the same id", async () => {
+            await given(rexRecord());
+            const { silent: _, ...reported } = notWorking;
+            expect(await rendered({ ...reported, status: "blocked", needsHuman: true })).toContain(
+                `  needs a person:\n    ${ID}\n  reasons:`,
+            );
+        });
     });
 });
 

@@ -89,6 +89,7 @@ Made without a human, as the task is AFK:
 - **`✳` in the seconds after a start needs no handling.** A run in that moment may report a new silent agent as needing a person. It changes nothing on the attempt, and the next run corrects it. Waiting it out would need the waiting time the definition excludes.
 - **`✳` while only background work runs is accepted.** With both proofs, the attempt is finalised: the marker is the last thing a stage writes. With a proof missing, the report is a false alarm until the work ends. Only a background command was tried, not a teammate; a stage that waits for teammates is assumed to show the same.
 - **The observation saved in the attempt's record keeps the adapter's `needsHuman`.** It is written before the proofs are read and no code reads it back, so it can say false where the report says true.
+- **Only an attempt of this machine gives the reason under `needs a person`.** Ids repeat across hosts, so one of another host with the same id is not looked at.
 - **The trust question keeps reading as busy.** Claude Code sets no title there, so the title is another process's or none.
 
 ## Risks / Trade-offs

@@ -240,6 +240,24 @@ describe("The status answer", () => {
         ]);
     });
 
+    it("Silent agent that stopped without a marker: needs a person, with the reason", async () => {
+        await keep(dispatched());
+        const silent = seen({ status: "no status", needsHuman: false, silent: "not-working" });
+        const { launches } = await host({ sessions: { observe: succeed(silent) } }).ask();
+
+        expect(launches).toMatchObject([
+            {
+                attempt: {
+                    state: "started",
+                    action: "observed",
+                    session: { status: "no status", needsHuman: true },
+                    detail: "the agent reports no status, and its terminal title shows that it is not working",
+                },
+                error: null,
+            },
+        ]);
+    });
+
     it("Launch the host never carried out: says it has none", async () => {
         expect((await host().ask()).launches).toEqual([{ launch: "launch-1", kind: "none" }]);
     });

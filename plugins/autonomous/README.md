@@ -6270,7 +6270,9 @@ any other, and the task keeps its stage label.
 **Finalisation.** An attempt whose proofs hold is finalised only when its
 session is `open` without being busy, `exited` or `gone`. A session that is
 `running`, `starting` or `creating` is left alone and the attempt is reported
-as `completing`. Finalising, in this order:
+as `completing`. So is a silent agent in Rex that works or whose state is
+unknown, and in the second case the attempt needs a person, as its agent may have
+finished (see [The state in Rex](#the-state-in-rex)). Finalising, in this order:
 
 1. Save the agent's conversation id in the record and a capture of the session
    (200 lines) in the attempt's directory.
@@ -6352,19 +6354,23 @@ person, then the reasons:
 
 ```text
 [reconcile] advance (code)
-  linear:DOT-109:test:1  started → started  session waiting/open, needs a person  marker no result marker  observed
+  linear:DOT-109:test:1  started → started  manager rex  session blocked/open, needs a person  marker no result marker  observed
+  linear:DOT-110:test:1  started → started  manager rex  session no status/open, needs a person  marker no result marker  observed: the agent reports no status, and its terminal title shows that it is not working
   needs a person:
     linear:DOT-109:test:1
+    linear:DOT-110:test:1: the agent reports no status, and its terminal title shows that it is not working
   reasons:
-    - 1 attempt observed
-    - 1 attempt needs a person
+    - 2 attempts observed
+    - 2 attempts need a person
     - nothing changed
 ```
 
 Each line holds the id, the state before and after, the session manager of the
 attempt (`rex` or `aoe`), the session's status and state with the flags
 `needs a person` and `busy`, the marker (`marker ok`, or
-the reason it is absent) and the action, with its detail after a colon. The line of
+the reason it is absent) and the action, with its detail after a colon. Under
+`needs a person`, the id of a [silent agent](#the-state-in-rex)'s attempt is
+followed by the reason; any other id stands alone. The line of
 an attempt on another host has `on <host>` after the id, and the attempts still
 open there are listed under `open on <host>:`.
 
@@ -6375,7 +6381,7 @@ With `--json`, the step's `data` carries the same information:
 | `attempts`   | Every record, sorted by id, each `{ id, manager, before, state, session, marker, action, detail }`                                                           |
 | `retained`   | The ids in state `retained` after the step                                                                                                                   |
 | `cleanups`   | The ids `completed` with a cleanup still pending after the step                                                                                              |
-| `needsHuman` | The ids whose session is open and needs a person                                                                                                             |
+| `needsHuman` | The ids whose session is open and needs a person; for a silent agent, the attempt's `detail` says why                                                        |
 | `errors`     | The failed manager or tracker commands, one per attempt that hit one                                                                                         |
 | `hosts`      | The hosts that held an open attempt of the loop when the run began, each with why it did not answer and what is still open there; absent when there are none |
 | `taskHost`   | Given a task whose [host](#dispatch) is another machine: `{ host, detail }`, its label and the reason's text; absent otherwise                               |
@@ -6389,7 +6395,9 @@ observed. `marker` is `{ ok: true }`, `{ ok: false, reason }`, or `null` when it
 was not checked. `action` is one of `none`, `adopted`, `aborted`, `ambiguous`,
 `started`, `observed`, `completing`, `finalised`, `retained`, `cleanup-pending`
 and `cleanup-cleared`. `detail` is free text: the retention reason, the cleanup
-error, the adopted session id, or `null`.
+error, the adopted session id, why a silent agent needs a person, or `null`.
+For a silent agent, `session.needsHuman` is the runner's conclusion from the
+proofs too, not only what the session shows.
 
 ## Slots and the `capacity` step
 
@@ -10667,7 +10675,7 @@ repeated creation after a timeout leaves one tab.
 | the terminal no longer exists                       | `gone`   | no                           | no                           |
 | the agent exited, or the terminal no longer runs it | `exited` | no                           | no                           |
 | the agent reported a status                         | `open`   | when any status is `blocked` | when any status is `working` |
-| the agent is silent: it has reported no status      | `open`   | not from Rex alone           | unless Claude Code shows `✳` |
+| the agent is silent: it has reported no status      | `open`   | depends on the proofs, below | unless Claude Code shows `✳` |
 
 Of the statuses an agent reports, `idle`, `done`, `error` and an unknown one
 leave an open session neither needing a person nor busy. After a Rex server
@@ -10689,6 +10697,19 @@ person. The title counts only when Rex names the process that set it and that
 process, by its pid and its name, is the agent in the terminal's foreground. A
 title that does not count, or that cannot be read, leaves the state unknown and
 is not an error. The title of a silent Codex is not read: its state is unknown.
+
+Whether a silent agent needs a person also depends on the two proofs of its
+attempt (see [What it does to each attempt](#what-it-does-to-each-attempt)):
+
+| The agent           | Both proofs hold             | A proof is missing |
+| ------------------- | ---------------------------- | ------------------ |
+| works               | no                           | no                 |
+| does not work       | no: the attempt is finalised | yes                |
+| is in unknown state | yes                          | no                 |
+
+The report gives the reason, and the attempt does not change for it. An attempt
+whose task cannot be read, or whose stage this build does not implement, is not
+reported so.
 
 #### Trust of the workspace
 

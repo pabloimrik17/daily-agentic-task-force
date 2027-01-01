@@ -11,12 +11,12 @@ Paths are relative to `plugins/autonomous/`.
 
 ## 2. Finalise or report the attempt
 
-- [ ] 2.1 In `src/attempts/reconcile.test.ts`, add failing tests for each row of the table in design D2, with and without `--apply`: `not-working` with both proofs is finalised and absent from `needsHuman`; `not-working` without a marker, and with a marker whose tracker check fails, stays `started`, is not retained, has no capture, and is in `needsHuman` with its reason in `detail`; `unknown` with both proofs is `completing`, busy and in `needsHuman` with its reason; `unknown` without them, and a working agent with both, are as today
-- [ ] 2.2 In the same file, add failing tests for design D6: neither a task that cannot be read nor a stage with no implementation puts a `not-working` agent's attempt in `needsHuman`
-- [ ] 2.3 Derive the flag and the reason in `src/attempts/reconcile.ts` after the decision (design D2, D3), leaving `decide()` and the saved observation unchanged; the tests of 2.1 and 2.2 pass
-- [ ] 2.4 Show the reason under `needs a person` in `src/attempts/reconcile-render.ts` (design D3), with tests that an entry with a reason reads `<id>: <reason>` and that one of a `blocked` agent is still the id alone
-- [ ] 2.5 Add a test to `src/hosts/answer-status.test.ts` or `src/hosts/request-round-trip.test.ts` that a host's `status` answer for a `not-working` agent without a marker carries `needsHuman` and the reason and is accepted by the reader; `git diff --stat` shows no change to `src/hosts/request-status.ts` or `src/attempts/state.ts`
-- [ ] 2.6 Update `README.md`: "Finalisation", the text report and its `needs a person` list, and the description of `detail` and `needsHuman` in the data; `bun run lint:markdownlint` and `bun run lint:oxfmt` pass
+- [x] 2.1 In `src/attempts/reconcile.test.ts`, add failing tests for each row of the table in design D2, with and without `--apply`: `not-working` with both proofs is finalised and absent from `needsHuman`; `not-working` without a marker, and with a marker whose tracker check fails, stays `started`, is not retained, has no capture, and is in `needsHuman` with its reason in `detail`; `unknown` with both proofs is `completing`, busy and in `needsHuman` with its reason; `unknown` without them, and a working agent with both, are as today
+- [x] 2.2 In the same file, add failing tests for design D6: neither a task that cannot be read nor a stage with no implementation puts a `not-working` agent's attempt in `needsHuman`
+- [x] 2.3 Derive the flag and the reason in `src/attempts/reconcile.ts` after the decision (design D2, D3), leaving `decide()` and the saved observation unchanged; the tests of 2.1 and 2.2 pass
+- [x] 2.4 Show the reason under `needs a person` in `src/attempts/reconcile-render.ts` (design D3), with tests that an entry with a reason reads `<id>: <reason>` and that one of a `blocked` agent is still the id alone
+- [x] 2.5 Add a test to `src/hosts/answer-status.test.ts` or `src/hosts/request-round-trip.test.ts` that a host's `status` answer for a `not-working` agent without a marker carries `needsHuman` and the reason and is accepted by the reader; `git diff --stat` shows no change to `src/hosts/request-status.ts` or `src/attempts/state.ts`
+- [x] 2.6 Update `README.md`: "Finalisation", the text report and its `needs a person` list, and the description of `detail` and `needsHuman` in the data; `bun run lint:markdownlint` and `bun run lint:oxfmt` pass
 
 ## 3. Integration checks
 

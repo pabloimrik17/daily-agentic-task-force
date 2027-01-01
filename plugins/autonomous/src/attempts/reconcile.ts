@@ -86,7 +86,8 @@ export interface ReconciledAttempt {
     } | null; // null when not observed
     marker: { ok: true } | { ok: false; reason: string } | null; // null when not checked
     action: ReconcileAction; // what was done; without --apply what would be done
-    detail: string | null; // the retention reason, the cleanup error, the adopted id…
+    // The retention reason, the cleanup error, the adopted id, why a silent agent needs a person…
+    detail: string | null;
     // What the task carried when the stage's tracker check passed: its stage label, or `closed`.
     // Set only for an attempt finalised (or that would be); null when the task has no single stage label.
     stageNow: StageLabel | "closed" | null;
@@ -590,6 +591,31 @@ async function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Resul
         : sessions.remove(id);
 }
 
+// Why a silent agent needs a person (design D2 of observe-silent-agents).
+const SILENT_REASONS: Record<NonNullable<Observed["silent"]>, string> = {
+    "not-working":
+        "the agent reports no status, and its terminal title shows that it is not working",
+    unknown:
+        "the agent reports no status, and its terminal title does not show whether it still works",
+};
+
+// null for a silent agent that needs nobody. Without the task or the stage's implementation the
+// proofs cannot be judged, so neither tells that the agent stopped short (design D6).
+const silentReason = (
+    { stage }: AttemptRecord,
+    { silent }: Observed,
+    proofs: Proofs,
+    decision: Decision,
+): string | null => {
+    const isStuck =
+        silent === "not-working" &&
+        decision === "observe" &&
+        STAGES.has(stage) &&
+        proofs.error === null;
+    const isUnsure = silent === "unknown" && decision === "completing";
+    return isStuck || isUnsure ? SILENT_REASONS[silent] : null;
+};
+
 async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     const seen = await observeRecorded(r, record);
     if (!seen.ok) {
@@ -601,7 +627,7 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
         : record;
     const proofs = await checkProofs(r, record);
     const decision = decideFor(record, observed, proofs.holds);
-    const parts = viewParts(observed, proofs, decision);
+    const parts = viewParts(record, observed, proofs, decision);
     if (proofs.error !== null) {
         return failed(current, proofs.error, parts);
     }
@@ -613,11 +639,18 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
 }
 
 function viewParts(
+    record: AttemptRecord,
     observed: Observed,
     proofs: Proofs,
     decision: Decision,
 ): Partial<ReconciledAttempt> {
-    const parts = { session: sessionView(observed), marker: proofs.marker };
+    const session = sessionView(observed);
+    const reason = silentReason(record, observed, proofs, decision);
+    const parts = {
+        session: reason === null ? session : { ...session, needsHuman: true },
+        marker: proofs.marker,
+        detail: reason,
+    };
     return decision === "finalise" ? { ...parts, stageNow: proofs.stageNow } : parts;
 }
 
