@@ -6524,8 +6524,8 @@ Without `--apply` the step stops there. It also asks the manager for the group a
 the session, which calls `claude -p`, so the report shows the manager, the group
 and the title it would use, and it is `advance`. With no matching Rex session
 or AoE group, the group is the name it would create. It writes nothing and creates
-nothing, apart from the remote-tracking refs its checks fetch (see [The base
-branch](#the-base-branch)).
+nothing, apart from the remote-tracking refs its checks fetch and the local tags
+git creates with them (see [The base branch](#the-base-branch)).
 
 Once the preconditions hold, the step also advises the model and the effort
 of the session it launches. It does so in the dry run too, and concurrently
@@ -10833,8 +10833,9 @@ git fetch origin +refs/heads/<base>:refs/remotes/origin/<base>
 ```
 
 The refspec is explicit, so `origin/<base>` is updated in a single-branch clone
-too. The fetch needs the network and runs in a dry run as well. It updates only
-the remote-tracking ref, never a local branch or the working tree.
+too. The fetch needs the network and runs in a dry run as well. It updates the
+remote-tracking ref, and git's tag following can also create local tags that point
+at the fetched commits. It never changes a local branch or the working tree.
 
 A failure is reported, never replaced by the default branch or by the local copy.
 It gives one of two errors, where the first names the `gh` command that failed:
