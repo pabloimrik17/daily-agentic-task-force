@@ -321,13 +321,19 @@ afterAll(() => {
 });
 
 describe("the hostile repository, with plain bun", () => {
+    // `run`'s own git calls start no script: git's script shows there only through its reviewer's stand-in.
     it(
-        "runs the preload and git's script in a plan",
+        "runs the preload and git's script in a plan and in each run of its reviewers",
         async () => {
-            const plan = await runTool([], "review-team", planArguments(at("control")));
+            const report = at("control");
 
-            expect(plan.code, plan.stderr).toBe(0);
-            expect(plan.markers).toEqual([PRELOAD, FSMONITOR]);
+            for (const name of ["plan", "run codex", "run coderabbit"] as const) {
+                const { tool, args } = COMMANDS[name];
+                const outcome = await runTool([], tool, args(report));
+
+                expect(outcome.code, outcome.stderr).toBe(0);
+                expect(outcome.markers, name).toEqual([PRELOAD, FSMONITOR]);
+            }
         },
         SUITE_TIMEOUT_MS,
     );
