@@ -29,14 +29,20 @@ export interface WrapUpContext {
     rounds: { pushed: number; limit: number };
 }
 
-async function changeOf({
-    repository,
-    branch,
-    readers,
-}: StageEnv): Promise<ReadResult<Pick<WrapUpContext, "base" | "change">>> {
+async function changeOf(
+    { repository, branch, readers }: StageEnv,
+    number: number,
+): Promise<ReadResult<Pick<WrapUpContext, "base" | "change">>> {
     const base = await fetchedBase(readers.pullRequests, readers.git, repository, branch);
     if (!base.ok) {
         return { ...base, unreadable: true };
+    }
+    // Closed or merged since the round was read: the base read is then not the one it targets.
+    if (base.value.pullRequest?.number !== number) {
+        return {
+            ok: false,
+            error: `pull request #${number} is no longer the open pull request for branch ${branch}`,
+        };
     }
     const lookup = { directory: repository, base: base.value.name, ref: branch };
     const change = await readBranchChange(readers.git, lookup);
@@ -52,7 +58,7 @@ async function planOf(
     env: StageEnv,
     number: number,
 ): Promise<ReadResult<Pick<WrapUpContext, "base" | "change" | "qa">>> {
-    const changed = await changeOf(env);
+    const changed = await changeOf(env, number);
     if (!changed.ok) {
         return changed;
     }
