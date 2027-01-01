@@ -1,7 +1,7 @@
 ---
 name: review-team
 description: Use only when a request names the review team, or a stage or another skill says to follow the review team. Never use it for a request to review a pull request, change or code that does not name the review team.
-allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts *)
+allowed-tools: Bash(bun --config=/dev/null --env-file=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts *)
 ---
 
 # Review team
@@ -17,8 +17,11 @@ yourself.
 The tool is run as:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts <command> [options]
+bun --config=/dev/null --env-file=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts <command> [options]
 ```
+
+Keep both flags on every command: without them bun runs code from the current
+directory's `bunfig.toml` and `.env`, which may be someone else's.
 
 It exits 0 when it is done, 1 on an error and 2 when it refuses a request.
 
@@ -47,7 +50,7 @@ session that pools it is no longer the reviewers' report.
 ## 1. Plan
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts plan [--base <ref>] [--tier <S|M|L> --reason <text>] [--dir <dir>]
+bun --config=/dev/null --env-file=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts plan [--base <ref>] [--tier <S|M|L> --reason <text>] [--dir <dir>]
 ```
 
 - Pass `--base` when the person or your caller names the base. Without it,
@@ -82,7 +85,7 @@ entry:
 - Of kind `cli`: run, in the background,
 
     ```bash
-    bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts run <reviewer> --dir <dir>
+    bun --config=/dev/null --env-file=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts run <reviewer> --dir <dir>
     ```
 
 Start all of them at the same time.
@@ -96,7 +99,7 @@ writes its file, `<dir>/<output>` from its entry. You need not check them:
 ## 4. Collect
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts collect --dir <dir>
+bun --config=/dev/null --env-file=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts collect --dir <dir>
 ```
 
 `collect` validates each reviewer's file, derives each finding's severity,
