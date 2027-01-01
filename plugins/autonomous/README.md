@@ -5176,6 +5176,11 @@ bun plugins/autonomous/src/label-at-creation/cli.ts prepare --source <linear|bea
 bun plugins/autonomous/src/label-at-creation/cli.ts decide  --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]... [--judged bug=bug@<confidence>] [--type <name>]
 ```
 
+The `labelling-new-tasks` skill runs the tool with
+`--config=/dev/null --env-file=/dev/null`, so that the current directory's
+`bunfig.toml` and `.env` files cannot run code. This does not make an untrusted
+worktree safe.
+
 `--source` is required. `--repo` is required for GitHub and rejected for the
 other sources. Repeat `--label` for every label the new task will carry,
 including user-named and inherited labels. In `decide`, repeat `--judged` for
@@ -10232,6 +10237,11 @@ bun plugins/autonomous/src/review-team/cli.ts plan [--base <ref>] [--tier <S|M|L
 bun plugins/autonomous/src/review-team/cli.ts run <id> --dir <dir>
 bun plugins/autonomous/src/review-team/cli.ts collect --dir <dir>
 ```
+
+The `review-team` skill runs the tool with
+`--config=/dev/null --env-file=/dev/null`, so that the current directory's
+`bunfig.toml` and `.env` files cannot run code. This does not make an untrusted
+worktree safe.
 
 It exits 0 when it is done, 1 on an error and 2 when it refuses a request.
 `run <id>` refuses to start when `HEAD` moved since the plan and writes no

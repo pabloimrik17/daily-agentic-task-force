@@ -9,7 +9,7 @@
 
 - [x] 2.1 In `skills/review-team/SKILL.md`, add both flags to the four commands and to `allowed-tools`, and one sentence on why they stay. Update the assertions of `src/review-team/skill.test.ts`, `src/stages/plugin-skill.test.ts` and `src/stages/code-review/code-review.test.ts`; the last checks that the prompt's embedded commands carry both flags. Verify: the three files pass.
 - [x] 2.2 In `skills/labelling-new-tasks/SKILL.md`, add both flags to the two commands and to `allowed-tools`, and the same sentence. Assert the rule in `src/label-at-creation/skill.test.ts`. Verify: that file and both tests of group 1 pass.
-- [ ] 2.3 In `plugins/autonomous/README.md`, add one sentence to the sections of the two tools: the skill runs the tool with the flags, why, and that they do not make an untrusted worktree safe. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
+- [x] 2.3 In `plugins/autonomous/README.md`, add one sentence to the sections of the two tools: the skill runs the tool with the flags, why, and that they do not make an untrusted worktree safe. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
 
 ## 3. The whole change
 
