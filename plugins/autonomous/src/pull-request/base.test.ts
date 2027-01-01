@@ -194,6 +194,24 @@ describe("the fetch", () => {
         expect(!base.ok && base.error).toMatch(/^cannot fetch develop from origin: git failed: /);
     });
 
+    it("Another fetch moved the base first: it is fetched again", async () => {
+        repository.advanceDevelop({ "src/later.ts": "later\n" });
+        const moved = await onOrigin("develop");
+        // What git prints when another worktree's fetch updates the shared ref during this one.
+        const lost = `git failed: error: cannot lock ref '${DEVELOP_REF}': is at ${moved} but expected ${await tracked()}`;
+        let fetches = 0;
+        const git: typeof isolatedGit = async (args) => {
+            fetches += args.includes("fetch") ? 1 : 0;
+            return fetches === 1 ? { ok: false, error: lost } : isolatedGit(args);
+        };
+
+        expect(await fetchBranches(git, repository.directory, ["develop"])).toEqual({
+            ok: true,
+            value: undefined,
+        });
+        expect(await tracked()).toBe(moved);
+    });
+
     it("Base that cannot be read: nothing is fetched", async () => {
         const git = vi.fn(isolatedGit);
         const port = {

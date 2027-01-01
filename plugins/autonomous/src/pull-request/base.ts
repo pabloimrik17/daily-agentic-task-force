@@ -47,6 +47,8 @@ export const readBase = async (
         : { ok: false, error: `cannot read the base branch of ${branch}: ${base.error}` };
 };
 
+const FETCH_ATTEMPTS = 3;
+
 // The refspec is explicit because `git fetch origin <name>` updates `origin/<name>` only when the
 // clone's configured refspec covers it, which a single-branch clone's does not.
 export const fetchBranches = async (
@@ -55,7 +57,17 @@ export const fetchBranches = async (
     names: readonly string[],
 ): Promise<Result<void>> => {
     const refspecs = names.map((name) => `+refs/heads/${name}:refs/remotes/origin/${name}`);
-    const fetched = await git(["-C", directory, "fetch", "origin", ...refspecs]);
+    const fetch: () => ReturnType<Exec> = async () =>
+        git(["-C", directory, "fetch", "origin", ...refspecs]);
+    let fetched = await fetch();
+    // Worktrees share the remote-tracking refs, so another one's fetch can take a ref's lock first.
+    for (
+        let attempt = 1;
+        attempt < FETCH_ATTEMPTS && !fetched.ok && fetched.error.includes("cannot lock ref");
+        attempt++
+    ) {
+        fetched = await fetch();
+    }
     return fetched.ok
         ? { ok: true, value: undefined }
         : {
