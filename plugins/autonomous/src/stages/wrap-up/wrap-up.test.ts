@@ -727,6 +727,12 @@ describe("The base branch is merged into the branch", () => {
         );
         expect(section(text, "Constraints")).toContain("Never force a push");
     });
+
+    it("Pull request into another branch: merges the pull request's base, not the default branch", () => {
+        expect(section(prompt(), "Wrap-up")).toContain(
+            "merge the pull request's base branch into this branch: fetch it, run `git merge` with the remote base branch",
+        );
+    });
 });
 
 describe("The fixes of a round are pushed once", () => {
