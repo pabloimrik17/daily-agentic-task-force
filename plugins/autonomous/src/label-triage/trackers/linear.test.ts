@@ -217,7 +217,7 @@ describe("linearTracker", () => {
             const exec = readExec({ ...VIEW, labels }, "triage");
             const result = await linearTracker(exec, CONFIG).readTask("DOT-82");
 
-            expect(result.ok && result.value.bug).toBe(bug);
+            expect(result).toMatchObject({ ok: true, value: { bug } });
         });
 
         it.each([
