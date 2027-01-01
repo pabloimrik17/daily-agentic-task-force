@@ -1,5 +1,6 @@
 // External review's wait for the review bots (external-review/read.ts) with wrap-up's report,
-// then what the round is planned from: the change, and where the replay of QA scenarios starts.
+// then what the round is planned from: the base, the change, and where the replay of QA scenarios
+// starts.
 
 import { fetchedBase } from "../../pull-request/base.ts";
 import type { BotStatus } from "../../review-bots/classify.ts";
@@ -21,6 +22,7 @@ export interface WrapUpContext {
     head: string; // the head commit's id
     bots: BotStatus[];
     report: WrapUpReport;
+    base: string; // the pull request's base branch, which need not be the default branch
     change: BranchChange;
     qa: QaTested | null; // null when the pull request holds no QA comment
     // The wrap-up rounds that pushed fixes, and the limit, `review.external.rounds`.
@@ -31,7 +33,7 @@ async function changeOf({
     repository,
     branch,
     readers,
-}: StageEnv): Promise<ReadResult<BranchChange>> {
+}: StageEnv): Promise<ReadResult<Pick<WrapUpContext, "base" | "change">>> {
     const base = await fetchedBase(readers.pullRequests, readers.git, repository, branch);
     if (!base.ok) {
         return { ...base, unreadable: true };
@@ -43,19 +45,19 @@ async function changeOf({
     }
     return change.value === null
         ? { ok: false, error: `${branch} adds no OpenSpec change under openspec/changes/` }
-        : { ok: true, value: change.value };
+        : { ok: true, value: { base: base.value.name, change: change.value } };
 }
 
 async function planOf(
     env: StageEnv,
     number: number,
-): Promise<ReadResult<Pick<WrapUpContext, "change" | "qa">>> {
-    const change = await changeOf(env);
-    if (!change.ok) {
-        return change;
+): Promise<ReadResult<Pick<WrapUpContext, "base" | "change" | "qa">>> {
+    const changed = await changeOf(env);
+    if (!changed.ok) {
+        return changed;
     }
     const qa = await readQaTested(env, number);
-    return qa.ok ? { ok: true, value: { change: change.value, qa: qa.value } } : qa;
+    return qa.ok ? { ok: true, value: { ...changed.value, qa: qa.value } } : qa;
 }
 
 export const wrapUpCheck: Check = async (env, read) => {

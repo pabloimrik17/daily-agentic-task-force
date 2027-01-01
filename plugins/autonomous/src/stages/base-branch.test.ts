@@ -11,7 +11,17 @@ import {
 import type { PullRequests } from "../pull-request/port.ts";
 import { ALL_PASSED, CONFIG, prState } from "../review-bots/test-fixtures.ts";
 import { workTask } from "../select/test-fixtures.ts";
-import { CHANGE_KEY, changeCheck, PULL_REQUEST_KEY, wrapUpChangeCheck } from "./openspec-stage.ts";
+import { ATTEMPT_SCHEMA } from "../attempts/record.ts";
+import { attemptDir, resultPath } from "../attempts/state.ts";
+import { record } from "../attempts/test-fixtures.ts";
+import { emptyContext } from "../context/shared.ts";
+import {
+    CHANGE_KEY,
+    changeCheck,
+    CONTEXT_KEY,
+    PULL_REQUEST_KEY,
+    wrapUpChangeCheck,
+} from "./openspec-stage.ts";
 import { readyToMergeOf } from "./ready-to-merge/read.ts";
 import { readyToMergeStage } from "./ready-to-merge/stage.ts";
 import type { StageContext, StageEnv, StagePrerequisites } from "./stage.ts";
@@ -19,6 +29,7 @@ import {
     changeFiles,
     installHandoff,
     loggingReaders,
+    promptSection,
     provideWorkflow,
     stageEnv,
     temporaryDirectories,
@@ -198,4 +209,34 @@ describe("a base branch that cannot be read is never guessed", () => {
             );
         },
     );
+});
+
+describe("the branch a wrap-up is told to merge", () => {
+    it("Pull request into another branch: the merge step names the base, `develop`", async () => {
+        const env = environment(pushed(ARCHIVED), {
+            port: {
+                state: async () =>
+                    Promise.resolve({
+                        ok: true,
+                        value: prState({ base: "develop", mergeStateStatus: "BEHIND" }),
+                    }),
+            },
+        });
+        const ready = await wrapUpStage.prerequisites({
+            ...env,
+            home: installHandoff(directories.make("home"), "Hand off."),
+            task: workTask("linear", "DOT-121", ["personal", "AFK", "wrap-up"]),
+        });
+        const id = "linear:DOT-121:wrap-up:1";
+
+        const text = wrapUpStage.prompt({
+            attempt: { ...record({ id, stage: "wrap-up" }), schema: ATTEMPT_SCHEMA },
+            task: workTask("linear", "DOT-121", ["personal", "AFK", "wrap-up"]),
+            resultPath: resultPath(attemptDir("/state", id)),
+            context: { ...contextOf(ready), [CONTEXT_KEY]: JSON.stringify(emptyContext()) },
+        });
+
+        expect(promptSection(text, "The report")).toContain("the merge state `BEHIND`");
+        expect(promptSection(text, "Wrap-up")).toMatch(/\bdevelop\b/u);
+    });
 });
