@@ -53,7 +53,8 @@ afterAll(() => {
 type Method = keyof PullRequests;
 
 interface PortScript {
-    base?: string;
+    base?: string; // the default branch
+    target?: string; // what the open pull request targets
     found?: PullRequest | null;
     ahead?: number;
     failures?: Partial<Record<Method, string>>;
@@ -129,7 +130,7 @@ function fakePort(script: PortScript = {}): FakePort {
                 mergeStateStatus: "CLEAN",
                 draft: false,
                 mergeQueue: false,
-                base: "main",
+                base: script.target ?? "main",
                 head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
                 readyAt: null,
             })),
@@ -215,8 +216,8 @@ describe("pull-request: One pull request per workspace branch", () => {
         const report = await run();
         expect(port.directories).toEqual([WORKTREE]);
         expect(port.calls).toEqual([
-            "defaultBranch",
             `find ${BRANCH}`,
+            "defaultBranch",
             "ahead main",
             `push ${BRANCH}`,
             OPEN_REQUEST(dir),
@@ -239,8 +240,8 @@ describe("pull-request: One pull request per workspace branch", () => {
         const { untitled, port, dir, coverOf } = await arrange({ port: { found } });
         const report = await untitled();
         expect(port.calls).toEqual([
-            "defaultBranch",
             `find ${BRANCH}`,
+            "state 12",
             `edit 12 ${JSON.stringify({ bodyFile: join(dir, "cover.md") })}`,
         ]);
         expect(port.bodies).toEqual([coverOf()]);
@@ -269,8 +270,8 @@ describe("pull-request: One pull request per workspace branch", () => {
         port.calls.length = 0;
         const second = await run();
         expect(port.calls).toEqual([
-            "defaultBranch",
             `find ${BRANCH}`,
+            "defaultBranch",
             "ahead main",
             `push ${BRANCH}`,
             OPEN_REQUEST(dir),
@@ -283,10 +284,43 @@ describe("pull-request: One pull request per workspace branch", () => {
         const error = "gh pr list --head feature/x: exit 4: not logged in";
         const { run, port } = await arrange({ port: { failures: { find: error } } });
         const report = await run();
-        expect(port.calls).toEqual(["defaultBranch", `find ${BRANCH}`]);
-        expect(report.reasons).toEqual([error]);
+        expect(port.calls).toEqual([`find ${BRANCH}`]);
+        expect(report.reasons).toEqual([`cannot read the base branch of ${BRANCH}: ${error}`]);
         expect(report.outcome).toBe("not-evaluable");
     });
+});
+
+describe("pull-request: The base branch", () => {
+    it("Reused pull request into develop: its base is reported and the default branch is not read", async () => {
+        const found = { number: 12, url: URL, title: TITLED };
+        const { untitled, port } = await arrange({ port: { found, target: "develop" } });
+        const report = await untitled();
+        expect(port.calls).not.toContain("defaultBranch");
+        expect(report.base).toBe("develop");
+        expect(report.pullRequest?.action).toBe("reused");
+    });
+
+    it.each([
+        ["the reused pull request's target", "state", { number: 12, url: URL, title: TITLED }],
+        ["the default branch", "defaultBranch", null],
+    ] as const)(
+        "Unreadable base, %s: nothing is written, pushed or opened",
+        async (_, method, found) => {
+            const error = `${method}: exit 1: HTTP 502`;
+            const { run, port, dir } = await arrange({
+                port: { found, ahead: 0, failures: { [method]: error } },
+            });
+            const report = await run();
+            expect(port.calls).toEqual([
+                `find ${BRANCH}`,
+                method === "state" ? "state 12" : "defaultBranch",
+            ]);
+            expect(existsSync(join(dir, "cover.md"))).toBe(false);
+            expect(report.base).toBeNull();
+            expect(report.reasons).toEqual([`cannot read the base branch of ${BRANCH}: ${error}`]);
+            expect(report.outcome).toBe("not-evaluable");
+        },
+    );
 });
 
 describe("pull-request: The pull request of a bug task carries bug", () => {
@@ -296,8 +330,8 @@ describe("pull-request: The pull request of a bug task carries bug", () => {
         const { run, port, dir } = await arrange({ task: { bug: true } });
         const report = await run();
         expect(port.calls).toEqual([
-            "defaultBranch",
             `find ${BRANCH}`,
+            "defaultBranch",
             "ahead main",
             `push ${BRANCH}`,
             OPEN_REQUEST(dir),
@@ -328,8 +362,8 @@ describe("pull-request: The pull request of a bug task carries bug", () => {
         const { untitled, port, dir } = await arrange({ task: { bug: true }, port: { found } });
         const report = await untitled();
         expect(port.calls).toEqual([
-            "defaultBranch",
             `find ${BRANCH}`,
+            "state 12",
             `edit 12 ${JSON.stringify({ bodyFile: join(dir, "cover.md") })}`,
         ]);
         expect(report.pullRequest?.action).toBe("reused");
@@ -362,8 +396,8 @@ describe("pull-request: A branch with nothing to show", () => {
         const { run, port, dir } = await arrange({ port: { ahead: 0 } });
         const report = await run();
         expect(port.calls).toEqual([
-            "defaultBranch",
             `find ${BRANCH}`,
+            "defaultBranch",
             "ahead main",
             "emptyCommit chore: open the pull request of DOT-121",
             `push ${BRANCH}`,
@@ -379,7 +413,7 @@ describe("pull-request: A branch with nothing to show", () => {
             detail: { children: ["DOT-130", "DOT-131"] },
         });
         const report = await run();
-        expect(port.calls).toEqual(["defaultBranch", `find ${BRANCH}`, "ahead main"]);
+        expect(port.calls).toEqual([`find ${BRANCH}`, "defaultBranch", "ahead main"]);
         expect(existsSync(join(dir, "cover.md"))).toBe(false);
         expect(report.outcome).toBe("advance");
         expect(exitCodeFor(report.outcome)).toBe(0);
@@ -397,7 +431,7 @@ describe("pull-request: A branch with nothing to show", () => {
             detail: { children: ["DOT-130", "DOT-131"] },
         });
         const report = await untitled();
-        expect(port.calls).toEqual(["defaultBranch", `find ${BRANCH}`, "ahead main"]);
+        expect(port.calls).toEqual([`find ${BRANCH}`, "defaultBranch", "ahead main"]);
         expect(report.needed).toBe(false);
         expect(report.emptyCommit).toBe(false);
         expect(report.pullRequest).toBeNull();
@@ -432,7 +466,7 @@ describe("pull-request: Pull request title", () => {
     it("No title and no pull request: nothing is committed, pushed or opened, and the reason names the title", async () => {
         const { untitled, port } = await arrange({ port: { ahead: 0 } });
         const report = await untitled();
-        expect(port.calls).toEqual(["defaultBranch", `find ${BRANCH}`, "ahead main"]);
+        expect(port.calls).toEqual([`find ${BRANCH}`, "defaultBranch", "ahead main"]);
         expect(report.emptyCommit).toBe(false);
         expect(report.reasons).toEqual([NO_TITLE]);
         expect(report.outcome).toBe("not-evaluable");

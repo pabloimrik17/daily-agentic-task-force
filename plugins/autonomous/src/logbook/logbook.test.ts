@@ -19,11 +19,16 @@ import {
 } from "../attempts/test-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
+import type { Exec } from "../exec.ts";
+import { developRepository } from "../pull-request/base-fixtures.ts";
+import { gitHubPullRequests } from "../pull-request/github.ts";
 import type { PullRequest, PullRequests } from "../pull-request/port.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES } from "../read-back.ts";
 import { QA_RECEIPT_SCHEMA, writeQaReceipt } from "../qa-comment/receipt.ts";
 import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
+import { prState } from "../review-bots/test-fixtures.ts";
+import { isolatedGit } from "../stages/test-fixtures.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import { checkBody, MAX_WORDS } from "./body.ts";
 import { runLog, type LogDeps as LogDependencies } from "./logbook.ts";
@@ -86,6 +91,7 @@ interface PortScript {
     open?: PullRequest | null;
     comments?: string[];
     commits?: string[];
+    target?: string; // what the pull request targets
     lag?: number; // reads after a comment that do not show it yet; Infinity never shows it
     failures?: Partial<Record<keyof PullRequests, string>>;
 }
@@ -148,7 +154,8 @@ function fakePort(script: PortScript = {}): FakePort {
         reply: refuse("reply"),
         resolve: refuse("resolve"),
         unresolve: refuse("unresolve"),
-        state: refuse("state"),
+        state: async (number) =>
+            act("state", [number], () => prState({ base: script.target ?? "main" })),
         ready: refuse("ready"),
         merge: refuse("merge"),
         checkRuns: refuse("checkRuns"),
@@ -220,6 +227,9 @@ async function arrange(options: Arrangement = {}) {
     };
 }
 
+// For the commands of the real port that a logbook entry must not run.
+const unusedExec: Exec = async () => Promise.reject(new Error("only git was expected"));
+
 const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8")) as unknown;
 
 const factsOf = (comments: readonly string[]) => comments[0]?.split("\n", 4)[3];
@@ -271,7 +281,8 @@ describe("log: A logbook entry per attempt", () => {
         expect(fake.calls).toEqual([
             `find ${BRANCH}`,
             "comments 42",
-            "defaultBranch",
+            `find ${BRANCH}`,
+            "state 42",
             "commitsSince main 2026-11-13T10:02:00.000Z",
             `comment 42 ${join(dir, "logbook-comment.md")}`,
             "comments 42",
@@ -317,6 +328,52 @@ describe("log: A logbook entry per attempt", () => {
             `no open pull request for branch ${BRANCH}: run --pull-request <attempt> first`,
         ]);
         expect(fake.calls).toEqual([`find ${BRANCH}`]);
+        expect(existsSync(logbookReceiptPath(dir))).toBe(false);
+    });
+});
+
+describe("log: The commits of a logbook entry", () => {
+    it("Pull request into develop: the header leaves out the commits of develop merged since the start", async () => {
+        const repository = developRepository(BRANCH);
+        const headId = async (): Promise<string> => {
+            const args = ["-C", repository.directory, "rev-parse", "--short", "HEAD"];
+            const read = await isolatedGit(args);
+            return read.ok ? read.stdout.trim() : read.error;
+        };
+        repository.commit({ "src/login.ts": "fixed\n" });
+        const own = await headId();
+        repository.push();
+        repository.advanceDevelop({ "src/other.ts": "another task\n" });
+        // From the path, so `origin/develop` stays old until the mode fetches it.
+        repository.git("pull", "--no-rebase", "--no-edit", repository.origin, "develop");
+        const merge = await headId();
+        const { run, fake } = await arrange({
+            // Before the commits, which are made now.
+            record: grillAttempt({
+                history: [{ state: "started", at: "2020-01-01T00:00:00.000Z" }],
+            }),
+            port: { target: "develop" },
+        });
+        const execs = { gh: unusedExec, git: isolatedGit, hooked: unusedExec };
+        fake.port.commitsSince = gitHubPullRequests(execs, repository.directory).commitsSince;
+
+        const report = await run();
+        expect(report.outcome).toBe("advance");
+        expect(factsOf(fake.comments())).toContain(`2 commits (\`${merge}\`, \`${own}\`)`);
+    });
+
+    it("Unreadable base: no entry is published and the reason names the failed read", async () => {
+        const error = "gh pr view 42: exit 1: HTTP 502";
+        const { run, fake, dir } = await arrange({ port: { failures: { state: error } } });
+        const report = await run();
+        expect(report).toMatchObject({
+            outcome: "not-evaluable",
+            entry: "none",
+            receipt: null,
+            reasons: [`cannot read the base branch of ${BRANCH}: ${error}`],
+        });
+        expect(fake.calls.at(-1)).toBe("state 42");
+        expect(fake.comments()).toEqual([]);
         expect(existsSync(logbookReceiptPath(dir))).toBe(false);
     });
 });
@@ -414,7 +471,10 @@ describe("log: Logbook entry header", () => {
         expect(factsOf(fake.comments())).toBe(
             "`--model opus --effort high` · ended 2026-11-13 10:40 UTC · no commits",
         );
+        // No base is read either: one `find`, the one that looks for the pull request.
         expect(fake.calls).not.toContain("defaultBranch");
+        expect(fake.calls.filter((call) => call.startsWith("find "))).toHaveLength(1);
+        expect(fake.calls).not.toContain("state 42");
     });
 
     it("a malformed transition.json is a note, and the entry goes out without the answer", async () => {

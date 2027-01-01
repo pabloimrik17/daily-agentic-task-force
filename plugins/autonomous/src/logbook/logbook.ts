@@ -16,6 +16,7 @@ import {
 import type { AutonomousConfig } from "../config.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import { isAutonomyLabel, type AutonomyLabel } from "../label-contract/contract.ts";
+import { readBase } from "../pull-request/base.ts";
 import type { PullRequest, PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
@@ -196,7 +197,7 @@ async function buildHeader(logging: Logging): Promise<string | null> {
     if (!autonomy.ok) {
         return autonomy.error;
     }
-    const commits = await readCommits(logging.port, start);
+    const commits = await readCommits(logging.port, record.workspace.branch, start);
     if (!commits.ok) {
         return commits.error;
     }
@@ -231,12 +232,16 @@ async function readAutonomy({
 }
 
 // Commits since the start are an approximation.
-async function readCommits(port: PullRequests, start: string | null): Promise<Result<string[]>> {
+async function readCommits(
+    port: PullRequests,
+    branch: string,
+    start: string | null,
+): Promise<Result<string[]>> {
     if (start === null) {
         return { ok: true, value: [] };
     }
-    const base = await port.defaultBranch();
-    return base.ok ? port.commitsSince(base.value, start) : base;
+    const base = await readBase(port, branch);
+    return base.ok ? port.commitsSince(base.value.name, start) : base;
 }
 
 // A malformed transition.json costs the header its answer, not the entry.
