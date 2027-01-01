@@ -2,8 +2,8 @@
 
 ## 1. The base branch (design D1, D2)
 
-- [ ] 1.1 Add `pull-request/base.ts` with `readBase`, `fetchBranches` and `fetchedBase`. Test `readBase`: an open pull request into `develop`; none; only a closed or a merged one; one closed between the two reads; `find`, `state` and `defaultBranch` each failing, where the first two never lead to `defaultBranch`. Test the fetch on a real bare `origin`: `origin/develop` missing, outdated, outside a single-branch clone's refspec, and a branch that does not exist. Verify: `base.test.ts` passes.
-- [ ] 1.2 Make `ahead` and `commitsSince` of the GitHub port fetch the base they are given through the helper. Test: `commitsSince` leaves out commits that `origin/<base>` lacked until the fetch, and a failed fetch is its error. Verify: `github.test.ts` passes.
+- [x] 1.1 Add `pull-request/base.ts` with `readBase`, `fetchBranches` and `fetchedBase`. Test `readBase`: an open pull request into `develop`; none; only a closed or a merged one; one closed between the two reads; `find`, `state` and `defaultBranch` each failing, where the first two never lead to `defaultBranch`. Test the fetch on a real bare `origin`: `origin/develop` missing, outdated, outside a single-branch clone's refspec, and a branch that does not exist. Verify: `base.test.ts` passes.
+- [x] 1.2 Make `ahead` and `commitsSince` of the GitHub port fetch the base they are given through the helper. Test: `commitsSince` leaves out commits that `origin/<base>` lacked until the fetch, and a failed fetch is its error. Verify: `github.test.ts` passes.
 - [ ] 1.3 Document the rule in the README, in a section "The base branch" the other sections link to: how it is found, the fetch, and that a failure is reported and never replaced by the default branch. Correct the prerequisites list that says both read the default branch. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
 
 ## 2. Transitions, prerequisites and the merge question (design D3, D5)

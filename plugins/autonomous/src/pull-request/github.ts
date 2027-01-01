@@ -14,6 +14,7 @@ import {
     string,
     type Json,
 } from "../validate.ts";
+import { fetchBranches } from "./base.ts";
 import {
     EMPTY_COMMIT_SUBJECT,
     MINIMUM_GH_VERSION,
@@ -976,8 +977,7 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             return out.ok ? parseJson(label, out.value, readFirstAnyPullRequest) : out;
         },
         async ahead(base) {
-            const fetchArgs = [...inDirectory, "fetch", "origin", base];
-            const fetched = await runVoid(git, `git fetch origin ${base}`, fetchArgs);
+            const fetched = await fetchBranches(git, directory, [base]);
             if (!fetched.ok) {
                 return fetched;
             }
@@ -987,6 +987,10 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             return out.ok ? parseCount(label, out.value) : out;
         },
         async commitsSince(base, since) {
+            const fetched = await fetchBranches(git, directory, [base]);
+            if (!fetched.ok) {
+                return fetched;
+            }
             const label = `git log --since=${since} origin/${base}..HEAD`;
             const args = [...inDirectory, "log", `--since=${since}`, "--format=%h %s"];
             const out = await run(git, label, [...args, `origin/${base}..HEAD`]);
