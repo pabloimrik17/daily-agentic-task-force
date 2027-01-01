@@ -26,8 +26,8 @@ const isClosedWithoutLabel = ({ closed, labels }: TrackerTask) =>
 export const isLeftToFinish = ({ closed, labels }: TrackerTask) =>
     closed && labels.includes(MERGE_LABEL);
 
-// `task`: read before the label was removed, when only the read-back's read failed. No later run
-// finds that task, so the caller still labels its pull request.
+// `task`: read before the label was removed, when only the read-back failed: its read failed, or never
+// showed the writes. A later run may not find that task, so the caller still labels its pull request.
 type Finished = { ok: true; value: ReadTask } | { ok: false; error: string; task?: ReadTask };
 
 /** Returns the task as it was read back. */
@@ -63,6 +63,7 @@ async function readBack({ tracker, id, wait }: Finishing, task: ReadTask): Promi
     return {
         ok: false,
         error: `read back of ${id}: ${state}, expected closed without ${MERGE_LABEL} (${READ_BACK_TRIES})`,
+        task,
     };
 }
 

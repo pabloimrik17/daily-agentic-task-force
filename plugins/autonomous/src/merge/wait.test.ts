@@ -9,6 +9,7 @@ import type { Exec } from "../exec.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import type { PullRequestsFactory } from "../pull-request/port.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
+import type { Wait } from "../read-back.ts";
 import { linearWorkReader } from "../select/readers/linear.ts";
 import {
     closingTrackers,
@@ -47,6 +48,7 @@ interface Setup {
     records?: boolean; // false: the state holds no attempt of the task
     labels?: string[];
     tracker?: Partial<Tracker>; // methods that replace the fake's
+    wait?: Wait; // one that does not sleep, for a read-back that does not settle
 }
 
 // The check over a state directory holding the task's ready-to-merge attempt, and the calls made.
@@ -80,6 +82,7 @@ async function setup(options: Setup = {}) {
             }),
         aliases: () => undefined,
         tracker: () => ({ ...trackers.linear, ...options.tracker }),
+        wait: options.wait,
     });
     return { check, calls, pullRequests };
 }
@@ -379,6 +382,30 @@ describe("mergeCheck: a merged pull request keeps no stage label", () => {
             kind: "merged",
             detail: "pull request #12 is merged; cannot finish the task: reading DOT-7 back: linear: offline; the next run tries again",
             retry: true,
+        });
+        expect(shows.carries).toEqual(["AFK", "by-autonomous"]);
+    });
+
+    it("the read-back never shows the removal: retry, and the pull request still loses its stage label", async () => {
+        const shows = fakeLabels({ carries });
+        const { linear } = closingTrackers([], TASK.id, labels);
+        const readTask: Tracker["readTask"] = async (id) => {
+            const read = await linear.readTask(id);
+            return read.ok ? { ok: true, value: { ...read.value, labels } } : read;
+        };
+        const { check } = await setup({
+            apply: true,
+            facts: { any: MERGED, labels: shows },
+            tracker: { ...linear, readTask },
+            wait: async () => Promise.resolve(),
+        });
+
+        expect(await check(TASK)).toMatchObject({
+            ok: true,
+            value: {
+                detail: expect.stringContaining("expected closed without ready-to-merge") as string,
+                retry: true,
+            },
         });
         expect(shows.carries).toEqual(["AFK", "by-autonomous"]);
     });

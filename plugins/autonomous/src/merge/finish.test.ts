@@ -158,6 +158,7 @@ describe("finishMergedTask", () => {
         expect(result).toEqual({
             ok: false,
             error: `read back of ${ID}: open with labels [ready-to-merge], expected closed without ready-to-merge (${READ_BACK_TRIES})`,
+            task: task("linear", ID, ["ready-to-merge"], { closed: false }),
         });
     });
 });

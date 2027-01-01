@@ -829,6 +829,24 @@ describe("transition answers: A merged pull request keeps no stage label", () =>
         expect(calls).not.toContain("pr comment 130");
     });
 
+    it("the read-back never shows the removal: failed, and the pull request still loses its stage label", async () => {
+        const labels = fakeLabels({ carries });
+        const before = ["personal", ...carries];
+        const tracker = fakeTracker([], { labels: before, bug: true });
+        const { linear } = tracker.trackers;
+        const readTask: Tracker["readTask"] = async (id) => {
+            const read = await linear.readTask(id);
+            return read.ok ? { ok: true, value: { ...read.value, labels: before } } : read;
+        };
+        const given = { ...tracker.trackers, linear: { ...linear, readTask } };
+        const { tools } = fakeGitHub([], { labels });
+        const record = await answering(await openAttempt(), { trackers: given, tools }, MERGE);
+        expect(tracker.now()).toBe("closed [personal, AFK]");
+        expect(record.status).toBe("failed");
+        expect(record.detail).toContain("expected closed without ready-to-merge");
+        expect(labels.carries).toEqual(["AFK", "by-autonomous", "bug"]);
+    });
+
     it("the task's own label cannot be removed: failed, and the pull request's labels are not touched", async () => {
         const labels = fakeLabels({ carries });
         const { trackers: base } = fakeTracker([]);
