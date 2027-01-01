@@ -24,7 +24,7 @@ Keep all three flags on every command: without them bun runs code from the
 current directory's `bunfig.toml`, `.env`, and `tsconfig.json` or
 `jsconfig.json`, which may be someone else's.
 
-It exits 0 when it is done, 1 on an error and 2 when it refuses a request.
+The tool exits 0 when it is done, 1 on an error and 2 when it refuses a request.
 
 ## The rules
 

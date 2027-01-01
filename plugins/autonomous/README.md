@@ -10247,7 +10247,7 @@ the current directory's `bunfig.toml`, `.env` files and `tsconfig.json` or
 worktree safe: install scripts, Claude Code project hooks and git hooks of the
 branch run before the skill starts.
 
-It exits 0 when it is done, 1 on an error and 2 when it refuses a request.
+The tool exits 0 when it is done, 1 on an error and 2 when it refuses a request.
 `run <id>` refuses to start when `HEAD` moved since the plan and writes no
 reviewer file, so `collect` reports that reviewer as not having written its
 output.
