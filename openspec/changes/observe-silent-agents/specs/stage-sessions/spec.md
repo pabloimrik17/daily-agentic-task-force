@@ -4,7 +4,7 @@
 
 ### Requirement: Observed session state in Rex
 
-For Rex, a terminal that no longer exists SHALL be `gone`; one whose agent exited, or no longer runs the agent, SHALL be `exited`; any other SHALL be `open`. When the agent reported a status, an open session SHALL need a person when any status is `blocked`, and SHALL be busy when any is `working`. `idle`, `done`, `error` and an unknown status SHALL be open and neither. An agent that reported none is a silent agent, whose state the title of its terminal gives.
+For Rex, a terminal that no longer exists SHALL be `gone`; one whose agent exited, or no longer runs the agent, SHALL be `exited`; any other SHALL be `open`. When Rex holds a status of the agent, an open session SHALL need a person when any status is `blocked`, and SHALL be busy when any is `working`. `idle`, `done`, `error` and an unknown status SHALL be open and neither. An agent without one is a silent agent, whose state the title of its terminal gives.
 
 #### Scenario: Blocked on a permission
 
@@ -25,6 +25,11 @@ For Rex, a terminal that no longer exists SHALL be `gone`; one whose agent exite
 
 - **WHEN** the agent reports `working` and its terminal's title starts with `✳`
 - **THEN** the session is open and busy, and the title is not read
+
+#### Scenario: Terminal reset after a report
+
+- **WHEN** the agent reported `done`, its terminal is then reset and has no title, and both proofs of its attempt hold
+- **THEN** the agent is a silent agent whose state is unknown, and the attempt is reported as completing and as needing a person until the agent reports again
 
 #### Scenario: Idle without a result
 

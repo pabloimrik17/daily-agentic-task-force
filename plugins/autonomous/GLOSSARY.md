@@ -476,10 +476,10 @@ acts only on managed sessions; a session made by hand is never touched, even
 when it shares a workspace path with an attempt.
 
 **Silent agent**:
-An agent that runs in a managed session and has reported no status to the
-session manager. Silence does not say whether it works, waits for a person or
+An agent that runs in a managed session and for which the session manager holds
+no reported status. Silence does not say whether it works, waits for a person or
 has finished; an agent that has just started is silent too, until its first
-report.
+report, and so is one whose terminal was reset, until its next report.
 _Avoid_: idle agent, unresponsive agent, agent without records
 
 **Session advice**:

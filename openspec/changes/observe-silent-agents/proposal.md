@@ -11,7 +11,8 @@ The runner learns from Rex whether an agent works, through the status the agent 
 - A silent agent that does not work, on an attempt whose proofs do not hold, is reported as needing a person, with the reason. The attempt stays `started`.
 - A silent agent whose state is unknown stays busy. When both proofs hold, the attempt stays `completing` and is now also reported as needing a person, with the reason.
 - The reason is shown on the attempt's line and under `needs a person`, and travels in fields that `--json` and a host's `status` answer already have.
-- Unchanged: agents that reported any status, whose title is not read; Agent of Empires sessions; attempt states; configuration.
+- An agent whose reported status Rex dropped, as a reset of its terminal does, counts as a silent agent until it reports again.
+- Unchanged: agents whose reported status Rex still holds, whose title is not read; Agent of Empires sessions; attempt states; configuration.
 
 Not in this change: making Claude Code report its status again; why the reports are missing after a Rex restore (agentic-task-mgkjk); reading the state of a silent Codex from its title; a new notice of the loop.
 

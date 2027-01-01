@@ -189,8 +189,8 @@ records why a task for after the merge stays an ordinary checkbox.
   [Session managers](#session-managers).
   [The state in Rex](#the-state-in-rex) is read from the program status the agent
   reports, verified with Claude Code 2.1.337 and Codex 0.173.0. For a silent
-  agent, one that has reported none, it is read from the title Claude Code gives
-  its terminal, verified with 2.1.358.
+  agent, one for which Rex holds no status, it is read from the title Claude Code
+  gives its terminal, verified with 2.1.358.
 - `aoe` (Agent of Empires) on `PATH`, verified against 1.14.0, only for a user
   who keeps `"manager": "aoe"`, runs with `--session-manager aoe`, or still has
   attempts opened in it. It does the same for the sessions of that manager.
@@ -10674,8 +10674,8 @@ repeated creation after a timeout leaves one tab.
 | --------------------------------------------------- | -------- | ---------------------------- | ---------------------------- |
 | the terminal no longer exists                       | `gone`   | no                           | no                           |
 | the agent exited, or the terminal no longer runs it | `exited` | no                           | no                           |
-| the agent reported a status                         | `open`   | when any status is `blocked` | when any status is `working` |
-| the agent is silent: it has reported no status      | `open`   | depends on the proofs, below | unless Claude Code shows `✳` |
+| Rex holds a status the agent reported               | `open`   | when any status is `blocked` | when any status is `working` |
+| the agent is silent: Rex holds no status from it    | `open`   | depends on the proofs, below | unless Claude Code shows `✳` |
 
 Of the statuses an agent reports, `idle`, `done`, `error` and an unknown one
 leave an open session neither needing a person nor busy. After a Rex server
@@ -10683,6 +10683,12 @@ restart the agent's tab comes back in the same terminal and conversation, so it
 is `open` under the same id. An agent started through `sessions.binary` resumes
 as the plain tool, and a terminal that comes back as a plain shell reads
 `exited`. Codex reports `blocked` while it waits for an approval.
+
+An agent is silent when it has reported no status, or when Rex dropped what it
+reported. Rex does that when the terminal is reset, by its Reset Terminal action
+or by a program that prints `ESC c`. The agent then counts as silent until its
+next report, so a finished attempt can be listed as needing a person with the
+reason that the agent reports no status.
 
 For a silent Claude Code, each observation reads the terminal's title once:
 

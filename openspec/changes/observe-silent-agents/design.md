@@ -81,6 +81,16 @@ Reading Codex's title is a non-goal, and its titles are not known to carry these
 - **The task cannot be read.** The proofs are neither held nor missing. The run already reports the failure, so no flag is added.
 - **A stage this build does not implement.** It can check no proof, so it cannot tell a finished attempt from a stuck one. The attempt is only observed, as "Attempts of unimplemented stages" asks.
 
+### D7. An agent whose status Rex dropped is a silent agent (human)
+
+A reset of the terminal ("Reset Terminal", or a program that prints `ESC c`) makes Rex drop the agent's status records and its title. Nothing Rex answers afterwards tells that agent from one that never reported, so it is treated as silent until it reports again. Decided by a person after the QA found it.
+
+Alternatives: reporting nobody when the title is empty, rejected because a finished silent agent with no title would again wait with nobody told; keeping the last reported status in a file, rejected because it stores new state, compares runs and still misses an agent that no run observed.
+
+### D8. The saved observation holds what the session manager saw (human)
+
+The observation in the attempt's record keeps the adapter's `needsHuman`. It is written before the proofs are read and no code reads it back, so it can say false where the report says true. The run's conclusion belongs in the report.
+
 ## Assumptions
 
 Made without a human, as the task is AFK:
@@ -88,7 +98,6 @@ Made without a human, as the task is AFK:
 - D2 to D6, including the wording of both reasons.
 - **`✳` in the seconds after a start needs no handling.** A run in that moment may report a new silent agent as needing a person. It changes nothing on the attempt, and the next run corrects it. Waiting it out would need the waiting time the definition excludes.
 - **`✳` while only background work runs is accepted.** With both proofs, the attempt is finalised: the marker is the last thing a stage writes. With a proof missing, the report is a false alarm until the work ends. Only a background command was tried, not a teammate; a stage that waits for teammates is assumed to show the same.
-- **The observation saved in the attempt's record keeps the adapter's `needsHuman`.** It is written before the proofs are read and no code reads it back, so it can say false where the report says true.
 - **Only an attempt of this machine gives the reason under `needs a person`.** Ids repeat across hosts, so one of another host with the same id is not looked at.
 - **The pull request also upgrades `js-yaml` 4.3.2 to 4.3.3 in `bun.lock`.** It is outside the proposal. The CVE gate blocked the pull request on GHSA-2xrw-5p2q-h55j, which `main` has as well, and stopped CI before its tests. The package is a transitive dependency of development tools only.
 - **The trust question keeps reading as busy.** Claude Code sets no title there, so the title is another process's or none.
@@ -98,6 +107,7 @@ Made without a human, as the task is AFK:
 - [The symbols are undocumented and were seen in one run per case, on one version] → any other title is unknown: never finalised, and reported once the attempt has both proofs. A later version that showed `✳` while it works would finalise too early, but only once both proofs hold.
 - [A silent agent that works on after writing its marker, in the instant its title shows `✳`] → accepted: both proofs hold, as for an agent that reports `done`.
 - [An unknown title while the agent writes its last message gives one extra warning] → accepted in the grill.
+- [After a terminal reset, the reason says that the agent reports no status although it did before] → accepted in D7: the real Claude Code then showed an empty title, so nothing is finalised for it. An agent that showed `✳` after a reset would be finalised once both proofs hold; only a stand-in did.
 - [Tests use recorded answers and cannot see Rex] → a manual check observes a real terminal (tasks.md, group 3).
 
 ## Migration Plan
