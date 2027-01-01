@@ -90,6 +90,7 @@ Made without a human, as the task is AFK:
 - **`✳` while only background work runs is accepted.** With both proofs, the attempt is finalised: the marker is the last thing a stage writes. With a proof missing, the report is a false alarm until the work ends. Only a background command was tried, not a teammate; a stage that waits for teammates is assumed to show the same.
 - **The observation saved in the attempt's record keeps the adapter's `needsHuman`.** It is written before the proofs are read and no code reads it back, so it can say false where the report says true.
 - **Only an attempt of this machine gives the reason under `needs a person`.** Ids repeat across hosts, so one of another host with the same id is not looked at.
+- **The pull request also upgrades `js-yaml` 4.3.2 to 4.3.3 in `bun.lock`.** It is outside the proposal. The CVE gate blocked the pull request on GHSA-2xrw-5p2q-h55j, which `main` has as well, and stopped CI before its tests. The package is a transitive dependency of development tools only.
 - **The trust question keeps reading as busy.** Claude Code sets no title there, so the title is another process's or none.
 
 ## Risks / Trade-offs
