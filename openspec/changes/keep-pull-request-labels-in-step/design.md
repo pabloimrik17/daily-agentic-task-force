@@ -21,7 +21,7 @@ See proposal.md for the motivation; the task's definition and the glossary (Pull
 **Non-Goals:**
 
 - Labels exact at every instant. They may lag until the next launch or stage change.
-- A read-back or a retry of a label write on a pull request (D4).
+- A read-back of a label write that succeeded, or a retry of one that failed, on a pull request (D4).
 
 ## Decisions
 
@@ -73,7 +73,7 @@ They run in the pull request's repository, taken from the directory, so a reposi
 
 In order: read the pull request's labels; stop when nothing differs; when something must be added, read the repository's labels and create the missing ones; then change the pull request once. The names passed are the repository's own spelling. A label that could not be created, or any addition when the repository's labels could not be read, is left out with a warning, and the rest goes on. A stage that no longer holds is therefore removed even when the new one cannot be created: no stage is better than a wrong one.
 
-There is no read-back. The trackers' writes have one because the loop acts on them. Nothing acts on these, and the next moment compares again. Creating first and reading the error text of "already exists" was rejected: the text changes between versions.
+A change that succeeded is not read back. The trackers' writes are, because the loop acts on them. Nothing acts on these, and the next moment compares again. A change that failed is followed by one more read, within the same 60 s and only for the report: `gh` adds and removes in separate requests, so the change may be half made. Nothing is tried again. A person decided this after the QA. Creating first and reading the error text of "already exists" was rejected: the text changes between versions.
 
 ### D5. Names are compared without case
 
@@ -101,7 +101,9 @@ Label triage also writes stage labels, on tasks with none. It is not one of the 
 
 One update has 60 s in all. When they pass, the caller goes on with a warning and the command still running ends by its own limit, as the launch's advice does. Without this, commands of 120 s each could use up the 300 s a transition has on another host, and a done transition would be told as unknown. An exception becomes a warning too.
 
-A warning reads `warning: pull request labels: <what failed>: <error>`, and names the pull request once it is known. In the report of pull-request mode, `labels` keeps its type, a list of names, and holds the pull request labels the pull request ends with, in the contract's spelling: those it had and those this run added. It is empty when they could not be read. The text line becomes `labels:`. Labels created in a repository are not listed apart.
+That last command may be the change itself. If it lands after the update of a later moment, it puts an old stage back until the next launch or stage change. A person accepted this after the QA: it takes a stalled `gh`, and a stage change and launch within about a minute, and only a label for people is wrong. Ending `gh` at 60 s was rejected, because a request already sent may be applied all the same.
+
+A warning reads `warning: pull request labels: <what failed>: <error>`, and names the pull request once it is known. In the report of pull-request mode, `labels` keeps its type, a list of names, and holds the pull request labels the pull request ends with, in the contract's spelling: those it had and those this run added. After a failed change they are read again (D4). It is empty when they could not be read. The text line becomes `labels:`. Labels created in a repository are not listed apart.
 
 ### D9. The order with the open pull requests
 
@@ -124,7 +126,7 @@ The task is `AFK`, so these were decided without a person:
 - A failure after the merge is never tried again (D7).
 - An attempt that `reconcile` completes after a cut-short launch, and a stage label added by label triage, wait for the next launch (D7).
 - The change does not wait for #234; until it lands, the reason given on Bitbucket is the error of `gh` (D9).
-- There is no read-back (D4), and one update has 60 s (D8).
+- A change that succeeded is not read back (D4), and one update has 60 s (D8).
 - `labels` in the pull-request report changes its meaning without a new schema version, because its type stays and only a person or an agent reads it (D8).
 
 ## Risks / Trade-offs
@@ -134,6 +136,7 @@ The task is `AFK`, so these were decided without a person:
 - [A workflow or bot that runs on the `labeled` event runs at each stage change] → No workflow of this repository does. In others it is theirs to filter. The head commit does not change, so no check of it is reset.
 - [An account that may push but not create labels warns until a person creates them] → The warning names the label.
 - [Two runs create the same label at once, and one fails] → A warning; the next moment finds it.
+- [A change still running when the 60 s pass lands after that of a later moment, and an old stage shows] → Accepted (D8); the next launch or stage change corrects it.
 - [A session changes the stage while the launch still writes the labels] → A session's transition comes at the end of its stage, and the next moment compares again.
 
 ## Migration Plan
@@ -154,7 +157,7 @@ Decided without a person, while implementing:
 - The merge answer sets the labels after its logbook entry, and the merge by hand after it removes the workspace.
 - A merged pull request loses every stage label, not only `ready-to-merge`, even when the task still carries another one.
 - The test that nothing else reads the labels of a pull request searches the source text, so an indirect access could escape it.
-- In the pull-request report, `labels` is empty when the update ran out of time, and holds the labels read before when the change itself failed.
+- In the pull-request report, `labels` is empty when the update ran out of time, and when the change failed and the read after it failed too.
 - Nothing is changed on the pull request when every addition failed and there is nothing to remove.
 - A pull request left behind by an attempt that `reconcile` completed catches up at the task's next launch or at its next stage change, whichever comes first.
 

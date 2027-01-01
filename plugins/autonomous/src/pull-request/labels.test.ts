@@ -351,8 +351,8 @@ describe("labels: A label failure is only a warning", () => {
         expect(calls).toEqual(["pullRequestLabels 7"]);
     });
 
-    it("the change fails: the labels are those read before", async () => {
-        const { port } = fakeRepository({
+    it("the change fails whole: the labels are read again, and are those it had", async () => {
+        const { port, calls } = fakeRepository({
             carries: ["AFK", "Implement", "dependencies"],
             failures: { changeLabels: "gh pr edit 7: HTTP 502" },
         });
@@ -360,6 +360,50 @@ describe("labels: A label failure is only a warning", () => {
             labels: ["AFK", "implement"],
             warnings: [
                 "warning: pull request labels: changing the labels of #7: gh pr edit 7: HTTP 502",
+            ],
+        });
+        expect(calls.at(-1)).toBe("pullRequestLabels 7");
+    });
+
+    it("the change is half made: the labels are those the pull request ends with", async () => {
+        const { port, carries } = fakeRepository({
+            carries: ["AFK", "implement", "by-autonomous"],
+        });
+        const { changeLabels } = port;
+        const half: typeof port = {
+            ...port,
+            changeLabels: async (number, { add }) => {
+                await changeLabels(number, { add, remove: [] });
+                return { ok: false, error: "gh pr edit 7: HTTP 502" };
+            },
+        };
+        expect(await updateLabels(half, 7, wanted(["AFK", "verify"]))).toEqual({
+            labels: ["AFK", "implement", "verify", "by-autonomous"],
+            warnings: [
+                "warning: pull request labels: changing the labels of #7: gh pr edit 7: HTTP 502",
+            ],
+        });
+        expect(carries()).toEqual(["AFK", "by-autonomous", "implement", "verify"]);
+    });
+
+    it("the change and the read after it fail: no label is returned, with both warnings", async () => {
+        const { port, calls } = fakeRepository({
+            carries: ["AFK", "implement"],
+            failures: { changeLabels: "gh pr edit 7: HTTP 502" },
+        });
+        const { pullRequestLabels } = port;
+        const failing: typeof port = {
+            ...port,
+            pullRequestLabels: async (number) => {
+                const read = await pullRequestLabels(number);
+                return calls.length === 1 ? read : { ok: false, error: "gh pr view 7: HTTP 502" };
+            },
+        };
+        expect(await updateLabels(failing, 7, wanted(["AFK", "verify"]))).toEqual({
+            labels: [],
+            warnings: [
+                "warning: pull request labels: changing the labels of #7: gh pr edit 7: HTTP 502",
+                "warning: pull request labels: reading the labels of #7 after the failed change: gh pr view 7: HTTP 502",
             ],
         });
     });

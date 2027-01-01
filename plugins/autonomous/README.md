@@ -3450,9 +3450,10 @@ With `--json` it is one document identified by
 | `config`      | `{ path, error }`, only when the configuration could not be loaded                               |
 
 `labels` holds only the [pull request labels](#the-pull-request-labels), in the
-contract's spelling. Any other label of the pull request is left out. It is `[]`
-when there is no pull request, when its labels could not be read or when the
-update ran out of time. A failure shows under `reasons` as
+contract's spelling. Any other label of the pull request is left out. When the
+change of the labels fails, they are read again, because it may be half made. It
+is `[]` when there is no pull request, when its labels could not be read, that
+second time included, or when the update ran out of time. A failure shows under `reasons` as
 `warning: pull request labels: <what failed>: <error>`, with the pull request
 still reported.
 
@@ -5230,7 +5231,9 @@ of the pull request, and it never changes the outcome or the exit code. A label
 that cannot be created does not hold back the others: the rest are added, and
 those that no longer hold are removed. When the repository's labels cannot be
 listed, nothing is added, and the removals are still made. One update has 60 s in
-all; after that the run goes on with a warning.
+all; after that the run goes on with a warning. A command still running then is
+not stopped, so a late change may put an old stage back until the task's next
+launch or stage change.
 
 The task's next launch or stage change tries again. After a merge there is none,
 so a person removes a label left on the merged pull request.

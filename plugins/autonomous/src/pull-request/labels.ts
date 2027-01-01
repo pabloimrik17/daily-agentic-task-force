@@ -127,6 +127,9 @@ const availableLabels = async (
     return available;
 };
 
+const contractLabelsOf = (names: readonly string[]): ContractLabel[] =>
+    PULL_REQUEST_LABELS.filter((label) => names.some((name) => isSame(name, label)));
+
 const bringInLine = async (
     port: LabelPort,
     update: Update,
@@ -139,9 +142,7 @@ const bringInLine = async (
     if (!read.ok) {
         return [];
     }
-    const shown = PULL_REQUEST_LABELS.filter((label) =>
-        read.value.some((name) => isSame(name, label)),
-    );
+    const shown = contractLabelsOf(read.value);
     const stale = shown.filter((label) => !wanted.includes(label));
     const missing = wanted.filter((label) => !shown.includes(label));
     const additions =
@@ -156,17 +157,25 @@ const bringInLine = async (
     const changed = await attempt(update, `changing the labels of #${pullNumber}`, async () =>
         port.changeLabels(pullNumber, change),
     );
-    return changed.ok
-        ? PULL_REQUEST_LABELS.filter(
-              (label) =>
-                  additions.some((addition) => addition.label === label) ||
-                  (shown.includes(label) && !stale.includes(label)),
-          )
-        : shown;
+    if (changed.ok) {
+        return PULL_REQUEST_LABELS.filter(
+            (label) =>
+                additions.some((addition) => addition.label === label) ||
+                (shown.includes(label) && !stale.includes(label)),
+        );
+    }
+    // gh adds and removes in separate requests, so a failed change may be half made.
+    const left = await attempt(
+        update,
+        `reading the labels of #${pullNumber} after the failed change`,
+        async () => port.pullRequestLabels(pullNumber),
+    );
+    return left.ok ? contractLabelsOf(left.value) : [];
 };
 
-// The command still running when the limit passes ends by its own; no other one starts, so a late
-// update cannot undo that of a later moment.
+// The command still running when the limit passes ends by its own, and no other one starts. If it is
+// the change, it may still land after that of a later moment and put an old stage back, until the
+// next launch or stage change (accepted in design D8).
 const withinLimit = async (
     limitMs: number,
     work: (update: Update) => Promise<ContractLabel[]>,
