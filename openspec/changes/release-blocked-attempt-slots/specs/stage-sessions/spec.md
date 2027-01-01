@@ -102,7 +102,7 @@ The run report SHALL show, for `reconcile`, every attempt observed with its id, 
 
 ### Requirement: Declaring a block
 
-A result marker MAY report the outcome `blocked`, at any stage, with the reason in its `summary`. It SHALL count when it parses and names the attempt; an empty reason SHALL read as `no reason given`. It SHALL never complete the attempt. When the agent replaces it with a marker that completes the stage and the stage's check holds, the attempt SHALL be finalised as any other.
+A result marker MAY report the outcome `blocked`, at any stage, with the reason in its `summary`. It SHALL count when it parses and names the attempt; an empty reason SHALL read as `no reason given`. It SHALL never complete the attempt. When the agent replaces it with a marker that completes the stage and the stage's check holds, the attempt SHALL no longer be blocked, and SHALL be finalised as any other.
 
 #### Scenario: Block declared
 
@@ -118,6 +118,11 @@ A result marker MAY report the outcome `blocked`, at any stage, with the reason 
 
 - **WHEN** the same happens between two runs, so no run saw the session working
 - **THEN** the next run finalises the attempt
+
+#### Scenario: Passed and still busy
+
+- **WHEN** a run finds both proofs of a blocked attempt while its agent is still busy, and no run saw it resume
+- **THEN** the attempt is reported as completing and not as blocked, and it occupies a slot until it is finalised, when it is of a kind that occupies one
 
 #### Scenario: Completed marker whose check does not hold
 

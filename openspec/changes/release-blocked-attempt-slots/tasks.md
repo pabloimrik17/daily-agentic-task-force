@@ -38,7 +38,7 @@
 
 ## 6. The stage prompts
 
-- [ ] 6.1 Render the `blocked` marker and its rules in the marker section of the stages that have a blocked path (design D9). Verify with the new scenarios of "What the prompt file carries", and that the JSON shown in the prompt is read by 2.1 as a declared block.
+- [ ] 6.1 Render the `blocked` marker and its rules in the marker section of every prompt that has a blocked path, the `HITL` proposal included (design D9). Verify with the new scenarios of "What the prompt file carries", and that the JSON shown in the prompt is read by 2.1 as a declared block.
 - [ ] 6.2 Change the last step of `blockedSection()` and of both transitions refused twice. Verify with the changed scenarios of the seven stage specs, for `AFK` and for the `HITL` stages that have the section.
 - [ ] 6.3 Change the failed return and the refused `AFK` transition of `proposal`. Verify with the scenarios of "A failed return ends blocked" and "A refused AFK proposal transition ends blocked".
 - [ ] 6.4 Add one test over every stage's prompt, `AFK` and `HITL`, that finds each sentence ending with no marker and allows only the unchanged rows of D9's table. Verify that it fails when 6.2 is reverted.
@@ -52,4 +52,4 @@
 ## Workflow follow-up
 
 - Archive the change with `openspec archive release-blocked-attempt-slots`.
-- File a task for the stage summary and the logbook entry of an attempt that passes after a block (design Risks).
+- File a task for the stage summary and the logbook entry of an attempt that passes after a block (design Risks), and one for a `ready-to-merge` session whose transition is refused with nobody there (assumption 7).

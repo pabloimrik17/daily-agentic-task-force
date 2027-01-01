@@ -51,10 +51,11 @@ Alternatives: a new attempt state `blocked`, or a key in `record.json`. Rejected
 
 ### D3. One pure function decides the block's next state
 
-`nextBlock(before, declared, observed, at, isLoop)` runs in `reconcileStarted()` only when the decision is `observe` and the stage is implemented. The first row that applies wins:
+`nextBlock()`, given the recorded block, the declared one, whether both proofs hold, the observation and the time, runs in `reconcileStarted()` when the decision is `observe` or `completing` and the stage is implemented. The first row that applies wins:
 
 | Now | Seen | Next |
 | --- | --- | --- |
+| any | both proofs hold, and the agent is busy | no block: the file is removed, and the attempt is completing like any other |
 | any | a declared block whose digest is not the recorded one | a new block, `seenIdle` = not busy, not resumed, not told |
 | no block | no declared block | none |
 | blocked, `seenIdle` | working | resumed, `workingAt` = now |
@@ -122,7 +123,7 @@ On the loop's machine, the last answered block and whether it was told are kept 
 
 ### D9. The prompts
 
-`stages/prompt.ts` renders the marker section. For a stage with a blocked path it also holds the `blocked` marker, with these rules: write it only where a step says to declare the block, as the last thing you do; if a person goes on with you, continue from the step that stopped you; replace the marker when the stage completes, and write a new one, with a new time, when you block again.
+`stages/prompt.ts` renders the marker section. For a prompt with any blocked path it also holds the `blocked` marker. That is not the same as having the section "If you are blocked": the `HITL` proposal has no such section, and its failed return declares a block. The marker comes with these rules: write it only where a step says to declare the block, as the last thing you do; if a person goes on with you, continue from the step that stopped you; replace the marker when the stage completes, and write a new one, with a new time, when you block again.
 
 These are all the places in `src/stages` that end with no marker:
 
@@ -134,7 +135,8 @@ These are all the places in `src/stages` that end with no marker:
 | `proposal/prompt.ts`, persist or return mode failed twice | declares the block, `AFK` and `HITL` |
 | `proposal/prompt.ts`, the `AFK` transition | runs it once more, then declares the block |
 | `openspec-stage.ts`, `proposal/prompt.ts` and `wrap-up/prompt.ts`, `HITL`: "Later", or an answer not applied | unchanged: waits for the person |
-| `grill-me/prompt.ts`, `ready-to-merge/prompt.ts` | unchanged: a person is in the session |
+| `grill-me/prompt.ts`, a close that fails | unchanged: a person has just confirmed it |
+| `ready-to-merge/prompt.ts`, a transition or a merge refused | unchanged, and a gap: see assumption 7 |
 
 The sentences that say "the attempt is kept once this session ends" change with them, because the session stays open and the attempt is told at once.
 
@@ -148,8 +150,8 @@ Made without a human, as the task is `AFK`. A reviewer can overturn any of them:
 4. A run without `--task` outside the loop is not bound by the blocked limit, because only the loop is. Its attempts count, as they occupy slots.
 5. Every blocked attempt an iteration takes is in the summary count, also one of a named launch, which the limit leaves out.
 6. An empty reason reads as `no reason given`, because losing the block would cost more than a poor reason.
-7. `HITL` paths that end with "Later" or with a refusal told to the person declare no block, and neither does a log mode that keeps failing after the transition was applied. They are sessions that stop without declaring a block.
-8. Thirty idle minutes are counted between observations. With a loop interval of 10 minutes, the release can come up to one interval late.
+7. `HITL` paths that end with "Later" or with a refusal told to the person declare no block, and neither does a log mode that keeps failing after the transition was applied. They are sessions that stop without declaring a block. So is a `ready-to-merge` session whose transition is refused before anyone is there: it keeps its merge slot and the loop says nothing. The definition asks for the paths that end blocked today, and that prompt has none, so this gap stays for a follow-up task.
+8. Thirty idle minutes are counted between observations. The release can come up to one interval late. It can also come early, because work between two observations is never seen: with an interval of 30 minutes or more, one idle observation is enough.
 
 ## Risks / Trade-offs
 
