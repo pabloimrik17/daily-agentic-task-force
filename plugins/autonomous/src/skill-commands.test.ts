@@ -1,8 +1,9 @@
 // The guard over the skills' text (spec skill-commands, "A skill command that loads the
 // directory's configuration fails the tests"; design D3). bun loads the current directory's
 // bunfig.toml and .env files before a script, and reads its tsconfig.json or jsconfig.json, so
-// every command of a plugin script needs all of FLAGS ahead of the script's path, and no other
-// --env-file, --config, -c or --tsconfig-override there, which would load the files again: what
+// every command of a plugin script needs all of FLAGS ahead of the script's path, and nothing
+// else there but `run`. An allowlist, because bun has many options that load a file of the
+// directory (--preload, -r, another --env-file) and a list of those to reject can miss one. What
 // follows the path goes to the script.
 
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,8 +16,6 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { stripFrontmatter } from "./stages/skills.ts";
 
 const FLAGS = ["--config=/dev/null", "--env-file=/dev/null", "--tsconfig-override=/dev/null"];
-// An option that names a configuration or environment file: only FLAGS may be one.
-const FILE_OPTION = /^(?:--(?:config|env-file|tsconfig-override)(?:=|$)|-c)/;
 const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 const SKILLS_DIR = fileURLToPath(new URL("../skills/", import.meta.url));
 
@@ -42,14 +41,12 @@ const commands = (markdown: string): Command[] => {
     return joined
         .matchAll(COMMAND)
         .map((match) => {
-            const options = new Set((match[1] ?? "").split(/\s+/));
+            const options = (match[1] ?? "").split(/\s+/).filter(Boolean);
             return {
                 text: (match[0] + (match[2] ?? "")).replaceAll(/\s+/g, " ").trim(),
                 flagged:
-                    FLAGS.every((flag) => options.has(flag)) &&
-                    [...options].every(
-                        (option) => FLAGS.includes(option) || !FILE_OPTION.test(option),
-                    ),
+                    FLAGS.every((flag) => options.includes(flag)) &&
+                    options.every((option) => option === "run" || FLAGS.includes(option)),
             };
         })
         .toArray();
@@ -95,6 +92,9 @@ describe("the matcher of the skills' commands", () => {
             "another tsconfig apart after the flags",
             `bun ${ALL} --tsconfig-override t.json ${SCRIPT}`,
         ],
+        ["a preload after the flags", `bun ${ALL} --preload ./setup.ts ${SCRIPT}`],
+        ["a preload with = after the flags", `bun ${ALL} --preload=./setup.ts ${SCRIPT}`],
+        ["a short preload after the flags", `bun ${ALL} -r ./setup.ts ${SCRIPT}`],
     ])("reports %s", (_, sample) => {
         expect(commands(sample).map((command) => command.flagged)).toEqual([false]);
     });
