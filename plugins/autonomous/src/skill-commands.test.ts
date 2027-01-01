@@ -19,15 +19,23 @@ const FLAGS = ["--config=/dev/null", "--env-file=/dev/null", "--tsconfig-overrid
 const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 const SKILLS_DIR = fileURLToPath(new URL("../skills/", import.meta.url));
 
-// A word of a command, short of the plugin's path. Anything but `run`, a flag or a flag's value
-// ends the command, so prose and another script's arguments do not match.
+// Any bun, whatever path names it, whose script is the plugin's root or a variable, which may
+// hold it. Anything but `run`, a flag or a flag's value ends the command, so prose and another
+// script's arguments do not match.
 const TICK = "`";
-const ROOT = String.raw`["']?\$\{CLAUDE_PLUGIN_ROOT\}`;
-const OPTION = String.raw`(?:run|-[^\s=${TICK}]+(?:=[^\s${TICK}]*|\s+(?!-|${ROOT})[^\s${TICK}]+)?)`;
-// `bun`, its options and the plugin's root. The rest of the command is only read ahead, so that
-// it cannot swallow the command that follows.
+const BUN = String.raw`(?<![\w./-])(?:[\w.~{}$-]*\/)*bun["']?`;
+const TARGET = String.raw`["']?\$\{?[A-Za-z_]`;
+// A shell word, in which quotes keep a space.
+const PART = String.raw`(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\s"'\\;&|${TICK}])`;
+// An option, quoted whole or not. Only one without `=` takes the next word as its value.
+const NAME = String.raw`(?:"-[^"=\n]*"|'-[^'=\n]*'|-[^\s="';&|${TICK}]+)`;
+const ASSIGNED = String.raw`"-[^"=\n]*=[^"\n]*"|'-[^'=\n]*=[^'\n]*'|-[^\s="';&|${TICK}]+=${PART}*`;
+const VALUE = `(?!["']?-|${TARGET})${PART}+`;
+const OPTION = String.raw`(?:run|${ASSIGNED}|${NAME}(?:\s+${VALUE})?)`;
+// `bun`, its options and the start of its script. The rest of the command is only read ahead,
+// so that it cannot swallow the command that follows.
 const COMMAND = new RegExp(
-    String.raw`(?<![\w./-])bun((?:\s+${OPTION})*?)\s+${ROOT}(?=([^\n${TICK};&]*?)(?:$|[\n${TICK};&]| \|| bun ))`,
+    String.raw`${BUN}((?:\s+${OPTION})*?)\s+${TARGET}(?=([^\n${TICK};&]*?)(?:$|[\n${TICK};&]| \|| bun ))`,
     "g",
 );
 
@@ -104,6 +112,19 @@ describe("the matcher of the skills' commands", () => {
         ["a preload after the flags", `bun ${ALL} --preload ./setup.ts ${SCRIPT}`],
         ["a preload with = after the flags", `bun ${ALL} --preload=./setup.ts ${SCRIPT}`],
         ["a short preload after the flags", `bun ${ALL} -r ./setup.ts ${SCRIPT}`],
+        ["bun named by a path", `/opt/homebrew/bin/bun ${SCRIPT} plan`],
+        ["bun named by a quoted path", `"$HOME/.bun/bin/bun" ${SCRIPT} plan`],
+        ["the script in a variable", `CLI=${SCRIPT}\nbun "$CLI" plan`],
+        ["the script in a braced variable", "bun ${CLI} plan"],
+        ["a whole quoted option", `bun "--env-file=.env" ${SCRIPT}`],
+        ["a whole quoted option after the flags", `bun ${ALL} "--env-file=.env" ${SCRIPT}`],
+        ["a value with a space after =", `bun --env-file="my env" ${SCRIPT}`],
+        ["a value with a space after = and the flags", `bun ${ALL} --env-file="my env" ${SCRIPT}`],
+        ["a value with a space apart", `bun --env-file "my env" ${SCRIPT}`],
+        ["a value with an escaped space after =", `bun --env-file=my\\ env ${SCRIPT}`],
+        ["a value with an escaped space and the flags", `bun ${ALL} --env-file=my\\ env ${SCRIPT}`],
+        ["a value with an escaped space apart", `bun --env-file my\\ env ${SCRIPT}`],
+        ["a value with a space apart after the flags", `bun ${ALL} --env-file 'my env' ${SCRIPT}`],
     ])("reports %s", (_, sample) => {
         expect(commands(sample).map((command) => command.flagged)).toEqual([false]);
     });
@@ -111,6 +132,7 @@ describe("the matcher of the skills' commands", () => {
     it.each([
         ["the three flags", `bun ${ALL} ${SCRIPT} plan`],
         ["the flags and run", `bun ${ALL} run ${SCRIPT}`],
+        ["the script in a variable", `bun ${ALL} "$CLI" plan`],
         ["a quoted path", `bun ${ALL} '${SCRIPT}'`],
         ["inline code", `Run \`bun ${ALL} ${SCRIPT}\` first.`],
         ["an allowed-tools rule", `allowed-tools: Bash(bun ${ALL} ${SCRIPT} *)`],
@@ -146,6 +168,10 @@ describe("the matcher of the skills' commands", () => {
         ["another path", "bun run test && bun scripts/check.ts"],
         ["another script given the path", `bun scripts/check.ts ${SCRIPT}`],
         ["another program", `bunx ${SCRIPT}`],
+        ["another script given a variable", 'bun scripts/check.ts "$CLI"'],
+        ["a variable in the next command after ;", 'bun --version; echo "$HOME"'],
+        ["a variable in the next command after &&", 'bun --version && echo "$HOME"'],
+        ["prose naming bun by a path", `Install /opt/homebrew/bin/bun, then read ${SCRIPT}.`],
         ["another script after a flag with its value", `bun ${ALL} scripts/check.ts ${SCRIPT}`],
     ])("ignores %s", (_, sample) => {
         expect(commands(sample)).toEqual([]);
