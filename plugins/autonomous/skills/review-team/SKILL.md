@@ -50,12 +50,13 @@ session that pools it is no longer the reviewers' report.
 bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts plan [--base <ref>] [--tier <S|M|L> --reason <text>] [--dir <dir>]
 ```
 
-- Pass `--base` when the person or your caller names the base. The tool uses it
-  as it is: it does not look up the pull request and fetches nothing. Without
-  it, the tool takes the base of the branch's open pull request or, when there
-  is none, the repository's default branch, and fetches it from `origin`. When
-  it cannot read the pull request or fetch the base, the plan stops, and its
-  error says to give a base with `--base`. Never choose one yourself.
+- Pass `--base` when the person or your caller names the base. The tool then
+  does not look up the pull request and fetches nothing; it compares a name as
+  `origin/<name>` when that ref exists locally, else as given. Without
+  `--base`, the tool takes the base of the branch's open pull request or, when
+  there is none, the repository's default branch, and fetches it from `origin`.
+  When it cannot read the pull request or fetch the base, the plan stops, and
+  its error says to give a base with `--base`. Never choose one yourself.
 - Pass `--tier` with `--reason` when the person or your caller asks for a
   tier, with the reason they give. The tool measures the tier from the diff;
   a request can raise it, never lower it.

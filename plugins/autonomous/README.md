@@ -10261,14 +10261,16 @@ without it, the [base branch](#the-base-branch) of the current branch. Uncommitt
 changes are left out of the review. The plan records that the tree was dirty, and
 the summary says so.
 
-A base given with `--base` is used as it is: `gh` is not asked and nothing is
-fetched. Without it, the plan looks up the pull request with `gh pr view`, which
-also finds that of a fork checked out with `gh pr checkout`, and fetches the
-base. With no open pull request the base is the branch the local `origin/HEAD`
-names. A detached `HEAD` has no branch, so it counts as having no pull request.
-When the pull request cannot be read or the base cannot be fetched, the plan stops
-with exit 1, no reviewer runs, and the error says to give a base with `--base`. A
-repository that is not on GitHub therefore needs `--base`.
+With `--base`, `gh` is not asked and nothing is fetched: a name is compared as
+`origin/<name>` when that ref exists locally, else as given. `refs/heads/<name>`
+selects the local branch, but for the default branch that form makes the plan
+skip `security-review`. Without `--base`, the plan looks up the pull request with
+`gh pr view`, which also finds that of a fork checked out with `gh pr checkout`,
+and fetches the base. With no open pull request the base is the branch the local
+`origin/HEAD` names. A detached `HEAD` has no branch, so it counts as having no
+pull request. When the pull request cannot be read or the base cannot be fetched,
+the plan stops with exit 1, no reviewer runs, and the error says to give a base
+with `--base`. A repository that is not on GitHub therefore needs `--base`.
 
 ### The reviewers
 
