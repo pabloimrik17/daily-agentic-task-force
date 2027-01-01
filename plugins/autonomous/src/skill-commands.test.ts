@@ -57,6 +57,14 @@ const skillFiles = (directory = SKILLS_DIR): string[] =>
         .filter((entry) => entry.isFile())
         .map((entry) => path.join(entry.parentPath, entry.name));
 
+// The commands short of a flag, each behind its file's path from base.
+const unflagged = (directory: string, base: string): string[] =>
+    skillFiles(directory).flatMap((file) =>
+        commands(readFileSync(file, "utf8"))
+            .filter((command) => !command.flagged)
+            .map((command) => `${path.relative(base, file)}: ${command.text}`),
+    );
+
 describe("the matcher of the skills' commands", () => {
     const ALL = "--config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null";
     const SCRIPT = "${CLAUDE_PLUGIN_ROOT}/src/tool/cli.ts";
@@ -157,11 +165,7 @@ describe("the commands of the skills", () => {
     );
 
     it("keep bun from loading the current directory's configuration", () => {
-        const offenders = skillFiles().flatMap((file) =>
-            commands(readFileSync(file, "utf8"))
-                .filter((command) => !command.flagged)
-                .map((command) => `${path.relative(REPOSITORY, file)}: ${command.text}`),
-        );
+        const offenders = unflagged(SKILLS_DIR, REPOSITORY);
 
         expect(offenders, `not only ${FLAGS.join(" ")}:\n${offenders.join("\n")}`).toEqual([]);
     });
@@ -198,11 +202,7 @@ describe("the commands of the skills", () => {
             writeFileSync(path.join(directory, file), `${command}\n`);
         }
 
-        const offenders = skillFiles(directory).flatMap((file) =>
-            commands(readFileSync(file, "utf8"))
-                .filter((found) => !found.flagged)
-                .map((found) => `${path.relative(directory, file)}: ${found.text}`),
-        );
+        const offenders = unflagged(directory, directory);
 
         expect(offenders.toSorted()).toEqual(files.map((file) => `${file}: ${command}`).toSorted());
     });
