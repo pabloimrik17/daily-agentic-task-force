@@ -3,11 +3,12 @@
 
 import { rm } from "node:fs/promises";
 
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { TaskRef } from "../attempts/record.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { developRepository } from "../pull-request/base-fixtures.ts";
+import type { PullRequests } from "../pull-request/port.ts";
 import { changeFiles, isolatedGit } from "../stages/test-fixtures.ts";
 import { runTransition, type TransitionReport } from "./mode.ts";
 import {
@@ -131,4 +132,58 @@ describe("a base branch that cannot be read is never guessed", () => {
             expect(writes).toEqual([]);
         },
     );
+});
+
+// A HITL task reads its change a second time, once its guards hold, to list what is unchecked.
+const leaveHitl = async (pullRequests: Partial<PullRequests> = {}): Promise<TransitionReport> => {
+    const repository = developRepository(BRANCH);
+    const unchecked = "- [x] 1.1 Done\n- [ ] 2.1 Release the plugin\n";
+    repository.commit(Object.fromEntries(changeFiles(CHANGE).map((file) => [file, unchecked])));
+    repository.push();
+    const tools = workTools({ base: "develop" });
+    return runTransition(
+        REF,
+        {
+            ...tools,
+            pullRequests: (directory) => ({
+                ...tools.pullRequests(directory),
+                ...pullRequests,
+            }),
+            git: isolatedGit,
+            config: config(),
+            trackers: trackers([], {
+                linear: [task("linear", REF.id, ["personal", "HITL", "implement"])],
+            }),
+            state: await stateOf("implement", repository.directory),
+        },
+        new Date("2026-12-04T09:00:00Z"),
+    );
+};
+
+describe("a HITL task with a pull request into another branch", () => {
+    it("Leaving implement: the approval question lists the unchecked tasks of its own change", async () => {
+        const report = await leaveHitl();
+
+        expect(report.reasons).toEqual([]);
+        expect(report.handoff?.questions[0]?.question).toContain(
+            "1 unchecked task of the change; approving vouches that they are for after the merge:\n  - 2.1 Release the plugin",
+        );
+    });
+
+    it("The base cannot be read once the guards hold: the failed read is the reason, and nothing is asked", async () => {
+        const find = vi
+            .fn<PullRequests["find"]>()
+            .mockResolvedValueOnce({
+                ok: true,
+                value: { number: 7, url: "https://github.com/o/r/pull/7", title: "t" },
+            })
+            .mockResolvedValue({ ok: false, error: "gh failed: HTTP 502" });
+
+        const report = await leaveHitl({ find });
+
+        expect(report.reasons).toEqual([
+            `cannot read the base branch of ${BRANCH}: gh failed: HTTP 502`,
+        ]);
+        expect(report).not.toHaveProperty("handoff");
+    });
 });
