@@ -93,6 +93,7 @@ Made while implementing:
 - `prepare` and `decide` call no git, so the hostile repository test cannot tell when they lose `--env-file`. The guard of D3 catches it.
 - The guard accepts only the `--config=/dev/null` and `--env-file=/dev/null` spellings, because the permission rule matches the command's text.
 - The tests of group 1 share a commit with the skills' change: they fail without it, and the pre-push hook runs them.
+- The branch also moves the development dependency `js-yaml` from 4.3.2 to 4.3.3 in `bun.lock`. An advisory published on 2026-12-30 (GHSA-2xrw-5p2q-h55j) made CI's CVE gate fail before its tests, on a version this change did not add. The patched version is within its parents' ranges, and the contributor instructions ask to upgrade first.
 
 ## Risks / Trade-offs
 
