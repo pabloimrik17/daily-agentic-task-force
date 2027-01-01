@@ -296,7 +296,7 @@ describe("The review skills are the running plugin's", () => {
         expect(context[ADVERSARIAL_REVIEW_KEY]).toBe(sourceSkill("adversarial-review"));
         const rendered = codeReviewStage.prompt({ ...promptInput(), context });
         const review = section(rendered, "The adversarial review");
-        const flags = "--config=/dev/null --env-file=/dev/null";
+        const flags = "--config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null";
         expect(review).toContain(team.trim());
         expect(review).toContain(`bun ${flags} ${PLUGIN_DIR}/src/review-team/cli.ts plan`);
         // Every command of a plugin script, flagged or not: what follows each `bun` on its line.

@@ -1,8 +1,9 @@
 // The guard over the skills' text (spec skill-commands, "A skill command that loads the
 // directory's configuration fails the tests"; design D3). bun loads the current directory's
-// bunfig.toml and .env files before a script, so every command of a plugin script needs both
-// flags ahead of the script's path, and no other --env-file, --config or -c there, which would
-// load the files again: what follows the path goes to the script.
+// bunfig.toml and .env files before a script, and reads its tsconfig.json or jsconfig.json, so
+// every command of a plugin script needs all of FLAGS ahead of the script's path, and no other
+// --env-file, --config, -c or --tsconfig-override there, which would load the files again: what
+// follows the path goes to the script.
 
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,9 +14,9 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { stripFrontmatter } from "./stages/skills.ts";
 
-const FLAGS = ["--config=/dev/null", "--env-file=/dev/null"];
+const FLAGS = ["--config=/dev/null", "--env-file=/dev/null", "--tsconfig-override=/dev/null"];
 // An option that names a configuration or environment file: only FLAGS may be one.
-const FILE_OPTION = /^(?:--(?:config|env-file)(?:=|$)|-c)/;
+const FILE_OPTION = /^(?:--(?:config|env-file|tsconfig-override)(?:=|$)|-c)/;
 const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 const SKILLS_DIR = fileURLToPath(new URL("../skills/", import.meta.url));
 
@@ -60,15 +61,19 @@ const skillFiles = (directory = SKILLS_DIR): string[] =>
         .map((entry) => path.join(entry.parentPath, entry.name));
 
 describe("the matcher of the skills' commands", () => {
-    const BOTH = "--config=/dev/null --env-file=/dev/null";
+    const ALL = "--config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null";
     const SCRIPT = "${CLAUDE_PLUGIN_ROOT}/src/tool/cli.ts";
 
     it.each([
         ["no flag", `bun ${SCRIPT} plan`],
-        ["only --config", `bun --config=/dev/null ${SCRIPT} plan`],
-        ["only --env-file", `bun --env-file=/dev/null ${SCRIPT} plan`],
-        ["flags after the path", `bun ${SCRIPT} ${BOTH} plan`],
-        ["another value of a flag", `bun --config=/dev/null --env-file=.env ${SCRIPT}`],
+        ["no --config", `bun --env-file=/dev/null --tsconfig-override=/dev/null ${SCRIPT} plan`],
+        ["no --env-file", `bun --config=/dev/null --tsconfig-override=/dev/null ${SCRIPT} plan`],
+        ["no --tsconfig-override", `bun --config=/dev/null --env-file=/dev/null ${SCRIPT} plan`],
+        ["flags after the path", `bun ${SCRIPT} ${ALL} plan`],
+        [
+            "another value of a flag",
+            `bun --config=/dev/null --env-file=.env --tsconfig-override=/dev/null ${SCRIPT}`,
+        ],
         ["a flag's value apart", `bun --env-file .env ${SCRIPT}`],
         ["a quoted value apart", `bun --env-file "$FILE" ${SCRIPT}`],
         ["bun run", `bun run ${SCRIPT}`],
@@ -78,43 +83,51 @@ describe("the matcher of the skills' commands", () => {
         ["wrapped inline code", `Run \`bun\n${SCRIPT} plan\` first.`],
         ["an allowed-tools rule", `allowed-tools: Bash(bun ${SCRIPT} *)`],
         ["a command broken with a backslash", `bun \\\n    ${SCRIPT} plan`],
-        ["another env file after both flags", `bun ${BOTH} --env-file=.env ${SCRIPT}`],
-        ["another env file apart after both flags", `bun ${BOTH} --env-file .env ${SCRIPT}`],
-        ["another env file before both flags", `bun --env-file=.env ${BOTH} ${SCRIPT}`],
-        ["another config after both flags", `bun ${BOTH} --config=bunfig.toml ${SCRIPT}`],
-        ["a short config after both flags", `bun ${BOTH} -c=bunfig.toml ${SCRIPT}`],
-        ["a bare --config after both flags", `bun ${BOTH} --config ${SCRIPT}`],
-        ["a bare --env-file before both flags", `bun --env-file ${BOTH} ${SCRIPT}`],
+        ["another env file after the flags", `bun ${ALL} --env-file=.env ${SCRIPT}`],
+        ["another env file apart after the flags", `bun ${ALL} --env-file .env ${SCRIPT}`],
+        ["another env file before the flags", `bun --env-file=.env ${ALL} ${SCRIPT}`],
+        ["another config after the flags", `bun ${ALL} --config=bunfig.toml ${SCRIPT}`],
+        ["a short config after the flags", `bun ${ALL} -c=bunfig.toml ${SCRIPT}`],
+        ["a bare --config after the flags", `bun ${ALL} --config ${SCRIPT}`],
+        ["a bare --env-file before the flags", `bun --env-file ${ALL} ${SCRIPT}`],
+        ["another tsconfig after the flags", `bun ${ALL} --tsconfig-override=t.json ${SCRIPT}`],
+        [
+            "another tsconfig apart after the flags",
+            `bun ${ALL} --tsconfig-override t.json ${SCRIPT}`,
+        ],
     ])("reports %s", (_, sample) => {
         expect(commands(sample).map((command) => command.flagged)).toEqual([false]);
     });
 
     it.each([
-        ["both flags", `bun ${BOTH} ${SCRIPT} plan`],
-        ["both flags and run", `bun ${BOTH} run ${SCRIPT}`],
-        ["a quoted path", `bun ${BOTH} '${SCRIPT}'`],
-        ["inline code", `Run \`bun ${BOTH} ${SCRIPT}\` first.`],
-        ["an allowed-tools rule", `allowed-tools: Bash(bun ${BOTH} ${SCRIPT} *)`],
-        ["a broken command", `bun --config=/dev/null \\\n  --env-file=/dev/null \\\n  ${SCRIPT}`],
+        ["the three flags", `bun ${ALL} ${SCRIPT} plan`],
+        ["the flags and run", `bun ${ALL} run ${SCRIPT}`],
+        ["a quoted path", `bun ${ALL} '${SCRIPT}'`],
+        ["inline code", `Run \`bun ${ALL} ${SCRIPT}\` first.`],
+        ["an allowed-tools rule", `allowed-tools: Bash(bun ${ALL} ${SCRIPT} *)`],
+        [
+            "a broken command",
+            `bun --config=/dev/null \\\n  --env-file=/dev/null \\\n  --tsconfig-override=/dev/null \\\n  ${SCRIPT}`,
+        ],
     ])("accepts %s", (_, sample) => {
         expect(commands(sample).map((command) => command.flagged)).toEqual([true]);
     });
 
     it.each([
-        ["bare first", `bun ${SCRIPT} plan && bun ${BOTH} ${SCRIPT} collect`, [false, true]],
-        ["flagged first", `bun ${BOTH} ${SCRIPT} plan; bun ${SCRIPT} collect`, [true, false]],
-        ["two spans", `\`bun ${BOTH} ${SCRIPT}\` or \`bun ${SCRIPT}\``, [true, false]],
+        ["bare first", `bun ${SCRIPT} plan && bun ${ALL} ${SCRIPT} collect`, [false, true]],
+        ["flagged first", `bun ${ALL} ${SCRIPT} plan; bun ${SCRIPT} collect`, [true, false]],
+        ["two spans", `\`bun ${ALL} ${SCRIPT}\` or \`bun ${SCRIPT}\``, [true, false]],
         [
             "two rules, flagged first",
-            `Bash(bun ${BOTH} ${SCRIPT} *), Bash(bun ${SCRIPT} *)`,
+            `Bash(bun ${ALL} ${SCRIPT} *), Bash(bun ${SCRIPT} *)`,
             [true, false],
         ],
         [
             "two rules, bare first",
-            `Bash(bun ${SCRIPT} *), Bash(bun ${BOTH} ${SCRIPT} *)`,
+            `Bash(bun ${SCRIPT} *), Bash(bun ${ALL} ${SCRIPT} *)`,
             [false, true],
         ],
-        ["an unspaced pipe", `bun ${BOTH} ${SCRIPT} a|bun ${SCRIPT} b`, [true, false]],
+        ["an unspaced pipe", `bun ${ALL} ${SCRIPT} a|bun ${SCRIPT} b`, [true, false]],
     ])("judges two commands on one line apart, %s", (_, sample, flagged) => {
         expect(commands(sample).map((command) => command.flagged)).toEqual(flagged);
     });
@@ -124,7 +137,7 @@ describe("the matcher of the skills' commands", () => {
         ["another path", "bun run test && bun scripts/check.ts"],
         ["another script given the path", `bun scripts/check.ts ${SCRIPT}`],
         ["another program", `bunx ${SCRIPT}`],
-        ["another script after a flag with its value", `bun ${BOTH} scripts/check.ts ${SCRIPT}`],
+        ["another script after a flag with its value", `bun ${ALL} scripts/check.ts ${SCRIPT}`],
     ])("ignores %s", (_, sample) => {
         expect(commands(sample)).toEqual([]);
     });

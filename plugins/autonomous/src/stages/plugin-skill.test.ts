@@ -52,10 +52,10 @@ describe("loadPluginSkill", () => {
         const text = body.ok ? body.value : "";
         expect(text).not.toContain(PLUGIN_ROOT_VARIABLE);
         expect(text).toContain(
-            `bun --config=/dev/null --env-file=/dev/null ${SOURCE_PLUGIN}/src/review-team/cli.ts plan`,
+            `bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${SOURCE_PLUGIN}/src/review-team/cli.ts plan`,
         );
         expect(text).toContain(
-            `bun --config=/dev/null --env-file=/dev/null ${SOURCE_PLUGIN}/src/review-team/cli.ts collect --dir <dir>`,
+            `bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${SOURCE_PLUGIN}/src/review-team/cli.ts collect --dir <dir>`,
         );
     });
 

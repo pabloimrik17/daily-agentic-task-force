@@ -5177,8 +5177,9 @@ bun plugins/autonomous/src/label-at-creation/cli.ts decide  --source <linear|bea
 ```
 
 The `labelling-new-tasks` skill runs the tool with
-`--config=/dev/null --env-file=/dev/null`, so that the current directory's
-`bunfig.toml` and `.env` files cannot run code. This does not make an untrusted
+`--config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null`, so that
+the current directory's `bunfig.toml`, `.env` files and `tsconfig.json` or
+`jsconfig.json` cannot run code. This does not make an untrusted
 worktree safe.
 
 `--source` is required. `--repo` is required for GitHub and rejected for the
@@ -10239,8 +10240,9 @@ bun plugins/autonomous/src/review-team/cli.ts collect --dir <dir>
 ```
 
 The `review-team` skill runs the tool with
-`--config=/dev/null --env-file=/dev/null`, so that the current directory's
-`bunfig.toml` and `.env` files cannot run code. This does not make an untrusted
+`--config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null`, so that
+the current directory's `bunfig.toml`, `.env` files and `tsconfig.json` or
+`jsconfig.json` cannot run code. This does not make an untrusted
 worktree safe.
 
 It exits 0 when it is done, 1 on an error and 2 when it refuses a request.

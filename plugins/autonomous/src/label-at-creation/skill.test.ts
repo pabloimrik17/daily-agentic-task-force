@@ -19,7 +19,7 @@ describe("the labelling-new-tasks skill", () => {
 
     it("lets the skill run the labelling CLI and nothing else", () => {
         expect(SKILL_FILE.split("\n").find((line) => line.startsWith("allowed-tools:"))).toBe(
-            "allowed-tools: Bash(bun --config=/dev/null --env-file=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts *)",
+            "allowed-tools: Bash(bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts *)",
         );
     });
 });
