@@ -19,7 +19,12 @@ import { buildSelectionPrompt, claudeSelection } from "../select/compare.ts";
 import { selectContext } from "../select/test-fixtures.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { GuardTools } from "../transition/guards.ts";
-import { NO_TOOLS, PULL_REQUEST, stateInReview, workTools } from "../transition/test-fixtures.ts";
+import {
+    NO_TOOLS,
+    PULL_REQUEST_NUMBER,
+    stateInReview,
+    workTools,
+} from "../transition/test-fixtures.ts";
 import { readTransitioned } from "../transition/transitioned.ts";
 import { answerHostRequest } from "./answer.ts";
 import { ANSWER, ATTEMPT, COMPARE, DISCARD, LAUNCH, LEAVE, TASK } from "./request-fixtures.ts";
@@ -296,7 +301,7 @@ describe("transition", () => {
                 },
             },
         });
-        expect(read).toContain(`pr state ${PULL_REQUEST}`);
+        expect(read).toContain(`pr state ${PULL_REQUEST_NUMBER}`);
         expect(await labelsNow()).toContain("qa");
 
         expect(await ask(ANSWER)).toMatchObject({
@@ -315,7 +320,7 @@ describe("transition", () => {
             },
         });
         expect(await labelsNow()).toEqual(["personal", "HITL", "external-review"]);
-        expect(read).toContain(`pr ready ${PULL_REQUEST}`);
+        expect(read).toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
         expect(await readTransitioned(dir)).toMatchObject({
             value: { answer: ["external-review"], by: "human", at: LATER.toISOString() },
         });

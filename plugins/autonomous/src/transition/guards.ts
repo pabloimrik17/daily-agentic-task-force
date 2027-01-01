@@ -13,6 +13,7 @@ import type { Exec } from "../exec.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import { mergeGuards } from "../merge/guards.ts";
+import { fetchedBase } from "../pull-request/base.ts";
 import type {
     CheckRun,
     PullRequests,
@@ -160,25 +161,20 @@ export async function uncheckedOnLeaving(
     return read.ok ? { ok: true, value: read.value.change?.unchecked ?? [] } : read;
 }
 
-// The one change the branch adds, active or archived, with the default branch it was compared with.
+// The one change the branch adds, active or archived, with the base branch it was compared with.
 async function readChange(
     { path, branch }: AttemptWorkspace,
     tools: GuardTools,
 ): Promise<Result<{ base: string; change: BranchChange | null }>> {
-    const base = await defaultBase(path, tools);
+    const base = await fetchedBase(tools.pullRequests(path), tools.git, path, branch);
     if (!base.ok) {
         return base;
     }
-    const lookup = { directory: path, base: base.value, ref: branch };
-    const change = await readBranchChange(tools.git, lookup);
+    const { name } = base.value;
+    const change = await readBranchChange(tools.git, { directory: path, base: name, ref: branch });
     return change.ok
-        ? { ok: true, value: { base: base.value, change: change.value } }
+        ? { ok: true, value: { base: name, change: change.value } }
         : { ok: false, error: change.error };
-}
-
-async function defaultBase(path: string, tools: GuardTools): Promise<Result<string>> {
-    const base = await tools.pullRequests(path).defaultBranch();
-    return base.ok ? base : { ok: false, error: `reading the default branch: ${base.error}` };
 }
 
 async function workGuards(
@@ -297,7 +293,7 @@ async function changeReason(
 ): Promise<string | null> {
     return from === "wrap-up"
         ? wrapUpChange(workspace, tools)
-        : uncheckedTasks(workspace.path, tools, autonomy);
+        : uncheckedTasks(workspace, tools, autonomy);
 }
 
 async function wrapUpChange(
@@ -320,17 +316,17 @@ async function wrapUpChange(
 // The change is read whatever the autonomy, so a branch with no change is refused; its unchecked
 // tasks refuse an AFK task only.
 async function uncheckedTasks(
-    path: string,
+    { path, branch }: AttemptWorkspace,
     tools: GuardTools,
     autonomy: AutonomyLabel,
 ): Promise<string | null> {
-    const base = await defaultBase(path, tools);
+    const base = await fetchedBase(tools.pullRequests(path), tools.git, path, branch);
     if (!base.ok) {
         return base.error;
     }
     const change = await findBranchChange(tools.git, {
         directory: path,
-        base: base.value,
+        base: base.value.name,
         ref: "HEAD",
     });
     if (!change.ok) {

@@ -69,7 +69,7 @@ function commitsOf(log: string): BranchCommit[] {
 const unreadable = (error: string): ReadResult<never> => ({ ok: false, error, unreadable: true });
 
 // Null when the pull request holds no QA comment. The branch is read as `origin/<branch>`, which
-// the change's read fetched; a merge of the default branch brings its commits in.
+// the change's read fetched; a merge of the base branch brings its commits in.
 export async function readQaTested(
     { repository, branch, readers }: StageEnv,
     number: number,

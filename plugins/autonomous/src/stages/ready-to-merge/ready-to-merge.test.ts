@@ -11,6 +11,7 @@ import { attemptDir, promptPath } from "../../attempts/state.ts";
 import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
+import { pullRequestInto } from "../../pull-request/base-fixtures.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import { CONFIG, run } from "../../review-bots/test-fixtures.ts";
 import { workTask } from "../../select/test-fixtures.ts";
@@ -230,7 +231,9 @@ describe("Ready to merge prerequisites", () => {
             "state:90",
             `checkRuns:${HEAD}`,
             "threads:90",
-            "defaultBranch",
+            `find:${BRANCH}`,
+            "state:90",
+            "git fetch",
             "git fetch",
             "git diff",
             "git ls-tree",
@@ -316,19 +319,20 @@ describe("Ready to merge prerequisites", () => {
     });
 
     it("is unreadable when the default branch cannot be read", async () => {
-        const repository_ = repository();
         const readers = loggingReaders([], PULL_REQUEST);
         const pullRequests = {
             ...readers.pullRequests,
+            // The base branch is the default one when no open pull request is found.
+            find: pullRequestInto("main", "CLOSED").find,
             defaultBranch: async () =>
                 Promise.resolve({ ok: false as const, error: "gh failed: HTTP 502" }),
         };
-        const { ready } = await prerequisites(repository_, {
+        const { ready } = await prerequisites(repository(), {
             readers: { ...readers, pullRequests },
         });
         expect(ready).toEqual({
             ok: false,
-            reason: `cannot read the default branch of ${repository_}: gh failed: HTTP 502`,
+            reason: `cannot read the base branch of ${BRANCH}: gh failed: HTTP 502`,
             unreadable: true,
         });
     });

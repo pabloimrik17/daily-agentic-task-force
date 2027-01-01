@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { pullRequestInto } from "../pull-request/base-fixtures.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import {
     countTasks,
@@ -282,7 +283,7 @@ describe("readBranchChange", () => {
 
         expect(read.ok).toBe(false);
         expect(!read.ok && read.unreadable).toBe(true);
-        expect(!read.ok && read.error).toContain("fetching main and feature/work from origin");
+        expect(!read.ok && read.error).toContain("cannot fetch feature/work from origin");
     });
 });
 
@@ -391,8 +392,6 @@ describe("readTaskCounts", () => {
 // archived, and its unchecked tasks refuse nothing.
 describe("wrapUpChangeCheck", () => {
     async function check() {
-        const defaultBranch: PullRequests["defaultBranch"] = async () =>
-            Promise.resolve({ ok: true, value: "main" });
         const env = stageEnv({ repository: clone, branch: "feature/work" });
         return wrapUpChangeCheck(
             {
@@ -400,7 +399,7 @@ describe("wrapUpChangeCheck", () => {
                 readers: {
                     ...env.readers,
                     git,
-                    pullRequests: { defaultBranch } as Partial<PullRequests> as PullRequests,
+                    pullRequests: pullRequestInto("main") as Partial<PullRequests> as PullRequests,
                 },
             },
             {},

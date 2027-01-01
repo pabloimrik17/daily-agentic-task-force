@@ -301,7 +301,9 @@ describe("Verification prerequisites", () => {
             "openspec --version",
             "context:DOT-121",
             `find:${BRANCH}`,
-            "defaultBranch",
+            `find:${BRANCH}`,
+            "state:90",
+            "git fetch",
             "git merge-base",
             "git diff",
         ]);

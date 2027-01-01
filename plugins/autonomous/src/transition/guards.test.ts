@@ -81,6 +81,9 @@ describe("guards: Leaving implement needs the work finished", () => {
         expect(await leaving({}, calls)).toEqual([]);
         expect(calls).toEqual([
             "git fetch --prune origin",
+            `pr find ${BRANCH}`,
+            "pr state 7",
+            "git fetch origin +refs/heads/main:refs/remotes/origin/main",
             `git merge-base origin/main HEAD`,
             "git diff --name-only --no-renames --diff-filter=A 5ca1ab1e HEAD -- openspec/changes/",
             "openspec list --json",
@@ -122,6 +125,7 @@ describe("guards: Leaving implement needs the work finished", () => {
         expect(await leaving({ fetchError: "git fetch: no network", status: "?? a.ts\n" })).toEqual(
             [
                 "fetching origin in the workspace: git fetch: no network",
+                "cannot fetch main from origin: git fetch: no network",
                 "the working tree has 1 uncommitted change",
             ],
         );
@@ -219,7 +223,7 @@ describe("guards: Leaving code-review needs the work finished", () => {
         const calls: string[] = [];
 
         expect(await leaving({}, calls, "code-review")).toEqual([]);
-        expect(calls).toHaveLength(7);
+        expect(calls).toHaveLength(10);
     });
 });
 
@@ -268,14 +272,17 @@ describe("guards: Leaving qa needs the work finished and a current QA comment", 
         expect(reasons).toEqual([]);
     });
 
-    it("Everything in place: the work guards of a code review run and pass, and no pull request is read", async () => {
+    it("Everything in place: the work guards of a code review run and pass, and the pull request is read for its base branch alone", async () => {
         const calls: string[] = [];
 
         const { reasons } = await assuring({}, {}, calls);
 
         expect(reasons).toEqual([]);
-        expect(calls).toHaveLength(7);
-        expect(calls.filter((call) => call.startsWith("pr "))).toEqual([]);
+        expect(calls).toHaveLength(10);
+        expect(calls.filter((call) => call.startsWith("pr "))).toEqual([
+            `pr find ${BRANCH}`,
+            "pr state 7",
+        ]);
     });
 
     it("every reason that holds comes back: the work and the QA comment", async () => {
@@ -672,7 +679,7 @@ describe("guards: Leaving wrap-up needs a quiet round and the merge guards", () 
         ]);
     });
 
-    it("Conflict with the default branch: the merge state DIRTY is named", async () => {
+    it("Conflict with the base branch: the merge state DIRTY is named", async () => {
         const { reasons } = await wrapping({}, { mergeState: "DIRTY" });
 
         expect(reasons).toEqual(["GitHub reports the merge state DIRTY for pull request #7"]);
@@ -728,6 +735,8 @@ describe("guards: Leaving wrap-up needs a quiet round and the merge guards", () 
 
         expect(reasons).toEqual([]);
         expect(calls.filter((call) => call.startsWith("pr "))).toEqual([
+            `pr find ${BRANCH}`,
+            "pr state 7",
             "pr state 7",
             `pr findAny ${BRANCH}`,
             "pr state 7",

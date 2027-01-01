@@ -23,7 +23,7 @@ import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { selectContext } from "../select/test-fixtures.ts";
 import type { GuardTools } from "../transition/guards.ts";
-import { PULL_REQUEST, stateInReview, workTools } from "../transition/test-fixtures.ts";
+import { PULL_REQUEST_NUMBER, stateInReview, workTools } from "../transition/test-fixtures.ts";
 import { createPointer, readPointers, updatePointer, type Pointer } from "./pointers.ts";
 
 const NOW = new Date("2026-10-18T12:00:00.000Z");
@@ -866,7 +866,7 @@ describe("The two machines together", () => {
         expect(await run("--apply", "--answer", answer)).toBe(0);
         expect(out[2]).toContain("already moved on");
         expect(await labelsNow()).toEqual(["personal", "HITL", "external-review"]);
-        expect(read).toContain(`pr ready ${PULL_REQUEST}`);
+        expect(read).toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
         expect(writes).toEqual([]);
     });
 });

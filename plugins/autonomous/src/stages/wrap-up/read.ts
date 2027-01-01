@@ -1,6 +1,7 @@
 // External review's wait for the review bots (external-review/read.ts) with wrap-up's report,
 // then what the round is planned from: the change, and where the replay of QA scenarios starts.
 
+import { fetchedBase } from "../../pull-request/base.ts";
 import type { BotStatus } from "../../review-bots/classify.ts";
 import { readWrapUp } from "../../review-bots/read.ts";
 import type { WrapUpReport } from "../../review-bots/wrap-up-report.ts";
@@ -31,15 +32,11 @@ async function changeOf({
     branch,
     readers,
 }: StageEnv): Promise<ReadResult<BranchChange>> {
-    const base = await readers.pullRequests.defaultBranch();
+    const base = await fetchedBase(readers.pullRequests, readers.git, repository, branch);
     if (!base.ok) {
-        return {
-            ok: false,
-            error: `cannot read the default branch of ${repository}: ${base.error}`,
-            unreadable: true,
-        };
+        return { ...base, unreadable: true };
     }
-    const lookup = { directory: repository, base: base.value, ref: branch };
+    const lookup = { directory: repository, base: base.value.name, ref: branch };
     const change = await readBranchChange(readers.git, lookup);
     if (!change.ok) {
         return change;

@@ -706,7 +706,7 @@ describe("The replay of QA scenarios", () => {
     });
 });
 
-describe("The default branch is merged into the branch", () => {
+describe("The base branch is merged into the branch", () => {
     it("Conflict in a lock file: merges the base, resolves the lock file, and the merge commit is part of the push", () => {
         const text = prompt({ report: { conflict: "DIRTY" } });
 

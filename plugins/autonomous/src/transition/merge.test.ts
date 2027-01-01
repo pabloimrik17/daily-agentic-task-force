@@ -117,6 +117,8 @@ function fakeGitHub(
     const head = given.head ?? HEAD;
     const pullRequests = {
         defaultBranch: async () => ok("main"),
+        find: async () =>
+            ok(lifecycle === "OPEN" ? { number: NUMBER, url: URL, title: "t" } : null),
         findAny: async () => ok({ number: NUMBER, url: URL, title: "t", state: lifecycle }),
         state: async () =>
             isMerged && given.stateErrorAfterMerge !== undefined

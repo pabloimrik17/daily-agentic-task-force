@@ -3,6 +3,7 @@
 // what the merge question is composed from, never the agent's text.
 
 import { mergeGuards, type MergeGuards, type MergeReading } from "../../merge/guards.ts";
+import { fetchedBase } from "../../pull-request/base.ts";
 import { readBranchChange, type BranchChange } from "../openspec-change.ts";
 import {
     notMet,
@@ -37,15 +38,12 @@ async function stageChange({
     branch,
     readers,
 }: StageEnv): Promise<ReadResult<BranchChange | null>> {
-    const base = await readers.pullRequests.defaultBranch();
+    const base = await fetchedBase(readers.pullRequests, readers.git, repository, branch);
     if (!base.ok) {
-        return {
-            ok: false,
-            error: `cannot read the default branch of ${repository}: ${base.error}`,
-            unreadable: true,
-        };
+        return { ...base, unreadable: true };
     }
-    return readBranchChange(readers.git, { directory: repository, base: base.value, ref: branch });
+    const lookup = { directory: repository, base: base.value.name, ref: branch };
+    return readBranchChange(readers.git, lookup);
 }
 
 // The run's review bots: their check runs are not checks of the pull request. Launch always gives

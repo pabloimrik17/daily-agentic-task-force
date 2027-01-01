@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { pullRequestInto } from "../pull-request/base-fixtures.ts";
 import type { PullRequest, PullRequests } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import { workTask } from "../select/test-fixtures.ts";
@@ -182,9 +183,10 @@ describe("required pull request", () => {
 });
 
 describe("the change check", () => {
-    it("Default branch cannot be read: unreadable, naming the repository", async () => {
+    it("No open pull request and the default branch cannot be read: unreadable, naming the branch", async () => {
         const defaultBranch: PullRequests["defaultBranch"] = async () =>
             Promise.resolve({ ok: false, error: "gh failed: HTTP 502" });
+        const pullRequests = { ...pullRequestInto("develop", "CLOSED"), defaultBranch };
         const env = stageEnv({ branch: BRANCH });
 
         const found = await changeCheck(
@@ -192,7 +194,7 @@ describe("the change check", () => {
                 ...env,
                 readers: {
                     ...env.readers,
-                    pullRequests: { defaultBranch } as Partial<PullRequests> as PullRequests,
+                    pullRequests: pullRequests as Partial<PullRequests> as PullRequests,
                 },
             },
             {},
@@ -200,7 +202,7 @@ describe("the change check", () => {
 
         expect(found).toEqual({
             ok: false,
-            error: `cannot read the default branch of ${env.repository}: gh failed: HTTP 502`,
+            error: `cannot read the base branch of ${BRANCH}: gh failed: HTTP 502`,
             unreadable: true,
         });
     });

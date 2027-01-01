@@ -34,7 +34,7 @@ export const NO_TOOLS: GuardTools = {
     bots: [],
 };
 
-export const PULL_REQUEST = 7;
+export const PULL_REQUEST_NUMBER = 7;
 
 // What the workspace holds; the defaults are finished work.
 export interface Work {
@@ -47,6 +47,8 @@ export interface Work {
     ahead?: number;
     fetchError?: string;
     pullRequest?: boolean; // whether the branch has an open pull request
+    findError?: string; // the failure of looking up the branch's open pull request
+    base?: string; // the branch the pull request targets, `main` by default
     draft?: boolean; // whether the pull request is still a draft
     readyError?: string; // the failure of marking the pull request ready
     checkRuns?: CheckRun[]; // the head commit's check runs
@@ -96,20 +98,23 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
     const answer = async <T>(error: string | undefined, value: T): Promise<Result<T>> =>
         Promise.resolve(error === undefined ? { ok: true, value } : { ok: false, error });
     return {
-        defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+        defaultBranch: async () => {
+            calls.push("pr defaultBranch");
+            return answer(undefined, "main");
+        },
         find: async (branch) => {
             calls.push(`pr find ${branch}`);
             const found = {
-                number: PULL_REQUEST,
+                number: PULL_REQUEST_NUMBER,
                 url: "https://github.com/o/r/pull/7",
                 title: "t",
             };
-            return answer(undefined, work.pullRequest === false ? null : found);
+            return answer(work.findError, work.pullRequest === false ? null : found);
         },
         findAny: async (branch) => {
             calls.push(`pr findAny ${branch}`);
             const found = {
-                number: PULL_REQUEST,
+                number: PULL_REQUEST_NUMBER,
                 url: "https://github.com/o/r/pull/7",
                 title: "t",
                 state: "OPEN" as const,
@@ -121,6 +126,7 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
             return answer(
                 undefined,
                 prState({
+                    base: work.base ?? "main",
                     draft: work.draft ?? false,
                     mergeStateStatus: work.mergeState ?? "CLEAN",
                     head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
@@ -152,9 +158,9 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
 export async function stateWithWorkspace(
     task: TaskRef,
     overrides: Partial<AttemptRecord> = {},
+    workspace: string = mkdtempSync(join(tmpdir(), "autonomous-workspace-")),
 ): Promise<{ state: string; workspace: string }> {
     const state = temporaryState();
-    const workspace = mkdtempSync(join(tmpdir(), "autonomous-workspace-"));
     const id = `${task.source}:${task.id}:implement:1` as const;
     await writeRecord(
         state,
@@ -235,6 +241,7 @@ export interface Reviewed {
     stage?: "code-review" | "qa" | "external-review" | "wrap-up";
     attempt?: number;
     quiet?: boolean; // whether the publish receipt marks a quiet round
+    workspace?: string; // the workspace's directory, a new empty one by default
     // The bytes of qa.json and the digest qa-published.json names: for a qa attempt QA_RECORD and
     // its digest by default; a wrap-up attempt writes a replay only when `qa` is given, and its
     // digest by default. null writes none.
@@ -257,12 +264,11 @@ export async function stateInReview(
     } = reviewed;
     const published = reviewed.published === undefined ? digestOf(FINDINGS) : reviewed.published;
     const attempt = attemptId(task, stage, reviewed.attempt ?? 1);
-    const made = await stateWithWorkspace(task, {
-        id: attempt,
-        stage,
-        attempt: reviewed.attempt ?? 1,
-        state: "started",
-    });
+    const made = await stateWithWorkspace(
+        task,
+        { id: attempt, stage, attempt: reviewed.attempt ?? 1, state: "started" },
+        reviewed.workspace,
+    );
     const dir = attemptDir(made.state, attempt);
     mkdirSync(dir, { recursive: true });
     if (persisted) {
@@ -306,7 +312,7 @@ async function writeQaComment(dir: string, attempt: AttemptId, reviewed: Reviewe
         await writeQaReceipt(dir, {
             schema: QA_RECEIPT_SCHEMA,
             attempt,
-            pullRequest: { number: PULL_REQUEST, url: "https://github.com/o/r/pull/7" },
+            pullRequest: { number: PULL_REQUEST_NUMBER, url: "https://github.com/o/r/pull/7" },
             comment: "https://github.com/o/r/pull/7#issuecomment-1",
             recordDigest: commented,
             publishedAt: "2026-11-01T09:30:00.000Z",
