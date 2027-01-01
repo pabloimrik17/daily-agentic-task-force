@@ -36,7 +36,8 @@ const findBase = async (pullRequests: BaseReads, branch: string): Promise<Result
         : defaultBase(pullRequests);
 };
 
-// Its errors, as those of the functions below, are complete: callers add nothing to them.
+// Its errors, as those of the functions below, are complete, so a caller adds no context to them;
+// the review team only appends its hint to give `--base`.
 export const readBase = async (
     pullRequests: BaseReads,
     branch: string,
