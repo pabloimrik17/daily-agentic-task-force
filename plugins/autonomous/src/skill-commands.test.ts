@@ -32,7 +32,7 @@ interface Command {
     flagged: boolean;
 }
 
-function commands(markdown: string): Command[] {
+const commands = (markdown: string): Command[] => {
     const joined = markdown.replaceAll(/\\\r?\n/g, "");
     return joined
         .matchAll(COMMAND)
@@ -44,13 +44,12 @@ function commands(markdown: string): Command[] {
             };
         })
         .toArray();
-}
+};
 
-function skillFiles(): string[] {
-    return readdirSync(SKILLS_DIR, { recursive: true, encoding: "utf8" })
+const skillFiles = (): string[] =>
+    readdirSync(SKILLS_DIR, { recursive: true, encoding: "utf8" })
         .filter((name) => name.endsWith(".md"))
         .map((name) => path.join(SKILLS_DIR, name));
-}
 
 describe("the matcher of the skills' commands", () => {
     const BOTH = "--config=/dev/null --env-file=/dev/null";
