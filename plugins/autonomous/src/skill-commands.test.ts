@@ -6,7 +6,16 @@
 // directory (--preload, -r, another --env-file) and a list of those to reject can miss one. What
 // follows the path goes to the script.
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,8 +71,9 @@ const commands = (markdown: string): Command[] => {
 
 const skillFiles = (directory = SKILLS_DIR): string[] =>
     readdirSync(directory, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => path.join(entry.parentPath, entry.name));
+        .map((entry) => path.join(entry.parentPath, entry.name))
+        // statSync follows a symbolic link, so a linked file counts as a file.
+        .filter((file) => statSync(file).isFile());
 
 // The commands that do not give bun exactly FLAGS before the script, each behind its file's path
 // from base.
@@ -235,5 +245,29 @@ describe("the commands of the skills", () => {
         const offenders = unflagged(directory, directory);
 
         expect(offenders.toSorted()).toEqual(files.map((file) => `${file}: ${command}`).toSorted());
+    });
+
+    it("are reported in a file of a skill that is a symbolic link", () => {
+        const directory = mkdtempSync(path.join(tmpdir(), "skill-commands-"));
+        onTestFinished(() => {
+            rmSync(directory, { recursive: true, force: true });
+        });
+        const command = "bun ${CLAUDE_PLUGIN_ROOT}/src/tool/cli.ts plan";
+        const skills = path.join(directory, "skills");
+        const outside = path.join(directory, "outside");
+        mkdirSync(path.join(skills, "some-skill"), { recursive: true });
+        mkdirSync(path.join(outside, "folder"), { recursive: true });
+        writeFileSync(path.join(outside, "file.md"), `${command}\n`);
+        writeFileSync(path.join(outside, "folder", "inner.md"), `${command}\n`);
+        symlinkSync(path.join(outside, "file.md"), path.join(skills, "some-skill", "linked.md"));
+        symlinkSync(path.join(outside, "folder"), path.join(skills, "some-skill", "linked"));
+
+        const offenders = unflagged(skills, skills);
+
+        expect(offenders.toSorted()).toEqual(
+            ["some-skill/linked.md", "some-skill/linked/inner.md"].map(
+                (file) => `${file}: ${command}`,
+            ),
+        );
     });
 });
