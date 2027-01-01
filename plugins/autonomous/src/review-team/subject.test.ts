@@ -367,6 +367,24 @@ describe("resolveSubject", () => {
         ]);
     });
 
+    it("says that the given base is empty", async () => {
+        const subject = await resolveSubject(dependencies(fakeGh(null)), "");
+
+        expect(!subject.ok && subject.error).toMatch(/empty|blank|missing/i);
+    });
+
+    it("says that the given base and HEAD have no commit in common", async () => {
+        run("checkout", "-q", "--orphan", "other-root");
+        commitFile("other.md");
+        run("checkout", "-q", "feature/work");
+
+        const subject = await resolveSubject(dependencies(fakeGh(null)), "other-root");
+
+        expect(!subject.ok && subject.error).toMatch(
+            /unrelated|in common|common (?:ancestor|commit|history)|shares? no|not share|no merge base/i,
+        );
+    });
+
     it("fails, naming why, when no base can be resolved", async () => {
         run("remote", "set-head", "origin", "--delete");
 

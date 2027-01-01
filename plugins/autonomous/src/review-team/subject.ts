@@ -31,8 +31,15 @@ const NO_PULL_REQUEST = "no pull requests found for branch";
 // How exec.ts starts the error of a `gh` that ran and failed, unlike one that timed out or is missing.
 const GH_FAILED = "gh failed: ";
 
+// The same for `git`.
+const GIT_FAILED = "git failed: ";
+
 const FIRST_RETRY_DELAY_MS = 1000;
 const SECOND_RETRY_DELAY_MS = 2000;
+
+// How exec.ts starts the error of a `git` that exited with nothing on stderr: Node's text, which
+// unlike git's is not translated. `git merge-base` does so when it finds no common commit.
+const GIT_FAILED_SILENTLY = `${GIT_FAILED}Command failed`;
 
 const BASE_HINT = "give a base with --base";
 
@@ -132,12 +139,28 @@ const comparedRef = async (git: Exec, { base, baseSource }: Base): Promise<strin
     return remote.ok ? `origin/${base}` : base;
 };
 
+// Whether leaving out the commits of `head` leaves `ref` with as many commits as before.
+async function isUnrelated(git: Exec, ref: string, head: string): Promise<boolean> {
+    const all = await stdoutOf(git, ["rev-list", "--count", ref]);
+    const own = await stdoutOf(git, ["rev-list", "--count", ref, `^${head}`]);
+    return all.ok && own.ok && all.value === own.value;
+}
+
 async function mergeBaseWith(git: Exec, base: Base, head: string): Promise<Result<string>> {
     const ref = await comparedRef(git, base);
     const mergeBase = await stdoutOf(git, ["merge-base", ref, head]);
-    return mergeBase.ok
-        ? mergeBase
-        : { ok: false, error: `finding the merge base of HEAD and ${ref}: ${mergeBase.error}` };
+    if (mergeBase.ok) {
+        return mergeBase;
+    }
+    const { error } = mergeBase;
+    if (ref === "" && error.startsWith(GIT_FAILED)) {
+        return { ok: false, error: `the given base is empty: ${error}` };
+    }
+    // A `git` killed by a signal is silent too, so the histories are compared.
+    if (error.startsWith(GIT_FAILED_SILENTLY) && (await isUnrelated(git, ref, head))) {
+        return { ok: false, error: `HEAD and ${ref} have no commit in common` };
+    }
+    return { ok: false, error: `finding the merge base of HEAD and ${ref}: ${error}` };
 }
 
 // The path of `dir` from the repository root, when `dir` is inside the repository.
