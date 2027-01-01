@@ -28,6 +28,7 @@ export interface Observed {
     busy: boolean; // the agent is working: never finalise it (design D3)
     needsHuman: boolean; // open and waiting for a person
     agentSessionId: string | null; // the agent's own conversation id, when known
+    silent?: "not-working" | "unknown"; // an open agent that reported no status, unless it is seen working
 }
 
 // A recovery candidate of a pending attempt, as its manager found it.

@@ -4,10 +4,10 @@ Paths are relative to `plugins/autonomous/`.
 
 ## 1. Observe a silent agent in Rex
 
-- [ ] 1.1 In `src/sessions/rex.test.ts`, add failing tests with recorded Rex answers (design "Context" and D4): no status with `✳` is open and not busy; `◐` and `◑` are busy; another title, an empty one, a missing owner, an owner with another pid, an owner with the same pid and another name, a failed `title` call and a malformed answer are all busy and unknown, and the observation succeeds; `needsHuman` is false in every case
-- [ ] 1.2 In the same file, add failing tests that `title` is called exactly once for a silent Claude Code with the block-scoped arguments of the other calls, and never for an agent that reported a status, an exited agent, a plain shell or a silent Codex; and that a terminal closed before the `title` call is observed as `gone`
-- [ ] 1.3 Add the optional field of a silent agent to `Observed` in `src/sessions/manager.ts` and the title reading to `src/sessions/rex.ts` (design D2, D4, D5); the tests of 1.1 and 1.2 pass, and `src/sessions/aoe.test.ts` and `src/sessions/rex-observe-restore-race.test.ts` pass unmodified
-- [ ] 1.4 Update `README.md`: the requirement on `rex`, "The state in Rex" (the table, the three readings of the title, when it counts, silent Codex) and "Trust of the workspace" (busy because no title of the agent is there); no sentence still says that every agent without a status is busy, and `bun run lint:markdownlint` and `bun run lint:oxfmt` pass
+- [x] 1.1 In `src/sessions/rex.test.ts`, add failing tests with recorded Rex answers (design "Context" and D4): no status with `✳` is open and not busy; `◐` and `◑` are busy; another title, an empty one, a missing owner, an owner with another pid, an owner with the same pid and another name, a failed `title` call and a malformed answer are all busy and unknown, and the observation succeeds; `needsHuman` is false in every case
+- [x] 1.2 In the same file, add failing tests that `title` is called exactly once for a silent Claude Code with the block-scoped arguments of the other calls, and never for an agent that reported a status, an exited agent, a plain shell or a silent Codex; and that a terminal closed before the `title` call is observed as `gone`
+- [x] 1.3 Add the optional field of a silent agent to `Observed` in `src/sessions/manager.ts` and the title reading to `src/sessions/rex.ts` (design D2, D4, D5); the tests of 1.1 and 1.2 pass, and `src/sessions/aoe.test.ts` and `src/sessions/rex-observe-restore-race.test.ts` pass unmodified
+- [x] 1.4 Update `README.md`: the requirement on `rex`, "The state in Rex" (the table, the three readings of the title, when it counts, silent Codex) and "Trust of the workspace" (busy because no title of the agent is there); no sentence still says that every agent without a status is busy, and `bun run lint:markdownlint` and `bun run lint:oxfmt` pass
 
 ## 2. Finalise or report the attempt
 

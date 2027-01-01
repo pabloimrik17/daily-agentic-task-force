@@ -188,8 +188,9 @@ records why a task for after the merge stays an ordinary checkbox.
   launches or observes Rex attempts: the runner never starts one. See
   [Session managers](#session-managers).
   [The state in Rex](#the-state-in-rex) is read from the program status the agent
-  reports, verified with Claude Code 2.1.337 and Codex 0.173.0; an agent that
-  reports none keeps the attempt busy while its session is open.
+  reports, verified with Claude Code 2.1.337 and Codex 0.173.0. For a silent
+  agent, one that has reported none, it is read from the title Claude Code gives
+  its terminal, verified with 2.1.358.
 - `aoe` (Agent of Empires) on `PATH`, verified against 1.14.0, only for a user
   who keeps `"manager": "aoe"`, runs with `--session-manager aoe`, or still has
   attempts opened in it. It does the same for the sessions of that manager.
@@ -10661,11 +10662,12 @@ repeated creation after a timeout leaves one tab.
 
 #### The state in Rex
 
-| Rex                                                 | State    | Needs a person               | Busy                                               |
-| --------------------------------------------------- | -------- | ---------------------------- | -------------------------------------------------- |
-| the terminal no longer exists                       | `gone`   | no                           | no                                                 |
-| the agent exited, or the terminal no longer runs it | `exited` | no                           | no                                                 |
-| otherwise                                           | `open`   | when any status is `blocked` | when any status is `working`, or none was reported |
+| Rex                                                 | State    | Needs a person               | Busy                         |
+| --------------------------------------------------- | -------- | ---------------------------- | ---------------------------- |
+| the terminal no longer exists                       | `gone`   | no                           | no                           |
+| the agent exited, or the terminal no longer runs it | `exited` | no                           | no                           |
+| the agent reported a status                         | `open`   | when any status is `blocked` | when any status is `working` |
+| the agent is silent: it has reported no status      | `open`   | not from Rex alone           | unless Claude Code shows `✳` |
 
 Of the statuses an agent reports, `idle`, `done`, `error` and an unknown one
 leave an open session neither needing a person nor busy. After a Rex server
@@ -10673,6 +10675,20 @@ restart the agent's tab comes back in the same terminal and conversation, so it
 is `open` under the same id. An agent started through `sessions.binary` resumes
 as the plain tool, and a terminal that comes back as a plain shell reads
 `exited`. Codex reports `blocked` while it waits for an approval.
+
+For a silent Claude Code, each observation reads the terminal's title once:
+
+| The title starts with | The agent           | Busy |
+| --------------------- | ------------------- | ---- |
+| `◐` or `◑`            | works               | yes  |
+| `✳`                   | does not work       | no   |
+| anything else         | is in unknown state | yes  |
+
+`✳` does not say why the agent stopped: it may have finished, or wait for a
+person. The title counts only when Rex names the process that set it and that
+process, by its pid and its name, is the agent in the terminal's foreground. A
+title that does not count, or that cannot be read, leaves the state unknown and
+is not an error. The title of a silent Codex is not read: its state is unknown.
 
 #### Trust of the workspace
 
@@ -10683,8 +10699,9 @@ the permission bypass, and the runner never writes `~/.claude.json`.
 
 Claude Code must already trust the workspace root. A new worktree under a
 trusted folder inherits the trust. On a machine where the root is not trusted,
-Claude Code asks about the folder, no argument avoids it, and while it waits it
-reports no status, so the session reads as busy.
+Claude Code asks about the folder and no argument avoids it. While it waits it
+reports no status and sets no title, so its state is unknown and the session
+reads as busy.
 
 Under a trusted root, Claude Code can still ask once about a repository, the first
 time a session opens in it. That session reads as blocked and needs a person. Open
