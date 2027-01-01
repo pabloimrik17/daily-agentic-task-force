@@ -6,8 +6,8 @@ import type { RunContext, Step, StepResult } from "../runner.ts";
 import { beadsPullReason, pullBeads } from "./pull.ts";
 import { BEADS_PULL, type BeadsPullData } from "./result.ts";
 
-// With the 30 s of each of the other two calls and the 5 s the exec watchdog can add, the step
-// ends within the 120 s of the spec.
+// With the 30 s of each of the other two calls and the 5 s of grace of a stopped call, which
+// fails and so is the last one, the step ends within the 120 s of the spec.
 const PULL_TIMEOUT_MS = 55_000;
 
 // Whether the run has the step at all.
@@ -39,7 +39,8 @@ export const beadsPullStep: Step<BeadsPullData> = {
         if (!config.ok || io.beadsSync === undefined) {
             throw new Error("beads-pull needs a configuration and a Beads sync");
         }
-        const data = await pullBeads(io.beadsSync(config.config.sources.beads), PULL_TIMEOUT_MS);
+        const sync = io.beadsSync(config.config.sources.beads, { failOnLateExit: true });
+        const data = await pullBeads(sync, PULL_TIMEOUT_MS);
         const isStopped = data.result === "failed" && args.task !== undefined;
         return {
             step: BEADS_PULL,

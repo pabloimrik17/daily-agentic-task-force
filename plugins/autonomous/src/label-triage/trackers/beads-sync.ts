@@ -60,7 +60,11 @@ export interface BeadsSync {
     push: () => Promise<PushResult>;
 }
 
-export type BeadsSyncFactory = (config: BeadsConfig) => BeadsSync;
+// `failOnLateExit` covers the three calls of a pull; a push does not take it.
+export type BeadsSyncFactory = (
+    config: BeadsConfig,
+    options?: Pick<SyncExecOptions, "failOnLateExit">,
+) => BeadsSync;
 
 export interface SyncExecOptions {
     timeoutMs: number;
@@ -68,11 +72,16 @@ export interface SyncExecOptions {
     env?: Record<string, string>;
     // The push's rejection may be on stdout: its Exec must hand the output over on a non-zero exit.
     keepOutputOnExit?: boolean;
+    failOnLateExit?: boolean;
 }
 
 export type SyncExecFactory = (options: SyncExecOptions) => Exec;
 
-export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsSync {
+export function beadsSync(
+    execFor: SyncExecFactory,
+    config: BeadsConfig,
+    { failOnLateExit }: Pick<SyncExecOptions, "failOnLateExit"> = {},
+): BeadsSync {
     const cwd = config.directory;
     // An inherited BEADS_DIR would redirect bd away from cwd's database; bd treats an empty one as unset.
     const env = { BEADS_DIR: "" };
@@ -85,12 +94,12 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
         async remotes(): Promise<TrackerResult<boolean>> {
             remoteArgs = [];
             const command = "bd dolt remote list --json";
-            const result = await execFor({ timeoutMs: REMOTE_LIST_TIMEOUT_MS, cwd, env })([
-                "dolt",
-                "remote",
-                "list",
-                "--json",
-            ]);
+            const result = await execFor({
+                timeoutMs: REMOTE_LIST_TIMEOUT_MS,
+                cwd,
+                env,
+                failOnLateExit,
+            })(["dolt", "remote", "list", "--json"]);
             if (!result.ok) {
                 return { ok: false, error: `${command}: ${result.error}` };
             }
@@ -109,11 +118,13 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
         },
 
         async pull(timeoutMs = CLI_TIMEOUT_MS): Promise<PullResult> {
-            const pulled = await execFor({ timeoutMs, cwd, env, keepOutputOnExit: true })([
-                "dolt",
-                "pull",
-                ...remoteArgs,
-            ]);
+            const pulled = await execFor({
+                timeoutMs,
+                cwd,
+                env,
+                keepOutputOnExit: true,
+                failOnLateExit,
+            })(["dolt", "pull", ...remoteArgs]);
             if (!pulled.ok) {
                 const said = `${pulled.error}\n${pulled.exit?.stdout ?? ""}`;
                 return {
@@ -122,7 +133,9 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
                     error: `bd dolt pull: ${pulled.error}`,
                 };
             }
-            return unresolvedConflict(execFor({ timeoutMs: CONFLICTS_TIMEOUT_MS, cwd, env }));
+            return unresolvedConflict(
+                execFor({ timeoutMs: CONFLICTS_TIMEOUT_MS, cwd, env, failOnLateExit }),
+            );
         },
 
         async push(): Promise<PushResult> {
@@ -182,13 +195,17 @@ async function unresolvedConflict(exec: Exec): Promise<PullResult> {
 
 // A spawn in a working directory that does not exist fails as a missing binary would, so a
 // failed call in a missing Beads directory names the directory instead.
-export const cliBeadsSync: BeadsSyncFactory = (config) =>
-    beadsSync(({ timeoutMs, ...options }) => {
-        const exec = execCommand("bd", timeoutMs, options);
-        return async (args, input) => {
-            const result = await exec(args, input);
-            return result.ok || existsSync(options.cwd)
-                ? result
-                : { ok: false, error: `the Beads directory ${options.cwd} does not exist` };
-        };
-    }, config);
+export const cliBeadsSync: BeadsSyncFactory = (config, syncOptions) =>
+    beadsSync(
+        ({ timeoutMs, ...options }) => {
+            const exec = execCommand("bd", timeoutMs, options);
+            return async (args, input) => {
+                const result = await exec(args, input);
+                return result.ok || existsSync(options.cwd)
+                    ? result
+                    : { ok: false, error: `the Beads directory ${options.cwd} does not exist` };
+            };
+        },
+        config,
+        syncOptions,
+    );
