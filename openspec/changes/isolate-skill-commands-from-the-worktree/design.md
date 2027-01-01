@@ -51,7 +51,7 @@ The code review stage embeds the skill's body without its frontmatter, so this r
 
 ### D3: A guard test over the skills' text
 
-A new test, `plugins/autonomous/src/skill-commands.test.ts`, reads every Markdown file under `plugins/autonomous/skills/`, frontmatter and reviewers' briefs included. It finds each `bun` command that runs a path under `${CLAUDE_PLUGIN_ROOT}`, quoted or not, in a code block, inline or in `allowed-tools`, and requires both flags before the path.
+A new test, `plugins/autonomous/src/skill-commands.test.ts`, reads every file under `plugins/autonomous/skills/`, frontmatter and reviewers' briefs included. It finds each `bun` command that runs a path under `${CLAUDE_PLUGIN_ROOT}`, quoted or not, in a code block, inline or in `allowed-tools`, and requires both flags before the path.
 
 Two checks keep it from passing on nothing: it must find commands in both skills, and its matcher is tested on sample texts with no flag, one flag, both, and the flags after the path.
 

@@ -3,11 +3,12 @@
 // bunfig.toml and .env files before a script, so every command of a plugin script needs both
 // flags ahead of the script's path: what follows the path goes to the script.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { stripFrontmatter } from "./stages/skills.ts";
 
@@ -46,10 +47,10 @@ const commands = (markdown: string): Command[] => {
         .toArray();
 };
 
-const skillFiles = (): string[] =>
-    readdirSync(SKILLS_DIR, { recursive: true, encoding: "utf8" })
-        .filter((name) => name.endsWith(".md"))
-        .map((name) => path.join(SKILLS_DIR, name));
+const skillFiles = (directory = SKILLS_DIR): string[] =>
+    readdirSync(directory, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.join(entry.parentPath, entry.name));
 
 describe("the matcher of the skills' commands", () => {
     const BOTH = "--config=/dev/null --env-file=/dev/null";
@@ -136,5 +137,30 @@ describe("the commands of the skills", () => {
         );
 
         expect(offenders, `without ${FLAGS.join(" ")}:\n${offenders.join("\n")}`).toEqual([]);
+    });
+
+    it("are reported in every file of a skill, whatever its name", () => {
+        const directory = mkdtempSync(path.join(tmpdir(), "skill-commands-"));
+        onTestFinished(() => {
+            rmSync(directory, { recursive: true, force: true });
+        });
+        const command = "bun ${CLAUDE_PLUGIN_ROOT}/src/tool/cli.ts plan";
+        const files = [
+            "some-skill/SKILL.md",
+            "some-skill/scripts/run",
+            "some-skill/scripts/run.sh",
+        ];
+        mkdirSync(path.join(directory, "some-skill", "scripts"), { recursive: true });
+        for (const file of files) {
+            writeFileSync(path.join(directory, file), `${command}\n`);
+        }
+
+        const offenders = skillFiles(directory).flatMap((file) =>
+            commands(readFileSync(file, "utf8"))
+                .filter((found) => !found.flagged)
+                .map((found) => `${path.relative(directory, file)}: ${found.text}`),
+        );
+
+        expect(offenders.toSorted()).toEqual(files.map((file) => `${file}: ${command}`).toSorted());
     });
 });
