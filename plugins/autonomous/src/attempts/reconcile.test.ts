@@ -710,6 +710,25 @@ describe("reconcile: a silent agent", () => {
                 `  needs a person:\n    ${ID}\n  reasons:`,
             );
         });
+
+        // Its detail is the run's error there, not why the agent needs a person.
+        it("is the id alone for a blocked agent whose task cannot be read", async () => {
+            await given(rexRecord());
+            await marker();
+            const { silent: _, ...reported } = notWorking;
+            const { result } = await run(
+                { ...reported, status: "blocked", needsHuman: true },
+                true,
+                trackers([], { linear: [] }),
+            );
+            expect(result.data.attempts[0]).toMatchObject({
+                action: "none",
+                detail: "DOT-109 not found",
+            });
+            expect(reconcileStep.render(result)).toContain(
+                `  needs a person:\n    ${ID}\n  reasons:`,
+            );
+        });
     });
 });
 

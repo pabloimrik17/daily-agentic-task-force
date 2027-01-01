@@ -4,7 +4,9 @@ import type { ReconcileData, ReconciledAttempt } from "./reconcile.ts";
 import type { AttemptId } from "./record.ts";
 
 // An id of `needsHuman` with why its agent needs a person, when the attempt gives it. The list is of
-// this machine's attempts, and one of another host can have the same id.
+// this machine's attempts, and one of another host can have the same id. The detail is the reason
+// a person is needed only for the observed and completing actions; for any other it is something
+// else, such as the run's error or a finalisation note.
 const withReason =
     (attempts: readonly HeldAttempt[]) =>
     (id: AttemptId): string => {
