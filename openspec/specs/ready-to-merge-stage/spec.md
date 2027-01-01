@@ -34,7 +34,7 @@ The merge guards SHALL hold when the task's branch has an open pull request that
 - **WHEN** the pull request has one unresolved review thread
 - **THEN** the guards fail, and the reason names the thread
 
-#### Scenario: Conflict with the default branch
+#### Scenario: Conflict with the base branch
 
 - **WHEN** GitHub reports the merge state `DIRTY`
 - **THEN** the guards fail, and the reason names the merge state

@@ -1676,7 +1676,7 @@ Transition mode and a transition answer SHALL refuse a task in `wrap-up` when it
 - **WHEN** `--apply --transition linear:DOT-121` runs for an `AFK` task in `wrap-up` whose open attempt holds a current, quiet publish receipt and whose pull request has one unresolved review thread
 - **THEN** the report names the thread, nothing is written, and the process exits with code 3
 
-#### Scenario: Conflict with the default branch
+#### Scenario: Conflict with the base branch
 
 - **WHEN** the same transition runs and GitHub reports the pull request's merge state `DIRTY`
 - **THEN** the report names the merge state, nothing is written, and the process exits with code 3
