@@ -20,5 +20,5 @@ Paths are relative to `plugins/autonomous/`.
 
 ## 3. Integration checks
 
-- [ ] 3.1 Against a real Rex, drive `observe` on a scratch terminal whose foreground program, accepted as the agent through its configured binary, reports no status and sets its own title to `✳ x`, `◐ x` and `x` in turn: not busy, busy, busy; then with the title set by the shell before the program starts: busy. Close the terminal, and record the Rex version and the results, with no machine detail, in `evidence/silent-title.md` of this change
+- [x] 3.1 Against a real Rex, drive `observe` on a scratch terminal whose foreground program, accepted as the agent through its configured binary, reports no status and sets its own title to `✳ x`, `◐ x` and `x` in turn: not busy, busy, busy; then with the title set by the shell before the program starts: busy. Close the terminal, and record the Rex version and the results, with no machine detail, in `evidence/silent-title.md` of this change
 - [ ] 3.2 `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:knip`, `bun run lint:fallow` and `openspec validate observe-silent-agents --strict` pass
