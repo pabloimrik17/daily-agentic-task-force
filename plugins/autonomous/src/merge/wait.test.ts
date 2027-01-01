@@ -360,6 +360,44 @@ describe("mergeCheck: a merged pull request keeps no stage label", () => {
         expect(await check(TASK)).toMatchObject({ ok: true, value: { retry: true } });
         expect(shows.calls).toEqual([]);
     });
+
+    it("the read-back fails once the task lost its label: retry, and the pull request still loses its stage label", async () => {
+        const shows = fakeLabels({ carries });
+        const closing: string[] = [];
+        const { linear } = closingTrackers(closing, TASK.id, labels);
+        const readTask: Tracker["readTask"] = async (id) =>
+            closing.includes("linear:removeLabel:DOT-7:ready-to-merge")
+                ? Promise.resolve({ ok: false, error: "linear: offline" })
+                : linear.readTask(id);
+        const { verdict } = await verdictOf({
+            apply: true,
+            facts: { any: MERGED, labels: shows },
+            tracker: { ...linear, readTask },
+        });
+
+        expect(verdict).toEqual({
+            kind: "merged",
+            detail: "pull request #12 is merged; cannot finish the task: reading DOT-7 back: linear: offline; the next run tries again",
+            retry: true,
+        });
+        expect(shows.carries).toEqual(["AFK", "by-autonomous"]);
+    });
+
+    it("the task's own label cannot be removed: retry, and the pull request's labels are not touched", async () => {
+        const shows = fakeLabels({ carries });
+        const { verdict } = await verdictOf({
+            apply: true,
+            labels,
+            facts: { any: MERGED, labels: shows },
+            tracker: {
+                removeLabel: async (): Promise<TrackerResult<void>> =>
+                    Promise.resolve({ ok: false, error: "linear: offline" }),
+            },
+        });
+
+        expect(verdict).toMatchObject({ retry: true });
+        expect(shows.calls).toEqual([]);
+    });
 });
 
 // The task as linear lists it on the next run: closed (state type completed), still labelled.

@@ -9,7 +9,6 @@ import type { ReadTask, Tracker, TrackerTask } from "../label-triage/trackers/tr
 import { updateLabels, wantedLabels } from "../pull-request/labels.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
-import type { Result } from "../result.ts";
 
 export const MERGE_LABEL = "ready-to-merge";
 
@@ -27,12 +26,12 @@ const isClosedWithoutLabel = ({ closed, labels }: TrackerTask) =>
 export const isLeftToFinish = ({ closed, labels }: TrackerTask) =>
     closed && labels.includes(MERGE_LABEL);
 
+// `task`: read before the label was removed, when only the read-back's read failed. No later run
+// finds that task, so the caller still labels its pull request.
+type Finished = { ok: true; value: ReadTask } | { ok: false; error: string; task?: ReadTask };
+
 /** Returns the task as it was read back. */
-export async function finishMergedTask({
-    tracker,
-    id,
-    wait,
-}: Finishing): Promise<Result<ReadTask>> {
+export async function finishMergedTask({ tracker, id, wait }: Finishing): Promise<Finished> {
     const closing = await tracker.closeTask(id);
     if (!closing.ok) {
         return { ok: false, error: `closing ${id}: ${closing.error}` };
@@ -48,13 +47,13 @@ export async function finishMergedTask({
             return { ok: false, error: `removing ${MERGE_LABEL} from ${id}: ${removal.error}` };
         }
     }
-    return readBack(tracker, id, wait);
+    return readBack({ tracker, id, wait }, read.value);
 }
 
-async function readBack(tracker: Tracker, id: string, wait?: Wait): Promise<Result<ReadTask>> {
+async function readBack({ tracker, id, wait }: Finishing, task: ReadTask): Promise<Finished> {
     const back = await readUntil(async () => tracker.readTask(id), isClosedWithoutLabel, wait);
     if (!back.ok) {
-        return { ok: false, error: `reading ${id} back: ${back.error}` };
+        return { ok: false, error: `reading ${id} back: ${back.error}`, task };
     }
     if (isClosedWithoutLabel(back.value)) {
         return back;

@@ -9925,7 +9925,8 @@ makes the answer `failed` with its reason; no later step runs:
 6. Once the answer is recorded, the merged pull request is brought in line with the task, with no stage label
    (see [The pull request labels](#the-pull-request-labels)). A failure is a
    warning in the answer, which stays `applied`. No later run tries it again, so
-   a person removes a label left there.
+   a person removes a label left there. This step also runs when reading the
+   task back in step 4 fails; the answer is still `failed`.
 
 The task is closed before the label is removed: a failed close leaves an open
 task that still carries `ready-to-merge`, and a failed removal leaves a closed

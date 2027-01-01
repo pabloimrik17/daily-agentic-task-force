@@ -808,4 +808,38 @@ describe("transition answers: A merged pull request keeps no stage label", () =>
         const read = await readTransitioned(attemptDir(state, ATTEMPT));
         expect(read.ok && read.value?.answer).toEqual([MERGE]);
     });
+
+    it("the read-back fails once the task lost its label: failed, and the pull request still loses its stage label", async () => {
+        const calls: string[] = [];
+        const labels = fakeLabels({ carries });
+        const tracker = fakeTracker(calls, { labels: ["personal", ...carries], bug: true });
+        const { linear } = tracker.trackers;
+        const readTask: Tracker["readTask"] = async (id) =>
+            tracker.now() === "closed [personal, AFK]"
+                ? fail("linear: offline")
+                : linear.readTask(id);
+        const given = { ...tracker.trackers, linear: { ...linear, readTask } };
+        const { tools } = fakeGitHub(calls, { labels });
+        const record = await answering(await openAttempt(), { trackers: given, tools }, MERGE);
+        expect(record).toMatchObject({
+            status: "failed",
+            detail: "pull request #130 is merged, but reading DOT-121 back: linear: offline; answering again finishes the task",
+        });
+        expect(labels.carries).toEqual(["AFK", "by-autonomous", "bug"]);
+        expect(calls).not.toContain("pr comment 130");
+    });
+
+    it("the task's own label cannot be removed: failed, and the pull request's labels are not touched", async () => {
+        const labels = fakeLabels({ carries });
+        const { trackers: base } = fakeTracker([]);
+        const linear: Tracker = {
+            ...base.linear,
+            removeLabel: async () => fail("linear: offline"),
+        };
+        const given = { ...base, linear };
+        const { tools } = fakeGitHub([], { labels });
+        const record = await answering(await openAttempt(), { trackers: given, tools }, MERGE);
+        expect(record.status).toBe("failed");
+        expect(labels.calls).toEqual([]);
+    });
 });

@@ -92,14 +92,15 @@ async function finish(
         id: task.id,
         wait: dependencies.wait,
     });
+    const aliases = dependencies.aliases(task.source);
     if (!done.ok) {
-        return {
-            detail: `cannot finish the task: ${done.error}; the next run tries again`,
-            retry: true,
-        };
+        const failure = `cannot finish the task: ${done.error}; the next run tries again`;
+        const warnings = done.task
+            ? await labelMerged(pullRequests, number, done.task, aliases)
+            : [];
+        return { detail: [failure, ...warnings].join("; "), retry: true };
     }
     const removal = await removeWorkspace(workspace, dependencies.git);
-    const aliases = dependencies.aliases(task.source);
     const warnings = await labelMerged(pullRequests, number, done.value, aliases);
     const finished = `the task is closed and no longer carries ready-to-merge${removal}`;
     return { detail: [finished, ...warnings].join("; ") };

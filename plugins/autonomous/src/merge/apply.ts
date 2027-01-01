@@ -1,7 +1,8 @@
 // Applying an answer to the merge question (spec ready-to-merge-stage, "Merging", "A merge cut short
 // is finished" and "Answering Later"; design D5 and D6). The first of steps 1 to 4 that fails makes
-// the answer failed and stops; the record of the answer, the logbook entry and the pull request's
-// labels are notes, never the status.
+// the answer failed and stops, except that a failed read-back of the task still sets the pull
+// request's labels; the record of the answer, the logbook entry and those labels are notes, never
+// the status.
 
 import type { TaskRef } from "../attempts/record.ts";
 import type { MergeMethod, SourceRules } from "../config.ts";
@@ -69,13 +70,16 @@ async function merging(answering: MergeAnswering, head: string): Promise<Settlem
     if (!merged.ok) {
         return { status: "failed", detail: merged.error };
     }
-    const { number } = merged.value.reading;
+    const { pullRequests, reading } = merged.value;
+    const { number } = reading;
     const finished = await finishMergedTask({ tracker, id: ref.id, wait });
     if (!finished.ok) {
-        return {
-            status: "failed",
-            detail: `pull request #${number} is merged, but ${finished.error}; answering again finishes the task`,
-        };
+        const { error, task } = finished;
+        const warnings = task
+            ? await labelMerged(pullRequests, number, task, answering.aliases)
+            : [];
+        const detail = `pull request #${number} is merged, but ${error}; answering again finishes the task`;
+        return { status: "failed", detail: [detail, ...warnings].join("; ") };
     }
     const notes = await afterMerge(answering, merged.value, finished.value, now());
     return {
