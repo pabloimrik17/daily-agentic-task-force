@@ -333,26 +333,8 @@ describe("log: A logbook entry per attempt", () => {
 });
 
 describe("log: The commits of a logbook entry", () => {
-    it("Pull request merged into develop while the mode runs: no commit of develop is counted", async () => {
-        const repository = developRepository(BRANCH);
-        const read = await isolatedGit([
-            "-C",
-            repository.directory,
-            "rev-parse",
-            "--short",
-            "HEAD",
-        ]);
-        const ofDevelop = read.ok ? read.stdout.trim() : read.error;
-        repository.commit({ "src/login.ts": "fixed\n" });
-        const { run, fake } = await arrange({
-            // Before the commits, which are made now.
-            record: grillAttempt({
-                history: [{ state: "started", at: "2020-01-01T00:00:00.000Z" }],
-            }),
-            port: { target: "develop" },
-        });
-        const execs = { gh: unusedExec, git: isolatedGit, hooked: unusedExec };
-        fake.port.commitsSince = gitHubPullRequests(execs, repository.directory).commitsSince;
+    it("Pull request merged into develop while the mode runs: nothing is published", async () => {
+        const { run, fake, dir } = await arrange();
         const find = fake.port.find;
         let lookups = 0;
         fake.port.find = async (branch): ReturnType<PullRequests["find"]> => {
@@ -360,8 +342,15 @@ describe("log: The commits of a logbook entry", () => {
             return lookups === 1 ? find(branch) : { ok: true, value: null };
         };
 
-        await run();
-        expect(fake.comments().join("\n")).not.toContain(ofDevelop);
+        const report = await run();
+        expect(report).toMatchObject({
+            outcome: "not-evaluable",
+            entry: "none",
+            receipt: null,
+            reasons: [`pull request #42 is no longer the open pull request for branch ${BRANCH}`],
+        });
+        expect(fake.comments()).toEqual([]);
+        expect(existsSync(logbookReceiptPath(dir))).toBe(false);
     });
 
     it("Pull request into develop: the header leaves out the commits of develop merged since the start", async () => {
