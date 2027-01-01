@@ -3,6 +3,8 @@
 // its error; it never stops the judgement.
 
 import type { Exec } from "../exec.ts";
+import { fetchedBase } from "../pull-request/base.ts";
+import type { PullRequests } from "../pull-request/port.ts";
 import { measureDiff } from "../review-team/measure.ts";
 import type { Result } from "../result.ts";
 import { readTaskCounts } from "../stages/openspec-change.ts";
@@ -14,22 +16,23 @@ export interface AdviceInputsRequest {
     repository: string; // absolute path; the dry run has no workspace, so the repository is read
     branch: string; // the workspace branch the attempt will use, read as the local branch
     change: string | null; // the OpenSpec change's name, from the prerequisites' context
-    defaultBranch: () => Promise<Result<string>>; // `pullRequests.defaultBranch`
+    pullRequests: Pick<PullRequests, "find" | "state" | "defaultBranch">; // to find the base branch
     git: Exec; // unbound: each call here passes `-C <repository>`
 }
 
 async function diffOf(request: AdviceInputsRequest): Promise<Result<AdviceInputs["diff"]>> {
     const { repository, branch, git } = request;
-    const base = await request.defaultBranch();
+    const base = await fetchedBase(request.pullRequests, git, repository, branch);
     if (!base.ok) {
-        return { ok: false, error: `reading the default branch: ${base.error}` };
+        return base;
     }
+    const { name } = base.value;
     const inRepository: Exec = async (args, input) => git(["-C", repository, ...args], input);
-    const merged = await inRepository(["merge-base", `origin/${base.value}`, branch]);
+    const merged = await inRepository(["merge-base", `origin/${name}`, branch]);
     if (!merged.ok) {
         return {
             ok: false,
-            error: `finding the merge base of ${branch} and origin/${base.value}: ${merged.error}`,
+            error: `finding the merge base of ${branch} and origin/${name}: ${merged.error}`,
         };
     }
     return measureDiff(inRepository, merged.stdout.trim(), branch);

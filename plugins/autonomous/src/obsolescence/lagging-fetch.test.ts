@@ -54,6 +54,7 @@ describe("the lagging stage label with a stale origin ref", () => {
         const base = stageEnv();
         const pullRequests = {
             defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+            find: async () => Promise.resolve({ ok: true, value: null }),
             findAny: async () => Promise.resolve({ ok: true, value: null }),
         } as unknown as PullRequests;
         const env = stageEnv({

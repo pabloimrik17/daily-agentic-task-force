@@ -13,6 +13,7 @@ import {
 import type { Exec, ExecResult } from "../exec.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
+import { developRepository } from "../pull-request/base-fixtures.ts";
 import type {
     NewThread,
     PullRequests,
@@ -22,6 +23,7 @@ import type {
 } from "../pull-request/port.ts";
 import { READ_BACK_TRIES } from "../read-back.ts";
 import type { Result } from "../result.ts";
+import { prState } from "../review-bots/test-fixtures.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import type { StageId } from "../stages/stage.ts";
 import {
@@ -69,6 +71,7 @@ afterAll(() => {
 type Method = keyof PullRequests;
 
 interface PortOptions {
+    base?: string; // the pull request's base branch; `main` by default
     threads?: ReviewThread[];
     reviews?: Review[]; // the pull request's reviews, which a quiet round reads and dismisses
     pending?: string | null;
@@ -214,7 +217,8 @@ function fakePort(options: PortOptions = {}): FakePort {
             call("unresolve", id, () => {
                 setResolved(id, false);
             }),
-        state: unexpected("state"),
+        state: async (): ReturnType<PullRequests["state"]> =>
+            call("state", "", () => prState({ base: options.base ?? "main" })),
         ready: unexpected("ready"),
         merge: unexpected("merge"),
         checkRuns: unexpected("checkRuns"),
@@ -1147,12 +1151,12 @@ describe("runPublish: publishing leaves the pull request a draft", () => {
         await publish(harness);
         const methods = new Set(port.calls.map((call) => call.split(" ", 1)[0]));
         expect([...methods].sort()).toEqual([
-            "defaultBranch",
             "find",
             "pendingReview",
             "reply",
             "resolve",
             "review",
+            "state",
             "threads",
         ]);
     });
@@ -1551,7 +1555,9 @@ describe("runPublish: the quiet round dismisses a review bot's request for chang
         const before = port.calls.length;
         expect((await publish(harness, QUIET)).outcome).toBe("advance");
         expect(posts(port.calls.slice(before))).toEqual([]);
-        expect(port.calls.some((call) => ["ready", "state"].includes(call))).toBe(false);
+        expect(port.calls).not.toContain("ready");
+        // Each run reads the state once, for the base branch.
+        expect(port.calls.filter((call) => call === "state")).toHaveLength(2);
     });
 });
 
@@ -2423,6 +2429,79 @@ describe("runPublish: wrap-up reads the branch's change archived or not", () => 
         const { port, report } = await publishIn(branch, EXTERNAL);
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons.join("\n")).toContain("adds no OpenSpec change");
+        expect(posts(port.calls)).toEqual([]);
+    });
+});
+
+const OWN_CHANGE = "openspec/changes/add-export";
+const OWN_ARCHIVED = "openspec/changes/archive/2026-12-03-add-export";
+
+// A pushed branch cut from `develop`, with its own change and one code file.
+const branchOnDevelop = (isArchived = false): Workspace => {
+    const repository = developRepository(BRANCH);
+    const files = [...changeFiles("add-export"), "src/retry.ts"];
+    repository.commit(Object.fromEntries(files.map((file) => [file, "x\n"])));
+    if (isArchived) {
+        repository.git("mv", OWN_CHANGE, OWN_ARCHIVED);
+        repository.commit({}, "archive");
+    }
+    repository.push();
+    return { path: repository.directory, branch: BRANCH };
+};
+
+const publishInto = async (
+    id: AttemptId,
+    workspace: Workspace,
+    options: PortOptions,
+): Promise<{ harness: Harness; port: FakePort; report: PublishReport }> => {
+    const port = fakePort(options);
+    const entries = [finding({ id: "w1", location: { scope: "change" } })];
+    const harness = await setup({ id, port, entries, workspace, git: isolatedGit });
+    return { harness, port, report: await publish(harness, id) };
+};
+
+// The files of the final diff, as the walkthrough is handed it.
+const changed = (harness: Harness): (string | undefined)[] | undefined =>
+    harness.walkthroughs[0]?.input.patch
+        .split("\n")
+        .filter((line) => line.startsWith("diff --git "))
+        .map((line) => line.split(" b/", 2)[1]);
+
+describe("runPublish: the diff and the change are read from the base branch", () => {
+    it.each([
+        ["a code review", ATTEMPT as AttemptId, false, OWN_CHANGE],
+        ["a wrap-up that archived its change", WRAP_UP, true, OWN_ARCHIVED],
+    ])(
+        "Published diff, %s: only what the branch changed since it left develop",
+        async (_, id, isArchived, root) => {
+            const workspace = branchOnDevelop(isArchived);
+            const { harness, port, report } = await publishInto(id, workspace, { base: "develop" });
+
+            expect(report.reasons).toEqual([]);
+            expect(changed(harness)).toEqual([
+                `${root}/proposal.md`,
+                `${root}/tasks.md`,
+                "src/retry.ts",
+            ]);
+            expect(port.reviews.flatMap(({ threads }) => threads.map((t) => t.anchor))).toEqual([
+                { kind: "file", path: `${root}/proposal.md` },
+            ]);
+        },
+    );
+
+    it.each([
+        [
+            "the pull request cannot be read",
+            { failing: { method: "state", error: "gh pr view failed: HTTP 502" } },
+            `cannot read the base branch of ${BRANCH}: gh pr view failed: HTTP 502`,
+        ],
+        ["the base cannot be fetched", { base: "gone" }, "cannot fetch gone from origin: "],
+    ] as const)("Unreadable base, %s: nothing is posted", async (_, options, reason) => {
+        const { port, report } = await publishInto(ATTEMPT, branchOnDevelop(), options);
+
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons).toHaveLength(1);
+        expect(report.reasons[0]).toContain(reason);
         expect(posts(port.calls)).toEqual([]);
     });
 });

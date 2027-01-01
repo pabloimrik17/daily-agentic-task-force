@@ -4,6 +4,11 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import {
+    developRepository,
+    pullRequestInto,
+    type DevelopRepository,
+} from "../pull-request/base-fixtures.ts";
 import { gitSync, isolatedGit } from "../stages/test-fixtures.ts";
 import { readAdviceInputs, type AdviceInputsRequest } from "./advice-inputs.ts";
 
@@ -56,11 +61,30 @@ function request(overrides: Partial<AdviceInputsRequest> = {}): AdviceInputsRequ
         repository: clone,
         branch: "feature/work",
         change: "add-export",
-        defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+        pullRequests: pullRequestInto("main"),
         git: isolatedGit,
         ...overrides,
     };
 }
+
+const failed = async (): Promise<{ ok: false; error: string }> =>
+    Promise.resolve({ ok: false, error: "gh failed" });
+
+// Local git that cannot reach origin.
+const offlineFetch: AdviceInputsRequest["git"] = async (args, input) =>
+    args.includes("fetch")
+        ? Promise.resolve({ ok: false, error: "no network" })
+        : isolatedGit(args, input);
+
+// A branch cut from `develop`, with three lines of its own.
+const onDevelop = (): DevelopRepository => {
+    const repository = developRepository("feature/work");
+    repository.commit({ "src/a.ts": "one\ntwo\nthree\n" });
+    return repository;
+};
+
+const intoDevelop = ({ directory }: DevelopRepository): AdviceInputsRequest =>
+    request({ repository: directory, pullRequests: pullRequestInto("develop") });
 
 describe("readAdviceInputs", () => {
     it("Implement inputs: the task count of the change on the local branch, and no diff", async () => {
@@ -141,17 +165,25 @@ describe("readAdviceInputs", () => {
         expect(inputs.errors[0]).toContain("no-such-branch");
     });
 
-    it("Unreadable default branch: unknown and the error", async () => {
-        const inputs = await readAdviceInputs(
-            request({
-                defaultBranch: async () => Promise.resolve({ ok: false, error: "gh failed" }),
-            }),
-        );
+    it.each([
+        ["find", { find: failed }],
+        ["state", { state: failed }],
+        ["defaultBranch", { ...pullRequestInto("main", "CLOSED"), defaultBranch: failed }],
+    ])("Unreadable base branch, %s: unknown and the error", async (_, reads) => {
+        const pullRequests = { ...pullRequestInto("main"), ...reads };
 
-        expect(inputs).toEqual({
+        expect(await readAdviceInputs(request({ pullRequests }))).toEqual({
             tasks: null,
             diff: null,
-            errors: ["reading the default branch: gh failed"],
+            errors: ["cannot read the base branch of feature/work: gh failed"],
+        });
+    });
+
+    it("Failed fetch: unknown and the error, though a local copy of the base exists", async () => {
+        expect(await readAdviceInputs(request({ git: offlineFetch }))).toEqual({
+            tasks: null,
+            diff: null,
+            errors: ["cannot fetch main from origin: no network"],
         });
     });
 
@@ -173,6 +205,22 @@ describe("readAdviceInputs", () => {
             diff: null,
             errors: ["reading the task count: the context holds no change name"],
         });
+    });
+
+    it("Diff size of the advice: measured from develop, the pull request's base", async () => {
+        const inputs = await readAdviceInputs(intoDevelop(onDevelop()));
+
+        expect(inputs).toEqual({ tasks: null, diff: { lines: 3, files: 1 }, errors: [] });
+    });
+
+    it("Base outdated locally: develop is fetched, so its newer commits do not count", async () => {
+        const repository = onDevelop();
+        repository.advanceDevelop({ "src/later.ts": "later\n" });
+        repository.git("pull", "--no-rebase", "--no-edit", repository.origin, "develop");
+
+        const inputs = await readAdviceInputs(intoDevelop(repository));
+
+        expect(inputs.diff).toEqual({ lines: 3, files: 1 });
     });
 
     it.each(["grill-me", "proposal"] as const)("%s: no inputs, and no git call", async (stage) => {

@@ -9,6 +9,7 @@ import type { ContextReader } from "../context/types.ts";
 import { CLI_TIMEOUT_MS, type Exec } from "../exec.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import type { PullRequests } from "../pull-request/port.ts";
+import { prState } from "../review-bots/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
 import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts";
 import { ADVICE_TIMEOUT_MS } from "../sessions/advice.ts";
@@ -95,7 +96,18 @@ const answer =
 
 const judging = answer({ model: "sonnet", effort: "medium", reason: "A small diff." });
 
-// `--apply --task linear:DOT-109 --stage verify`, with `defaultBranch` (gh repo view) as given.
+// A read that takes 6 s, within the reads' limit on its own.
+const slowly = async <T>(value: T): Promise<T> =>
+    new Promise((done) => {
+        setTimeout(() => {
+            done(value);
+        }, 6000);
+    });
+
+const slowState: PullRequests["state"] = async () => slowly({ ok: true, value: prState() });
+
+// `--apply --task linear:DOT-109 --stage verify`, with `defaultBranch` (gh repo view) as given and
+// no pull request of the branch.
 function verifying(
     defaultBranch: PullRequests["defaultBranch"],
     advice: Exec = judging,
@@ -130,7 +142,10 @@ function verifying(
         source: "linear",
         read: async () => Promise.resolve({ ok: false, error: "unused" }),
     };
-    const pullRequests = { defaultBranch } as Partial<PullRequests> as PullRequests;
+    const pullRequests = {
+        find: ok(null),
+        defaultBranch,
+    } as Partial<PullRequests> as PullRequests;
     return {
         ...base,
         io: {
@@ -267,6 +282,24 @@ describe("launch: a stalled read or judgement and the session recommendation", (
             advice: { origin: "advised" },
         });
         expect(kept()).toMatchObject(RECOMMENDED);
+    });
+
+    it("the reads' limit covers both gh reads and the fetch together", async () => {
+        const find = vi.fn<PullRequests["find"]>(async () =>
+            slowly({ ok: true as const, value: { number: 7, url: "u", title: "T" } }),
+        );
+        const git = vi.fn<Exec>(async () => slowly({ ok: true as const, stdout: "" }));
+        const advice = vi.fn(judging);
+        const ctx = verifying(ok("main"), advice);
+        ctx.io.pullRequests = (): PullRequests =>
+            ({ find, state: slowState }) as Partial<PullRequests> as PullRequests;
+        ctx.io.git = git;
+
+        await launchedAfter(ctx, () => find.mock.calls.length > 0, READ_LIMIT_MS);
+
+        expect(git.mock.calls[0]?.[0]).toContain("fetch");
+        expect(await inputErrors()).toContain("reading the advice inputs timed out after 15 s");
+        expect(advice.mock.calls[0]?.[1]).toContain('"diff": "unknown"');
     });
 
     it("the advice's own timeout keeps the recommendation already read", async () => {

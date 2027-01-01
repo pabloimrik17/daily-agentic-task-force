@@ -269,8 +269,9 @@ function setup(options: Setup = {}) {
             source: "linear",
             read: async () => Promise.resolve({ ok: false, error: "unused" }),
         },
-        // The advice reads the default branch from `verify` on; unread, the diff is unknown.
+        // The advice reads the base branch from `verify` on; unread, the diff is unknown.
         pullRequests: {
+            find: ok(null),
             defaultBranch: fail("no default branch here"),
         } as Partial<PullRequests> as PullRequests,
         openspec: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
@@ -1699,6 +1700,8 @@ function withAdvice(
 
 const GRILL = "linear:DOT-109:grill-me:1";
 
+const offline: Exec = async () => Promise.resolve({ ok: false, error: "no network" });
+
 describe("launch: session advice", () => {
     afterEach(() => {
         vi.restoreAllMocks();
@@ -1926,6 +1929,43 @@ describe("launch: session advice", () => {
         expect(advice.calls[0]?.input).toContain('"unchecked": 2');
     });
 
+    it.each([
+        [
+            "the pull request cannot be read",
+            "cannot read the base branch of feature/DOT-109-task-dot-109: gh failed",
+            fail("gh failed"),
+        ],
+        ["the base cannot be fetched", "cannot fetch trunk from origin: no network", ok(null)],
+    ])(
+        "Advice while %s: the diff is unknown, the error recorded, and the session launched",
+        async (_, error, find) => {
+            vi.spyOn(readyToMergeStage, "prerequisites").mockResolvedValue({
+                ok: true,
+                context: {},
+            });
+            vi.spyOn(readyToMergeStage, "prompt").mockReturnValue("THE PROMPT");
+            const advice = advising();
+            const merging = workTask("linear", "DOT-109", ["personal", "AFK", "ready-to-merge"]);
+            const { ctx, readers } = setup({
+                tasks: [merging],
+                args: { stage: "ready-to-merge" },
+                advice,
+            });
+            readers.pullRequests = {
+                find,
+                defaultBranch: ok("trunk"),
+            } as Partial<PullRequests> as PullRequests;
+            ctx.io.git = offline;
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                data: { advice: { origin: "advised" }, attempt: { state: "started" } },
+            });
+            expect(advice.calls[0]?.input).toContain('"diff": "unknown"');
+            const attempt = await readAttempt("linear:DOT-109:ready-to-merge:1");
+            expect(attempt.advice?.inputs).toEqual({ tasks: null, diff: null, errors: [error] });
+        },
+    );
+
     it("Verify inputs: the diff measured against the default branch's merge base reaches the judgement and the record", async () => {
         vi.spyOn(readyToMergeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         vi.spyOn(readyToMergeStage, "prompt").mockReturnValue("THE PROMPT");
@@ -1937,6 +1977,7 @@ describe("launch: session advice", () => {
             advice,
         });
         readers.pullRequests = {
+            find: ok(null),
             defaultBranch: ok("trunk"),
         } as Partial<PullRequests> as PullRequests;
         const git: string[][] = [];
@@ -1954,6 +1995,7 @@ describe("launch: session advice", () => {
         const repository = join(root, "dotfiles");
         const branch = "feature/DOT-109-task-dot-109";
         expect(git).toEqual([
+            ["-C", repository, "fetch", "origin", "+refs/heads/trunk:refs/remotes/origin/trunk"],
             ["-C", repository, "merge-base", "origin/trunk", branch],
             ["-C", repository, "diff", "--numstat", "-z", "-M", "abc123", branch, "--"],
         ]);
@@ -2424,6 +2466,7 @@ describe("launch: the session recommendation", () => {
         await left("implement", recommending("verify"));
         const { ctx, readers } = launching();
         readers.pullRequests = {
+            find: ok(null),
             defaultBranch: async () => Promise.reject(new Error("gh: not found")),
         } as Partial<PullRequests> as PullRequests;
 
@@ -3039,7 +3082,7 @@ describe("launch: the waits of a task loop", () => {
             expect(sessionCalls(sessions.calls)).toEqual([]);
         });
 
-        it("Manual run: launches at once and reads no pull request, only the advice's default branch", async () => {
+        it("Manual run: launches at once and reads the pull request only for the advice's base branch", async () => {
             vi.spyOn(externalReviewStage, "prerequisites").mockResolvedValue({
                 ok: true,
                 context: {},
@@ -3055,8 +3098,11 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "external-review" },
             });
-            // The advice measures the diff against the default branch; no wait reads the pull request.
-            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
+            // The advice reads the base branch its diff is measured from; no wait reads the pull request.
+            expect(prCalls(calls)).toEqual([
+                "pr find feature/DOT-110-implement-stage",
+                "pr state 12",
+            ]);
         });
     });
 
@@ -3203,8 +3249,11 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "ready-to-merge" },
             });
-            // The advice measures the diff against the default branch; no merge check reads more.
-            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
+            // The advice reads the base branch its diff is measured from; no merge check reads more.
+            expect(prCalls(calls)).toEqual([
+                "pr find feature/DOT-109-stage-session-manager",
+                "pr state 12",
+            ]);
         });
     });
 

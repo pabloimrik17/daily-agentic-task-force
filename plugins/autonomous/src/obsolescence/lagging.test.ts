@@ -92,9 +92,18 @@ function fakePullRequests(facts: Facts, calls: string[]): PullRequests {
             calls.push(`findAny ${branch}`);
             return Promise.resolve(lookup(facts));
         },
+        find: async (branch) => {
+            calls.push(`find ${branch}`);
+            const value = facts.pullRequest === "OPEN" ? PULL_REQUEST : null;
+            return Promise.resolve({ ok: true, value });
+        },
         state: async (number) => {
             calls.push(`state ${number}`);
-            const value = { state: "OPEN", draft: facts.draft ?? true } as PullRequestState;
+            const value = {
+                state: "OPEN",
+                draft: facts.draft ?? true,
+                base: "main",
+            } as PullRequestState;
             return Promise.resolve(facts.state ?? { ok: true, value });
         },
     };
@@ -174,7 +183,7 @@ describe("A lagging stage label", () => {
         );
 
         expect(await result).toEqual({ ok: true, value: {} });
-        expect(calls).toContain("state 7");
+        expect(calls.slice(calls.indexOf(`findAny ${BRANCH}`))).toContain("state 7");
     });
 
     it("allows glossaries and context maps at any depth and ADRs under any docs/adr/", async () => {
@@ -307,18 +316,18 @@ describe("A lagging stage label makes the task stuck", () => {
 
         expect(await result).toEqual({
             ok: false,
-            error: `cannot read the default branch of ${REPOSITORY}: gh repo view failed: HTTP 502`,
+            error: `cannot read the base branch of ${BRANCH}: gh repo view failed: HTTP 502`,
             unreadable: true,
         });
         expect(calls.some((call) => call.includes(" fetch "))).toBe(false);
     });
 
-    it("fails as unreadable when the fetch of the default branch fails, naming the command", async () => {
+    it("fails as unreadable when the fetch of the base branch fails, naming the fetch", async () => {
         const { calls, result } = check({ branch: true, failing: "fetch" });
 
         expect(await result).toEqual({
             ok: false,
-            error: `cannot run \`git fetch origin +refs/heads/main:refs/remotes/origin/main\` in ${REPOSITORY}: git failed: fatal: bad object`,
+            error: "cannot fetch main from origin: git failed: fatal: bad object",
             unreadable: true,
         });
         expect(calls.some((call) => call.includes(" diff "))).toBe(false);
