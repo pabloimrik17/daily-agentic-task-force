@@ -3,12 +3,13 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { Exec } from "../exec.ts";
+import type { Exec, ExecResult } from "../exec.ts";
 import { gitSync, isolatedGit, temporaryDirectories } from "../stages/test-fixtures.ts";
 import { gitStatus, insideRepository, resolveSubject, treeFingerprint } from "./subject.ts";
 
 const directories = temporaryDirectories("review-subject");
 let clone: string;
+let origin: string;
 let calls: string[];
 
 const git: Exec = async (args, input) => isolatedGit(["-C", clone, ...args], input);
@@ -23,13 +24,16 @@ function commitFile(name: string): void {
     run("commit", "-m", name);
 }
 
-async function revParse(ref: string): Promise<string> {
-    const result = await git(["rev-parse", ref]);
+async function revParse(ref: string, directory = clone): Promise<string> {
+    const result = await isolatedGit(["-C", directory, "rev-parse", ref]);
     if (!result.ok) {
         throw new Error(result.error);
     }
     return result.stdout.trim();
 }
+
+// As `gh` 2.108.0 words it.
+const NO_PULL_REQUEST = 'gh failed: no pull requests found for branch "feature/work"';
 
 // A `gh` that answers `pr view` with `answer`, logging each call.
 function fakeGh(answer: { baseRefName: string; state: string } | null): Exec {
@@ -37,7 +41,7 @@ function fakeGh(answer: { baseRefName: string; state: string } | null): Exec {
         calls.push(`gh ${args.join(" ")}`);
         return Promise.resolve(
             answer === null
-                ? { ok: false, error: "gh failed: no pull requests found for branch" }
+                ? { ok: false, error: NO_PULL_REQUEST }
                 : { ok: true, stdout: `${JSON.stringify(answer)}\n` },
         );
     };
@@ -45,11 +49,34 @@ function fakeGh(answer: { baseRefName: string; state: string } | null): Exec {
 
 const dependencies = (gh: Exec) => ({ git, gh, repoRoot: clone });
 
+const ghAnswering =
+    (answer: ExecResult): Exec =>
+    async (args) => {
+        calls.push(`gh ${args.join(" ")}`);
+        return Promise.resolve(answer);
+    };
+
+const recordingGit: Exec = async (args, input) => {
+    calls.push(`git ${args.join(" ")}`);
+    return git(args, input);
+};
+
+// Commits to `develop` at the origin, so the clone's `origin/develop` is old.
+const advanceDevelop = async (): Promise<string> => {
+    gitSync(["-C", origin, "checkout", "-q", "develop"]);
+    writeFileSync(join(origin, "later.md"), "later\n");
+    gitSync(["-C", origin, "add", "later.md"]);
+    gitSync(["-C", origin, "commit", "-q", "-m", "later"]);
+    const head = await revParse("HEAD", origin);
+    gitSync(["-C", origin, "checkout", "-q", "main"]);
+    return head;
+};
+
 // An origin whose `main` and `develop` have diverged, cloned with `origin/HEAD` pointing at
 // `main`, and checked out on `feature/work`, one commit ahead of `origin/develop`.
 beforeEach(() => {
     calls = [];
-    const origin = directories.make("origin");
+    origin = directories.make("origin");
     gitSync(["-C", origin, "init", "-b", "main"]);
     writeFileSync(join(origin, "README.md"), "base\n");
     gitSync(["-C", origin, "add", "README.md"]);
@@ -100,15 +127,119 @@ describe("resolveSubject", () => {
         });
     });
 
-    it("a pull request that is no longer open falls through to the default branch", async () => {
+    it.each(["CLOSED", "MERGED"])("a %s pull request counts as none", async (state) => {
         const subject = await resolveSubject(
-            dependencies(fakeGh({ baseRefName: "develop", state: "MERGED" })),
+            dependencies(fakeGh({ baseRefName: "develop", state })),
         );
 
         expect(subject.ok && subject.value).toMatchObject({
             base: "main",
             baseSource: "default-branch",
         });
+    });
+
+    it("Base given while GitHub cannot be read: neither gh nor a fetch runs", async () => {
+        const subject = await resolveSubject(
+            { ...dependencies(ghAnswering({ ok: false, error: "gh failed" })), git: recordingGit },
+            "develop",
+        );
+
+        expect(subject.ok && subject.value).toMatchObject({
+            base: "develop",
+            baseSource: "given",
+            mergeBase: await revParse("origin/develop"),
+        });
+        expect(calls.filter((call) => !call.startsWith("git "))).toEqual([]);
+        expect(calls.filter((call) => call.includes("fetch"))).toEqual([]);
+    });
+
+    it("fetches the pull request's base, so commits only an old copy lacks do not count", async () => {
+        const advanced = await advanceDevelop();
+        // Pulled by path, which leaves `origin/develop` where it was.
+        run("pull", "-q", "--no-rebase", "--no-edit", origin, "develop");
+
+        const subject = await resolveSubject(
+            dependencies(fakeGh({ baseRefName: "develop", state: "OPEN" })),
+        );
+
+        expect(subject.ok && subject.value.mergeBase).toBe(advanced);
+    });
+
+    it("fetches a base the clone has no copy of", async () => {
+        run("update-ref", "-d", "refs/remotes/origin/develop");
+
+        const subject = await resolveSubject(
+            dependencies(fakeGh({ baseRefName: "develop", state: "OPEN" })),
+        );
+
+        expect(subject.ok && subject.value.mergeBase).toBe(await revParse("origin/develop"));
+    });
+
+    it("stops when the base cannot be fetched, and does not use the local copy", async () => {
+        run("remote", "set-url", "origin", join(clone, "missing.git"));
+
+        const subject = await resolveSubject(
+            dependencies(fakeGh({ baseRefName: "develop", state: "OPEN" })),
+        );
+
+        expect(!subject.ok && subject.error).toMatch(
+            /^cannot fetch develop from origin: git failed: [\s\S]*; give a base with --base$/,
+        );
+    });
+
+    it("fetches the default branch too, and stops when it cannot", async () => {
+        run("remote", "set-url", "origin", join(clone, "missing.git"));
+
+        const subject = await resolveSubject(dependencies(fakeGh(null)));
+
+        expect(!subject.ok && subject.error).toMatch(
+            /^cannot fetch main from origin: git failed: [\s\S]*; give a base with --base$/,
+        );
+    });
+
+    it.each([
+        ["a login error", "gh failed: HTTP 401: Bad credentials (https://api.github.com/graphql)"],
+        ["a network error", "gh failed: error connecting to api.github.com"],
+        ["a timeout", "gh timed out after 120 s"],
+    ])("Pull request cannot be read: %s stops the plan", async (_, error) => {
+        const subject = await resolveSubject(dependencies(ghAnswering({ ok: false, error })));
+
+        expect(subject).toEqual({
+            ok: false,
+            error: `cannot read the base branch of feature/work: gh pr view: ${error}; give a base with --base`,
+        });
+    });
+
+    it.each([
+        "not JSON",
+        "null",
+        "{}",
+        '{"state":"OPEN"}',
+        '{"baseRefName":"","state":"OPEN"}',
+        '{"baseRefName":"develop"}',
+        '{"baseRefName":7,"state":"MERGED"}',
+    ])("stops the plan on the output %s", async (stdout) => {
+        const subject = await resolveSubject(dependencies(ghAnswering({ ok: true, stdout })));
+
+        expect(subject).toEqual({
+            ok: false,
+            error: `cannot read the base branch of feature/work: gh pr view: unexpected output: ${stdout}; give a base with --base`,
+        });
+    });
+
+    it("No branch checked out: the default branch, and gh is not asked", async () => {
+        run("checkout", "-q", "--detach");
+
+        const subject = await resolveSubject(
+            dependencies(fakeGh({ baseRefName: "develop", state: "OPEN" })),
+        );
+
+        expect(subject.ok && subject.value).toMatchObject({
+            base: "main",
+            baseSource: "default-branch",
+            mergeBase: await revParse("origin/main"),
+        });
+        expect(calls).toEqual([]);
     });
 
     it("a given base wins over the pull request's, and gh is not asked", async () => {
@@ -194,7 +325,7 @@ describe("resolveSubject", () => {
 
         expect(subject.ok).toBe(false);
         expect(!subject.ok && subject.error).toMatch(
-            /^no base given, no open pull request, and git failed/,
+            /^no base given, no open pull request, and git failed[\s\S]*; give a base with --base$/,
         );
     });
 });

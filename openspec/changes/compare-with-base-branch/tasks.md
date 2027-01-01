@@ -24,8 +24,8 @@
 
 ## 4. The review team (design D4)
 
-- [ ] 4.1 In `review-team/subject.ts`, tell "no pull request" from a failed read, use the default branch for a detached `HEAD`, and fetch the base it finds. Test: an open pull request into `develop`; none; a closed one; a login error, a network error and unparseable output each stop the plan with an error that names `--base`; a given base runs neither `gh` nor a fetch; a failed fetch stops the plan. Verify: `subject.test.ts`, `plan.test.ts` and `cli.test.ts` pass, and `/security-review` is still skipped on `develop` with its reason.
-- [ ] 4.2 Run `gh pr view --json baseRefName,state` on a real branch without a pull request, and check that its message is the one the code expects. Verify: the logbook entry names the `gh` version and the message.
+- [x] 4.1 In `review-team/subject.ts`, tell "no pull request" from a failed read, use the default branch for a detached `HEAD`, and fetch the base it finds. Test: an open pull request into `develop`; none; a closed one; a login error, a network error and unparseable output each stop the plan with an error that names `--base`; a given base runs neither `gh` nor a fetch; a failed fetch stops the plan. Verify: `subject.test.ts`, `plan.test.ts` and `cli.test.ts` pass, and `/security-review` is still skipped on `develop` with its reason.
+- [x] 4.2 Run `gh pr view --json baseRefName,state` on a real branch without a pull request, and check that its message is the one the code expects. Verify: the logbook entry names the `gh` version and the message.
 - [ ] 4.3 Say in `skills/review-team/SKILL.md` and in the README's subject section what the plan does when the base cannot be read. Verify: both lints pass.
 
 ## 5. The wording, and everything together

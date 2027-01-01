@@ -40,6 +40,7 @@ function gitAnswers(numstat: string, failing?: string, head = HEAD): [string, Ex
     const answers: [string, ExecResult][] = [
         ["rev-parse --show-toplevel", ok(`${ROOT}\n`)],
         ["symbolic-ref refs/remotes/origin/HEAD", ok("refs/remotes/origin/main\n")],
+        [`-C ${ROOT} fetch origin`, ok("")],
         ["rev-parse --verify", ok(`${MERGE_BASE}\n`)],
         ["merge-base", ok(`${MERGE_BASE}\n`)],
         ["rev-parse --abbrev-ref HEAD", ok("feature/work\n")],
@@ -59,7 +60,8 @@ function gitAnswers(numstat: string, failing?: string, head = HEAD): [string, Ex
 }
 
 const TOOLS: Record<string, ExecResult> = {
-    gh: { ok: false, error: "gh failed: no pull requests found" },
+    // As `gh` 2.108.0 words it.
+    gh: { ok: false, error: 'gh failed: no pull requests found for branch "feature/work"' },
     codex: { ok: true, stdout: "" },
     coderabbit: { ok: true, stdout: '{"authenticated":true}\n' },
     fallow: { ok: true, stdout: "fallow 2.1.0\n" },
@@ -118,6 +120,7 @@ interface Options {
     collected?: Result<Report>;
     file?: ReviewerFile;
     cwd?: string;
+    gh?: ExecResult;
 }
 
 const missingFile = () => {
@@ -143,7 +146,7 @@ function harness(options: Options = {}): Harness {
                 const answer =
                     command === "git"
                         ? git.find(([prefix]) => args.join(" ").startsWith(prefix))?.[1]
-                        : TOOLS[command];
+                        : { ...TOOLS, ...(options.gh && { gh: options.gh }) }[command];
                 return Promise.resolve(
                     answer ?? { ok: false, error: `${command} CLI not found on PATH` },
                 );
@@ -306,6 +309,20 @@ describe("review-team CLI", () => {
             expect(result.code).toBe(1);
             expect(result.stdout).toEqual([]);
             expect(result.stderr[0]).toContain("no base given, no open pull request");
+        });
+
+        it("exits 1 when the pull request cannot be read, naming --base", async () => {
+            const result = await invoke(
+                ["plan"],
+                harness({ gh: { ok: false, error: "gh failed: HTTP 401: Bad credentials" } }),
+            );
+
+            expect(result.code).toBe(1);
+            expect(result.stdout).toEqual([]);
+            expect(result.stderr).toEqual([
+                "cannot read the base branch of feature/work: gh pr view: gh failed: HTTP 401: Bad credentials; give a base with --base",
+            ]);
+            expect(readdirSync(temporary)).toEqual([]);
         });
 
         it("exits 1 outside a repository", async () => {

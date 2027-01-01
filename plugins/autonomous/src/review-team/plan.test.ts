@@ -40,6 +40,12 @@ const AVAILABLE: Answers = {
     plannotator: { ok: true, stdout: "0.29.2\n" },
 };
 
+// As `gh` 2.108.0 words it.
+const NO_PULL_REQUEST: ExecResult = {
+    ok: false,
+    error: 'gh failed: no pull requests found for branch "feature/work"',
+};
+
 // git runs in the clone; `gh` finds no pull request; every other tool answers from `answers`,
 // and one with no answer is not on the PATH.
 function execFor(answers: Answers): PlanDependencies["exec"] {
@@ -50,7 +56,7 @@ function execFor(answers: Answers): PlanDependencies["exec"] {
                 return isolatedGit(["-C", clone, ...args], input);
             }
             if (command === "gh") {
-                return Promise.resolve({ ok: false, error: "gh failed: no pull requests found" });
+                return Promise.resolve(answers.gh ?? NO_PULL_REQUEST);
             }
             return Promise.resolve(
                 answers[command] ?? { ok: false, error: `${command} CLI not found on PATH` },
@@ -251,6 +257,22 @@ describe("buildPlan", () => {
                 { reviewer: "security-review", reason: offBase("develop") },
             ]);
             expect(existsSync(join(dir, "briefs", "security-review.md"))).toBe(false);
+        });
+
+        it("is skipped when the branch's pull request is into another branch", async () => {
+            gitSync(["-C", clone, "push", "-q", "origin", "HEAD:refs/heads/develop"]);
+            commit(shell);
+            const view: ExecResult = {
+                ok: true,
+                stdout: '{"baseRefName":"develop","state":"OPEN"}\n',
+            };
+
+            const { plan: planned } = await plan({}, dependencies({}, { ...AVAILABLE, gh: view }));
+
+            expect(planned.subject).toMatchObject({ base: "develop", baseSource: "pull-request" });
+            expect(planned.skipped).toEqual([
+                { reviewer: "security-review", reason: offBase("develop") },
+            ]);
         });
 
         it("is skipped for a given base when the default branch cannot be read", async () => {

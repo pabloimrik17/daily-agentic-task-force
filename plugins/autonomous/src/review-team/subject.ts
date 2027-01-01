@@ -1,6 +1,8 @@
 // The subject of a review (spec review-team, "The subject of a review"; design
 // D5): committed work from the merge base with the base to HEAD. The base is
-// the one given, else the open pull request's, else the default branch's.
+// the one given, else the open pull request's, else the default branch when
+// there is no open pull request. A failed read or fetch stops the subject, as
+// another base would review other work.
 // Every git call runs in the repository: the caller binds the Exec to it.
 
 import { createHash } from "node:crypto";
@@ -8,6 +10,7 @@ import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 
 import type { Exec } from "../exec.ts";
+import { fetchBranches } from "../pull-request/base.ts";
 import type { Result } from "../result.ts";
 import type { Subject } from "./types.ts";
 
@@ -20,26 +23,39 @@ interface SubjectDependencies {
 
 type Base = Pick<Subject, "base" | "baseSource">;
 
+// What `gh pr view` says on a branch without a pull request (checked with gh 2.108.0).
+const NO_PULL_REQUEST = "no pull requests found for branch";
+
+const BASE_HINT = "give a base with --base";
+
 async function stdoutOf(exec: Exec, args: string[]): Promise<Result<string>> {
     const result = await exec(args);
     return result.ok ? { ok: true, value: result.stdout.trim() } : result;
 }
 
-function openBase(stdout: string): string | undefined {
+// The base of the pull request `gh` printed, null when it is not open.
+function openBase(stdout: string): Result<string | null> {
     try {
-        const pr = JSON.parse(stdout) as { baseRefName?: unknown; state?: unknown };
-        return pr.state === "OPEN" && typeof pr.baseRefName === "string" && pr.baseRefName !== ""
-            ? pr.baseRefName
-            : undefined;
+        const pr = JSON.parse(stdout) as { baseRefName?: unknown; state?: unknown } | null;
+        const { baseRefName: base, state } = pr ?? {};
+        if (typeof base === "string" && base !== "" && typeof state === "string" && state !== "") {
+            return { ok: true, value: state === "OPEN" ? base : null };
+        }
     } catch {
-        return undefined;
+        // Reported below, with the output that lacks a field.
     }
+    return { ok: false, error: `unexpected output: ${stdout.trim()}` };
 }
 
-// Any failure, no pull request, or one that is not open falls through to the default branch.
-async function pullRequestBase(gh: Exec): Promise<string | undefined> {
+// `gh pr view` exits 1 both when there is no pull request and when it fails, so only its message
+// for the first counts as none. It is asked without a branch, which also finds the pull request of
+// a fork checked out with `gh pr checkout`.
+async function pullRequestBase(gh: Exec): Promise<Result<string | null>> {
     const view = await gh(["pr", "view", "--json", "baseRefName,state"]);
-    return view.ok ? openBase(view.stdout) : undefined;
+    if (view.ok) {
+        return openBase(view.stdout);
+    }
+    return view.error.includes(NO_PULL_REQUEST) ? { ok: true, value: null } : view;
 }
 
 async function defaultBranch(git: Exec): Promise<Result<string>> {
@@ -49,27 +65,56 @@ async function defaultBranch(git: Exec): Promise<Result<string>> {
         : { ok: false, error: `no base given, no open pull request, and ${head.error}` };
 }
 
+// `branch` is "HEAD" when none is checked out, and then there is no pull request to ask about.
+const foundBase = async (
+    { git, gh }: SubjectDependencies,
+    branch: string,
+): Promise<Result<Base>> => {
+    const viewed: Result<string | null> =
+        branch === "HEAD" ? { ok: true, value: null } : await pullRequestBase(gh);
+    if (!viewed.ok) {
+        return {
+            ok: false,
+            error: `cannot read the base branch of ${branch}: gh pr view: ${viewed.error}`,
+        };
+    }
+    if (viewed.value !== null) {
+        return { ok: true, value: { base: viewed.value, baseSource: "pull-request" } };
+    }
+    const fallback = await defaultBranch(git);
+    return fallback.ok
+        ? { ok: true, value: { base: fallback.value, baseSource: "default-branch" } }
+        : fallback;
+};
+
+// A base the tool finds is fetched; a given one may be a commit or a local ref, and is not.
 async function resolveBase(
     dependencies: SubjectDependencies,
+    branch: string,
     given?: string,
 ): Promise<Result<Base>> {
     if (given !== undefined) {
         return { ok: true, value: { base: given, baseSource: "given" } };
     }
-    const fromPullRequest = await pullRequestBase(dependencies.gh);
-    if (fromPullRequest !== undefined) {
-        return { ok: true, value: { base: fromPullRequest, baseSource: "pull-request" } };
-    }
-    const fallback = await defaultBranch(dependencies.git);
-    return fallback.ok
-        ? { ok: true, value: { base: fallback.value, baseSource: "default-branch" } }
-        : fallback;
+    const found = await foundBase(dependencies, branch);
+    const fetched = found.ok
+        ? await fetchBranches(dependencies.git, dependencies.repoRoot, [found.value.base])
+        : found;
+    return fetched.ok ? found : { ok: false, error: `${fetched.error}; ${BASE_HINT}` };
 }
 
-// The remote-tracking ref when it exists, so a stale local branch does not move the merge base.
-async function mergeBaseWith(git: Exec, base: string, head: string): Promise<Result<string>> {
+// A fetched base is compared with as its remote-tracking ref alone. A given one uses that ref
+// when it exists, so a stale local branch does not move the merge base.
+const comparedRef = async (git: Exec, { base, baseSource }: Base): Promise<string> => {
+    if (baseSource !== "given") {
+        return `origin/${base}`;
+    }
     const remote = await git(["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}`]);
-    const ref = remote.ok ? `origin/${base}` : base;
+    return remote.ok ? `origin/${base}` : base;
+};
+
+async function mergeBaseWith(git: Exec, base: Base, head: string): Promise<Result<string>> {
+    const ref = await comparedRef(git, base);
     const mergeBase = await stdoutOf(git, ["merge-base", ref, head]);
     return mergeBase.ok
         ? mergeBase
@@ -200,16 +245,16 @@ export async function resolveSubject(
     dependencies: SubjectDependencies,
     base?: string,
 ): Promise<Result<Subject>> {
-    const resolved = await resolveBase(dependencies, base);
-    if (!resolved.ok) {
-        return resolved;
-    }
     // One observation of HEAD: the merge base is derived from that commit.
     const state = await headState(dependencies.git, dependencies.leaveOut);
     if (!state.ok) {
         return state;
     }
-    const mergeBase = await mergeBaseWith(dependencies.git, resolved.value.base, state.value.head);
+    const resolved = await resolveBase(dependencies, state.value.branch, base);
+    if (!resolved.ok) {
+        return resolved;
+    }
+    const mergeBase = await mergeBaseWith(dependencies.git, resolved.value, state.value.head);
     if (!mergeBase.ok) {
         return mergeBase;
     }
