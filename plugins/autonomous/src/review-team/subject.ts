@@ -9,7 +9,8 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 
-import type { Exec } from "../exec.ts";
+import type { Exec, ExecResult } from "../exec.ts";
+import { sleep, type Wait } from "../loop/signals.ts";
 import { fetchBranches } from "../pull-request/base.ts";
 import type { Result } from "../result.ts";
 import type { Subject } from "./types.ts";
@@ -19,12 +20,19 @@ interface SubjectDependencies {
     gh: Exec;
     repoRoot: string;
     leaveOut?: string; // a path from the repository root that is not part of the tree's state
+    wait?: Wait; // tests pass one that does not sleep
 }
 
 type Base = Pick<Subject, "base" | "baseSource">;
 
 // What `gh pr view` says on a branch without a pull request (checked with gh 2.108.0).
 const NO_PULL_REQUEST = "no pull requests found for branch";
+
+// How exec.ts starts the error of a `gh` that ran and failed, unlike one that timed out or is missing.
+const GH_FAILED = "gh failed: ";
+
+const FIRST_RETRY_DELAY_MS = 1000;
+const SECOND_RETRY_DELAY_MS = 2000;
 
 const BASE_HINT = "give a base with --base";
 
@@ -47,11 +55,22 @@ function openBase(stdout: string): Result<string | null> {
     return { ok: false, error: `unexpected output: ${stdout.trim()}` };
 }
 
+const canRetry = (view: ExecResult): boolean =>
+    !view.ok && view.error.startsWith(GH_FAILED) && !view.error.includes(NO_PULL_REQUEST);
+
 // `gh pr view` exits 1 both when there is no pull request and when it fails, so only its message
 // for the first counts as none. It is asked without a branch, which also finds the pull request of
 // a fork checked out with `gh pr checkout`.
-async function pullRequestBase(gh: Exec): Promise<Result<string | null>> {
-    const view = await gh(["pr", "view", "--json", "baseRefName,state"]);
+async function pullRequestBase(gh: Exec, wait: Wait = sleep): Promise<Result<string | null>> {
+    const ask = async (): Promise<ExecResult> => gh(["pr", "view", "--json", "baseRefName,state"]);
+    let view = await ask();
+    for (const delay of [FIRST_RETRY_DELAY_MS, SECOND_RETRY_DELAY_MS]) {
+        if (!canRetry(view)) {
+            break;
+        }
+        await wait(delay);
+        view = await ask();
+    }
     if (view.ok) {
         return openBase(view.stdout);
     }
@@ -67,11 +86,11 @@ async function defaultBranch(git: Exec): Promise<Result<string>> {
 
 // `branch` is "HEAD" when none is checked out, and then there is no pull request to ask about.
 const foundBase = async (
-    { git, gh }: SubjectDependencies,
+    { git, gh, wait }: SubjectDependencies,
     branch: string,
 ): Promise<Result<Base>> => {
     const viewed: Result<string | null> =
-        branch === "HEAD" ? { ok: true, value: null } : await pullRequestBase(gh);
+        branch === "HEAD" ? { ok: true, value: null } : await pullRequestBase(gh, wait);
     if (!viewed.ok) {
         return {
             ok: false,

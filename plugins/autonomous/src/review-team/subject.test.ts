@@ -125,6 +125,7 @@ describe("resolveSubject", () => {
             baseSource: "default-branch",
             mergeBase: await revParse("origin/main"),
         });
+        expect(calls).toHaveLength(1);
     });
 
     it.each(["CLOSED", "MERGED"])("a %s pull request counts as none", async (state) => {
@@ -198,16 +199,31 @@ describe("resolveSubject", () => {
     });
 
     it.each([
-        ["a login error", "gh failed: HTTP 401: Bad credentials (https://api.github.com/graphql)"],
-        ["a network error", "gh failed: error connecting to api.github.com"],
-        ["a timeout", "gh timed out after 120 s"],
-    ])("Pull request cannot be read: %s stops the plan", async (_, error) => {
-        const subject = await resolveSubject(dependencies(ghAnswering({ ok: false, error })));
+        [
+            "a login error",
+            "gh failed: HTTP 401: Bad credentials (https://api.github.com/graphql)",
+            [1000, 2000],
+        ],
+        ["a network error", "gh failed: error connecting to api.github.com", [1000, 2000]],
+        ["a timeout", "gh timed out after 120 s", []],
+        ["a missing gh", "gh CLI not found on PATH", []],
+    ])("Pull request cannot be read: %s stops the plan", async (_, error, delays) => {
+        const waited: number[] = [];
+
+        const subject = await resolveSubject({
+            ...dependencies(ghAnswering({ ok: false, error })),
+            wait: async (ms) => {
+                waited.push(ms);
+                return Promise.resolve();
+            },
+        });
 
         expect(subject).toEqual({
             ok: false,
             error: `cannot read the base branch of feature/work: gh pr view: ${error}; give a base with --base`,
         });
+        expect(waited).toEqual(delays);
+        expect(calls).toHaveLength(delays.length + 1);
     });
 
     it.each([
@@ -225,6 +241,7 @@ describe("resolveSubject", () => {
             ok: false,
             error: `cannot read the base branch of feature/work: gh pr view: unexpected output: ${stdout}; give a base with --base`,
         });
+        expect(calls).toHaveLength(1);
     });
 
     it("No branch checked out: the default branch, and gh is not asked", async () => {
@@ -315,6 +332,38 @@ describe("resolveSubject", () => {
         expect(asked.filter((call) => call === "rev-parse HEAD")).toHaveLength(1);
         expect(asked.filter((call) => call.startsWith("merge-base"))).toEqual([
             `merge-base origin/main ${"1".repeat(40)}`,
+        ]);
+    });
+
+    it("asks gh again when it fails once, and uses the base it then gives", async () => {
+        const answers: ExecResult[] = [
+            {
+                ok: false,
+                error: "gh failed: HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+            },
+            { ok: true, stdout: '{"baseRefName":"develop","state":"OPEN"}' },
+        ];
+        const flaky: Exec = async (args) => {
+            calls.push(`gh ${args.join(" ")}`);
+            return Promise.resolve(answers.shift() ?? { ok: false, error: "gh asked too often" });
+        };
+
+        const subject = await resolveSubject({
+            ...dependencies(flaky),
+            wait: async () => Promise.resolve(),
+        });
+
+        expect(subject).toMatchObject({
+            ok: true,
+            value: {
+                base: "develop",
+                baseSource: "pull-request",
+                mergeBase: await revParse("origin/develop"),
+            },
+        });
+        expect(calls).toEqual([
+            "gh pr view --json baseRefName,state",
+            "gh pr view --json baseRefName,state",
         ]);
     });
 

@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CLI_TIMEOUT_MS, execCommand, type Exec } from "../exec.ts";
+import type { Wait } from "../loop/signals.ts";
 import type { Result } from "../result.ts";
 import { loadSkills } from "../stages/skills.ts";
 import { collect, type CollectDeps as CollectDependencies } from "./collect.ts";
@@ -57,6 +58,7 @@ export interface CliDeps {
     runners: Readonly<Partial<Record<ReviewerId, Runner>>>;
     stdout: (text: string) => void;
     stderr: (text: string) => void;
+    wait?: Wait; // tests pass one that does not sleep
 }
 
 type Flags = Map<string, string>;
@@ -195,6 +197,7 @@ async function plan(request: PlanRequest, dependencies: CliDeps): Promise<number
             fallowPlugin: dependencies.fallowPlugin,
             review: config.value,
             briefsDir: dependencies.briefsDir,
+            wait: dependencies.wait,
         },
     );
     if (!planned.ok) {

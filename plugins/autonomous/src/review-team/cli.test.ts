@@ -167,6 +167,7 @@ function harness(options: Options = {}): Harness {
         runners: { coderabbit: runner },
         stdout: (text) => stdout.push(text),
         stderr: (text) => stderr.push(text),
+        wait: async () => Promise.resolve(),
     };
     return { deps: dependencies, calls, stdout, stderr, collected, contexts };
 }
