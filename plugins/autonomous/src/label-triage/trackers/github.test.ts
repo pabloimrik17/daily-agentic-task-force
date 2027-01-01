@@ -211,7 +211,7 @@ describe("githubTracker", () => {
             }));
             const result = await githubTracker(exec, CONFIG).readTask("pabloimrik17/monolab#296");
 
-            expect(result.ok && result.value.bug).toBe(bug);
+            expect(result).toMatchObject({ ok: true, value: { bug } });
         });
 
         it("reads an issue whose state is CLOSED as closed", async () => {
