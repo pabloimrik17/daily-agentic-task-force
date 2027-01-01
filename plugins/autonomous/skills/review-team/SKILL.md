@@ -50,9 +50,12 @@ session that pools it is no longer the reviewers' report.
 bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts plan [--base <ref>] [--tier <S|M|L> --reason <text>] [--dir <dir>]
 ```
 
-- Pass `--base` when the person or your caller names the base. Without it,
-  the tool takes the base of the branch's open pull request or, when there is
-  none, the repository's default branch.
+- Pass `--base` when the person or your caller names the base. The tool uses it
+  as it is: it does not look up the pull request and fetches nothing. Without
+  it, the tool takes the base of the branch's open pull request or, when there
+  is none, the repository's default branch, and fetches it from `origin`. When
+  it cannot read the pull request or fetch the base, the plan stops, and its
+  error says to give a base with `--base`. Never choose one yourself.
 - Pass `--tier` with `--reason` when the person or your caller asks for a
   tier, with the reason they give. The tool measures the tier from the diff;
   a request can raise it, never lower it.
@@ -65,8 +68,8 @@ bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts plan [--base <ref>] [--tier <S|
 Exit 2 is a refused request, such as a tier below the measured one: tell the
 person the tool's message as it is and stop. Do not retry with other options
 or work around the refusal. Exit 1 is an error, such as an invalid
-configuration file: tell the person the error and stop. Either way, no
-reviewer runs.
+configuration file or a base that cannot be read: tell the person the error
+and stop. Either way, no reviewer runs.
 
 ## 2. Start the reviewers
 

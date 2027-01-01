@@ -96,6 +96,13 @@ Made while preparing the proposal, with no human to ask:
 - The review team in a repository that is not on GitHub now needs `--base`: there `gh` fails for a reason other than "no pull request".
 - The reason of the update hold `wrap-up-stage`, in `update-holds.json` and in the README's copy of it, stays as published.
 
+Made while implementing it, also with no human to ask:
+
+- The merge commit that brings `develop` into the branch counts as the branch's own in a logbook entry's header; the commits it brings do not.
+- The review team's errors end with the hint to give `--base` on every failure to find a base: `gh`, its output, the fetch, and an `origin/HEAD` that cannot be read. Output that lacks a field is a failure even when its state is not `OPEN`.
+- A guard that runs offline gives two reasons, one per fetch, since D2 keeps both.
+- The checks that run before or after the base is read keep their own reads, so a pull request's state can be read twice in one check. Where the base is read first, a failed `state` is now reported as the base branch that cannot be read, as in the prerequisites of `qa`.
+
 ## Risks / Trade-offs
 
 - [Before its pull request exists, a task's branch cut for `develop` is still compared with `main`] → Decided in the grill. Every stage from `proposal` on opens or has a pull request; the flag of agentic-task-418sp covers the rest.
