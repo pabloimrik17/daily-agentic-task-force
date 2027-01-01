@@ -92,7 +92,7 @@ export async function prepare(
     if (!open.ok) {
         return open;
     }
-    const diff = await finalDiff(port, record, dependencies.git);
+    const diff = await finalDiff(port, record, open.value, dependencies.git);
     if (!diff.ok) {
         return diff;
     }
@@ -218,12 +218,20 @@ export async function pushed(path: string, branch: string, git: Exec): Promise<s
 async function finalDiff(
     port: PullRequests,
     record: AttemptRecord,
+    pullRequest: PullRequest,
     git: Exec,
 ): Promise<Result<FinalDiff>> {
     const { path, branch } = record.workspace;
     const base = await fetchedBase(port, git, path, branch);
     if (!base.ok) {
         return base;
+    }
+    // Closed or merged since it was found: the base read is then not the one it targets.
+    if (base.value.pullRequest?.number !== pullRequest.number) {
+        return {
+            ok: false,
+            error: `pull request #${pullRequest.number} is no longer the open pull request for branch ${branch}`,
+        };
     }
     const { name } = base.value;
     const mergeBase = await git(["-C", path, "merge-base", `origin/${name}`, "HEAD"]);

@@ -13,7 +13,11 @@ import {
 import type { Exec, ExecResult } from "../exec.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
-import { developRepository } from "../pull-request/base-fixtures.ts";
+import {
+    DEVELOP_ACTIVE_CHANGE,
+    DEVELOP_CODE,
+    developRepository,
+} from "../pull-request/base-fixtures.ts";
 import type {
     NewThread,
     PullRequests,
@@ -2503,6 +2507,45 @@ describe("runPublish: the diff and the change are read from the base branch", ()
         expect(report.reasons).toHaveLength(1);
         expect(report.reasons[0]).toContain(reason);
         expect(posts(port.calls)).toEqual([]);
+    });
+});
+
+describe("runPublish: the pull request is merged while the mode runs", () => {
+    it("Merged into develop after it was found: no thread is placed by the diff from the default branch", async () => {
+        const repository = developRepository(BRANCH);
+        // With develop's active change gone, the branch adds one change compared with `main` too.
+        repository.git("rm", "-r", `openspec/changes/${DEVELOP_ACTIVE_CHANGE}`);
+        repository.commit(
+            Object.fromEntries(changeFiles("add-export").map((file) => [file, "x\n"])),
+        );
+        repository.push();
+        const port = fakePort({ base: "develop" });
+        const find = port.port.find;
+        let lookups = 0;
+        port.port.find = async (branch): ReturnType<PullRequests["find"]> => {
+            lookups += 1;
+            return lookups === 1 ? find(branch) : { ok: true, value: null };
+        };
+        const location = {
+            scope: "line",
+            file: DEVELOP_CODE,
+            startLine: 1,
+            endLine: 1,
+            side: "new",
+        } as const;
+        const harness = await setup({
+            port,
+            entries: [finding({ location })],
+            workspace: { path: repository.directory, branch: BRANCH },
+            git: isolatedGit,
+        });
+
+        await publish(harness);
+
+        expect(changed(harness) ?? []).not.toContain(DEVELOP_CODE);
+        expect(
+            port.reviews.flatMap(({ threads }) => threads.map((t) => t.anchor)),
+        ).not.toContainEqual(expect.objectContaining({ path: DEVELOP_CODE }));
     });
 });
 
