@@ -57,7 +57,8 @@ const skillFiles = (directory = SKILLS_DIR): string[] =>
         .filter((entry) => entry.isFile())
         .map((entry) => path.join(entry.parentPath, entry.name));
 
-// The commands short of a flag, each behind its file's path from base.
+// The commands that do not give bun exactly FLAGS before the script, each behind its file's path
+// from base.
 const unflagged = (directory: string, base: string): string[] =>
     skillFiles(directory).flatMap((file) =>
         commands(readFileSync(file, "utf8"))
@@ -167,7 +168,10 @@ describe("the commands of the skills", () => {
     it("keep bun from loading the current directory's configuration", () => {
         const offenders = unflagged(SKILLS_DIR, REPOSITORY);
 
-        expect(offenders, `not only ${FLAGS.join(" ")}:\n${offenders.join("\n")}`).toEqual([]);
+        expect(
+            offenders,
+            `a command must give bun exactly ${FLAGS.join(" ")} before the script, and no other option but run:\n${offenders.join("\n")}`,
+        ).toEqual([]);
     });
 
     it("start with the prefix of their skill's allowed-tools rule", () => {
