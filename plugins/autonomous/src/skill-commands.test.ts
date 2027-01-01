@@ -166,6 +166,22 @@ describe("the commands of the skills", () => {
         expect(offenders, `not only ${FLAGS.join(" ")}:\n${offenders.join("\n")}`).toEqual([]);
     });
 
+    it("start with the prefix of their skill's allowed-tools rule", () => {
+        const skills = skillFiles().filter((file) => path.basename(file) === "SKILL.md");
+        const offenders = skills.flatMap((file) => {
+            const skill = path.basename(path.dirname(file));
+            const text = readFileSync(file, "utf8");
+            const body = stripFrontmatter(text);
+            const frontmatter = text.slice(0, text.indexOf(body));
+            const prefix = /^allowed-tools: Bash\((.+) \*\)$/m.exec(frontmatter)?.[1];
+            return commands(body)
+                .filter((command) => prefix === undefined || !command.text.startsWith(prefix))
+                .map((command) => `${skill}: ${command.text}`);
+        });
+
+        expect(offenders, `not matched by allowed-tools:\n${offenders.join("\n")}`).toEqual([]);
+    });
+
     it("are reported in every file of a skill, whatever its name", () => {
         const directory = mkdtempSync(path.join(tmpdir(), "skill-commands-"));
         onTestFinished(() => {
