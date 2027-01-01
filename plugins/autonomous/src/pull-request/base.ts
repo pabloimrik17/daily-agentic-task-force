@@ -3,6 +3,7 @@
 // default branch, which would count work of other branches as the task's.
 
 import type { Exec } from "../exec.ts";
+import { sleep, type Wait } from "../loop/signals.ts";
 import type { Result } from "../result.ts";
 import type { PullRequest, PullRequests } from "./port.ts";
 
@@ -48,7 +49,8 @@ export const readBase = async (
         : { ok: false, error: `cannot read the base branch of ${branch}: ${base.error}` };
 };
 
-const FETCH_ATTEMPTS = 3;
+const FIRST_RETRY_DELAY_MS = 1000;
+const SECOND_RETRY_DELAY_MS = 2000;
 
 // The refspec is explicit because `git fetch origin <name>` updates `origin/<name>` only when the
 // clone's configured refspec covers it, which a single-branch clone's does not.
@@ -56,17 +58,18 @@ export const fetchBranches = async (
     git: Exec,
     directory: string,
     names: readonly string[],
+    wait: Wait = sleep, // tests pass one that does not sleep
 ): Promise<Result<void>> => {
     const refspecs = names.map((name) => `+refs/heads/${name}:refs/remotes/origin/${name}`);
     const fetch: () => ReturnType<Exec> = async () =>
         git(["-C", directory, "fetch", "origin", ...refspecs]);
     let fetched = await fetch();
-    // Worktrees share the remote-tracking refs, so another one's fetch can take a ref's lock first.
-    for (
-        let attempt = 1;
-        attempt < FETCH_ATTEMPTS && !fetched.ok && fetched.error.includes("cannot lock ref");
-        attempt++
-    ) {
+    // Worktrees share the remote-tracking refs, so another one's fetch can hold a ref's lock a while.
+    for (const delay of [FIRST_RETRY_DELAY_MS, SECOND_RETRY_DELAY_MS]) {
+        if (fetched.ok || !fetched.error.includes("cannot lock ref")) {
+            break;
+        }
+        await wait(delay);
         fetched = await fetch();
     }
     return fetched.ok

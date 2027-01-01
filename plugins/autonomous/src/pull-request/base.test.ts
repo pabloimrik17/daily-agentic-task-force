@@ -1,6 +1,7 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
@@ -223,12 +224,38 @@ describe("the fetch", () => {
             return fetches === 1 ? { ok: false, error: lost } : isolatedGit(args);
         };
 
-        expect(await fetchBranches(git, repository.directory, ["develop"])).toEqual({
+        const wait = async (): Promise<void> => Promise.resolve();
+
+        expect(await fetchBranches(git, repository.directory, ["develop"], wait)).toEqual({
             ok: true,
             value: undefined,
         });
         expect(await tracked()).toBe(moved);
     });
+
+    it(
+        "Lock on the base's ref held for 1.5 s: it is fetched once the lock is gone",
+        { timeout: 15_000 },
+        async () => {
+            repository.advanceDevelop({ "src/later.ts": "later\n" });
+            const lock = path.join(repository.directory, ".git", `${DEVELOP_REF}.lock`);
+            // Packed refs leave no directory for a loose ref's lock.
+            mkdirSync(path.dirname(lock), { recursive: true });
+            writeFileSync(lock, "");
+            const release = setTimeout(() => {
+                rmSync(lock, { force: true });
+            }, 1500);
+            onTestFinished(() => {
+                clearTimeout(release);
+            });
+
+            expect(await fetchBranches(isolatedGit, repository.directory, ["develop"])).toEqual({
+                ok: true,
+                value: undefined,
+            });
+            expect(await tracked()).toBe(await onOrigin("develop"));
+        },
+    );
 
     it("Base that cannot be read: nothing is fetched", async () => {
         const git = vi.fn(isolatedGit);
