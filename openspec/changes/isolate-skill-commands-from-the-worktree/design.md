@@ -13,7 +13,7 @@ Tested for this proposal with bun 1.4.5, in a scratch repository with a `preload
 | `--env-file` only   | preload                    | preload      |
 | both                | nothing runs               | nothing runs |
 
-`prepare` and `decide` call no `git`, so only the preload reaches them. The grill ran all five commands with both flags, and nothing of the repository ran.
+`prepare` and `decide` call no `git`, so only the preload reaches them. The grill reports that all five commands ran clean with both flags; only `plan` and `prepare` were repeated for this proposal. The test of D4 settles the other three.
 
 ## Goals / Non-Goals
 
@@ -65,6 +65,8 @@ A new test, `plugins/autonomous/src/skill-commands.hostile.test.ts`, builds the 
 - The hostile scripts append to marker files outside the repository. With both flags no marker exists after any of the five commands.
 - A control runs `plan` without flags and expects both markers, and `prepare` without flags and expects the preload's. Without it, a broken fixture would pass.
 - `codex`, `coderabbit`, `gh`, `claude` and `plannotator` are stand-ins first on `PATH`, `HOME` and the plugin's configuration are temporary, and `plan` gets `--base`. The test makes no network call.
+- It finds the real `bun` binary before it replaces `HOME` and `PATH`, because `bun` may be a shim that needs them. It removes the inherited `NODE_ENV`, which Vitest sets to `test` and which changes the `.env.*` files bun loads.
+- `run` refuses a reviewer that is not in the plan's team, and a refused `run` leaves no marker either. So the test plans with `--tier M --reason <text>`, because a small diff measures as `S`, which has no CodeRabbit. The stand-ins pass the login checks: `codex login status` exits 0, and `coderabbit auth status --agent` prints a line with `"authenticated": true`. The test asserts that the plan's `team` holds both before it runs them.
 - It removes inherited `GIT_*` variables, because pre-push runs the tests inside a git hook.
 - It checks that each command did its work, not only that no marker exists. `collect` may exit 1, since no teammate wrote its file, but must write its report.
 

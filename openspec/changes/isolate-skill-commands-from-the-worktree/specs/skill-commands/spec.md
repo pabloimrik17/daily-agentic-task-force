@@ -41,7 +41,7 @@ The `allowed-tools` rule of a skill that runs a script of the plugin SHALL match
 
 ### Requirement: A skill command that loads the directory's configuration fails the tests
 
-The plugin's tests SHALL fail when a file under `plugins/autonomous/skills/` holds a command that runs a script of the plugin with `bun` and lacks either of the two flags before the script's path. The failure SHALL name the file and the command.
+The plugin's tests SHALL fail when a file under `plugins/autonomous/skills/` holds a command that runs a script of the plugin with `bun` and lacks `--config=/dev/null` or `--env-file=/dev/null` before the script's path. The failure SHALL name the file and the command.
 
 #### Scenario: New skill without the flags
 
