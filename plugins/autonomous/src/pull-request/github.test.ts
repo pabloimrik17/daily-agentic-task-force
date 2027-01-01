@@ -1,9 +1,12 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { expect, it, vi } from "vitest";
 import type { Exec, ExecResult } from "../exec.ts";
 import { threadMarker } from "../publish/markers.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
+import { ghPullRequests, gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import checkSuitesFixture from "./fixtures/check-suites.json";
 import labelList from "./fixtures/label-list.json";
@@ -1377,4 +1380,26 @@ it("returns a failed read of the state at once, with no retry", async () => {
     expect(errorOf(await port.state(42, SETTLE))).toBe("gh api graphql state 42: gh failed: boom");
     expect(gh).toHaveBeenCalledTimes(2);
     expect(wait).toHaveBeenCalledTimes(1);
+});
+
+it("runs gh without the GH_REPO of the shell, and keeps its other variables", async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "autonomous-gh-repo-"));
+    // Written to the working directory, so the log also shows that gh ran in the port's one.
+    const script = `#!/bin/sh\necho "$1 $2: repo=$GH_REPO host=$GH_HOST" >> calls.log\necho "[]"\n`;
+    writeFileSync(path.join(directory, "gh"), script, { mode: 0o755 });
+    vi.stubEnv("PATH", directory);
+    vi.stubEnv("GH_REPO", "acme/other");
+    vi.stubEnv("GH_HOST", "github.example.com");
+    try {
+        const port = ghPullRequests(directory);
+        expect(await port.find("feature/x")).toEqual({ ok: true, value: null });
+        await port.changeLabels(7, { add: ["verify"], remove: [] });
+        expect(readFileSync(path.join(directory, "calls.log"), "utf8").trim().split("\n")).toEqual([
+            "pr list: repo= host=github.example.com",
+            "pr edit: repo= host=github.example.com",
+        ]);
+    } finally {
+        vi.unstubAllEnvs();
+        rmSync(directory, { recursive: true, force: true });
+    }
 });

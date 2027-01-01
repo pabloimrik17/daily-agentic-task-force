@@ -1102,7 +1102,8 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
 export const ghPullRequests: PullRequestsFactory = (directory) =>
     gitHubPullRequests(
         {
-            gh: execCommand("gh", CLI_TIMEOUT_MS, { cwd: directory }),
+            // gh prefers GH_REPO to its working directory, and reads an empty one as unset.
+            gh: execCommand("gh", CLI_TIMEOUT_MS, { cwd: directory, env: { GH_REPO: "" } }),
             git: execCommand("git"),
             hooked: hookedGit(),
         },
