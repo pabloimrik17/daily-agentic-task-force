@@ -2,7 +2,7 @@
 
 ## 1. Failing tests first (design D3, D4)
 
-- [x] 1.1 Add `plugins/autonomous/src/skill-commands.test.ts`, the guard over every file under `plugins/autonomous/skills/`. Test: the matcher on sample texts (no flag, one flag, both, flags after the path, quoted path, inline code, `allowed-tools`); commands are found in both skills; a failure names the file and the command. Verify: the sample cases pass, and the check of the real skills fails on `review-team` and `labelling-new-tasks` only.
+- [x] 1.1 Add `plugins/autonomous/src/skill-commands.test.ts`, the guard over every file under `plugins/autonomous/skills/`. Test: the matcher on sample texts (no flag, one flag, both, flags after the path, another configuration or environment file option beside both flags, quoted path, inline code, `allowed-tools`); commands are found in both skills; a failure names the file and the command. Verify: the sample cases pass, and the check of the real skills fails on `review-team` and `labelling-new-tasks` only.
 - [x] 1.2 Add `plugins/autonomous/src/skill-commands.hostile.test.ts`, with the hostile repository, the stand-ins and the isolation of design D4. Test: the control without flags leaves the markers the design names; `plan`, `run codex`, `run coderabbit`, `collect`, `prepare` and `decide`, with the flags read from `SKILL.md`, each do their work and leave none; the plan's team holds `codex` and `coderabbit`. Verify: the control passes, and `plan` and `prepare` as the skills write them today fail on a marker.
 
 ## 2. The two skills (design D1, D2, D6)

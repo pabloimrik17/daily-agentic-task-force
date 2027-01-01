@@ -51,9 +51,11 @@ The code review stage embeds the skill's body without its frontmatter, so this r
 
 ### D3: A guard test over the skills' text
 
-A new test, `plugins/autonomous/src/skill-commands.test.ts`, reads every file under `plugins/autonomous/skills/`, frontmatter and reviewers' briefs included. It finds each `bun` command that runs a path under `${CLAUDE_PLUGIN_ROOT}`, quoted or not, in a code block, inline or in `allowed-tools`, and requires both flags before the path.
+A new test, `plugins/autonomous/src/skill-commands.test.ts`, reads every file under `plugins/autonomous/skills/`, frontmatter and reviewers' briefs included. It finds each `bun` command that runs a path under `${CLAUDE_PLUGIN_ROOT}`, quoted or not, in a code block, inline or in `allowed-tools`, and requires both flags before the path. It also rejects there any other `--config`, `-c` or `--env-file` form.
 
-Two checks keep it from passing on nothing: it must find commands in both skills, and its matcher is tested on sample texts with no flag, one flag, both, and the flags after the path.
+That second rule goes beyond the task's definition, which asks for a failure when either flag is missing. Verification found that a repeated option undoes the protection while both flags are present: bun 1.4.5 then loads the directory's `.env` or runs its `bunfig.toml` preload.
+
+Two checks keep it from passing on nothing: it must find commands in both skills, and its matcher is tested on sample texts with no flag, one flag, both, the flags after the path, and another file option beside both.
 
 It does not read `plugins/autonomous/commands/`, which the task leaves out.
 
@@ -91,7 +93,7 @@ Made while implementing:
 
 - The stand-ins for `codex` and `coderabbit` call `git status`, as the real tools call git. `run` itself only calls `git rev-parse`, which does not start `core.fsmonitor`, so a missing `--env-file` would not show there.
 - `prepare` and `decide` call no git, so the hostile repository test cannot tell when they lose `--env-file`. The guard of D3 catches it.
-- The guard accepts only the `--config=/dev/null` and `--env-file=/dev/null` spellings, because the permission rule matches the command's text.
+- The guard accepts only the `--config=/dev/null` and `--env-file=/dev/null` spellings, because the permission rule matches the command's text. It reports any other form of these options before the path, `-c` included, even one that would load nothing.
 - The tests of group 1 share a commit with the skills' change: they fail without it, and the pre-push hook runs them.
 - The branch also moves the development dependency `js-yaml` from 4.3.2 to 4.3.3 in `bun.lock`. An advisory published on 2026-12-30 (GHSA-2xrw-5p2q-h55j) made CI's CVE gate fail before its tests, on a version this change did not add. The patched version is within its parents' ranges, and the contributor instructions ask to upgrade first.
 

@@ -1,7 +1,8 @@
 // The guard over the skills' text (spec skill-commands, "A skill command that loads the
 // directory's configuration fails the tests"; design D3). bun loads the current directory's
 // bunfig.toml and .env files before a script, so every command of a plugin script needs both
-// flags ahead of the script's path: what follows the path goes to the script.
+// flags ahead of the script's path, and no other --env-file, --config or -c there, which would
+// load the files again: what follows the path goes to the script.
 
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +14,8 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { stripFrontmatter } from "./stages/skills.ts";
 
 const FLAGS = ["--config=/dev/null", "--env-file=/dev/null"];
+// An option that names a configuration or environment file: only FLAGS may be one.
+const FILE_OPTION = /^(?:--(?:config|env-file)(?:=|$)|-c)/;
 const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 const SKILLS_DIR = fileURLToPath(new URL("../skills/", import.meta.url));
 
@@ -41,7 +44,11 @@ const commands = (markdown: string): Command[] => {
             const options = new Set((match[1] ?? "").split(/\s+/));
             return {
                 text: (match[0] + (match[2] ?? "")).replaceAll(/\s+/g, " ").trim(),
-                flagged: FLAGS.every((flag) => options.has(flag)),
+                flagged:
+                    FLAGS.every((flag) => options.has(flag)) &&
+                    [...options].every(
+                        (option) => FLAGS.includes(option) || !FILE_OPTION.test(option),
+                    ),
             };
         })
         .toArray();
@@ -71,6 +78,13 @@ describe("the matcher of the skills' commands", () => {
         ["wrapped inline code", `Run \`bun\n${SCRIPT} plan\` first.`],
         ["an allowed-tools rule", `allowed-tools: Bash(bun ${SCRIPT} *)`],
         ["a command broken with a backslash", `bun \\\n    ${SCRIPT} plan`],
+        ["another env file after both flags", `bun ${BOTH} --env-file=.env ${SCRIPT}`],
+        ["another env file apart after both flags", `bun ${BOTH} --env-file .env ${SCRIPT}`],
+        ["another env file before both flags", `bun --env-file=.env ${BOTH} ${SCRIPT}`],
+        ["another config after both flags", `bun ${BOTH} --config=bunfig.toml ${SCRIPT}`],
+        ["a short config after both flags", `bun ${BOTH} -c=bunfig.toml ${SCRIPT}`],
+        ["a bare --config after both flags", `bun ${BOTH} --config ${SCRIPT}`],
+        ["a bare --env-file before both flags", `bun --env-file ${BOTH} ${SCRIPT}`],
     ])("reports %s", (_, sample) => {
         expect(commands(sample).map((command) => command.flagged)).toEqual([false]);
     });
@@ -136,7 +150,7 @@ describe("the commands of the skills", () => {
                 .map((command) => `${path.relative(REPOSITORY, file)}: ${command.text}`),
         );
 
-        expect(offenders, `without ${FLAGS.join(" ")}:\n${offenders.join("\n")}`).toEqual([]);
+        expect(offenders, `not only ${FLAGS.join(" ")}:\n${offenders.join("\n")}`).toEqual([]);
     });
 
     it("are reported in every file of a skill, whatever its name", () => {

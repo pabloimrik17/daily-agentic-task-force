@@ -11,7 +11,7 @@ The `review-team` and `labelling-new-tasks` skills run their tools with `bun` fr
 - Both skills run their tools as `bun --config=/dev/null --env-file=/dev/null <script>`, whoever wrote the pull request.
 - The `allowed-tools` rule of each skill names the new command, so it asks for no permission it did not ask for before.
 - The code review stage embeds the review team's skill, so its sessions run the new command too. Its own code does not change.
-- A test fails when a skill of the plugin runs one of the plugin's scripts with `bun` and lacks either flag.
+- A test fails when a skill of the plugin runs one of the plugin's scripts with `bun` and lacks either flag, or names another configuration or environment file before the script's path.
 - A test runs the five commands of the two skills from a hostile repository and checks that none runs a script of it.
 
 Not in this change:
