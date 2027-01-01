@@ -216,7 +216,7 @@ describe("beadsTracker", () => {
             const exec = fakeExec(() => ({ ok: true, stdout: JSON.stringify([shown]) }));
             const result = await beadsTracker(exec, CONFIG).readTask("agentic-task-kc2.29");
 
-            expect(result.ok && result.value.bug).toBe(bug);
+            expect(result).toMatchObject({ ok: true, value: { bug } });
         });
 
         it("reads an in-progress task as not closed", async () => {
