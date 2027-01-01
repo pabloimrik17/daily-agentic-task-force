@@ -5180,7 +5180,8 @@ The `labelling-new-tasks` skill runs the tool with
 `--config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null`, so that
 the current directory's `bunfig.toml`, `.env` files and `tsconfig.json` or
 `jsconfig.json` cannot run code. This does not make an untrusted
-worktree safe.
+worktree safe: install scripts, Claude Code project hooks and git hooks of the
+branch run before the skill starts.
 
 `--source` is required. `--repo` is required for GitHub and rejected for the
 other sources. Repeat `--label` for every label the new task will carry,
@@ -10243,7 +10244,8 @@ The `review-team` skill runs the tool with
 `--config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null`, so that
 the current directory's `bunfig.toml`, `.env` files and `tsconfig.json` or
 `jsconfig.json` cannot run code. This does not make an untrusted
-worktree safe.
+worktree safe: install scripts, Claude Code project hooks and git hooks of the
+branch run before the skill starts.
 
 It exits 0 when it is done, 1 on an error and 2 when it refuses a request.
 `run <id>` refuses to start when `HEAD` moved since the plan and writes no
