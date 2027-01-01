@@ -13,5 +13,5 @@
 
 ## 3. The whole change
 
-- [ ] 3.1 Check the permission rule with the real skill: in a headless Claude Code session in the default permission mode, with this branch's plugin loaded and no user or project settings, follow `labelling-new-tasks` up to `prepare`, creating no task. Verify: the session's output lists no permission denial, and the logbook entry says so.
-- [ ] 3.2 Run every check: `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`, and `openspec validate isolate-skill-commands-from-the-worktree --strict`. Verify: all pass.
+- [x] 3.1 Check the permission rule with the real skill: in a headless Claude Code session in the default permission mode, with this branch's plugin loaded and no user or project settings, follow `labelling-new-tasks` up to `prepare`, creating no task. Verify: the session's output lists no permission denial, and the logbook entry says so.
+- [x] 3.2 Run every check: `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`, and `openspec validate isolate-skill-commands-from-the-worktree --strict`. Verify: all pass.

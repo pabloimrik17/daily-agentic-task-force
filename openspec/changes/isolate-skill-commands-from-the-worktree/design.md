@@ -87,6 +87,13 @@ Made without a human, to check when reviewing:
 - The plugin runs on macOS and Linux only, where `/dev/null` exists.
 - The tools need nothing from the user's global bun configuration, should `--config` replace it too.
 
+Made while implementing:
+
+- The stand-ins for `codex` and `coderabbit` call `git status`, as the real tools call git. `run` itself only calls `git rev-parse`, which does not start `core.fsmonitor`, so a missing `--env-file` would not show there.
+- `prepare` and `decide` call no git, so the hostile repository test cannot tell when they lose `--env-file`. The guard of D3 catches it.
+- The guard accepts only the `--config=/dev/null` and `--env-file=/dev/null` spellings, because the permission rule matches the command's text.
+- The tests of group 1 share a commit with the skills' change: they fail without it, and the pre-push hook runs them.
+
 ## Risks / Trade-offs
 
 - [A bun upgrade changes what a flag does] → the hostile repository test (D4) fails.
