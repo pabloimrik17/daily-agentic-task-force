@@ -410,8 +410,8 @@ async function iteration(
         ...noLoopLines(report, memory),
         ...silentLines(report, memory),
         ...failingLines(report, memory),
-        ...beadsPullLines(report, memory),
         ...beadsPushLines(memory),
+        ...beadsPullLines(report, memory),
     ];
     const lines = iterationNotices(report, stuck.notices, times, last);
     await tell(io, [...lines, ...told.announced, ...told.hosts]);

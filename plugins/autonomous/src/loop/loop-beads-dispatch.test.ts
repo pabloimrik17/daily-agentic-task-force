@@ -430,7 +430,7 @@ describe("The pushes of a host", () => {
         ]);
     });
 
-    it("its line comes after the one of the Beads pull", async () => {
+    it("its line comes before the one of the Beads pull", async () => {
         const { details } = await loop({
             here: {},
             pulling: () => ({ ok: false, kind: "pull", error: "no network" }),
@@ -442,8 +442,8 @@ describe("The pushes of a host", () => {
 
         expect(details).toEqual([
             [
-                expect.stringMatching(/^ {2}⚠ Beads: the pull failed/),
                 expect.stringMatching(/^ {2}⚠ studio cannot push Beads/),
+                expect.stringMatching(/^ {2}⚠ Beads: the pull failed/),
             ],
         ]);
     });

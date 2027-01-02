@@ -1273,9 +1273,9 @@ did not run, it carries no count.
 After the summary line come the detail lines: the lines of the attempts, attempt
 by attempt, then the `triage-me` line, then the stuck tasks, then the no-loop
 line, then the hosts that stopped answering or answer again, then the attempts a
-host keeps failing to reconcile, then the [Beads pull](#the-beads-pull-step),
-then the [Beads pushes](#beads-sync-around-dispatched-work) of the hosts and
-then that of this machine:
+host keeps failing to reconcile, then the
+[Beads pushes](#beads-sync-around-dispatched-work) of the hosts and then that of
+this machine, then the [Beads pull](#the-beads-pull-step):
 
 - an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
   where the last part is the stage label the task now carries, or `closed`. A line
