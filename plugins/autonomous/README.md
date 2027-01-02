@@ -10726,9 +10726,10 @@ the permission bypass, and the runner never writes `~/.claude.json`.
 
 Claude Code must already trust the workspace root. A new worktree under a
 trusted folder inherits the trust. On a machine where the root is not trusted,
-Claude Code asks about the folder and no argument avoids it. While it waits it
-reports no status and sets no title, so its state is unknown and the session
-reads as busy.
+Claude Code asks about the folder and no argument avoids it. While it waits,
+Claude Code 2.1.358 in Rex reports `blocked`, so the session reads as blocked and
+needs a person. It sets no title there, so the state of a silent agent at that
+question is unknown and its session reads as busy.
 
 Under a trusted root, Claude Code can still ask once about a repository, the first
 time a session opens in it. That session reads as blocked and needs a person. Open
