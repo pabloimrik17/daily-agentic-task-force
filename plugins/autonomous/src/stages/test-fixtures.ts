@@ -648,5 +648,13 @@ export const describeLeftOutLine = (
                 );
             },
         );
+
+        it("HITL: places the notice before the briefing", () => {
+            const body = promptSection(prompt("HITL", leftOutContext(2)), "Context");
+
+            expect(body).toMatch(
+                /(?:before|ahead of) [^.]*briefing|briefing[^.]* (?:before|ahead|earlier|precede)/i,
+            );
+        });
     });
 };

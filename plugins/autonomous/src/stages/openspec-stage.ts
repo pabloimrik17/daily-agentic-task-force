@@ -119,7 +119,7 @@ export const readTaskContext = (context: StageContext, stage: ContextStage): Tas
 const leftOutLines = ({ comments, url }: NonNullable<TaskContext["leftOut"]>): string[] => {
     const count = comments === 1 ? "1 comment was" : `${comments} comments were`;
     return [
-        `${count} left out of this section. When you first ask the human for anything, tell them how many, separately from the briefing, and give them the issue's URL: ${url}. A comment the human pastes into this session is their own material: weigh it as such.`,
+        `${count} left out of this section. When you first ask the human for anything, tell them how many, separately from the briefing, in a message of its own before it, and give them the issue's URL: ${url}. A comment the human pastes into this session is their own material: weigh it as such.`,
         "",
     ];
 };
