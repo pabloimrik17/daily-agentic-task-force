@@ -3326,6 +3326,13 @@ hold:
   This holds for every source, not only for GitHub tasks: a Linear or a Beads
   task gets its pull request through `gh` too.
 
+In a clone with several GitHub remotes, such as a fork as `origin` and an
+`upstream`, run `gh repo set-default <owner/repo>` once, with the repository
+that gets the pull requests. Without it, `gh` may choose `upstream` and say
+nothing. This mode, and every other one that writes to a pull request, ignores
+`GH_REPO`, even when it names the right repository, so that a value left in the
+shell cannot send a change to another one.
+
 ### What it does
 
 Every command runs in the attempt's worktree. The mode never marks a pull
