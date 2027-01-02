@@ -60,7 +60,10 @@ describe("finishMergedTask", () => {
     it("Merged: closes the task, removes ready-to-merge, then reads it back", async () => {
         const calls: string[] = [];
         const result = await finishMergedTask({ tracker: fake(calls), id: ID, wait: noWait });
-        expect(result).toEqual({ ok: true, value: undefined });
+        expect(result).toEqual({
+            ok: true,
+            value: task("linear", ID, [], { closed: true }),
+        });
         expect(calls).toEqual([
             `closeTask ${ID}`,
             `readTask ${ID}`,
@@ -73,7 +76,7 @@ describe("finishMergedTask", () => {
         const tracker = fake([], { labels: ["ready-to-merge", "by-autonomous"] });
         expect(await finishMergedTask({ tracker, id: ID, wait: noWait })).toEqual({
             ok: true,
-            value: undefined,
+            value: task("linear", ID, ["by-autonomous"], { closed: true }),
         });
         const after = await tracker.readTask(ID);
         expect(after.ok && after.value).toMatchObject({ closed: true });
@@ -85,7 +88,7 @@ describe("finishMergedTask", () => {
         const tracker = fake(calls, { closed: true, labels: [] });
         expect(await finishMergedTask({ tracker, id: ID, wait: noWait })).toEqual({
             ok: true,
-            value: undefined,
+            value: task("linear", ID, [], { closed: true }),
         });
         expect(calls.some((call) => call.startsWith("removeLabel"))).toBe(false);
     });
@@ -155,6 +158,7 @@ describe("finishMergedTask", () => {
         expect(result).toEqual({
             ok: false,
             error: `read back of ${ID}: open with labels [ready-to-merge], expected closed without ready-to-merge (${READ_BACK_TRIES})`,
+            task: task("linear", ID, ["ready-to-merge"], { closed: false }),
         });
     });
 });

@@ -1,11 +1,12 @@
 // Applying an answer to the merge question (spec ready-to-merge-stage, "Merging", "A merge cut short
 // is finished" and "Answering Later"; design D5 and D6). The first of steps 1 to 4 that fails makes
-// the answer failed and stops; the record of the answer and the logbook entry are notes, never the
-// status.
+// the answer failed and stops, except that a failed read-back of the task still sets the pull
+// request's labels; the record of the answer, the logbook entry and those labels are notes, never
+// the status.
 
 import type { TaskRef } from "../attempts/record.ts";
-import type { MergeMethod } from "../config.ts";
-import type { Tracker } from "../label-triage/trackers/tracker.ts";
+import type { MergeMethod, SourceRules } from "../config.ts";
+import type { ReadTask, Tracker } from "../label-triage/trackers/tracker.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
@@ -13,7 +14,7 @@ import type { Settlement } from "../transition/apply.ts";
 import type { GuardTools } from "../transition/guards.ts";
 import { recordTransition } from "../transition/transitioned.ts";
 import { publishMergeEntry } from "./entry.ts";
-import { finishMergedTask } from "./finish.ts";
+import { finishMergedTask, labelMerged } from "./finish.ts";
 import type { MergeReading } from "./guards.ts";
 import { workspaceGuards } from "./question.ts";
 import { answeredHead, LATER } from "./value.ts";
@@ -26,6 +27,7 @@ export interface MergeAnswering {
     before: readonly string[]; // the task's labels as answer mode read them
     value: string; // merge@<head> or later
     method: MergeMethod;
+    aliases: SourceRules["aliases"]; // those of the task's source
     state: string; // where the attempts are read and the answer recorded
     tools: GuardTools;
     wait?: Wait;
@@ -68,15 +70,18 @@ async function merging(answering: MergeAnswering, head: string): Promise<Settlem
     if (!merged.ok) {
         return { status: "failed", detail: merged.error };
     }
-    const { number } = merged.value.reading;
+    const { pullRequests, reading } = merged.value;
+    const { number } = reading;
     const finished = await finishMergedTask({ tracker, id: ref.id, wait });
     if (!finished.ok) {
-        return {
-            status: "failed",
-            detail: `pull request #${number} is merged, but ${finished.error}; answering again finishes the task`,
-        };
+        const { error, task } = finished;
+        const warnings = task
+            ? await labelMerged(pullRequests, number, task, answering.aliases)
+            : [];
+        const detail = `pull request #${number} is merged, but ${error}; answering again finishes the task`;
+        return { status: "failed", detail: [detail, ...warnings].join("; ") };
     }
-    const notes = await afterMerge(answering, merged.value, now());
+    const notes = await afterMerge(answering, merged.value, finished.value, now());
     return {
         status: "applied",
         detail: [appliedDetail(answering, merged.value), ...notes].join("; "),
@@ -135,13 +140,14 @@ async function mergeAt(
           );
 }
 
-// Steps 5 and 6.
+// Steps 5 and 6, then the labels of the pull request.
 async function afterMerge(
     answering: MergeAnswering,
     { pullRequests, reading, already }: Merged,
+    task: ReadTask,
     at: Date,
 ): Promise<string[]> {
-    const { state, ref, before, value, method } = answering;
+    const { state, ref, before, value, method, aliases } = answering;
     const recorded = await recordTransition({
         state,
         ref,
@@ -164,7 +170,8 @@ async function afterMerge(
         already,
     };
     const published = await publishMergeEntry(entry);
-    return [recorded, published].filter((note) => note !== null);
+    const warnings = await labelMerged(pullRequests, number, task, aliases);
+    return [recorded, published, ...warnings].filter((note) => note !== null);
 }
 
 function appliedDetail({ ref, method }: MergeAnswering, { reading, already }: Merged): string {

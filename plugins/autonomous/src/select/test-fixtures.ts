@@ -15,6 +15,7 @@ import { beadsPull } from "../beads-pull/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
+import { fakeLabels, labelOperations, type FakeLabels } from "../transition/test-fixtures.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import type {
     CheckRun,
@@ -199,6 +200,7 @@ export interface PullRequestFacts {
     threads?: ReviewThread[];
     reviews?: Review[];
     mergeState?: string; // the merge state GitHub reports; CLEAN when absent
+    labels?: FakeLabels; // the pull request's labels, and its repository's
     failing?: Partial<Record<"threads" | "reviews" | "state" | "checkRuns", string>>; // reads that fail with it
 }
 
@@ -277,6 +279,7 @@ export function fakePullRequests(
         reviews: async (number) =>
             answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
         defaultBranch: async () => answer("pr defaultBranch", { ok: true, value: "main" }),
+        ...labelOperations(facts.labels ?? fakeLabels()),
     };
     return () => port as PullRequests;
 }

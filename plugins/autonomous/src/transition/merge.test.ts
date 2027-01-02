@@ -20,6 +20,7 @@ import type {
     PullRequests,
     ReviewThread,
 } from "../pull-request/port.ts";
+import { answerMerge } from "../merge/apply.ts";
 import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
 import { ALL_PASSED, comment, CONFIG, prState, run, thread } from "../review-bots/test-fixtures.ts";
@@ -27,7 +28,12 @@ import type { AnswerRecord } from "../runner.ts";
 import { transitionHandler } from "./answer.ts";
 import type { GuardTools } from "./guards.ts";
 import { runTransition, transitionQuestionId } from "./mode.ts";
-import { stateWithWorkspace } from "./test-fixtures.ts";
+import {
+    fakeLabels,
+    labelOperations,
+    stateWithWorkspace,
+    type FakeLabels,
+} from "./test-fixtures.ts";
 import { readTransitioned } from "./transitioned.ts";
 
 const REF: TaskRef = { source: "linear", id: "DOT-121" };
@@ -47,6 +53,7 @@ const noWait = async () => Promise.resolve();
 
 interface Task {
     labels?: string[];
+    bug?: boolean;
     closeErrors?: number; // the first closes that fail
 }
 
@@ -66,6 +73,7 @@ function fakeTracker(calls: string[], given: Task = {}): { trackers: Trackers; n
                 value: task("linear", id, [...state.labels], {
                     title: "Ready to merge stage",
                     closed: state.closed,
+                    bug: given.bug ?? false,
                 }),
             }),
         closeTask: async (id) => {
@@ -103,6 +111,7 @@ interface GitHub {
     added?: string; // what the branch adds under openspec/changes/
     tasks?: string; // its tasks.md
     mergeSetsTo?: PullRequestLifecycle; // what the merge leaves the pull request reading
+    labels?: FakeLabels;
     stateErrorAfterMerge?: string; // reading the pull request back after the merge fails
 }
 
@@ -143,6 +152,7 @@ function fakeGitHub(
             comments.push(readFileSync(file, "utf8"));
             return ok(undefined);
         },
+        ...labelOperations(given.labels ?? fakeLabels()),
     } as Partial<PullRequests> as PullRequests;
     const git = async (args: string[]): Promise<ExecResult> => {
         const [verb] = args.slice(2);
@@ -725,5 +735,129 @@ describe("The merge leaves a logbook entry", () => {
         expect(calls.filter((call) => call.startsWith("pr merge"))).toEqual([]);
         expect(comments).toHaveLength(1);
         expect(comments[0]).not.toContain("Merged by `rebase`");
+    });
+});
+
+describe("transition answers: A merged pull request keeps no stage label", () => {
+    const carries = ["AFK", "ready-to-merge"];
+
+    it("Merged by the answer: the merged pull request carries AFK, by-autonomous and bug, and no stage label", async () => {
+        const labels = fakeLabels({ carries });
+        const tracker = fakeTracker([], { labels: ["personal", ...carries], bug: true });
+        const { tools } = fakeGitHub([], { labels });
+        const record = await answering(await openAttempt(), { ...tracker, tools }, MERGE);
+        expect(record.status).toBe("applied");
+        expect(record.detail).not.toContain("warning");
+        expect(labels.carries).toEqual(["AFK", "by-autonomous", "bug"]);
+    });
+
+    it("a stage label the finished task still carries is not left on the pull request", async () => {
+        const labels = fakeLabels({ carries: ["AFK", "wrap-up"] });
+        const tracker = fakeTracker([], { labels: ["AFK", "implement", "ready-to-merge"] });
+        const { tools } = fakeGitHub([], { labels });
+        // Table order answers the earliest stage, so only the finish can meet such a task.
+        const { status } = await answerMerge({
+            tracker: tracker.trackers.linear,
+            ref: REF,
+            before: ["AFK", "implement", "ready-to-merge"],
+            value: MERGE,
+            method: "squash",
+            aliases: undefined,
+            state: await openAttempt(),
+            tools,
+            wait: noWait,
+            now: () => ANSWERED,
+        });
+        expect(status).toBe("applied");
+        expect(labels.carries).toEqual(["AFK", "by-autonomous"]);
+    });
+
+    it("the aliases of the task's source count", async () => {
+        const labels = fakeLabels({ carries: ["ready-to-merge"] });
+        const tracker = fakeTracker([], { labels: ["human", "ready-to-merge"] });
+        const { tools } = fakeGitHub([], { labels });
+        const given = config();
+        const linear = { ...given.sources.linear, aliases: { HITL: ["human"] } };
+        const configured = { ...given, sources: { ...given.sources, linear } };
+        await answering(await openAttempt(), { ...tracker, tools, configured }, MERGE);
+        expect(labels.carries).toEqual(["HITL", "by-autonomous"]);
+    });
+
+    it("Later: the pull request still carries ready-to-merge", async () => {
+        const labels = fakeLabels({ carries });
+        const { tools } = fakeGitHub([], { labels });
+        const given = { ...fakeTracker([]), tools };
+        const record = await answering(await openAttempt(), given, "later");
+        expect(record.status).toBe("applied");
+        expect(labels.calls).toEqual([]);
+        expect(labels.carries).toEqual(carries);
+    });
+
+    it("Merge: a removal that fails is a note once, after the answer is recorded, and the task stays finished", async () => {
+        const failures = { changeLabels: "gh pr edit: HTTP 502" };
+        const labels = fakeLabels({ carries, failures });
+        const tracker = fakeTracker([]);
+        const { tools } = fakeGitHub([], { labels });
+        const state = await openAttempt();
+        const record = await answering(state, { ...tracker, tools }, MERGE);
+        expect(record).toMatchObject({
+            status: "applied",
+            detail: `merged pull request #130 by squash on ${HEAD}; closed linear DOT-121 and removed ready-to-merge, read back; warning: pull request labels: changing the labels of #130: gh pr edit: HTTP 502`,
+        });
+        expect(tracker.now()).toBe("closed [personal, AFK]");
+        const read = await readTransitioned(attemptDir(state, ATTEMPT));
+        expect(read.ok && read.value?.answer).toEqual([MERGE]);
+    });
+
+    it("the read-back fails once the task lost its label: failed, and the pull request still loses its stage label", async () => {
+        const calls: string[] = [];
+        const labels = fakeLabels({ carries });
+        const tracker = fakeTracker(calls, { labels: ["personal", ...carries], bug: true });
+        const { linear } = tracker.trackers;
+        const readTask: Tracker["readTask"] = async (id) =>
+            tracker.now() === "closed [personal, AFK]"
+                ? fail("linear: offline")
+                : linear.readTask(id);
+        const given = { ...tracker.trackers, linear: { ...linear, readTask } };
+        const { tools } = fakeGitHub(calls, { labels });
+        const record = await answering(await openAttempt(), { trackers: given, tools }, MERGE);
+        expect(record).toMatchObject({
+            status: "failed",
+            detail: "pull request #130 is merged, but reading DOT-121 back: linear: offline; answering again finishes the task",
+        });
+        expect(labels.carries).toEqual(["AFK", "by-autonomous", "bug"]);
+        expect(calls).not.toContain("pr comment 130");
+    });
+
+    it("the read-back never shows the removal: failed, and the pull request still loses its stage label", async () => {
+        const labels = fakeLabels({ carries });
+        const before = ["personal", ...carries];
+        const tracker = fakeTracker([], { labels: before, bug: true });
+        const { linear } = tracker.trackers;
+        const readTask: Tracker["readTask"] = async (id) => {
+            const read = await linear.readTask(id);
+            return read.ok ? { ok: true, value: { ...read.value, labels: before } } : read;
+        };
+        const given = { ...tracker.trackers, linear: { ...linear, readTask } };
+        const { tools } = fakeGitHub([], { labels });
+        const record = await answering(await openAttempt(), { trackers: given, tools }, MERGE);
+        expect(tracker.now()).toBe("closed [personal, AFK]");
+        expect(record.status).toBe("failed");
+        expect(record.detail).toContain("expected closed without ready-to-merge");
+        expect(labels.carries).toEqual(["AFK", "by-autonomous", "bug"]);
+    });
+
+    it("the task's own label cannot be removed: failed, and the pull request's labels are not touched", async () => {
+        const labels = fakeLabels({ carries });
+        const { trackers: base } = fakeTracker([]);
+        const linear: Tracker = {
+            ...base.linear,
+            removeLabel: async () => fail("linear: offline"),
+        };
+        const given = { ...base, linear };
+        const { tools } = fakeGitHub([], { labels });
+        const record = await answering(await openAttempt(), { trackers: given, tools }, MERGE);
+        expect(record.status).toBe("failed");
+        expect(labels.calls).toEqual([]);
     });
 });

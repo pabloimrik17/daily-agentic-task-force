@@ -31,6 +31,7 @@ import { transitionHandler } from "./answer.ts";
 import { applyTransition } from "./apply.ts";
 import type { GuardTools } from "./guards.ts";
 import {
+    parseTransitionId,
     renderTransitionJson,
     renderTransitionText,
     runTransition,
@@ -110,6 +111,9 @@ function context(given: Trackers, configured: AutonomousConfig = config()): Answ
 // A state directory that does not exist: no attempt, so nothing waits for a receipt.
 const NO_STATE = join(tmpdir(), "autonomous-transition-no-state");
 
+const NO_ATTEMPT =
+    "warning: pull request labels: finding the pull request: no attempt record of the task on this machine";
+
 function modeDependencies(
     given: Trackers,
     configured: AutonomousConfig = config(),
@@ -128,26 +132,6 @@ function waiting(waits: number[]): (ms: number) => Promise<void> {
         waits.push(ms);
         return Promise.resolve();
     };
-}
-
-async function transitionWaiting(
-    given: Trackers,
-    waits: number[],
-    id: string,
-    ...values: string[]
-): Promise<AnswerRecord> {
-    const [record] = await transitionHandler(NO_STATE, NO_TOOLS, waiting(waits)).answer(
-        [answer(id, ...values)],
-        context(given),
-    );
-    if (record === undefined) {
-        throw new Error(`no record for ${id}`);
-    }
-    return record;
-}
-
-async function transition(given: Trackers, id: string, ...values: string[]): Promise<AnswerRecord> {
-    return transitionWaiting(given, [], id, ...values);
 }
 
 async function labelsOf(given: Trackers, source: Source, id: string): Promise<string[]> {
@@ -263,6 +247,31 @@ async function guarded(
     const { state, workspace } = await stateWithWorkspace({ source, id });
     kept.push(state, workspace);
     return { state, tools: workTools(work) };
+}
+
+async function transitionWaiting(
+    given: Trackers,
+    waits: number[],
+    id: string,
+    ...values: string[]
+): Promise<AnswerRecord> {
+    const parsed = parseTransitionId(id);
+    if (!parsed.ok) {
+        throw new Error(parsed.error);
+    }
+    const { state, tools } = await guarded(parsed.ref.source, parsed.ref.id);
+    const [record] = await transitionHandler(state, tools, waiting(waits)).answer(
+        [answer(id, ...values)],
+        context(given),
+    );
+    if (record === undefined) {
+        throw new Error(`no record for ${id}`);
+    }
+    return record;
+}
+
+async function transition(given: Trackers, id: string, ...values: string[]): Promise<AnswerRecord> {
+    return transitionWaiting(given, [], id, ...values);
 }
 
 async function questionFor(source: Source, id: string, labels: string[]) {
@@ -394,9 +403,10 @@ describe("transition mode: Transition mode", () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "proposal"]);
 
+        const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDependencies(given),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -1042,9 +1052,10 @@ describe("transition mode: Transition report", () => {
 
     it("the text of an applied transition says so and ends with no handoff", async () => {
         const given = linear([], ["personal", "AFK", "proposal"]);
+        const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDependencies(given),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -2022,7 +2033,7 @@ describe("transition receipt: The transition waits for the persistence receipt",
     }
 
     async function answered(given: Trackers, state: string): Promise<AnswerRecord> {
-        const [only] = await transitionHandler(state, NO_TOOLS).answer(
+        const [only] = await transitionHandler(state, workTools()).answer(
             [answer("transition:linear:DOT-110", "AFK")],
             context(given),
         );
@@ -2433,7 +2444,7 @@ describe("transition record: An applied transition leaves a record in the open a
         labels: string[],
         value: string[] = ["HITL"],
     ): Promise<AnswerRecord> {
-        const [only] = await transitionHandler(state, NO_TOOLS, undefined, () => AT).answer(
+        const [only] = await transitionHandler(state, workTools(), undefined, () => AT).answer(
             [answer(ANSWER, ...value)],
             context(linear([], labels)),
         );
@@ -3069,7 +3080,7 @@ describe("transition mode: code-review", () => {
             "linear:removeLabel:DOT-110:code-review",
         ]);
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual(["personal", "AFK", "qa"]);
-        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([]);
+        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([`pr find ${BRANCH}`]);
     });
 
     it("HITL task in code-review: the approval question, nothing written and exit 0", async () => {
@@ -4463,7 +4474,7 @@ describe("transition: The transition into external-review marks the pull request
         );
 
         expect(record?.status).toBe("applied");
-        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([]);
+        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([`pr find ${BRANCH}`]);
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual(["personal", "HITL", "qa"]);
     });
 
@@ -4484,6 +4495,7 @@ describe("transition: The transition into external-review marks the pull request
             `pr state ${PULL_REQUEST}`,
             "pr checkRuns 0ddba11",
             `pr ready ${PULL_REQUEST}`,
+            `pr find ${BRANCH}`,
         ]);
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
             "personal",
@@ -4545,6 +4557,7 @@ describe("transition: The transition into external-review marks the pull request
             ref: REF,
             row: transitionRow("qa"),
             before: ["personal", "AFK", "qa"],
+            bug: false,
             state: NO_STATE,
             tools: NO_TOOLS,
         });
@@ -4553,8 +4566,8 @@ describe("transition: The transition into external-review marks the pull request
             "the pull request was not marked ready for review: there is no workspace to check: the task has no attempt";
         expect(settled).toEqual({
             status: "applied",
-            detail: `added external-review, removed qa on linear DOT-110, read back; ${unmarked}`,
-            notes: [unmarked],
+            detail: `added external-review, removed qa on linear DOT-110, read back; ${unmarked}; ${NO_ATTEMPT}`,
+            notes: [unmarked, NO_ATTEMPT],
         });
         expect(writes(calls)).toEqual([
             "linear:addLabel:DOT-110:external-review",
@@ -4577,7 +4590,7 @@ describe("transition: The transition into external-review marks the pull request
         expect(writes(calls)).toEqual([]);
     });
 
-    it("a leaving transition that is not into external-review reads no pull request", async () => {
+    it("a leaving transition that is not into external-review only looks for the pull request, to label it", async () => {
         const prCalls: string[] = [];
         const given = linear([], ["personal", "AFK", "verify"]);
         const { state } = await guarded("linear", "DOT-110");
@@ -4589,7 +4602,7 @@ describe("transition: The transition into external-review marks the pull request
         );
 
         expect(report.applied).toBe(true);
-        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([]);
+        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([`pr find ${BRANCH}`]);
     });
 
     describe("Entering external-review needs no failed check", () => {
@@ -5062,6 +5075,7 @@ describe("state mapping: The state follows a stage change", () => {
             ref: REF,
             row: transitionRow("verify"),
             before: ["personal", "AFK", "verify"],
+            bug: false,
             state: NO_STATE,
             tools: NO_TOOLS,
             config: mappingDot(),
@@ -5080,6 +5094,7 @@ describe("state mapping: The state follows a stage change", () => {
             ref: REF,
             row: transitionRow("verify"),
             before: ["personal", "AFK", "verify"],
+            bug: false,
             state: NO_STATE,
             tools: NO_TOOLS,
             config: mappingDot(),
@@ -5087,8 +5102,8 @@ describe("state mapping: The state follows a stage change", () => {
 
         expect(settled).toEqual({
             status: "applied",
-            detail: `added code-review, removed verify on linear DOT-110, read back; ${STATE_NOTICE}`,
-            notes: [STATE_NOTICE],
+            detail: `added code-review, removed verify on linear DOT-110, read back; ${STATE_NOTICE}; ${NO_ATTEMPT}`,
+            notes: [STATE_NOTICE, NO_ATTEMPT],
         });
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
             "personal",
