@@ -53,5 +53,8 @@ a merge block with no machinery of ours.
   thread twice and a later stage finds the threads addressed to it. Changing
   that format means migrating threads already on open pull requests.
 - The comments are posted with the user's own account, so the markers and
-  the folded trace, not the author, tell the agents' comments from the
-  human's.
+  the folded trace tell the agents' comments from the human's. Anyone can copy
+  a marker on a public repository, so one counts only in a comment by the
+  repository's owner, a member or a collaborator, or by the account the runner
+  is using, and never in a review bot's: the runner does not post as one, and a
+  bot can repeat a stranger's text.
