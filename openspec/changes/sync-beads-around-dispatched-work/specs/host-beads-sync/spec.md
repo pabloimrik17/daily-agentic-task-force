@@ -8,7 +8,7 @@ Keeps the Beads database of the loop's machine and those of the hosts it dispatc
 
 ### Requirement: One push after a command that wrote on a host
 
-Each command that writes to a Beads task with a dispatched attempt on the host it runs on SHALL be followed by one push of that host's Beads database, whatever the number of writes. A command that writes to no such task SHALL cause no push.
+Each command that writes to a Beads task with a dispatched attempt on the host it runs on SHALL be followed by one push of that host's Beads database, whatever the number of writes. A command that writes to no such task SHALL cause no push. When the database has no remote, or another push already carried the writes, there SHALL be no push.
 
 #### Scenario: Several labels in one command
 
@@ -32,7 +32,7 @@ Each command that writes to a Beads task with a dispatched attempt on the host i
 
 ### Requirement: Commands run on the host push before they end
 
-A command run on the host itself SHALL print its report, unchanged, then make that push, which SHALL end within 9 minutes of the command's start. One line on the error output SHALL say that it pushed or why it could not. A failed push SHALL NOT change the exit code of the command, whose writes stand.
+A command run on the host itself SHALL print its report, unchanged, then make that push, which SHALL end within 9 minutes of the command's start. One line on the error output SHALL say that it pushed or why it could not. There SHALL be no line when nothing is left to push, because the database has no remote or another push already carried the writes. A failed push SHALL NOT change the exit code of the command, whose writes stand.
 
 #### Scenario: Persisted and pushed
 
@@ -43,6 +43,11 @@ A command run on the host itself SHALL print its report, unchanged, then make th
 
 - **WHEN** a grill on `studio` closes `beads:X-12` and the push fails
 - **THEN** the close succeeds with exit code 0, and the line says that the push failed, why, and that the loop does not see the close yet
+
+#### Scenario: Database with no remote
+
+- **WHEN** the remote of the Beads database of `studio` was removed after the dispatch and a session there runs persist mode for `beads:X-12:implement:1`
+- **THEN** the comment is saved, nothing is pushed, no line appears, and `studio` has nothing left to push
 
 #### Scenario: Stopped during the push
 
@@ -70,7 +75,7 @@ The `status`, `launch`, `discard` and `transition` requests SHALL NOT push. When
 
 ### Requirement: The record of what a host has to push
 
-A host SHALL record that it has Beads writes to push before the first of them, and keep the record until a push made after the last of them succeeds. The record SHALL be apart from the one of unpushed triage answers, and neither SHALL set or clear the other.
+A host SHALL record that it has Beads writes to push before the first of them, and have writes to push until a push made after the last of them succeeds or finds that the database has no remote. The record SHALL be apart from the one of unpushed triage answers, and neither SHALL set or clear the other.
 
 #### Scenario: Killed between the write and the push
 
@@ -80,11 +85,11 @@ A host SHALL record that it has Beads writes to push before the first of them, a
 #### Scenario: Write during a push
 
 - **WHEN** a session writes to `beads:X-12` while another command's push is running
-- **THEN** the record is still there once that push succeeds
+- **THEN** the host still has Beads writes to push once that push succeeds
 
 ### Requirement: The push request
 
-A `push` request SHALL push the host's Beads database when it has writes to push, and do nothing else. It SHALL take no run lock. Its answer SHALL be `pushed`, `nothing to push`, or `failed` with the reason.
+A `push` request SHALL push the host's Beads database when it has writes to push, and do nothing else. It SHALL take no run lock. Its answer SHALL be `pushed`, `nothing to push`, also when the database has no remote, or `failed` with the reason.
 
 #### Scenario: Run lock held
 

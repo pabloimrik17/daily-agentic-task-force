@@ -2236,7 +2236,7 @@ it made. A command that writes to no such task pushes nothing.
 A command run on the host (persist, transition, answers, return, close, discard
 or a person's run) prints its report, unchanged, then pushes; the push ends
 within 9 minutes of the command's start. One line on the error output tells the
-result, and the exit code does not change:
+result, or none when nothing is left to push, and the exit code does not change:
 
 ```text
 Beads: pushed from this machine

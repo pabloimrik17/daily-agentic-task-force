@@ -84,7 +84,7 @@ It is written before the write to Beads. A crash between the two costs one push 
 | Caller | Time for the sequence |
 | --- | --- |
 | Triage push | No deadline: today's limits, unchanged |
-| A command on the host | What is left of 9 minutes from its start, the bound the runner already uses under the Bash tool's 10 |
+| A command on the host | What is left of 9 minutes from its start, the bound the runner already uses under the Bash tool's 10. It leaves 5 s for a call that ignores its limit |
 | `push` request | 280 s, inside its limit of 5 minutes |
 | The loop's machine before a launch | 280 s |
 
@@ -143,6 +143,7 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 - **A run lock held on the task's own host is told as "its host is out"**, as for a task of any source, and not as `no host`. That exclusion comes first, as the requirement "A task no host can take is excluded" orders them.
 - **Details settled while implementing.** After a repeated push that worked, a Beads launch elsewhere still makes its own, so an iteration can push twice: something may have been written after the first. An answer that launched nothing (`busy`, `waits`) is also followed by a push when it says there are writes. `--discard` from the loop's machine asks for the push after it releases its run lock. When the record cannot be cleared after a push that worked, the command says so and the next one pushes again. A long-lived `--loop --apply` process makes no push when it ends; the record stays for the loop that dispatched the work.
 - **The 9 minutes of a command on a host bound its push, not the whole command.** A full run started by hand that got the run lock at once has no time limit. The person approved this on 2027-01-02.
+- **With no remote, or when another push already carried the writes, a command makes no push and prints no line**, because nothing is left to push. The person approved this on 2027-01-02.
 
 ## Risks / Trade-offs
 
@@ -150,7 +151,7 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 - [A host whose push always hangs costs up to 5 minutes in every iteration] → it is told once with `⚠` and named in every report. Emptying `hosts` or fixing the remote ends it.
 - [The push carries everything in the host's database, a person's own unpushed writes included] → that is how `bd dolt push` works, and the triage push does the same.
 - [Both machines write the same field of the same task and the pull conflicts] → the runner never resolves it. The host is out for Beads tasks with that reason, and its other tasks go on.
-- [A process killed in the middle of a push] → the record is still there, so the next command or iteration pushes again.
+- [A process killed in the middle of a push] → the two tokens still differ, so the next command or iteration pushes again.
 - [A person who works on the task from a third machine sees `taken` only after its push and their own pull] → as today between machines, but shorter.
 
 - [The pull inside `status` takes up to 45 s of its 120 s] → it took 2 to 3 s when measured. A host that runs out of time is unreachable for that iteration only.
