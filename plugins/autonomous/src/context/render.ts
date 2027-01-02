@@ -4,6 +4,8 @@ import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
 import type { ContextLink, RelatedTask, TaskContext } from "./types.ts";
 
 const EMPTY = "The task has no comments, relations, project, attachments or linked pull requests.";
+const NONE_TRUSTED =
+    "The task has no comments by trusted authors, and no relations, project, attachments or linked pull requests.";
 
 function relatedLine({ id, title, state, url }: RelatedTask): string {
     return `${id}: ${title} (${state})${url === null ? "" : `, ${url}`}`;
@@ -50,7 +52,7 @@ function parent(value: TaskContext["parent"]): string[] {
     return [section("Parent", `${relatedLine(value)}${description}`)];
 }
 
-export function renderContext(context: TaskContext, emptyWithNotes = EMPTY): string {
+export function renderContext(context: TaskContext, emptyWithNotes?: string): string {
     const content = [
         ...comments(context.comments),
         ...parent(context.parent),
@@ -64,6 +66,7 @@ export function renderContext(context: TaskContext, emptyWithNotes = EMPTY): str
         ...links("Pull requests", context.pullRequests),
     ];
     const notes = context.notes.length === 0 ? [] : [section("Not read", bullets(context.notes))];
-    const empty = context.notes.length === 0 ? EMPTY : emptyWithNotes;
+    const nothing = context.leftOut === null ? EMPTY : NONE_TRUSTED;
+    const empty = context.notes.length === 0 ? nothing : (emptyWithNotes ?? nothing);
     return [...(content.length === 0 ? [empty] : content), ...notes].join("\n\n");
 }

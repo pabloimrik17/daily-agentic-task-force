@@ -14,6 +14,15 @@ function execIssueThenBody(issue: unknown, body: unknown) {
         .mockResolvedValue({ ok: true, stdout: JSON.stringify(body) });
 }
 
+function written(login: string, association?: string, createdAt = "2026-01-01T00:00:00Z"): object {
+    return {
+        author: { login },
+        authorAssociation: association,
+        body: `Body of ${login}.`,
+        createdAt,
+    };
+}
+
 describe("githubContext", () => {
     it("GitHub task: holds its sub-issues and comments in order, no blockers, and the note that dependencies were not read", async () => {
         const exec = execPrinting(parentFixture);
@@ -55,6 +64,59 @@ describe("githubContext", () => {
             "--json",
             "createdAt,comments,subIssues,parent,closedByPullRequestsReferences",
         ]);
+    });
+
+    it.each(["OWNER", "MEMBER", "COLLABORATOR"])("keeps a comment by a %s", async (association) => {
+        const printed = { ...parentFixture, comments: [written("kept", association)] };
+        const value = valueOf(await githubContext(execPrinting(printed)).read(githubTask));
+        expect(value.comments.map(({ body }) => body)).toEqual(["Body of kept."]);
+        expect(value.leftOut).toBeNull();
+        expect(value.notes).toEqual(["github: dependencies were not read"]);
+    });
+
+    it.each([
+        ["a CONTRIBUTOR", written("zed", "CONTRIBUTOR")],
+        ["a FIRST_TIME_CONTRIBUTOR", written("zed", "FIRST_TIME_CONTRIBUTOR")],
+        ["a NONE", written("zed", "NONE")],
+        ["no author, even as OWNER", { ...written("zed", "OWNER"), author: null }],
+        ["no association", written("zed")],
+    ])("leaves out a comment with %s, and counts it", async (_name, dropped) => {
+        const printed = { ...parentFixture, comments: [written("kept", "OWNER"), dropped] };
+        const result = await githubContext(execPrinting(printed)).read(githubTask);
+        expect(valueOf(result).comments.map(({ author }) => author)).toEqual(["kept"]);
+        expect(valueOf(result).leftOut).toEqual({
+            comments: 1,
+            url: "https://github.com/demo/one/issues/10",
+        });
+        expect(valueOf(result).notes).toEqual([
+            "github: dependencies were not read",
+            "github: 1 comment by an author who is not the repository's owner, a member or a collaborator was left out",
+        ]);
+        expect(JSON.stringify(result)).not.toContain("zed");
+    });
+
+    it("counts several comments left out in the plural and keeps the rest oldest first", async () => {
+        const printed = {
+            ...parentFixture,
+            comments: [
+                written("third", "COLLABORATOR", "2026-01-03T00:00:00Z"),
+                written("zed", "NONE"),
+                written("first", "OWNER", "2026-01-01T00:00:00Z"),
+                written("yan", "CONTRIBUTOR"),
+                written("second", "MEMBER", "2026-01-02T00:00:00Z"),
+            ],
+        };
+        const result = await githubContext(execPrinting(printed)).read(githubTask);
+        expect(valueOf(result).comments.map(({ author }) => author)).toEqual([
+            "first",
+            "second",
+            "third",
+        ]);
+        expect(valueOf(result).leftOut?.comments).toBe(2);
+        expect(valueOf(result).notes).toContain(
+            "github: 2 comments by authors who are not the repository's owner, members or collaborators were left out",
+        );
+        expect(JSON.stringify(result)).not.toMatch(/zed|yan/);
     });
 
     it("GitHub task: holds the linked pull requests and the parent with its description", async () => {

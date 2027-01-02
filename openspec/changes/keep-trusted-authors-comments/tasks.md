@@ -1,8 +1,8 @@
 ## 1. Reader and rendering
 
-- [ ] 1.1 Add `leftOut` to `TaskContext` and `emptyContext()`, and filter comments in `context/github.ts` with `isTrustedAuthor`, writing the count note (singular and plural) and the issue's URL. Verify with fixture-based cases in `context/github.test.ts`: `OWNER`, `MEMBER` and `COLLABORATOR` kept; `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `NONE`, null author and missing association left out; count line present with the right number and absent when none; no login or body of a left-out comment in the result
-- [ ] 1.2 In `context/render.ts`, say "no comments by trusted authors" when `leftOut` is set and there is nothing else. Verify with cases in `context/render.test.ts` for both wordings
-- [ ] 1.3 Confirm Linear and Beads keep every comment and set no `leftOut`. Verify that `linear.test.ts` and `beads.test.ts` pass and assert `leftOut` is `null`
+- [x] 1.1 Add `leftOut` to `TaskContext` and `emptyContext()`, and filter comments in `context/github.ts` with `isTrustedAuthor`, writing the count note (singular and plural) and the issue's URL. Verify with fixture-based cases in `context/github.test.ts`: `OWNER`, `MEMBER` and `COLLABORATOR` kept; `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `NONE`, null author and missing association left out; count line present with the right number and absent when none; no login or body of a left-out comment in the result
+- [x] 1.2 In `context/render.ts`, say "no comments by trusted authors" when `leftOut` is set and there is nothing else. Verify with cases in `context/render.test.ts` for both wordings
+- [x] 1.3 Confirm Linear and Beads keep every comment and set no `leftOut`. Verify that `linear.test.ts` and `beads.test.ts` pass and assert `leftOut` is `null`
 
 ## 2. Prompts
 

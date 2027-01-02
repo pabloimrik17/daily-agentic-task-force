@@ -80,6 +80,7 @@ const PULL_REQUEST: PullRequest = {
 const NO_CONTEXT: TaskContext = {
     createdAt: "2026-01-01T00:00:00Z",
     comments: [],
+    leftOut: null,
     parent: null,
     children: [],
     blockedBy: [],

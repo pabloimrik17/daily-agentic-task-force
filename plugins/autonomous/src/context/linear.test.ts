@@ -22,6 +22,7 @@ describe("linearContext", () => {
         const result = await reader.read(linearTask);
         expect(valueOf(result)).toMatchObject({
             createdAt: "2026-01-01T09:30:15.250Z",
+            leftOut: null,
             comments: [{ author: "demo-user", createdAt: "2026-01-02T00:00:00.000Z", body: GRILL }],
             parent: {
                 id: "DEMO-82",
@@ -52,6 +53,7 @@ describe("linearContext", () => {
             value: {
                 createdAt: "2026-01-01T09:30:15.250Z",
                 comments: [],
+                leftOut: null,
                 parent: null,
                 children: [],
                 blockedBy: [],

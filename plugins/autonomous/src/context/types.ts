@@ -18,6 +18,7 @@ export interface ContextLink {
 export interface TaskContext {
     createdAt: string; // as the tracker prints it
     comments: AuthoredComment[]; // oldest first
+    leftOut: { comments: number; url: string } | null; // GitHub only: untrusted authors' comments
     parent: (RelatedTask & { description: string | null }) | null;
     children: RelatedTask[];
     blockedBy: RelatedTask[];

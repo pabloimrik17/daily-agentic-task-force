@@ -5,6 +5,7 @@ export function emptyContext(): TaskContext {
     return {
         createdAt: "",
         comments: [],
+        leftOut: null,
         parent: null,
         children: [],
         blockedBy: [],
