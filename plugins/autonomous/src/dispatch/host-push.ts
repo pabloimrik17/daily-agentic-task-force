@@ -17,7 +17,7 @@ export interface OwnPush {
     failure: () => string | null; // why the last one failed, as of now; null when it did not
 }
 
-export const PUSH: PushRequest = { schema: HOST_REQUEST_SCHEMA, op: "push" };
+export const PUSH_REQUEST: PushRequest = { schema: HOST_REQUEST_SCHEMA, op: "push" };
 
 const withoutHost = (host: string, reason: string): string => {
     const prefix = `${host}: `;
@@ -35,7 +35,7 @@ export const pushReportOf = (host: string, reply: HostReply<PushRequest>): PushR
 };
 
 export const askPush = async (ask: AskHost, host: string, limitMs?: number): Promise<PushReport> =>
-    pushReportOf(host, await ask(host, PUSH, limitMs));
+    pushReportOf(host, await ask(host, PUSH_REQUEST, limitMs));
 
 export const ownPushText = (reason: string): string => `this machine cannot push Beads: ${reason}`;
 

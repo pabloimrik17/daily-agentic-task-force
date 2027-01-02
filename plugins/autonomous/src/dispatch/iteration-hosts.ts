@@ -13,7 +13,7 @@ import {
 } from "../hosts/request.ts";
 import { resolveRunnerSettings } from "../runner-settings.ts";
 import type { HostEntry } from "./eligible.ts";
-import { PUSH, pushReportOf, type HostPush } from "./host-push.ts";
+import { PUSH_REQUEST, pushReportOf, type HostPush } from "./host-push.ts";
 import { openPointers, readPointers, type Pointer } from "./pointers.ts";
 
 // Each reason names the host.
@@ -126,7 +126,7 @@ const pushAfterStatus = async (
 ): Promise<HostReply<PushRequest> | null> => {
     const reply = await status;
     return reply.kind === "answered" && reply.answer.beads.unpushed
-        ? askHost(asker, label, PUSH)
+        ? askHost(asker, label, PUSH_REQUEST)
         : null;
 };
 
