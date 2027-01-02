@@ -2261,6 +2261,10 @@ it is in that answer's detail. The outcome is `pushed`, `nothing to push`,
 `failed` with the reason, or `not sent` when the command has no time left. It
 does not change the exit code.
 
+A host whose push succeeds but cannot clear the record below answers `failed`:
+the reason says that the push worked, that the next one is made again, and the
+error.
+
 **The record.** A host writes `beads-unpushed.json` in its state directory
 before it writes to such a task and again after it, each time with a new token.
 So does the loop's machine when it writes to a task that another host holds. A

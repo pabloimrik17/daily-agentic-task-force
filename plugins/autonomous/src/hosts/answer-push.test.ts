@@ -193,6 +193,34 @@ describe("The push request", () => {
         expect(await host().ask()).toMatchObject({ ok: true, outcome: "failed" });
     });
 
+    it("does not answer as after a push that cleared the record when it could not be cleared", async () => {
+        await noteUnpushed(state, NOW);
+        mkdirSync(path.join(state, "beads-pushed.json"));
+        const { ask, calls } = host();
+
+        const answer = await ask();
+
+        expect(calls.map(({ call }) => call)).toEqual(["remotes", "push"]);
+        expect(await readUnpushed(state)).not.toBeNull();
+        expect(answer).not.toEqual(answered({ outcome: "pushed" }));
+    });
+
+    it("says that the push worked and why the record of it could not be written", async () => {
+        await noteUnpushed(state, NOW);
+        mkdirSync(path.join(state, "beads-pushed.json"));
+
+        const answer = await host().ask();
+
+        expect(answer).toEqual(
+            answered({
+                outcome: "failed",
+                reason: expect.stringMatching(
+                    /^the push worked, but the record of it could not be written, so the next one is made again: E[A-Z]+/,
+                ) as string,
+            }),
+        );
+    });
+
     it("Beads disabled: fails, with no bd call", async () => {
         await noteUnpushed(state, NOW);
         const own = config();
