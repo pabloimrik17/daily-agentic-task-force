@@ -2,7 +2,7 @@
 // database, and only a push and a pull carry a change from one to the other.
 
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -274,6 +274,27 @@ describe("The loop's machine pushes before a Beads launch elsewhere", () => {
             [`  ⚠ ${CANNOT} · Beads tasks stay on it`],
             ["  ⌂ this machine pushes Beads again"],
         ]);
+    });
+
+    it("stops making a failed push again once no host is listed, with an attempt still open there", async () => {
+        await dispatched(machine.state);
+        const file = path.join(machine.state, "config.json");
+        const { events } = await loop({
+            here: { "X-20": at("implement") },
+            iterations: 2,
+            spent: isAlwaysSpent,
+            pushing: () => REFUSED,
+            answering: ({ op }) =>
+                op === "status"
+                    ? status({ launches: [followed({ state: "started" })] })
+                    : undefined,
+            between: async () => {
+                const settings = JSON.parse(await readFile(file, "utf8")) as object;
+                await writeFile(file, JSON.stringify({ ...settings, hosts: [] }));
+            },
+        });
+
+        expect(events).toEqual(["studio status", "pull", "push", "studio status"]);
     });
 
     it("Push rejected before a launch on another host: the launch step pulls once and pushes again", async () => {
