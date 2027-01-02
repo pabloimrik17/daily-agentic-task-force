@@ -8,7 +8,7 @@ See proposal.md for the motivation. What exists today:
 - **Host requests** (`hosts/`) have limits of 120 s (`status`), 3 min (`discard`), 5 min (`transition`) and 10 min (`launch`). `status`, `launch` and `discard` hold the host's run lock. The contract ends the Rex session of a request when its command ends, so nothing can go on pushing in the background.
 - **The parsers of the exchange are strict**: a key the other side does not know makes the answer malformed.
 - **Beads tasks stay on the loop's machine** through one check, `beads` in `dispatch/eligible.ts`.
-- **`agentic-task-5k9t5`** is defined and not built. It adds the loop's pull before `select`. This design needs only that this pull exists, comes after `reconcile`, and tells `select` whether it worked and whether there is a remote.
+- **`agentic-task-5k9t5`** is merged ([#238](https://github.com/pabloimrik17/daily-agentic-task-force/pull/238)). Its step `beads-pull` runs after `quota-gate` and before `select`. Its data, which later steps read from the results of the run, is `pulled`, `no-remote` or `failed` with the kind and the error. After a failure `select` reads no Beads task. `pullBeads` in `beads-pull/pull.ts` is its sequence: remotes, pull, conflict check.
 
 ### Tried on throwaway databases
 
@@ -96,7 +96,7 @@ After the mode has printed its report, `run.ts` pushes if this process wrote (th
 
 `status` pulls because the host judges its waiting tasks from its own copy. Without a pull, a label changed on another machine would leave a task excluded for good: the loop sees one stage and the host answers for another.
 
-The pull runs under the run lock, before the attempts are reconciled, within 45 s in all. It takes 2 to 3 s on the real database. The answer gains:
+The pull is the sequence of `beads-pull/pull.ts`, which runs here as a call and not as a step. It runs under the run lock, before the attempts are reconciled, within 45 s in all: the deadline of D4 bounds its three calls, the conflict check included, whose limit was fixed at 30 s. It takes 2 to 3 s on the real database. The answer gains:
 
 ```text
 beads: { state: "in step" | "not enabled" | "no remote" | "failed" | "not checked", reason?, unpushed: boolean }
@@ -110,7 +110,7 @@ beads: { state: "in step" | "not enabled" | "no remote" | "failed" | "not checke
 
 `launch` pushes the local database before it writes the pointer. It pushes always, because no file or bd command says whether other sessions left something unpushed, and a push with nothing to do succeeds.
 
-After a failed push the loop's memory (`HostMemory`) keeps the reason, and `eligible.ts` refuses Beads tasks to every other host. Without this, the most advanced Beads task would be selected in each iteration and nothing would launch. Each later iteration pushes again beside the hosts' `status` calls and forgets the failure once one succeeds. It does not wait for an inventory, which never comes with the update checks off.
+After a failed push the loop's memory (`HostMemory`) keeps the reason, and `eligible.ts` refuses Beads tasks to every other host. Without this, the most advanced Beads task would be selected in each iteration and nothing would launch. Each later iteration pushes again beside the hosts' `status` calls and forgets the failure once one succeeds. `reconcile` waits for that push, as for the hosts' pushes, so it has ended before the `beads-pull` step starts. It does not wait for an inventory, which never comes with the update checks off.
 
 For the same reason, a host that answers `not-open` or `stage-moved` for a Beads task, after a push here and a pull there, is remembered beside the unmet prerequisites: that task, at that stage, not on that host, until the next inventory. The exclusion is `no host`, not `prerequisites`, so the task is not told as stuck. The two databases then differ for a cause that another iteration does not change.
 
@@ -118,7 +118,7 @@ For the same reason, a host that answers `not-open` or `stage-moved` for a Beads
 
 ### D8. Eligibility
 
-The `beads` check of `dispatch/eligible.ts` no longer refuses every other host. It refuses one whose `beads.state` is not `in step`, or all of them when the loop's machine has no remote or its last push failed, always with the detail. `select` and `dispatch` read it as they do now.
+The `beads` check of `dispatch/eligible.ts` no longer refuses every other host. It refuses one whose `beads.state` is not `in step`, or all of them when the loop's machine has no remote or its last push failed, always with the detail. That the loop's machine has no remote is the `no-remote` of its `beads-pull` step. A failed pull needs no rule here, since `select` then reads no Beads task. `select` and `dispatch` read it as they do now.
 
 A task whose own host is refused for Beads is excluded as `no host`. It is not stuck, since the reason is the host's and goes away by itself or shows in the report.
 
@@ -132,7 +132,6 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 
 ## Risks / Trade-offs
 
-- [This merges before `agentic-task-5k9t5`] → the loop would launch finished stages again. Task 1.1 stops the work until that one is on `main`.
 - [Two pushes and one launch in the same iteration hold the loop's run lock about 70 s more] → only when a Beads task goes to another host. A run by hand waits up to 5 minutes for the lock.
 - [A host whose push always hangs costs up to 5 minutes in every iteration] → it is told once with `⚠` and named in every report. Emptying `hosts` or fixing the remote ends it.
 - [The push carries everything in the host's database, a person's own unpushed writes included] → that is how `bd dolt push` works, and the triage push does the same.

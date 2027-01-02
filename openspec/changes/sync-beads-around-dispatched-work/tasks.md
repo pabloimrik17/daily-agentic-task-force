@@ -2,7 +2,7 @@
 
 ## 1. Before any code
 
-- [ ] 1.1 Check that `agentic-task-5k9t5` has merged into `main`; if not, stop and tell the person. Then merge `main`, copy every MODIFIED block again from the main specs, and match design D6 to D8 and the glossary's **Beads push** with what that change built. Verify with `openspec validate sync-beads-around-dispatched-work --strict`, and `bun run test` and `bun run typecheck` passing before any code change.
+- [x] 1.1 Check that `agentic-task-5k9t5` has merged into `main`; if not, stop and tell the person. Then merge `main`, copy every MODIFIED block again from the main specs, and match design D6 to D8 and the glossary's **Beads push** with what that change built. Verify with `openspec validate sync-beads-around-dispatched-work --strict`, and `bun run test` and `bun run typecheck` passing before any code change.
 
 ## 2. The push sequence
 

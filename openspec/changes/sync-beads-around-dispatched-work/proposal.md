@@ -19,7 +19,7 @@ The machines share one Beads database through its remote. Each works on its own 
 
 With no host listed, nothing changes in how Beads is synced.
 
-**Depends on `agentic-task-5k9t5`** (Beads), defined but not built: it makes the loop pull Beads in every iteration that reaches selection. Without that pull the loop would never read what the hosts push, and would launch finished stages again. This change must not be implemented before that one has merged.
+**Depends on `agentic-task-5k9t5`** (Beads), merged in [#238](https://github.com/pabloimrik17/daily-agentic-task-force/pull/238): it makes the loop pull Beads in every iteration that reaches selection. Without that pull the loop would never read what the hosts push, and would launch finished stages again.
 
 Not in this change: the loop's own pull and what its failure does (`agentic-task-5k9t5`), resolving Beads conflicts, the record of unpushed triage answers, `--host` for named launches (DOT-268), and pushing what a session writes with `bd` itself, which goes out with the next push of that database.
 

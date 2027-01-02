@@ -38,7 +38,7 @@ After its summary line, an iteration SHALL record one detail line, indented by t
 
 ### Requirement: Notice symbols
 
-Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory, a host in it, one that stops answering or answers again, a Beads push working again. A stage named in a launch SHALL be preceded by the emoji that stage declares.
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised or a Beads pull working again, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory, a host in it, one that stops or resumes answering, a Beads push working again. A launch's stage SHALL follow the emoji it declares.
 
 #### Scenario: One symbol per kind
 
@@ -64,3 +64,8 @@ Each line SHALL start, after its time when it has one, with the symbol of its ki
 
 - **WHEN** a host with open dispatched attempts stops answering in one iteration and answers again in a later one
 - **THEN** both detail lines start with `⌂`
+
+#### Scenario: Beads pull that fails and then works
+
+- **WHEN** the Beads pull fails in one iteration and works in the next
+- **THEN** the first one's detail line starts with `⚠` and the second one's with `✔`
