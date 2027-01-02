@@ -70,3 +70,22 @@ The prerequisites SHALL read the finding threads already on the pull request, to
 
 - **WHEN** a stranger starts a thread with a copied marker of a code review attempt
 - **THEN** the prompt does not list it among the finding threads
+
+### Requirement: The human round
+
+For `HITL`, the prompt SHALL tell the agent to hold human rounds after the stage's round is published and before the approval question: the human reviews on GitHub or in the walkthrough; each comment the round takes that is neither a review bot's nor a stage's own becomes a finding of the reviewer `human`; the round runs the triage, an advisory refutation, the fixes and their fix checks, and ends with publish mode.
+
+#### Scenario: Comment on GitHub
+
+- **WHEN** the human leaves a comment on a line of the pull request during a human round, outside any thread a stranger started
+- **THEN** the prompt's instructions lead the agent to triage it as a finding of the reviewer `human`, and publish mode answers its thread once it is accounted for, resolving it when the finding is fixed or deferred to a created follow-up task and leaving its state as it is otherwise
+
+#### Scenario: Comment in Plannotator
+
+- **WHEN** the human's Plannotator review returns a comment on a line
+- **THEN** the prompt's instructions lead the agent to triage it as a finding of the reviewer `human`, published as a thread reported by `human`
+
+#### Scenario: AFK task
+
+- **WHEN** a code review prompt is written for a task carrying `AFK`
+- **THEN** it holds no human round
