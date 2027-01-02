@@ -47,7 +47,7 @@ On GitHub, a description SHALL be trusted when its last editor is a person other
 
 ### Requirement: Trusted title
 
-On GitHub, a title SHALL be judged as a description is, by the person who renamed it last, or by the issue's author when it was never renamed. A title that would not be trusted by that rule SHALL still be trusted when an edit by a person other than the author made the description trusted and the title's last rename, if any, came before that edit. A rename in the same second as that edit SHALL NOT count as before it.
+On GitHub, a title SHALL be judged as a description is, by the person who renamed it last, or by the issue's author when it was never renamed. Otherwise it SHALL still be trusted when the description is trusted by an edit and the title's last rename, if any, came before that edit, not in the same second.
 
 #### Scenario: Trusted author's title
 
@@ -76,12 +76,17 @@ On GitHub, a title SHALL be judged as a description is, by the person who rename
 
 #### Scenario: Renamed last by a bot
 
-- **WHEN** a bot renamed an issue last, and no later edit approved its description
+- **WHEN** a bot renamed an issue last, and no later edit made its description trusted
 - **THEN** the title is not trusted
+
+#### Scenario: Owner's issue renamed by a bot and grilled afterwards
+
+- **WHEN** the `OWNER` opened an issue, a bot renamed it, and a grill run by the owner then saved its definition
+- **THEN** the title is trusted, although the description's last editor is the issue's author
 
 #### Scenario: Unknown last rename
 
-- **WHEN** GitHub names no actor for the last rename, and no later edit approved the description
+- **WHEN** GitHub names no actor for the last rename, and no later edit made the description trusted
 - **THEN** the title is not trusted
 
 ### Requirement: Linear and Beads text is trusted

@@ -47,20 +47,6 @@ When who wrote a GitHub task's text cannot be read, the step SHALL derive neithe
 
 ## MODIFIED Requirements
 
-### Requirement: Derive labels by rule first, then by judgement
-
-For a missing group, the step SHALL first apply the contract's evidence: a structural rule or an alias yields its label with confidence 1 and tier `code`. For a scope or autonomy group that no rule decides, it SHALL obtain a judgement, tier `llm`, from an LLM run in print mode with a JSON schema, given the task's title, description, existing labels and source, and returning per group the labels, a confidence between 0 and 1 and a one-sentence reason. The stage group SHALL never be judged.
-
-#### Scenario: Scope by structural rule
-
-- **WHEN** a Linear task lacks a scope label and the configuration makes Linear `personal`
-- **THEN** `personal` is derived with confidence 1 and reason naming the rule
-
-#### Scenario: Entry by judgement
-
-- **WHEN** a task lacks an autonomy label and a stage label, and no evidence decides its autonomy
-- **THEN** the LLM is asked and its autonomy decision, confidence and reason are recorded for that task
-
 ### Requirement: The stage follows the autonomy
 
 Except for a GitHub task whose text is not trusted, a missing stage SHALL be derived as `proposal`, with confidence 1 and tier `code`, when the task carries an autonomy label or one is eligible for writing in the same run. When the autonomy decision is `grill-me`, the stage SHALL be `grill-me` and no autonomy is written. A missing stage SHALL never be judged or asked on its own: while the autonomy is undecided, the stage stays missing.
