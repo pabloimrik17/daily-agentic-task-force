@@ -8909,6 +8909,25 @@ cannot be read, and its reason says which. In `wrap-up` that task is excluded as
 task whose [host](#dispatch) is another one is checked there
 instead.
 
+With an attempt record, the repository is the one that the record names. When it
+was moved or deleted since, the reason is
+`the repository <path> of the branch <branch>, which the task's latest attempt record names, no longer exists; on the machine with that record, move it back to that path if the path is directly under the workspace root, or, with it elsewhere directly under that root, launch the task once with /autonomous:run --apply --task <source>:<id>`.
+When something is left at the old path, the reason says to move the repository back
+`in place of what is left there`. When the worktree of that record stayed where it
+was, it says, before the launch,
+``run `git worktree repair <worktree>` in it if you moved it, then``: without the
+repair the launch fails. The repair keeps the files that are not committed. When
+the worktree was moved too, or its `.git` is missing, the launch is refused with
+what to do about it (see [Stuck tasks](#stuck-tasks)).
+
+That launch uses the repository that matches the task now, and so do the waits
+after it, because its record is then the latest. It still needs a pull request
+that is settled and not a draft. In `wrap-up` it does not wait for your replies or
+for a review, as no launch of [a supplied task](#the-supplied-task) does.
+Discarding the attempt does not help: its record stays, and still names the old
+path. A new clone does not know the old worktree: at the old path, move that
+worktree's directory away first, or the launch finds it in its way.
+
 With `--apply`, the draft pull request of a task in `external-review` is marked
 ready for review before it is classified, and the report says so, also on a
 machine that has no record of the task. This repairs a transition whose

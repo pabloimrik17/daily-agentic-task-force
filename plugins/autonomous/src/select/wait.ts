@@ -1,6 +1,11 @@
 // The wait for the review bots, and the waits of a task in wrap-up on a person. The pull request is
 // looked up in the task's repository, so neither an attempt record nor a worktree is needed.
 
+import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+
+import { taskKey } from "../attempts/record.ts";
 import type { Scope } from "../config.ts";
 import { plural } from "../label-triage/render.ts";
 import type {
@@ -15,9 +20,11 @@ import { threadsWithoutReply } from "../review-bots/decisions.ts";
 import { botOf } from "../review-bots/identify.ts";
 import { type ExternalReviewRead, readExternalReview } from "../review-bots/read.ts";
 import type { ExternalReviewConfig, ReviewBot } from "../review-bots/types.ts";
+import { shellWord } from "../shell-quote.ts";
+import { ifPresent } from "../workspace/worktrees.ts";
 import { type ExclusionVerdict, scopeOf } from "./excluded.ts";
 import { openBesides, requestingPersons } from "./person-review.ts";
-import type { LocateTask } from "./task-branch.ts";
+import type { BranchLocation, LocateTask } from "./task-branch.ts";
 import type { ReviewBotsWait, StageName, WorkTask } from "./types.ts";
 
 interface WaitDeps {
@@ -40,6 +47,31 @@ interface Found {
     pullRequest: PullRequest;
 }
 
+// For a repository or a worktree. One that was moved can leave its folder behind, without the `.git`.
+async function isGone(directory: string): Promise<boolean> {
+    try {
+        return (await ifPresent(stat(join(directory, ".git")))) === null;
+    } catch {
+        return false; // not readable, so it may be there
+    }
+}
+
+// Discarding the attempt would not help: a discarded record still names the old path. A launch with
+// `--task` takes the repository that matches the task now, and the record it makes names that one. A
+// worktree that stayed behind still points to the old path, and the launch fails on it with a bare
+// Git error, so its repair is given here.
+async function goneReason(
+    task: WorkTask,
+    { repository, branch, path }: BranchLocation,
+): Promise<string> {
+    const replaced = existsSync(repository) ? ", in place of what is left there," : "";
+    const repair =
+        path === undefined || (await isGone(path))
+            ? ""
+            : `run \`git worktree repair ${shellWord(path)}\` in it if you moved it, then `;
+    return `the repository ${repository} of the branch ${branch}, which the task's latest attempt record names, no longer exists; on the machine with that record, move it back to that path${replaced} if the path is directly under the workspace root, or, with it elsewhere directly under that root, ${repair}launch the task once with /autonomous:run --apply --task ${taskKey(task.source, task.id)}`;
+}
+
 async function pullRequestOf(
     task: WorkTask,
     deps: Pick<WaitDeps, "locate" | "pullRequests">,
@@ -52,10 +84,10 @@ async function pullRequestOf(
     const port = deps.pullRequests(repository);
     const found = await port.find(branch);
     if (!found.ok) {
-        return {
-            ok: false,
-            error: `cannot find the pull request of the branch ${branch}: ${found.error}`,
-        };
+        const error = (await isGone(repository))
+            ? await goneReason(task, located.value)
+            : `cannot find the pull request of the branch ${branch}: ${found.error}`;
+        return { ok: false, error };
     }
     return found.value === null
         ? { ok: false, error: `the branch ${branch} has no open pull request` }

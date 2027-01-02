@@ -1,4 +1,6 @@
-import { rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -961,7 +963,12 @@ describe("selectCandidates: waiting for review bots", () => {
     });
 
     it("excludes a task whose pull request cannot be found as waiting, with the error", async () => {
-        const result = await evaluate([task], await waitDeps([], { found: "gh: offline" }));
+        const repository = mkdtempSync(join(tmpdir(), "select-repository-"));
+        kept.push(repository);
+        mkdirSync(join(repository, ".git"));
+        const locate = () =>
+            Promise.resolve({ ok: true, value: { repository, branch: BRANCH } } as const);
+        const result = await evaluate([task], await waitDeps([], { found: "gh: offline" }, locate));
 
         expect(result).toMatchObject({
             ok: true,

@@ -26,9 +26,10 @@ export function sharedFetch(git: Exec): FetchBranches {
     };
 }
 
-interface BranchLocation {
+export interface BranchLocation {
     repository: string;
     branch: string;
+    path?: string; // the worktree that the task's latest attempt record names; absent with no record
 }
 
 // Its error says which of the two cannot be told, and why.
