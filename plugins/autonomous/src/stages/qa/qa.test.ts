@@ -1025,7 +1025,7 @@ describe("Findings split by where they fail", () => {
             "A surviving finding below the floor may also go to a proposed follow-up task, but only when the scenario that tried it ended `passed`, `flaky` or `pre-existing`.",
         );
         expect(section(prompt(), "The findings record")).toContain(
-            "or for a finding below the floor whose scenario ended `passed` or `flaky`, its reason saying so;",
+            "or for a finding below the floor whose scenario ended `passed` or `flaky`, its reason saying so:",
         );
     });
 
@@ -1185,7 +1185,7 @@ describe("QA follow-up tasks", () => {
         );
         const written = section(text, "The findings record");
         expect(written).toContain(
-            "`deferred` with the proposed title, or, for a created follow-up task, its URL, or `beads:<id>` for a task created in Beads, for a pre-existing finding,",
+            "`deferred`, for a pre-existing finding, its reason saying it fails the same on the base, or for a finding below the floor whose scenario ended `passed` or `flaky`, its reason saying so: with the proposed title or, once the follow-up task is created, with its URL, or `beads:<id>` for a task created in Beads;",
         );
         expect(written).toContain(
             '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',
