@@ -35,6 +35,15 @@ const NO_REMOTE = /no remote is configured/i;
 // with "the table(s) issues are in conflict".
 const MERGE_CONFLICT = /merge conflict|in conflict/i;
 
+// What is left of a deadline, in whole milliseconds, as a child process takes them.
+export const timeLeft = (left: (() => number) | undefined): number | undefined =>
+    left === undefined ? undefined : Math.floor(left());
+
+// A child process reads a limit of 0 as none, so nothing starts once the time is spent.
+export const isSpent = (limit: number | undefined): boolean => limit !== undefined && limit <= 0;
+
+export const ranOutBefore = (call: string): string => `the time ran out before ${call}`;
+
 export type PullResult =
     | { ok: true }
     // `unchecked`: the pull worked, but the check could not rule out a conflict.
@@ -47,12 +56,13 @@ export type PushResult =
     | { ok: false; behind: boolean; error: string };
 
 export interface BeadsSync {
-    // Whether the database has a remote at all.
-    remotes: () => Promise<TrackerResult<boolean>>;
+    // Whether the database has a remote at all. A limit given here only shortens the call's own.
+    remotes: (timeoutMs?: number) => Promise<TrackerResult<boolean>>;
     // Pull, then check for unresolved conflicts. The pull's time limit is the CLI's unless given.
-    pull: (timeoutMs?: number) => Promise<PullResult>;
-    // Push with no remote adoption; it never pulls and never retries.
-    push: () => Promise<PushResult>;
+    // `left` is what remains of a deadline: it bounds the check, which does not start without time.
+    pull: (timeoutMs?: number, left?: () => number) => Promise<PullResult>;
+    // Push with no remote adoption; it never pulls and never retries. A limit only shortens.
+    push: (timeoutMs?: number) => Promise<PushResult>;
 }
 
 // `failOnLateExit` covers the three calls of a pull; a push does not take it.
@@ -86,11 +96,11 @@ export function beadsSync(
     let remoteArgs: string[] = [];
 
     return {
-        async remotes(): Promise<TrackerResult<boolean>> {
+        async remotes(timeoutMs = REMOTE_LIST_TIMEOUT_MS): Promise<TrackerResult<boolean>> {
             remoteArgs = [];
             const command = "bd dolt remote list --json";
             const result = await execFor({
-                timeoutMs: REMOTE_LIST_TIMEOUT_MS,
+                timeoutMs: Math.min(timeoutMs, REMOTE_LIST_TIMEOUT_MS),
                 cwd,
                 env,
                 failOnLateExit,
@@ -112,7 +122,7 @@ export function beadsSync(
             }
         },
 
-        async pull(timeoutMs = CLI_TIMEOUT_MS): Promise<PullResult> {
+        async pull(timeoutMs = CLI_TIMEOUT_MS, left?: () => number): Promise<PullResult> {
             const pulled = await execFor({
                 timeoutMs,
                 cwd,
@@ -128,14 +138,20 @@ export function beadsSync(
                     error: `bd dolt pull: ${pulled.error}`,
                 };
             }
-            return unresolvedConflict(
-                execFor({ timeoutMs: CONFLICTS_TIMEOUT_MS, cwd, env, failOnLateExit }),
-            );
+            const limit = Math.min(CONFLICTS_TIMEOUT_MS, timeLeft(left) ?? CONFLICTS_TIMEOUT_MS);
+            if (isSpent(limit)) {
+                return {
+                    ok: false,
+                    kind: "unchecked",
+                    error: `${ranOutBefore("bd conflicts list --json")}; a conflict is treated as unresolved`,
+                };
+            }
+            return unresolvedConflict(execFor({ timeoutMs: limit, cwd, env, failOnLateExit }));
         },
 
-        async push(): Promise<PushResult> {
+        async push(timeoutMs = PUSH_TIMEOUT_MS): Promise<PushResult> {
             const exec = execFor({
-                timeoutMs: PUSH_TIMEOUT_MS,
+                timeoutMs: Math.min(timeoutMs, PUSH_TIMEOUT_MS),
                 cwd,
                 env: { ...env, BEADS_FSCK_TIMEOUT: FSCK_TIMEOUT },
                 keepOutputOnExit: true,

@@ -1,10 +1,10 @@
 // Triage push mode (spec triage-sync, "Triage push mode", "Push behind the remote" and "Failed
 // push only warns"): ends a triage phase by pushing the Beads database once, when answer mode
 // saved a triage answer to a Beads task since the phase started. It runs no step, needs no
-// quota and takes no lock (design D6). The sequence is design D3 and D8: the remote is checked
-// first, one push may be retried after a pull, and a failure only warns.
+// quota and takes no lock (design D6). The push itself is `pushBeads`, and a failure only warns.
 
-import { RETRY_PULL_TIMEOUT_MS, type BeadsSync } from "./trackers/beads-sync.ts";
+import { pushBeads } from "./trackers/beads-push.ts";
+import type { BeadsSync } from "./trackers/beads-sync.ts";
 import { clearUnpushed, hasUnpushed } from "./unpushed.ts";
 
 const TRIAGE_PUSH_SCHEMA = "autonomous.triage-push.v1";
@@ -96,38 +96,11 @@ async function push(beads: BeadsSource, report: Report): Promise<TriagePushRepor
     if (sync === null) {
         return report("no remote");
     }
-    const remotes = await sync.remotes();
-    if (!remotes.ok) {
-        return report("failed", false, remotes.error);
+    const pushed = await pushBeads(sync);
+    if (pushed.result === "failed") {
+        return report("failed", pushed.retried, pushed.error);
     }
-    if (!remotes.value) {
-        return report("no remote");
-    }
-    const first = await sync.push();
-    if (first.ok) {
-        return pushedOrNoRemote(first, report, false);
-    }
-    if (!first.behind) {
-        return report("failed", false, first.error);
-    }
-    const pulled = await sync.pull(RETRY_PULL_TIMEOUT_MS);
-    if (!pulled.ok) {
-        return report("failed", false, pulled.error);
-    }
-    // The second push is the last, whatever it answers.
-    const second = await sync.push();
-    return second.ok
-        ? pushedOrNoRemote(second, report, true)
-        : report("failed", true, second.error);
-}
-
-// bd exits 0 without pushing when the database has no remote, so a success is not always a push.
-function pushedOrNoRemote(
-    result: { noRemote?: true },
-    report: Report,
-    wasRetried: boolean,
-): TriagePushReport {
-    return report(result.noRemote ? "no remote" : "pushed", wasRetried);
+    return report(pushed.result === "pushed" ? "pushed" : "no remote", pushed.retried);
 }
 
 export function renderTriagePushJson(report: TriagePushReport): string {

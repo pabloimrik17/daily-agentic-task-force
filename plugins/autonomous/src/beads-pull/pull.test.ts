@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { BeadsSync, PullResult } from "../label-triage/trackers/beads-sync.ts";
+import {
+    beadsSync,
+    type BeadsSync,
+    type PullResult,
+    type SyncExecFactory,
+} from "../label-triage/trackers/beads-sync.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { beadsPullReason, pullBeads } from "./pull.ts";
 
@@ -61,6 +66,81 @@ describe("pullBeads", () => {
             });
         },
     );
+});
+
+interface TimedBd {
+    sync: BeadsSync;
+    calls: { command: string; limitMs: number }[];
+    leftOf: (deadlineMs: number) => () => number;
+}
+
+// The real primitives over a fake bd and a clock that only its calls move.
+const timedBd = (tookMs: number): TimedBd => {
+    let nowMs = 0;
+    const calls: { command: string; limitMs: number }[] = [];
+    const execFor: SyncExecFactory =
+        ({ timeoutMs }) =>
+        async (args) => {
+            const command = args.join(" ");
+            calls.push({ command, limitMs: timeoutMs });
+            nowMs += tookMs;
+            const outputs: Record<string, string> = {
+                "dolt remote list --json": '[{"name":"origin"}]',
+                "conflicts list --json": '{"conflicts":0}',
+            };
+            return Promise.resolve({ ok: true, stdout: outputs[command] ?? "" });
+        };
+    return {
+        sync: beadsSync(execFor, { enabled: true, directory: "/repo/.beads" }),
+        calls,
+        leftOf:
+            (deadlineMs: number): (() => number) =>
+            () =>
+                deadlineMs - nowMs,
+    };
+};
+
+describe("pullBeads with a deadline", () => {
+    it("gives none of its three calls a limit past the deadline", async () => {
+        const fake = timedBd(10_000);
+
+        expect(await pullBeads(fake.sync, undefined, fake.leftOf(45_000))).toEqual({
+            result: "pulled",
+        });
+        expect(fake.calls.map((call) => call.limitMs)).toEqual([30_000, 35_000, 25_000]);
+    });
+
+    it("keeps the limit it is given when that ends sooner than the deadline", async () => {
+        const fake = timedBd(0);
+
+        await pullBeads(fake.sync, 20_000, fake.leftOf(600_000));
+
+        expect(fake.calls.map((call) => call.limitMs)).toEqual([30_000, 20_000, 30_000]);
+    });
+
+    it.each([
+        ["the remote listing", 0, 0],
+        ["the pull", 10_000, 1],
+    ])("starts no call once the time ran out before %s", async (name, deadline, made) => {
+        const fake = timedBd(10_000);
+
+        expect(await pullBeads(fake.sync, undefined, fake.leftOf(deadline))).toEqual({
+            result: "failed",
+            kind: "pull",
+            error: `the time ran out before ${name}`,
+        });
+        expect(fake.calls).toHaveLength(made);
+    });
+
+    it("does not start the conflict check once the time ran out", async () => {
+        const fake = timedBd(10_000);
+
+        expect(await pullBeads(fake.sync, undefined, fake.leftOf(20_000))).toMatchObject({
+            result: "failed",
+            kind: "unchecked",
+        });
+        expect(fake.calls).toHaveLength(2);
+    });
 });
 
 describe("beadsPullReason", () => {

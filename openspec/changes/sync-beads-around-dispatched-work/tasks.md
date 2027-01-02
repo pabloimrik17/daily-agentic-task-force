@@ -6,7 +6,7 @@
 
 ## 2. The push sequence
 
-- [ ] 2.1 Lift the sequence out of `triage-push.ts` into a module beside `beads-sync.ts`, with an optional deadline, and give `remotes` and `push` an optional time limit (design D4). Verify with the tests of the triage push and of the primitives unchanged, one test per scenario of "A push rejected as behind", and fake-clock tests that no call starts or runs past the deadline.
+- [x] 2.1 Lift the sequence out of `triage-push.ts` into a module beside `beads-sync.ts`, with an optional deadline, and give `remotes` and `push` an optional time limit (design D4). Verify with the tests of the triage push and of the primitives unchanged, one test per scenario of "A push rejected as behind", and fake-clock tests that no call starts or runs past the deadline.
 
 ## 3. What a host has to push
 
