@@ -1719,7 +1719,7 @@ describe("parseArgs --host-status", () => {
 });
 
 describe("parseArgs --host-request", () => {
-    const REQUEST = '{"schema":"autonomous.host-request.v1","op":"status"}';
+    const REQUEST = '{"schema":"autonomous.host-request.v2","op":"status"}';
     const ALONE = "--host-request cannot be combined with any other flag";
 
     it.each([REQUEST, "/tmp/request.json"])("reads %s alone, as given", (value) => {

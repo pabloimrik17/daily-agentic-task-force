@@ -8,7 +8,7 @@ import { launchStep } from "../attempts/launch.ts";
 import { listRecords, writeRecord } from "../attempts/state.ts";
 import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { HostReply } from "../hosts/ask.ts";
-import { answers } from "../hosts/request-fixtures.ts";
+import { answers, NOTHING_UNPUSHED } from "../hosts/request-fixtures.ts";
 import { failedAnswer, type HostRequest, type LaunchRequest } from "../hosts/request.ts";
 import type { LaunchReport } from "../hosts/request-launch.ts";
 import type { StepResult } from "../runner.ts";
@@ -33,7 +33,7 @@ type Reply = HostReply<LaunchRequest>;
 
 const said = (report: LaunchReport): Reply => ({
     kind: "answered",
-    answer: { ...answers, op: "launch", ...report },
+    answer: { ...answers, ...NOTHING_UNPUSHED, op: "launch", ...report },
 });
 const LAUNCHED = said({
     outcome: "launched",
@@ -270,10 +270,10 @@ describe("A launch that fails puts the host out", () => {
             "an answer of a schema the loop does not read",
             {
                 kind: "other-schema",
-                schema: "autonomous.host-answer.v2",
-                reason: "studio answers with autonomous.host-answer.v2",
+                schema: "autonomous.host-answer.v1",
+                reason: "studio answers with autonomous.host-answer.v1",
             },
-            "studio answers with autonomous.host-answer.v2",
+            "studio answers with autonomous.host-answer.v1",
         ],
     ])("%s: not evaluable, and the pointer stays open", async (_, reply, reason) => {
         const { outcome, reasons, data, asked } = await launch(reply);

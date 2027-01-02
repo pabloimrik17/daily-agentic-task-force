@@ -6,8 +6,13 @@ import type { StatusReply } from "../dispatch/iteration-hosts.ts";
 import type { HostReply } from "../hosts/ask.ts";
 import type { HostState } from "../hosts/inventory.ts";
 import type { LaunchReport } from "../hosts/request-launch.ts";
-import { answers, COMPARE, LAUNCH } from "../hosts/request-fixtures.ts";
-import { failedAnswer, type HostRequest, type LaunchRequest } from "../hosts/request.ts";
+import { answers, COMPARE, LAUNCH, NOTHING_UNPUSHED } from "../hosts/request-fixtures.ts";
+import {
+    failedAnswer,
+    HOST_REQUEST_SCHEMA,
+    type HostRequest,
+    type LaunchRequest,
+} from "../hosts/request.ts";
 import {
     hostMemory,
     rememberedHosts,
@@ -64,7 +69,7 @@ const launch = async (memory: HostMemory, reply: HostReply<LaunchRequest>, label
 
 const said = (report: LaunchReport): HostReply<LaunchRequest> => ({
     kind: "answered",
-    answer: { ...answers, op: "launch", ...report },
+    answer: { ...answers, ...NOTHING_UNPUSHED, op: "launch", ...report },
 });
 
 const waits = (waited: "prerequisites" | "taken" | "unreadable-prerequisites") =>
@@ -72,13 +77,13 @@ const waits = (waited: "prerequisites" | "taken" | "unreadable-prerequisites") =
 
 const NOT_READ = {
     kind: "other-schema",
-    schema: "autonomous.host-request.v1",
-    reason: "studio does not read autonomous.host-request.v1, which this loop asks with",
+    schema: HOST_REQUEST_SCHEMA,
+    reason: `studio does not read ${HOST_REQUEST_SCHEMA}, which this loop asks with`,
 } as const;
 const NOT_READ_HERE = {
     kind: "other-schema",
-    schema: "autonomous.host-answer.v2",
-    reason: "studio answers with autonomous.host-answer.v2, which this loop does not read",
+    schema: "autonomous.host-answer.v1",
+    reason: "studio answers with autonomous.host-answer.v1, which this loop does not read",
 } as const;
 
 const seen = (memory: HostMemory) =>

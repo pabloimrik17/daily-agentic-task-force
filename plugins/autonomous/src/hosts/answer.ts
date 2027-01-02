@@ -4,9 +4,11 @@
 import { readFile } from "node:fs/promises";
 
 import { atOnce, withLock } from "../attempts/lock.ts";
+import { isUnpushed } from "./answer-beads.ts";
 import { answerCompare } from "./answer-compare.ts";
 import { answerDiscard } from "./answer-discard.ts";
 import { answerLaunch } from "./answer-launch.ts";
+import { answerPush } from "./answer-push.ts";
 import { answerStatus } from "./answer-status.ts";
 import { answerTransition } from "./answer-transition.ts";
 import type { AnsweringHost } from "./answering-host.ts";
@@ -14,8 +16,13 @@ import {
     failedAnswer,
     HOST_ANSWER_SCHEMA,
     parseHostRequest,
+    type BeforeWrites,
+    type DiscardAnswer,
+    type FailedAnswer,
     type HostAnswer,
     type HostRequest,
+    type LaunchAnswer,
+    type TransitionAnswer,
 } from "./request.ts";
 
 const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
@@ -52,6 +59,13 @@ export async function answerHostRequest(given: string, host: AnsweringHost): Pro
     }
 }
 
+// A failure says nothing of Beads: the next `status` does.
+const withWrites = async (
+    answer: BeforeWrites<LaunchAnswer | DiscardAnswer | TransitionAnswer> | FailedAnswer,
+    { ctx }: AnsweringHost,
+): Promise<HostAnswer> =>
+    answer.ok ? { ...answer, beads: { unpushed: await isUnpushed(ctx.io.state) } } : answer;
+
 async function carryOut(request: HostRequest, host: AnsweringHost): Promise<HostAnswer> {
     const busy = { schema: HOST_ANSWER_SCHEMA, ok: true, outcome: "busy" } as const;
     switch (request.op) {
@@ -64,26 +78,31 @@ async function carryOut(request: HostRequest, host: AnsweringHost): Promise<Host
             );
         }
         case "launch": {
-            return locked(
+            const answer = await locked(
                 request,
                 host,
                 async () => answerLaunch(request, host),
                 () => ({ ...busy, op: request.op }),
             );
+            return withWrites(answer, host);
         }
         case "discard": {
-            return locked(
+            const answer = await locked(
                 request,
                 host,
                 async () => answerDiscard(request, host),
                 () => ({ ...busy, op: request.op }),
             );
+            return withWrites(answer, host);
         }
         case "transition": {
-            return answerTransition(request, host);
+            return withWrites(await answerTransition(request, host), host);
         }
         case "compare": {
             return answerCompare(request, host);
+        }
+        case "push": {
+            return answerPush(host);
         }
     }
 }
@@ -95,12 +114,12 @@ const heldAs = (op: HostRequest["op"]) =>
 // Takes the lock at once: the loop has its own time limits for a host, and asks again. `busy` only
 // when another run holds the run lock: a lock that cannot be taken at all is this host's failure,
 // and would never free itself.
-async function locked(
+async function locked<A extends { ok: boolean }>(
     { op }: HostRequest,
     { ctx }: AnsweringHost,
-    held: () => Promise<HostAnswer>,
-    busy: () => HostAnswer | Promise<HostAnswer>,
-): Promise<HostAnswer> {
+    held: () => Promise<A>,
+    busy: () => A | Promise<A>,
+): Promise<A | FailedAnswer> {
     return withLock(ctx.io.state, atOnce(heldAs(op)), held, async (refusal) =>
         refusal.held === null ? failedAnswer(op, refusal.error) : busy(),
     );

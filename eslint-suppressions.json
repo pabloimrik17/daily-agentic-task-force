@@ -937,7 +937,7 @@
       "count": 2
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 14
+      "count": 10
     },
     "@typescript-eslint/strict-void-return": {
       "count": 1

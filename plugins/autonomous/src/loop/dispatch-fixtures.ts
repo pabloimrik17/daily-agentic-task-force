@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fakeSessions, fakeWorkspace, resolverOf } from "../attempts/test-fixtures.ts";
 import { ATTEMPT, noneOf } from "../dispatch/test-fixtures.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
-import { answers, status } from "../hosts/request-fixtures.ts";
+import { answers, NOTHING_UNPUSHED, status } from "../hosts/request-fixtures.ts";
 import {
     parseHostRequest,
     type HostRequest,
@@ -40,6 +40,7 @@ const HOST_STATUS = {
 
 export const LAUNCHED = {
     ...answers,
+    ...NOTHING_UNPUSHED,
     op: "launch",
     outcome: "launched",
     attempt: { id: ATTEMPT, state: "started", session: "session-1" },

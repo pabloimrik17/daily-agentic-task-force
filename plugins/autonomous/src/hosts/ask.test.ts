@@ -16,6 +16,7 @@ import {
     DISCARD,
     LAUNCH,
     LEAVE,
+    PUSH,
     STATUS,
     status,
 } from "./request-fixtures.ts";
@@ -154,6 +155,7 @@ describe("Time limits of host requests", () => {
         [180, DISCARD],
         [300, LEAVE],
         [300, ANSWER],
+        [300, PUSH],
     ])("gives %i s to one contract call for $op", async (limit, request) => {
         vi.useFakeTimers({ toFake: ["Date"] });
         const { contract, calls } = fakeContract(() => ({ kind: "timed-out", reason: "late" }));
@@ -243,12 +245,12 @@ describe("What a host's reply means", () => {
     });
 
     it("an answer of a schema the loop does not read", async () => {
-        const answer = { ...status(), schema: "autonomous.host-answer.v2" };
+        const answer = { ...status(), schema: "autonomous.host-answer.v1" };
 
         expect(await reply(() => ok(JSON.stringify(answer)))).toEqual({
             kind: "other-schema",
-            schema: "autonomous.host-answer.v2",
-            reason: "studio answers with autonomous.host-answer.v2, which this loop does not read",
+            schema: "autonomous.host-answer.v1",
+            reason: "studio answers with autonomous.host-answer.v1, which this loop does not read",
         });
     });
 

@@ -30,6 +30,7 @@ const LIMIT_MS: Record<HostRequest["op"], number> = {
     compare: 330_000,
     discard: 180_000,
     transition: 300_000,
+    push: 300_000,
 };
 
 // From this size a request is copied to the host as a file instead of going in the command line.

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { noteUnpushed } from "../beads-push/record.ts";
 import { selectContext } from "../select/test-fixtures.ts";
 import { answerCompare } from "./answer-compare.ts";
 import { answerDiscard } from "./answer-discard.ts";
@@ -14,14 +15,17 @@ import { answerTransition } from "./answer-transition.ts";
 import { answerHostRequest } from "./answer.ts";
 import type { AnsweringHost } from "./answering-host.ts";
 import {
+    answers,
+    ATTEMPT,
     COMPARE,
     DISCARD,
     LAUNCH,
     LEAVE,
+    LEFT,
     STATUS,
     status as statusAnswer,
 } from "./request-fixtures.ts";
-import { failedAnswer, type HostRequest } from "./request.ts";
+import { failedAnswer, type BeforeWrites, type HostRequest, type LaunchAnswer } from "./request.ts";
 
 vi.mock("./answer-compare.ts");
 vi.mock("./answer-discard.ts");
@@ -63,10 +67,11 @@ describe("The host's run lock", () => {
             holdLock();
 
             expect(await ask(request)).toEqual({
-                schema: "autonomous.host-answer.v1",
+                schema: "autonomous.host-answer.v2",
                 op: request.op,
                 ok: true,
                 outcome: "busy",
+                beads: { unpushed: false },
             });
             expect(answerDiscard).not.toHaveBeenCalled();
             expect(answerLaunch).not.toHaveBeenCalled();
@@ -140,6 +145,44 @@ describe("The host's run lock", () => {
     });
 });
 
+describe("Beads writes to push", () => {
+    const launched: BeforeWrites<LaunchAnswer> = {
+        ...answers,
+        op: "launch",
+        outcome: "launched",
+        attempt: { id: ATTEMPT, state: "started", session: "session-1" },
+        warnings: [],
+    };
+
+    it("Launch on a host: says so when the launch made the first of them", async () => {
+        vi.mocked(answerLaunch).mockImplementation(async () => {
+            await noteUnpushed(state, new Date());
+            return launched;
+        });
+
+        expect(await ask(LAUNCH)).toEqual({ ...launched, beads: { unpushed: true } });
+    });
+
+    it("says so after a transition, and after a discard that found the host busy", async () => {
+        const { beads: _, ...left } = LEFT;
+        vi.mocked(answerTransition).mockImplementation(async () => {
+            await noteUnpushed(state, new Date());
+            return left;
+        });
+        holdLock();
+
+        expect(await ask(LEAVE)).toEqual({ ...left, beads: { unpushed: true } });
+        expect(await ask(DISCARD)).toMatchObject({ outcome: "busy", beads: { unpushed: true } });
+    });
+
+    it("says nothing of them in a failure", async () => {
+        await noteUnpushed(state, new Date());
+        vi.mocked(answerLaunch).mockResolvedValue(failedAnswer("launch", "no space left"));
+
+        expect(await ask(LAUNCH)).toEqual(failedAnswer("launch", "no space left"));
+    });
+});
+
 describe("a request that is not carried out", () => {
     it("is malformed: answers so with no operation", async () => {
         const answer = await answerHostRequest('{"schema": ', host);
@@ -149,14 +192,14 @@ describe("a request that is not carried out", () => {
     });
 
     it("has a schema this version does not read: names it and carries out nothing", async () => {
-        const request = { ...STATUS, schema: "autonomous.host-request.v2" };
+        const request = { ...STATUS, schema: "autonomous.host-request.v1" };
 
         expect(await answerHostRequest(JSON.stringify(request), host)).toEqual({
-            schema: "autonomous.host-answer.v1",
+            schema: "autonomous.host-answer.v2",
             op: "status",
             ok: false,
-            reason: "this version does not read autonomous.host-request.v2",
-            unread: "autonomous.host-request.v2",
+            reason: "this version does not read autonomous.host-request.v1",
+            unread: "autonomous.host-request.v1",
         });
         expect(answerStatus).not.toHaveBeenCalled();
         expect(existsSync(lock)).toBe(false);

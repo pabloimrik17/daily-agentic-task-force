@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { HostRunResult } from "../hosts/contract.ts";
 import type { HostRequest } from "../hosts/request.ts";
-import { answers, asks, AT, LEFT, TASK } from "../hosts/request-fixtures.ts";
+import { answers, asks, AT, LEFT, NOTHING_UNPUSHED, TASK } from "../hosts/request-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { dispatched } from "./test-fixtures.ts";
@@ -29,6 +29,7 @@ afterEach(() => {
 
 const ANSWERED = {
     ...answers,
+    ...NOTHING_UNPUSHED,
     op: "transition",
     action: "answer",
     report: {

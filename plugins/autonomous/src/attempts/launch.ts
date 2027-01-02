@@ -122,6 +122,7 @@ type LaunchWait =
     | "unreadable-prerequisites" // they could not be read
     | "taken" // the task carries taken
     | "stage-moved" // the task is no longer in the stage another machine's loop asked for
+    | "beads-pull" // another host could not pull Beads before it read the task
     | "open-attempt" // an attempt of the task holds it
     | "no-time-left"; // a run started by hand that waited for the run lock; never in a loop
 

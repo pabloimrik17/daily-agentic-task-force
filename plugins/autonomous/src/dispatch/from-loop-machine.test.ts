@@ -17,8 +17,8 @@ import {
 } from "../attempts/test-fixtures.ts";
 import { answerHostRequest } from "../hosts/answer.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
-import type { HostRequest } from "../hosts/request.ts";
-import { answers, AT, ATTEMPT, LEFT, TASK } from "../hosts/request-fixtures.ts";
+import { HOST_REQUEST_SCHEMA, type HostRequest } from "../hosts/request.ts";
+import { answers, AT, ATTEMPT, LEFT, NOTHING_UNPUSHED, TASK } from "../hosts/request-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { selectContext } from "../select/test-fixtures.ts";
@@ -178,7 +178,14 @@ function discarded(changes: Partial<DiscardReport> = {}) {
         notes: [],
         ...changes,
     };
-    return { ...answers, op: "discard", outcome: "reported", session: true, report };
+    return {
+        ...answers,
+        ...NOTHING_UNPUSHED,
+        op: "discard",
+        outcome: "reported",
+        session: true,
+        report,
+    };
 }
 
 const documentOf = (text = "") => JSON.parse(text) as Record<string, unknown>;
@@ -193,7 +200,7 @@ describe("Discarding a dispatched attempt", () => {
         expect(await run(...DISCARD)).toBe(0);
 
         const request = {
-            schema: "autonomous.host-request.v1",
+            schema: HOST_REQUEST_SCHEMA,
             op: "discard",
             launch: STUDIO_LAUNCH,
             releaseWorkspace: false,
@@ -267,7 +274,7 @@ describe("Discarding a dispatched attempt", () => {
     it.each<[string, object, string]>([
         [
             "is busy",
-            { ...answers, op: "discard", outcome: "busy" },
+            { ...answers, ...NOTHING_UNPUSHED, op: "discard", outcome: "busy" },
             "studio is busy: another run holds its run lock",
         ],
         [
@@ -282,8 +289,8 @@ describe("Discarding a dispatched attempt", () => {
         ],
         [
             "answers with another schema",
-            { schema: "autonomous.host-answer.v2" },
-            "studio answers with autonomous.host-answer.v2",
+            { schema: "autonomous.host-answer.v1" },
+            "studio answers with autonomous.host-answer.v1",
         ],
     ])("exits 3 and leaves the pointer as it was when the host %s", async (_, answer, reason) => {
         await dispatched();
@@ -427,7 +434,7 @@ function answered(status: "applied" | "rejected", detail: string) {
         outcome: status === "applied" ? "advance" : "not-evaluable",
         answers: [{ id: QUESTION, labels: ["external-review"], status, detail }],
     };
-    return { ...answers, op: "transition", action: "answer", report };
+    return { ...answers, ...NOTHING_UNPUSHED, op: "transition", action: "answer", report };
 }
 
 describe("Transition of a task on another host", () => {
@@ -452,7 +459,7 @@ describe("Transition of a task on another host", () => {
 
         expect(out[1]).toContain("applied");
         expect(out[1]).toContain("studio: qa → external-review");
-        const asks = { schema: "autonomous.host-request.v1", op: "transition" };
+        const asks = { schema: HOST_REQUEST_SCHEMA, op: "transition" };
         const answer = { id: QUESTION, values: ["external-review"] };
         expect(asked).toEqual([
             { label: "studio", request: { ...asks, action: "leave", task: TASK, from: "qa" } },
@@ -525,7 +532,7 @@ describe("An answer that is lost, when the host may have done it", () => {
         ["Rex loses the output", { kind: "error", reason: "studio: run sh: 500 internal" }],
         ["the runner breaks", { kind: "failed", code: 1, stdout: "", stderr: "out of memory" }],
         ["the answer cannot be read", { kind: "succeeded", stdout: "hello", stderr: "" }],
-        ["the answer has another schema", succeeded({ schema: "autonomous.host-answer.v2" })],
+        ["the answer has another schema", succeeded({ schema: "autonomous.host-answer.v1" })],
     ];
     const MAY = "studio may have";
 
@@ -627,7 +634,7 @@ describe("An answer that is lost, when the host may have done it", () => {
             op,
             ok: false,
             reason: "not read",
-            unread: "autonomous.host-request.v1",
+            unread: HOST_REQUEST_SCHEMA,
         });
 
     it.each<[string, (op: "discard" | "transition") => HostRunResult]>([
@@ -648,7 +655,7 @@ describe("An answer that is lost, when the host may have done it", () => {
 
     it("warns of nothing when the host is busy", async () => {
         await dispatched();
-        const busy = { ...answers, op: "discard", outcome: "busy" };
+        const busy = { ...answers, ...NOTHING_UNPUSHED, op: "discard", outcome: "busy" };
         const { run, out } = machine(() => succeeded(busy));
 
         expect(await run(...DISCARD)).toBe(3);

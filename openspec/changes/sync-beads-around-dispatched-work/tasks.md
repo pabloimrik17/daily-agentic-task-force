@@ -17,9 +17,9 @@
 
 ## 4. The exchange
 
-- [ ] 4.1 Move both schemas to `v2`, with the `push` operation, `beads` in the `status` answer, the unpushed flag in the `launch`, `discard` and `transition` answers, and the `beads-pull` wait (design D9). Verify with round-trip tests per operation, the existing tests of an unread schema, and the modified scenarios of "The host request mode".
-- [ ] 4.2 Carry out `push` on the host, without the run lock, within 280 s. Verify with one test per scenario of "The push request".
-- [ ] 4.3 Pull in `status`, under the run lock and within 45 s, and before the `launch` of a Beads task (design D6). Verify with one test per scenario of "A host pulls in the status call", "A host pulls before it launches a Beads task" and the new one of "The status answer".
+- [x] 4.1 Move both schemas to `v2`, with the `push` operation, `beads` in the `status` answer, the unpushed flag in the `launch`, `discard` and `transition` answers, and the `beads-pull` wait (design D9). Verify with round-trip tests per operation, the existing tests of an unread schema, and the modified scenarios of "The host request mode".
+- [x] 4.2 Carry out `push` on the host, without the run lock, within 280 s. Verify with one test per scenario of "The push request".
+- [x] 4.3 Pull in `status`, under the run lock and within 45 s, and before the `launch` of a Beads task (design D6). Verify with one test per scenario of "A host pulls in the status call", "A host pulls before it launches a Beads task" and the new one of "The status answer".
 - [ ] 4.4 Send `push` after the answers that ask for it: chained to each `status` call, after a `launch`, and after a person's `--discard` and `--transition` (design D1). Verify on a fake host contract with one test per scenario of "The machine that asked requests the push", "Which runs call hosts" and "Slow push", and a fake clock that shows two hosts pushing in parallel before the pull.
 - [ ] 4.5 Update the README's table of requests and limits, and what a host needs (`bd`, the same remote, credentials to push). Verify as in 3.4.
 
