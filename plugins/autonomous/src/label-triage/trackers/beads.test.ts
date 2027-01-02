@@ -207,6 +207,18 @@ describe("beadsTracker", () => {
             expect(result.ok && result.value.id).toBe("agentic-task-kc2.29");
         });
 
+        it.each([
+            ["a task of type bug without the bug label", true, "bug", []],
+            ["a task of another type", false, "task", []],
+            ["a task of another type labelled bug", false, "task", ["bug"]],
+        ])("reads %s: bug is %s", async (_label, bug, type, labels) => {
+            const shown = { ...LIST_FIXTURE[0], issue_type: type, labels };
+            const exec = fakeExec(() => ({ ok: true, stdout: JSON.stringify([shown]) }));
+            const result = await beadsTracker(exec, CONFIG).readTask("agentic-task-kc2.29");
+
+            expect(result).toMatchObject({ ok: true, value: { bug } });
+        });
+
         it("reads an in-progress task as not closed", async () => {
             const exec = fakeExec(() => ({ ok: true, stdout: JSON.stringify([LIST_FIXTURE[0]]) }));
             const result = await beadsTracker(exec, CONFIG).readTask("agentic-task-kc2.29");

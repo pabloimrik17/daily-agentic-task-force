@@ -1,16 +1,26 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { lockWhenFree } from "../attempts/lock-wait.ts";
 import { lockClock, tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import type { BeadsPullData } from "../beads-pull/result.ts";
+import { beadsPull } from "../beads-pull/test-fixtures.ts";
 import { labelTriageStep } from "../label-triage/step.ts";
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import { gateOverLogins } from "../quota-gate/iteration-fixtures.ts";
 import { quotaGateStep } from "../quota-gate/step.ts";
 import { renderText, type RunReport } from "../report.ts";
 import { runSteps, type Step, type StepOutcome, type StepResult } from "../runner.ts";
+import { selectStep } from "../select/step.ts";
+import {
+    fakeReader,
+    selectContext,
+    selectWorkspace,
+    workTask,
+    type SelectWorkspace,
+} from "../select/test-fixtures.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { readLoopArgs } from "./files.ts";
 import { loopFlags } from "./loop-args.ts";
@@ -1416,6 +1426,154 @@ describe("runLoop step log lines", () => {
             { at: at0, event: "step-started", step: "capacity" },
             { at: at0, event: "step-ended", step: "capacity", outcome: "wait", ms: 7400 },
             report("wait", [], at(1)),
+        ]);
+    });
+});
+
+describe("runLoop with the Beads pull step", () => {
+    const failure = {
+        result: "failed",
+        kind: "pull",
+        error: "cannot reach the remote",
+    } as const;
+
+    let workspace: SelectWorkspace;
+    beforeEach(() => {
+        workspace = selectWorkspace();
+    });
+    afterEach(async () => {
+        await workspace.remove();
+    });
+
+    const afterPull = async (pull: BeadsPullData): Promise<RunReport> => {
+        const calls: string[] = [];
+        const tasks = [workTask("beads", "X-12", ["personal", "AFK", "implement"])];
+        const readers = [fakeReader("beads", tasks, calls)];
+        const results = [beadsPull(pull)];
+        const selection = await selectStep.run(
+            selectContext({ workspace, calls, readers, results }),
+        );
+        return report(selection.outcome, [beadsPull(pull), selection]);
+    };
+
+    it("records its step lines between quota-gate's and select's (first iteration with Beads enabled)", async () => {
+        const directory = state();
+        const results = [
+            ...PASSED,
+            beadsPull(failure),
+            stopStep("select", "advance", []),
+            launched("proposal", "X-12"),
+            stopStep("label-triage", "advance", []),
+        ];
+        await runLoop(harness(directory, piped(results), 1).io);
+        expect(stepIds(directory)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "beads-pull",
+            "select",
+            "launch",
+            "label-triage",
+        ]);
+        expect(logLines(directory)).toEqual(
+            expect.arrayContaining([
+                "2026-11-14T09:00:00Z ⋯ beads-pull started",
+                "2026-11-14T09:00:00Z ⋯ beads-pull ended: advance in 0.0s",
+            ]),
+        );
+    });
+
+    it("does not tell a stuck task again after a failed pull", async () => {
+        const directory = state();
+        const each = [
+            await afterPull({ result: "pulled" }),
+            await afterPull(failure),
+            await afterPull({ result: "pulled" }),
+        ];
+        const looping = harness(
+            directory,
+            async (count) => Promise.resolve(each[count - 1] ?? report("wait")),
+            3,
+        );
+        await runLoop(looping.io);
+        expect(notices(directory).filter((line) => line.includes("⚠ stuck"))).toEqual([
+            "  ⚠ stuck beads:X-12: no repository under the workspace root matches beads signals [none]",
+        ]);
+        expect(read(directory, "loop.stuck").split("\n").filter(Boolean)).toHaveLength(1);
+    });
+
+    it("writes no stuck task for a failed pull", async () => {
+        const directory = state();
+        const failed = await afterPull(failure);
+        await runLoop(harness(directory, async () => Promise.resolve(failed), 2).io);
+        expect(read(directory, "loop.stuck")).toBe("");
+    });
+});
+
+const beadsNotices = (directory: string): string[] =>
+    notices(directory).filter((line) => line.includes("Beads:"));
+
+describe("runLoop lines about the Beads pull", () => {
+    const WARNING =
+        "  ⚠ Beads: the pull failed: cannot reach the remote · no Beads task is launched until a pull works";
+    const WORKS = "  ✔ Beads: the pull no longer fails · its tasks can be launched again";
+    const failed = report("wait", [
+        beadsPull({ result: "failed", kind: "pull", error: "cannot reach the remote" }),
+    ]);
+    const pulled = report("wait", [beadsPull({ result: "pulled" })]);
+
+    it("tells three failures and a success with one line each (three failures in a row)", async () => {
+        const directory = state();
+        const looping = harness(
+            directory,
+            async (count) => Promise.resolve(count < 4 ? failed : pulled),
+            4,
+        );
+        await runLoop(looping.io);
+        expect(notices(directory)).toEqual([
+            summary(),
+            WARNING,
+            summary(),
+            summary(),
+            summary(),
+            WORKS,
+            stopLine(),
+        ]);
+    });
+
+    it("tells the failure again in a new loop (new loop while the pull still fails)", async () => {
+        const directory = state();
+        await runLoop(harness(directory, async () => Promise.resolve(failed), 2).io);
+        expect(beadsNotices(directory)).toEqual([WARNING]);
+        await runLoop(harness(directory, async () => Promise.resolve(failed), 1).io);
+        expect(beadsNotices(directory)).toEqual([WARNING]);
+    });
+
+    it("keeps what it told through an iteration that does not reach the pull", async () => {
+        const directory = state();
+        const waited = report("wait", [stopStep("quota-gate", "wait", [])]);
+        const looping = harness(
+            directory,
+            async (count) => Promise.resolve(count === 2 ? waited : failed),
+            3,
+        );
+        await runLoop(looping.io);
+        expect(beadsNotices(directory)).toEqual([WARNING]);
+    });
+
+    it("records the line after the other detail lines", async () => {
+        const directory = state();
+        const iteration = report("wait", [
+            beadsPull({ result: "failed", kind: "pull", error: "cannot reach the remote" }),
+            selected([stuckTask("X-12")], "personal", null, [
+                { source: "linear", id: "DOT-142", title: "Task DOT-142" },
+            ]),
+        ]);
+        await runLoop(harness(directory, async () => Promise.resolve(iteration), 1).io);
+        expect(notices(directory).slice(1, -1)).toEqual([
+            "  ⚠ stuck beads:X-12: no repository label names a directory of the workspace",
+            "  ⏭ no-loop 1: linear:DOT-142",
+            WARNING,
         ]);
     });
 });

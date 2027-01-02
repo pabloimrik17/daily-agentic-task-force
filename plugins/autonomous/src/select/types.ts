@@ -151,6 +151,11 @@ interface Summary {
 
 export type SetAsideReason = "lower-scope-tier" | "less-advanced-stage";
 
+interface SkippedSource {
+    source: Source;
+    reason: string;
+}
+
 export interface SelectData {
     machineScope: Scope | null;
     acceptedScopes?: readonly Scope[]; // only in an iteration with other hosts, whose scopes count too
@@ -165,4 +170,5 @@ export interface SelectData {
     hostEligibility?: HostEligibility; // where the selected unit can go; only in an iteration with other hosts
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable
     taskLoopsUnreadable?: string[]; // task loops whose lock or arguments cannot be read; absent: none
+    skipped: SkippedSource[]; // the sources left out of the read, and why; empty when none
 }

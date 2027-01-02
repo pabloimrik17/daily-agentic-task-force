@@ -22,7 +22,7 @@ The `autonomous` plugin SHALL expose five commands: `/autonomous:run`, which adv
 
 ### Requirement: Ordered steps stop at the first non-advance
 
-The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quota-gate`, `select`, `launch`, `label-triage`. An iteration of a loop with hosts listed SHALL also run `dispatch`, between `select` and `launch`. The run SHALL stop at the first step whose outcome is not `advance`, except that `label-triage` SHALL still run when that step is `select` or `launch`. In an iteration with hosts listed, it SHALL also still run when that step is `dispatch`.
+The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quota-gate`, `select`, `launch`, `label-triage`. It SHALL also run `beads-pull` after `quota-gate` as "The Beads pull step" says and, in an iteration of a loop with hosts listed, `dispatch` between `select` and `launch`. The run SHALL stop at the first step whose outcome is not `advance`, except that `label-triage` SHALL still run when that step is `select`, `dispatch` or `launch`.
 
 #### Scenario: Gate does not advance
 
@@ -41,7 +41,7 @@ The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quot
 
 #### Scenario: Supplied task
 
-- **WHEN** the run is invoked with `--task beads:agentic-task-2x0`
+- **WHEN** the run is invoked with `--task beads:agentic-task-2x0` and without `--apply`
 - **THEN** `reconcile`, `capacity`, `quota-gate` and `launch` run, in that order
 
 #### Scenario: Launch before the triage
@@ -73,6 +73,16 @@ The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quot
 
 - **WHEN** an iteration of a loop with hosts listed selects a task and `dispatch` returns `wait`
 - **THEN** `launch` does not run, `label-triage` runs, and the run outcome is `wait`
+
+#### Scenario: Run that pulls Beads
+
+- **WHEN** a run with `--apply`, with Beads enabled, runs every step
+- **THEN** `beads-pull` runs after `quota-gate` and before `select`
+
+#### Scenario: Supplied Beads task with apply
+
+- **WHEN** the run is invoked with `--apply --task beads:agentic-task-2x0`
+- **THEN** `reconcile`, `capacity`, `quota-gate`, `beads-pull` and `launch` run, in that order
 
 ### Requirement: The outcome of a step and of the run
 
@@ -281,7 +291,7 @@ With `--json` the handoff is the report's `handoff` field. Without `--json` the 
 
 ### Requirement: No-handoff flag
 
-The run SHALL accept `--no-handoff`, which prevents the report from carrying a `handoff` and changes nothing else about the run, except that the `label-triage` step does not pull Beads and does not clear the record of unpushed answers. It is meant for invocations with no human present, such as a `/loop`. The flag MAY be combined with every run flag, and SHALL NOT be combined with `--bootstrap-labels`, `--answer` or `--transition`.
+The run SHALL accept `--no-handoff`, which prevents the report from carrying a `handoff` and changes nothing else about the run, except that the `label-triage` step does not clear the record of unpushed answers. It is meant for invocations with no human present, such as a `/loop`. The flag MAY be combined with every run flag, and SHALL NOT be combined with `--bootstrap-labels`, `--answer` or `--transition`.
 
 #### Scenario: Loop invocation
 
@@ -292,6 +302,11 @@ The run SHALL accept `--no-handoff`, which prevents the report from carrying a `
 
 - **WHEN** the run is invoked with `--apply --transition linear:DOT-110 --no-handoff`
 - **THEN** the run prints a usage message and exits with code 1
+
+#### Scenario: Beads pulled without a handoff
+
+- **WHEN** the run is invoked with `--apply --no-handoff` and Beads is enabled
+- **THEN** `beads-pull` pulls Beads before `select` reads a task, as without the flag
 
 ### Requirement: Answer mode
 
@@ -951,7 +966,7 @@ Any other flag with `--pull-request`, a malformed attempt id, or `--title` witho
 
 ### Requirement: Pull-request report
 
-With `--json`, pull-request mode SHALL print one JSON document identified by `schema: "autonomous.pull-request.v1"`. It holds the start time, the outcome, the attempt id, the task, the branch, the pull request's number and URL or null, whether it was opened or reused, whether an empty commit was added, the labels it added to the pull request, and the reasons. Without `--json`, it is a text report of the same information. A configuration that cannot be loaded is reported as in answer mode.
+With `--json`, pull-request mode SHALL print one JSON document identified by `schema: "autonomous.pull-request.v1"`. It holds the start time, the outcome, the attempt id, the task, the branch, the pull request's number and URL or null, whether it was opened or reused, whether an empty commit was added, the pull request labels it ends with, and the reasons. Without `--json`, it is a text report of the same information. A configuration that cannot be loaded is reported as in answer mode.
 
 #### Scenario: Pull-request JSON report
 
@@ -960,8 +975,13 @@ With `--json`, pull-request mode SHALL print one JSON document identified by `sc
 
 #### Scenario: Bug label in the report
 
-- **WHEN** pull-request mode opens the pull request of a bug task with `--json` and adds `bug` to it
-- **THEN** the document lists `bug` among the labels added
+- **WHEN** pull-request mode opens or reuses the pull request of a bug task that carries `AFK` and `proposal`, with `--json`, and brings it in line
+- **THEN** the document lists `AFK`, `proposal`, `by-autonomous` and `bug` as its labels, whether this run added them or the pull request had them
+
+#### Scenario: Labels that could not be read
+
+- **WHEN** the labels of the pull request cannot be read
+- **THEN** the document lists no label, and its reasons hold the warning
 
 ### Requirement: Log mode
 
@@ -2008,3 +2028,89 @@ Each time the command shows a runner's report, it SHALL put the runner's stdout 
 
 - **WHEN** the command shows the first report, the report of answer mode, the triage push's output in the last message, or a report of state mapping mode in the mapping round
 - **THEN** each of them follows the relay
+
+### Requirement: The Beads pull step
+
+With `--apply` and the Beads source enabled, a run without `--task`, or whose `--task` names a Beads task, SHALL run the `beads-pull` step once, after `quota-gate`. The step SHALL list the remotes of the Beads database, pull from its remote and check that no conflict is unresolved, and SHALL end before any Beads task is read for selection or launch. No other step SHALL pull. An iteration of the loop or of a task loop SHALL follow the same rule.
+
+#### Scenario: Task taken on another machine
+
+- **WHEN** another machine added `taken` to `beads:X-12` and pushed, the local database still has it as a candidate, and a run with `--apply` starts
+- **THEN** the pull brings the label, `select` excludes `beads:X-12` as taken, and no session starts for it
+
+#### Scenario: Task closed on another machine
+
+- **WHEN** the pull of a run with `--apply` brings the only Beads candidate as closed
+- **THEN** no session starts for it
+
+#### Scenario: Task marked no-loop on another machine
+
+- **WHEN** the pull of an iteration of the loop brings its only Beads candidate with `no-loop`
+- **THEN** `select` excludes it as no-loop and no session starts for it
+
+#### Scenario: Named task taken on another machine
+
+- **WHEN** the run is invoked with `--apply --task beads:X-12` and the pull brings the task with `taken`
+- **THEN** `launch` waits, naming the exclusion taken, and no session starts
+
+#### Scenario: Named task marked no-loop on another machine
+
+- **WHEN** the run is invoked with `--apply --task beads:X-12`, the pull brings the task with `no-loop`, and nothing else excludes it
+- **THEN** its next stage is launched
+
+#### Scenario: One pull in a run that asks
+
+- **WHEN** a run with `--apply` launches a session and `label-triage` then hands off a question about a Beads task
+- **THEN** Beads was pulled exactly once, before `select`
+
+### Requirement: Runs that do not pull Beads
+
+A run without `--apply`, a run whose `--task` names a task of another source, a run with Beads not enabled, and a run that an earlier step stopped SHALL run no `beads-pull` step and no `bd` sync command. When the Beads database has no remote, the step SHALL pull nothing, give no warning and be `advance`.
+
+#### Scenario: Dry run
+
+- **WHEN** the run is invoked without `--apply` and the Beads database has a remote
+- **THEN** no `bd` sync command runs and the report has no `beads-pull` step
+
+#### Scenario: Task of another source
+
+- **WHEN** the run is invoked with `--apply --task linear:DOT-120`
+- **THEN** no `bd` sync command runs
+
+#### Scenario: Stopped by the quota
+
+- **WHEN** a run with `--apply` waits at `quota-gate`
+- **THEN** no `bd` sync command runs
+
+#### Scenario: Database with no remote
+
+- **WHEN** a run with `--apply` starts and the Beads database has no remote
+- **THEN** nothing is pulled, no warning appears, and a Beads task can be selected and launched
+
+### Requirement: A failed Beads pull
+
+The pull SHALL count as failed when the remotes cannot be listed, when the pull fails, when a conflict is unresolved after it, or when the check for conflicts cannot be made. The step SHALL give the reason, saying whether it is a conflict, with a check that cannot be made given as one, and SHALL NOT resolve one. Without `--task` it SHALL still be `advance`, and no Beads task SHALL be launched. With `--task` it SHALL be `not-evaluable`, so nothing is launched.
+
+#### Scenario: Other trackers go on
+
+- **WHEN** the pull of a run with `--apply` fails and a Linear task is a candidate
+- **THEN** the Linear task is selected and launched, and the run's exit code is 0
+
+#### Scenario: Unresolved conflict
+
+- **WHEN** the pull succeeds but leaves an unresolved conflict
+- **THEN** no Beads task is launched, the reason says that a conflict is unresolved, and the database keeps the conflict
+
+#### Scenario: Named task
+
+- **WHEN** the run is invoked with `--apply --task beads:X-12` and the pull fails
+- **THEN** nothing is launched, the report gives the reason under `beads-pull`, and the exit code is 3
+
+### Requirement: Time limit of the Beads pull step
+
+The `beads-pull` step SHALL end within 120 seconds, and a pull stopped by its time limit SHALL count as failed.
+
+#### Scenario: Remote that does not answer
+
+- **WHEN** the remote of the Beads database accepts the connection and never answers
+- **THEN** the step ends within 120 seconds with the failure as its reason, and the run goes on to `select`

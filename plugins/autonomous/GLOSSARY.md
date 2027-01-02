@@ -693,9 +693,19 @@ _Avoid_: Bug
 `by-autonomous`: marks a task the runner has launched at least one attempt of,
 whether selection or a named launch chose it and however the attempt ended. The
 runner adds it and never removes it, so it still tells the task apart from one
-done by hand once the task is closed. Only people read it: no stage, triage or
-selection rule does. Like the taken label, it is neither a property nor a stage.
+done by hand once the task is closed. It is also one of the pull request labels.
+Only people read it: no stage, triage or selection rule does. Like the taken
+label, it is neither a property nor a stage.
 _Avoid_: autonomous (in Beads, the topic of tasks about this plugin)
+
+**Pull request labels**:
+The labels a task's pull request shows about its task: its autonomy label, its
+stage label, the by-autonomous label and, for a bug task, the bug label. They
+follow the task and are never read to decide anything: one changed by hand on
+the pull request goes back to what the task says. A merged pull request keeps
+no stage label. Any other label on the pull request is not one of them, and the
+plugin leaves it alone.
+_Avoid_: copied labels, synced labels
 
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's
@@ -767,9 +777,16 @@ _Avoid_: triage (alone), label triage
 
 **Triage push**:
 The one push of the Beads database that ends a triage phase, made only when the
-phase saved at least one answer to a Beads task. The pull that opens the phase
-has no name of its own. A failed push warns and never stops the loop.
+phase saved at least one answer to a Beads task. A failed push warns and never
+stops the loop.
 _Avoid_: sync (alone), Beads sync, triage sync
+
+**Beads pull**:
+The one pull of the Beads database, from its remote, that comes before a run or
+an iteration chooses a task or makes a named launch of a Beads task, and that
+opens a triage phase before a loop. After one that fails, no Beads task is
+launched and no question about a Beads task is asked; the other trackers go on.
+_Avoid_: sync (alone), Beads sync, triage pull
 
 **Round**:
 One asking of a handoff's questions, followed by at most one answer mode
