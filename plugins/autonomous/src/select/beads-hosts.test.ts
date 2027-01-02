@@ -295,6 +295,39 @@ describe("A Beads task no host can take", () => {
     });
 });
 
+describe("A Beads task whose prerequisite one host lacks", () => {
+    const waits = [{ task: REF, stage: "implement", reason: "no change folder" }] as const;
+    const states: [string, BeadsState][] = [
+        ["not enabled", { state: "not enabled" }],
+        ["without a remote", { state: "no remote" }],
+        ["with a failed pull", PULL_FAILED],
+        ["not checked", { state: "not checked" }],
+    ];
+    const laptop = (beads: BeadsState): IterationHost =>
+        iterationHost(
+            "laptop",
+            [],
+            answered({ launches: [], beads: { ...beads, unpushed: false } }),
+        );
+
+    it.each(states)(
+        "the other host's Beads %s: stuck with the unmet prerequisite",
+        async (_, beads) => {
+            const { exclusion } = await choose({ waits, quota: "wait", others: [laptop(beads)] });
+            expect(exclusion).toEqual({
+                reason: "prerequisites",
+                detail: "studio: no change folder",
+                stuck: true,
+            });
+        },
+    );
+
+    it.each(states)("Beads %s and no prerequisite unmet: not stuck", async (_, beads) => {
+        const { exclusion } = await choose({ beads, quota: "wait", others: [laptop(beads)] });
+        expect(exclusion).toMatchObject({ reason: "no-host", stuck: false });
+    });
+});
+
 describe("A Beads task the host reads differently", () => {
     const reason = "beads:X-12 is not an open task";
     const waits = [{ task: REF, stage: "implement", reason, differs: true }] as const;

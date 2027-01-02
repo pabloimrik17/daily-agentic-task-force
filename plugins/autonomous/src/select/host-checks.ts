@@ -177,6 +177,12 @@ function staying(holderOf: HolderOf): Judged {
 function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
     const hostEligibility = ({ task, stage }: Unit) =>
         eligibleHosts(task, stage, holderOf(task), hosts);
+    const isReadDifferentlyOn = (host: HostRef, { task, stage }: Unit): boolean =>
+        hosts
+            .find((entry) => isSameHost(entry.host, host))
+            ?.waits.some(
+                (wait) => wait.differs && wait.stage === stage && isSameTask(wait.task, task),
+            ) ?? false;
     return {
         held(unit) {
             const holder = holderOf(unit.task);
@@ -207,9 +213,11 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
                 return null;
             }
             const unmet = refused.filter(({ reason }) => reason === "prerequisites");
-            // Beads comes back in step without a person, and that host may then take the task.
-            const canPass = refused.some(({ reason }) => reason === "Beads");
-            return !canPass && unmet.length > 0
+            // A host that reads the task differently keeps it at no host, whatever another one lacks.
+            const isReadDifferently = refused.some(
+                ({ host, reason }) => reason === "Beads" && isReadDifferentlyOn(host, unit),
+            );
+            return !isReadDifferently && unmet.length > 0
                 ? { reason: "prerequisites", detail: unmet.map(refusalText).join("; ") }
                 : { reason: "no-host", detail: refused.map(refusalText).join("; ") };
         },
