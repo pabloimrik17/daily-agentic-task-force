@@ -9,7 +9,8 @@ import { join, relative } from "node:path";
 
 import type { Exec } from "../exec.ts";
 import { sleep } from "../loop/signals.ts";
-import { gitOutput, ifPresent } from "./worktrees.ts";
+import { GIT_NAMES, type Names, namesUnder } from "./disk-names.ts";
+import { gitOutput, ifPresent, TIMED_OUT } from "./worktrees.ts";
 
 const SHOWN = 5;
 
@@ -83,6 +84,10 @@ interface Commits {
     to: string;
 }
 
+interface Reading extends Commits {
+    names: Names;
+}
+
 async function addedPaths(
     git: Exec,
     worktree: string,
@@ -93,20 +98,35 @@ async function addedPaths(
     return paths(await gitOutput(git, worktree, [...diff, from, to]));
 }
 
-interface Occupant {
+// A path in two spellings. Only the first one opens it: the other can be too long for the system.
+interface Place {
+    path: string; // as Git has it, in the missing commits or in the index
+    onDisk: string;
+}
+
+interface Found {
     path: string;
     isDirectory: boolean;
 }
+
+type Occupant = Found & Place;
+
+const NOWHERE: Place = { path: "", onDisk: "" };
 
 // Every directory on the way to `path`, outermost first, and `path` itself.
 const prefixesOf = (path: string) =>
     path.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"));
 
-const parentsOf = (path: string) => prefixesOf(path).slice(0, -1);
+function parentsOf({ path, onDisk }: Place): Place[] {
+    const spelled = prefixesOf(onDisk);
+    return prefixesOf(path)
+        .map((prefix, index) => ({ path: prefix, onDisk: spelled[index] ?? prefix }))
+        .slice(0, -1);
+}
 
 // What sits on disk where `path` goes: a file or a link at one of its parents, or anything at the
 // path itself.
-async function occupantOf(worktree: string, path: string): Promise<Occupant | null> {
+async function occupantOf(worktree: string, path: string): Promise<Found | null> {
     for (const prefix of prefixesOf(path)) {
         const found = await ifPresent(lstat(join(worktree, prefix)));
         if (found === null) {
@@ -119,18 +139,26 @@ async function occupantOf(worktree: string, path: string): Promise<Occupant | nu
     return { path, isDirectory: true };
 }
 
-async function occupantsOf(worktree: string, added: readonly string[]): Promise<Occupant[]> {
-    const occupants = new Map<string, Occupant>();
+async function occupantsOf(
+    worktree: string,
+    added: readonly string[],
+    { names }: Reading,
+): Promise<Occupant[]> {
+    const occupants = new Map<string, Found>();
     for (const path of added) {
         const occupant = await occupantOf(worktree, path);
         if (occupant !== null) {
             occupants.set(occupant.path, occupant);
         }
     }
-    return [...occupants.values()];
+    const spelled = [...occupants.values()].map(async (occupant) =>
+        (await names.onDisk(occupant.path)).map((onDisk) => ({ ...occupant, onDisk })),
+    );
+    return (await Promise.all(spelled)).flat();
 }
 
-// `icase`, because the disk may not tell `Notes.md` from `notes.md`.
+// `icase`, because the index may spell `Notes.md` where the disk has `notes.md`. It folds only ASCII
+// letters, so what is asked is the spelling of the disk.
 async function listed(
     git: Exec,
     worktree: string,
@@ -143,12 +171,12 @@ async function listed(
     );
 }
 
-// The outermost directory with a `.git` that holds `path`, in a list; Git may not take it for a
+// The outermost directory with a `.git` that holds the occupant, in a list; Git may not take it for a
 // repository.
-async function dotGitAbove(worktree: string, path: string): Promise<string[]> {
-    for (const prefix of parentsOf(path)) {
-        if ((await ifPresent(lstat(join(worktree, prefix, ".git")))) !== null) {
-            return [prefix];
+async function dotGitAbove(worktree: string, occupant: Occupant): Promise<Place[]> {
+    for (const parent of parentsOf(occupant)) {
+        if ((await ifPresent(lstat(join(worktree, parent.path, ".git")))) !== null) {
+            return [parent];
         }
     }
     return [];
@@ -170,10 +198,10 @@ const submoduleInTheWay = (files: readonly string[], submodules: ReadonlySet<str
 
 // In a sparse checkout the merge can overwrite a file inside another repository, and delete a
 // directory where it writes a file. Outside the checkout it writes nothing.
-async function overwritten(git: Exec, worktree: string, commits: Commits): Promise<Occupant[]> {
-    const files = await written(git, worktree, await addedPaths(git, worktree, commits));
+async function overwritten(git: Exec, worktree: string, reading: Reading): Promise<Occupant[]> {
+    const files = await written(git, worktree, await addedPaths(git, worktree, reading));
     const lost: Occupant[] = [];
-    for (const occupant of await occupantsOf(worktree, files)) {
+    for (const occupant of await occupantsOf(worktree, files, reading)) {
         const { path, isDirectory } = occupant;
         if (!isDirectory || (await filesUnder(join(worktree, path))).length > 0) {
             lost.push(occupant);
@@ -188,31 +216,35 @@ async function overwritten(git: Exec, worktree: string, commits: Commits): Promi
 async function hidden(
     git: Exec,
     worktree: string,
-    commits: Commits,
+    reading: Reading,
     occupants: readonly Occupant[],
 ): Promise<string | null> {
-    const above = await Promise.all(occupants.map(({ path }) => dotGitAbove(worktree, path)));
-    const asked = new Set(above.flat());
+    const above = await Promise.all(occupants.map((occupant) => dotGitAbove(worktree, occupant)));
+    // The index can have a submodule in another spelling than the disk.
+    const asked = new Set(above.flat().flatMap(({ path, onDisk }) => [path, onDisk]));
     if (asked.size === 0) {
         return null;
     }
     const sparse = await isSparse(git, worktree);
-    const reached = sparse ? await overwritten(git, worktree, commits) : occupants;
+    const reached = sparse ? await overwritten(git, worktree, reading) : occupants;
     // Git lists an untracked repository as `name/`, a submodule as `name`, and the files of a
     // directory that it does not take for a repository.
     const listing = await listed(git, worktree, ["--cached", "--others"], asked);
-    const known = new Set(listing.map((path) => path.toLowerCase()));
-    const isUntracked = (name: string) => known.has(`${name.toLowerCase()}/`);
-    const isSubmodule = (name: string) => known.has(name.toLowerCase());
-    const outermost = ({ path }: Occupant) =>
-        parentsOf(path).find((name) => isUntracked(name) || isSubmodule(name)) ?? "";
-    const files = new Set(await addedPaths(git, worktree, commits, ["--ignore-submodules=all"]));
+    const { folded } = reading.names;
+    const known = new Set(listing.map(folded));
+    const isKnown = ({ path, onDisk }: Place, end: string) =>
+        known.has(folded(path) + end) || known.has(folded(onDisk) + end);
+    const isUntracked = (place: Place) => isKnown(place, "/");
+    const isSubmodule = (place: Place) => isKnown(place, "");
+    const outermost = (occupant: Occupant) =>
+        parentsOf(occupant).find((place) => isUntracked(place) || isSubmodule(place)) ?? NOWHERE;
+    const files = new Set(await addedPaths(git, worktree, reading, ["--ignore-submodules=all"]));
     const inUntracked = reached.filter(
         (occupant) =>
             isUntracked(outermost(occupant)) && (!occupant.isDirectory || files.has(occupant.path)),
     );
     if (inUntracked.length > 0) {
-        return inTheWay(inUntracked.map(({ path }) => path));
+        return inTheWay(inUntracked.map(({ onDisk }) => onDisk));
     }
     if (sparse) {
         return null;
@@ -223,21 +255,22 @@ async function hidden(
     return inSubmodule.length === 0
         ? null
         : submoduleInTheWay(
-              inSubmodule.map(({ path }) => path),
-              new Set(inSubmodule.map(outermost)),
+              inSubmodule.map(({ onDisk }) => onDisk),
+              new Set(inSubmodule.map((occupant) => outermost(occupant).onDisk)),
           );
 }
 
 // With a clean status, an untracked file is an ignored one. A tracked one on the way is a path that
 // the missing commits remove.
-async function ignored(git: Exec, worktree: string, commits: Commits): Promise<string | null> {
-    const occupants = await occupantsOf(worktree, await addedPaths(git, worktree, commits));
+async function ignored(git: Exec, worktree: string, reading: Reading): Promise<string | null> {
+    const added = await addedPaths(git, worktree, reading);
+    const occupants = await occupantsOf(worktree, added, reading);
     if (occupants.length === 0) {
         return null;
     }
-    const occupied = occupants.map(({ path }) => path);
+    const occupied = occupants.map(({ onDisk }) => onDisk);
     const files = await listed(git, worktree, ["--others"], occupied);
-    return files.length === 0 ? hidden(git, worktree, commits, occupants) : inTheWay(files);
+    return files.length === 0 ? hidden(git, worktree, reading, occupants) : inTheWay(files);
 }
 
 // The setting is not enough: Git drops cone mode when one pattern, edited by hand, is no cone pattern,
@@ -321,35 +354,58 @@ async function onlyIn(git: Exec, submodule: string): Promise<string[]> {
     ];
 }
 
-// The disk may not tell `Lib` from `lib`.
-const isWithin = (path: string, directory: string) =>
-    `${path}/`.toLowerCase().startsWith(`${directory}/`.toLowerCase());
+function isWithin(place: Place, directory: Place, { folded }: Names): boolean {
+    const startsWith = (path: string, start: string) =>
+        folded(`${path}/`).startsWith(folded(`${start}/`));
+    return startsWith(place.path, directory.path) || startsWith(place.onDisk, directory.onDisk);
+}
 
 // Where the merge writes a file or a link, it deletes a directory without a word when it is a
 // submodule, holds one or is inside one.
-async function replaced(git: Exec, worktree: string, commits: Commits): Promise<string | null> {
+async function replaced(git: Exec, worktree: string, reading: Reading): Promise<string | null> {
     const submodules = await submodulesIn(git, worktree);
     if (submodules.length === 0) {
         return null;
     }
     const options = ["--diff-filter=T", "--ignore-submodules=all"]; // T besides A
-    const files = await addedPaths(git, worktree, commits, options);
-    const occupants = await occupantsOf(worktree, await written(git, worktree, files));
+    const files = await addedPaths(git, worktree, reading, options);
+    const occupants = await occupantsOf(worktree, await written(git, worktree, files), reading);
+    if (occupants.length === 0) {
+        return null;
+    }
+    const { names } = reading;
     const lost: string[] = [];
     const holders = new Set<string>();
-    for (const submodule of submodules) {
+    for (const path of submodules) {
+        const [onDisk = path] = await names.onDisk(path); // a directory has one name
+        const submodule = { path, onDisk };
         const near = occupants.filter(
-            ({ path }) => isWithin(submodule, path) || isWithin(path, submodule),
+            (occupant) =>
+                isWithin(submodule, occupant, names) || isWithin(occupant, submodule, names),
         );
-        const held = near.length === 0 ? [] : await onlyIn(git, join(worktree, submodule));
-        for (const file of held.map((path) => relative(worktree, path))) {
-            if (near.some(({ path }) => isWithin(file, path))) {
-                lost.push(file);
-                holders.add(submodule);
+        const directory = join(worktree, path);
+        const held = near.length === 0 ? [] : await onlyIn(git, directory);
+        for (const name of held.map((file) => relative(directory, file))) {
+            const file = { path: join(path, name), onDisk: join(onDisk, name) };
+            if (near.some((occupant) => isWithin(file, occupant, names))) {
+                lost.push(file.onDisk);
+                holders.add(onDisk);
             }
         }
     }
     return lost.length === 0 ? null : submoduleInTheWay(lost, holders);
+}
+
+// A time-out is not worth another wait.
+async function orElse<T>(read: () => Promise<T>, next: () => Promise<T>): Promise<T> {
+    try {
+        return await read();
+    } catch (error) {
+        if (String(error).includes(TIMED_OUT)) {
+            throw error;
+        }
+        return next();
+    }
 }
 
 // The problem and what to do about it, or null when no obstacle was seen.
@@ -358,10 +414,17 @@ export async function forwardObstacle(
     worktree: string,
     commits: Commits,
 ): Promise<string | null> {
-    return (
-        (await unfinished(git, worktree)) ??
-        (await uncommitted(git, worktree)) ??
-        (await ignored(git, worktree, commits)) ??
-        (await replaced(git, worktree, commits))
-    );
+    const obstacle = (await unfinished(git, worktree)) ?? (await uncommitted(git, worktree));
+    if (obstacle !== null) {
+        return obstacle;
+    }
+    const read = async (names: Names) => {
+        const reading = { ...commits, names };
+        return (await ignored(git, worktree, reading)) ?? (await replaced(git, worktree, reading));
+    };
+    const readByDisk = () => read(namesUnder(worktree));
+    // The names on disk can be longer than Git's own, and Git fails when they make a path or a command
+    // too long for the system. Its own names then decide alone. They may find less, so a failure that
+    // passes must not lead there: the names on disk are tried twice.
+    return orElse(readByDisk, () => orElse(readByDisk, () => read(GIT_NAMES)));
 }

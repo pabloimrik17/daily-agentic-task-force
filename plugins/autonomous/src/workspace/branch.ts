@@ -20,7 +20,14 @@ import {
     originBranches,
     sameButCase,
 } from "./letter-case.ts";
-import { attachedWorktrees, gitOutput, type Holder, holderOf, openOperation } from "./worktrees.ts";
+import {
+    attachedWorktrees,
+    gitOutput,
+    type Holder,
+    holderOf,
+    openOperation,
+    TIMED_OUT,
+} from "./worktrees.ts";
 
 export type BranchPlan =
     | { action: "create" } // it exists nowhere: from the default branch, with no expected commit
@@ -78,8 +85,6 @@ async function readable<T>(read: () => Promise<T>): Promise<T | BranchRefusal> {
 }
 
 const FETCH = ["fetch", "--prune", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*"];
-
-const TIMED_OUT = "git timed out after "; // how `Exec` words its own time limit
 
 // Every branch of GitHub, also in a single-branch clone. Tried once more, because the sessions of
 // other worktrees fetch and push too, and one held ref fails the whole command.

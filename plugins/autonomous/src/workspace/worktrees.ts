@@ -21,6 +21,8 @@ export async function ifPresent<T>(reading: Promise<T>): Promise<T | null> {
     }
 }
 
+export const TIMED_OUT = "git timed out after "; // how `Exec` words its own time limit
+
 // Throws an error that names the command.
 export async function gitOutput(
     git: Exec,
