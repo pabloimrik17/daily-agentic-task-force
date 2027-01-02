@@ -171,9 +171,10 @@ records why a task for after the merge stays an ordinary checkbox.
   prerequisites](#external-review-prerequisites), [Wrap-up
   prerequisites](#wrap-up-prerequisites) and [The guards on leaving
   implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
-- `git` on `PATH`, to launch any stage, `test` included, with a network that
-  reaches the `origin` of the task's repository: a launch reads
-  [the task's branch](#the-tasks-branch) there. The implementation, the
+- `git` on `PATH`, 2.41 or later, to launch any stage, `test` included, with a
+  network that reaches the `origin` of the task's repository: a launch reads
+  [the task's branch](#the-tasks-branch) there, with `git fetch --porcelain`,
+  which an older Git refuses. The implementation, the
   verification, the code review, the QA and the external review stage, and moving
   a task out of `implement`, `verify`, `code-review`, `qa` or `external-review`,
   also find the change with it, and the guards read the workspace's status and
@@ -5850,7 +5851,11 @@ A person releases a stuck task by removing what excludes it:
 - **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
   git, a file). The task comes back by itself in the next iteration. A failed
   fetch reads `fetching the branches of <repository>: <error>`; when it ran out of
-  time in a clone that is months old, one `git fetch` by hand clears it.
+  time in a clone that is months old, one `git fetch` by hand clears it. When the
+  error is that `porcelain` is an unknown option, Git is older than 2.41: update
+  it. When it only names refs that Git did not update, run the command of the
+  fetch ([The task's branch](#the-tasks-branch)) in the repository without
+  `--porcelain`: it says why.
 - **Retained attempt:** discard it with `--apply --discard`, on this machine even
   when it is on another host (see [Discard mode](#discard-mode)).
 
@@ -10458,19 +10463,24 @@ branch on this machine and on GitHub. A task that goes to
 [another host](#dispatch) is read there, in that host's repository, and not here.
 
 **The fetch.** It is
-`git fetch --prune --no-tags origin '+refs/heads/*:refs/remotes/origin/*'`,
-so it takes every branch of the repository, also without `--apply`. It changes
-only remote-tracking refs: it updates them and removes every ref under
-`refs/remotes/origin/` that is not a branch on GitHub, except `origin/HEAD`.
-That includes refs a refspec of yours put there, such as pull request heads
-fetched as `origin/pr/7`: your next `git fetch` brings them back and the next
-run that fetches removes them again. To keep them, have the refspec write
-outside `refs/remotes/origin/`, for example to `refs/remotes/pr/*`. No local
-branch and no worktree changes. `select` fetches a repository at most once per
-step, for the tasks it checks and for the [waits](#the-wait) of tasks with no
-attempt record here, and `launch` fetches again. A fetch that fails is tried
-once more, unless it ran out of time. A failed fetch or read never counts as a
-missing branch: it makes the prerequisites unreadable.
+`git fetch --prune --no-tags origin '+refs/heads/*:refs/remotes/origin/*' --refmap= --porcelain --verbose`,
+so it takes every branch of the repository, also without `--apply`, and the
+names and commits of GitHub's branches are those that it prints. It ignores the
+refspecs that you have in `remote.origin.fetch`, so the only refs it changes are
+those under `refs/remotes/origin/`: it updates them and removes every one that is
+not a branch on GitHub, except `origin/HEAD`. That includes the refs that a
+refspec of yours put there, such as pull request heads fetched as `origin/pr/7`:
+your next `git fetch` brings them back and the next run that fetches removes them
+again. To keep them, have the refspec write outside `refs/remotes/origin/`, for
+example to `refs/remotes/pr/*`. What a refspec of yours writes outside
+`refs/remotes/origin/`, a local branch included, stays as it is until you fetch
+yourself. No local branch and no worktree changes. The submodules are not
+fetched, whatever `fetch.recurseSubmodules` says: `git submodule update` gets
+their new commits. `select` fetches a repository at most once per step, for the
+tasks it checks and for the [waits](#the-wait) of tasks with no attempt record
+here, and `launch` fetches again. A fetch that fails is tried once more, unless
+it ran out of time. A failed fetch or read never counts as a missing branch: it
+makes the prerequisites unreadable.
 
 **Its name.** It is the branch of the task's latest attempt record on this
 machine, or else the one derived from its title. With no record, when the derived

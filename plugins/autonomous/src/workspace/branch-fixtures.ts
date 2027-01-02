@@ -4,9 +4,6 @@ import { branchFor } from "./infer.ts";
 
 export const TIP = "0ddba11".padEnd(40, "0");
 
-const refsOf = (name: string) =>
-    [`refs/heads/${name}`, `refs/remotes/origin/${name}`].map((ref) => `${ref} ${TIP}\n`).join("");
-
 // What `readBranch` asks of git, for a test that is about something else: each of `branches` is on
 // this machine and on GitHub at `TIP`, checked out nowhere, and any other branch exists nowhere.
 // `rest` answers every other command.
@@ -14,13 +11,16 @@ export function gitWithBranches(
     branches: () => readonly string[] | Promise<readonly string[]>,
     rest: Exec,
 ): Exec {
+    const eachBranch = async (line: (name: string) => string) =>
+        (await branches()).map((name) => `${line(name)}\n`).join("");
     const answers = new Map<string, (repository: string) => string | Promise<string>>([
-        ["fetch --prune", () => ""],
-        // No such file, so the refs below decide.
-        ["rev-parse --path-format=absolute", (repository) => `${repository}/.git/FETCH_HEAD`],
+        [
+            "fetch --prune",
+            () => eachBranch((name) => `= ${TIP} ${TIP} refs/remotes/origin/${name}`),
+        ],
         [
             "for-each-ref --format=%(refname) %(objectname)",
-            async () => (await branches()).map(refsOf).join(""),
+            () => eachBranch((name) => `refs/heads/${name} ${TIP}`),
         ],
         [
             "worktree list",

@@ -1,5 +1,5 @@
 import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -21,6 +21,7 @@ import {
     readGit,
     takeBranch,
 } from "./clone-fixtures.ts";
+import type { FetchedBranches } from "./fetched-branches.ts";
 
 const BRANCH = "feature/DOT-9-old-title";
 
@@ -101,6 +102,17 @@ describe("The branch is read before a launch", () => {
         expect(await reading(clones)).toMatchObject({ plan: { action: "track" } });
     });
 
+    // `git fetch --porcelain` refuses to be asked for submodules on its command line.
+    it.each(["fetch.recurseSubmodules", "submodule.recurse"])(
+        "finds the branch in a clone where %s is true",
+        async (setting) => {
+            const clones = setUp();
+            gitSync(["-C", clones.here, "config", setting, "true"]);
+
+            expect(await reading(clones)).toMatchObject({ plan: { action: "track" } });
+        },
+    );
+
     it("refreshes the default branch with the same fetch", async () => {
         const clones = setUp();
         await reading(clones);
@@ -108,6 +120,49 @@ describe("The branch is read before a launch", () => {
         expect(await commitAt(clones.here, "origin/main")).toBe(
             await commitAt(clones.elsewhere, "main"),
         );
+    });
+});
+
+describe("The refspecs of the person in remote.origin.fetch", () => {
+    const addRefspec = ({ here }: Clones, refspec: string) =>
+        gitSync(["-C", here, "config", "--add", "remote.origin.fetch", refspec]);
+
+    it("one that Git rejects after a forced push does not fail the fetch", async () => {
+        const clones = setUp();
+        const { here, elsewhere } = clones;
+        addRefspec(clones, "refs/heads/*:refs/remotes/mine/*");
+        gitSync(["-C", here, "fetch", "origin"]);
+        gitSync(["-C", elsewhere, "commit", "--amend", "-m", "again"]);
+        gitSync(["-C", elsewhere, "push", "--force"]);
+
+        expect(await reading(clones)).toMatchObject({
+            plan: { action: "track", commit: await commitAt(elsewhere, BRANCH) },
+        });
+    });
+
+    it("one that writes another branch into origin makes no branch of GitHub", async () => {
+        const clones = setUp();
+        const { here, elsewhere } = clones;
+        const other = "release/DOT-9-old-title";
+        gitSync(["-C", elsewhere, "push", "origin", `main:refs/heads/${other}`]);
+        gitSync(["-C", here, "branch", "Feature/mine"]);
+        takeBranch(clones, BRANCH);
+        addRefspec(clones, "+refs/heads/release/*:refs/remotes/origin/Feature/*");
+
+        const fetched = await fetchBranches(isolatedGit, here);
+
+        expect(fetched.ok && [...fetched.value.keys()].sort()).toEqual([BRANCH, "main", other]);
+        expect(await reading(clones)).toMatchObject({ branch: BRANCH, plan: { action: "use" } });
+    });
+
+    it("one that writes to refs/heads/ moves no local branch", async () => {
+        const clones = setUp();
+        takeBranch(clones, BRANCH);
+        pushFiles(clones, ["src/a.ts"]);
+        gitSync(["-C", clones.here, "checkout", "--detach"]);
+        addRefspec(clones, "refs/heads/*:refs/heads/*");
+
+        expect(await reading(clones)).toMatchObject({ plan: { action: "fast-forward", by: 1 } });
     });
 });
 
@@ -202,16 +257,19 @@ describe("The name of the task's branch", () => {
     it("is found on its own, without a fetch", async () => {
         const { here, elsewhere } = setUp();
         const calls: string[][] = [];
-        const find = () => findTaskBranch(logged(calls), here, { task: RETITLED, recorded: null });
+        const find = (fetched: FetchedBranches) =>
+            findTaskBranch(logged(calls), here, { task: RETITLED, recorded: null, fetched });
 
-        expect(await find()).toMatchObject({
+        expect(await find(new Map())).toMatchObject({
             value: { name: "feature/DOT-9-new-title", local: null, remote: null },
         });
-        expect(fetchesOf(calls)).toEqual([]);
 
-        expect((await fetchBranches(isolatedGit, here)).ok).toBe(true);
         const remote = await commitAt(elsewhere, BRANCH);
-        expect(await find()).toEqual({ ok: true, value: { name: BRANCH, local: null, remote } });
+        expect(await find(new Map([[BRANCH, remote]]))).toEqual({
+            ok: true,
+            value: { name: BRANCH, local: null, remote },
+        });
+        expect(fetchesOf(calls)).toEqual([]);
     });
 });
 
@@ -241,6 +299,21 @@ describe("A failed read is never a missing branch", () => {
         const reason = found.ok ? "" : found.reason;
         expect(reason).toContain(`fetching the branches of ${clones.here}: git failed: `);
         expect(reason).toContain(missing);
+    });
+
+    it("a ref that Git rejects without an error is named in the reason", async () => {
+        const clones = setUp();
+        const { here } = clones;
+        gitSync(["-C", here, "fetch", "origin"]);
+        gitSync(["-C", here, "symbolic-ref", "HEAD", `refs/remotes/origin/${BRANCH}`]);
+        pushFiles(clones, ["src/a.ts"]);
+
+        const found = await reading(clones);
+
+        expect(found).toMatchObject({ ok: false, unreadable: true });
+        expect(found.ok ? "" : found.reason).toContain(
+            `; Git did not update refs/remotes/origin/${BRANCH}`,
+        );
     });
 
     it("Passing failure: a ref held by another Git process is tried once more", async () => {
@@ -359,8 +432,8 @@ describe("A fetch shared by several readings", () => {
     });
 });
 
-describe("What the fetch recorded, beside the refs of origin", () => {
-    // Runs `change` between the fetch and the read of FETCH_HEAD.
+describe("What the fetch printed, beside the refs of origin", () => {
+    // Runs `change` between the fetch and the rest of the reading.
     const afterFetch =
         (change: () => void): Exec =>
         async (args, input) => {
@@ -390,7 +463,7 @@ describe("What the fetch recorded, beside the refs of origin", () => {
                 gitSync(["-C", here, "fetch", "fork"]);
             },
         ],
-    ])("FETCH_HEAD %s: the refs of origin decide", async (_, change) => {
+    ])("FETCH_HEAD %s: it does not count", async (_, change) => {
         const clones = setUp();
         const commit = await commitAt(clones.elsewhere, BRANCH);
         const git = afterFetch(() => {
@@ -402,6 +475,25 @@ describe("What the fetch recorded, beside the refs of origin", () => {
             branch: BRANCH,
             plan: { action: "track", commit },
         });
+    });
+
+    it("GitHub had no branch, and another fetch fills the refs of origin: none counts", async () => {
+        const clones = setUp();
+        const { here, elsewhere } = clones;
+        gitSync(["-C", dirname(elsewhere), "init", "--bare", "empty.git"]);
+        const empty = join(dirname(elsewhere), "empty.git");
+        gitSync(["-C", here, "remote", "set-url", "origin", empty]);
+        const git = afterFetch(() => {
+            gitSync(["-C", elsewhere, "push", empty, BRANCH]);
+            gitSync(["-C", here, "fetch", "origin"]);
+        });
+
+        expect(await reading(clones, {}, git)).toEqual({
+            ok: true,
+            branch: BRANCH,
+            plan: { action: "create" },
+        });
+        expect(await commitAt(here, `origin/${BRANCH}`)).toBe(await commitAt(elsewhere, BRANCH));
     });
 
     // The refs of origin have BRANCH, and the fetch says that GitHub has `names`.

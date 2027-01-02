@@ -1321,7 +1321,7 @@ if (import.meta.main) {
         context: cliContext,
         openspec: execCommand("openspec"),
         openspecIn: (directory) => execCommand("openspec", CLI_TIMEOUT_MS, { cwd: directory }),
-        git: execCommand("git"),
+        git: execCommand("git", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         openusage: execOpenUsage,
         plannotatorIn: (directory) =>
             execCommand("plannotator", CLI_TIMEOUT_MS, { cwd: directory }),

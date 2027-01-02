@@ -9,17 +9,10 @@ import { plural } from "../label-triage/render.ts";
 import type { Result } from "../result.ts";
 import { shellWord } from "../shell-quote.ts";
 import type { StagePrerequisites } from "../stages/stage.ts";
-import { forwardObstacle } from "./fast-forward.ts";
-import { type FetchedBranches, lastFetched } from "./fetch-head.ts";
+import { forwardObstacle, shown } from "./fast-forward.ts";
+import { branchesIn, type FetchedBranches, rejectedRefs } from "./fetched-branches.ts";
 import { branchFor, branchPrefix } from "./infer.ts";
-import {
-    branchRefs,
-    isOneBranch,
-    localBranches,
-    localCommit,
-    originBranches,
-    sameButCase,
-} from "./letter-case.ts";
+import { branchRefs, isOneBranch, localBranches, localCommit, sameButCase } from "./letter-case.ts";
 import {
     attachedWorktrees,
     gitOutput,
@@ -70,7 +63,7 @@ interface BranchTask {
 }
 
 interface BranchLookup extends BranchTask {
-    fetched?: FetchedBranches; // by the fetch before the lookup, when its caller made one
+    fetched: FetchedBranches; // by the fetch before the lookup
 }
 
 const refused = (reason: string): BranchRefusal => ({ ok: false, reason });
@@ -84,7 +77,19 @@ async function readable<T>(read: () => Promise<T>): Promise<T | BranchRefusal> {
     }
 }
 
-const FETCH = ["fetch", "--prune", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*"];
+const FETCH = [
+    "fetch",
+    "--prune",
+    "--no-tags",
+    "origin",
+    "+refs/heads/*:refs/remotes/origin/*",
+    // Without the refspecs of `remote.origin.fetch`: one could write another branch into origin, move
+    // a local branch, or fail the fetch for a ref that the run does not need.
+    "--refmap=",
+    // Prints every branch, also one that did not change.
+    "--porcelain",
+    "--verbose",
+];
 
 // Every branch of GitHub, also in a single-branch clone. Tried once more, because the sessions of
 // other worktrees fetch and push too, and one held ref fails the whole command.
@@ -95,31 +100,38 @@ export async function fetchBranches(
     const fetch = () => git(["-C", repository, ...FETCH]);
     const first = await fetch();
     const fetched = first.ok || first.error.startsWith(TIMED_OUT) ? first : await fetch();
-    return fetched.ok
-        ? { ok: true, value: await lastFetched(git, repository) }
-        : { ok: false, error: `fetching the branches of ${repository}: ${fetched.error}` };
+    if (fetched.ok) {
+        return { ok: true, value: branchesIn(fetched.stdout) };
+    }
+    // Git may reject a ref without a word on stderr.
+    const rejected = rejectedRefs(fetched.exit?.stdout ?? "");
+    const refs = rejected.length === 0 ? "" : `; Git did not update ${shown(rejected)}`;
+    return {
+        ok: false,
+        error: `fetching the branches of ${repository}: ${fetched.error.trimEnd()}${refs}`,
+    };
 }
 
-// The task's branch as the last fetch left it. A branch that exists nowhere is one with no commit.
+// The task's branch as `fetched` has it. The refs of origin are not read: another fetch may have moved
+// them since, and one can have another branch's commit. A branch that exists nowhere has no commit.
 export function findTaskBranch(
     git: Exec,
     repository: string,
-    { task, recorded, fetched = new Map() }: BranchLookup,
+    { task, recorded, fetched }: BranchLookup,
 ): Promise<{ ok: true; value: TaskBranch } | BranchRefusal> {
     return readable(async () => {
         const expected = recorded ?? branchFor(task);
         const refs = await branchRefs(git, repository);
-        const remote = originBranches(refs, fetched);
         const branchNamed = async (name: string) => ({
             name,
             local: await localCommit(git, repository, refs, { name, fetched }),
-            remote: remote.get(name) ?? null,
+            remote: fetched.get(name) ?? null,
         });
         const named = await branchNamed(expected);
         if (recorded !== null || named.local !== null || named.remote !== null) {
             return { ok: true, value: named };
         }
-        const matches = [...new Set([...localBranches(refs).keys(), ...remote.keys()])]
+        const matches = [...new Set([...localBranches(refs).keys(), ...fetched.keys()])]
             .filter((name) => name.startsWith(branchPrefix(task.id)))
             .sort();
         if (matches.length > 1) {

@@ -135,8 +135,8 @@ describe("Branch of the next stage, on the host the loop asks", () => {
 
         const repository = join(machine.root, REPOSITORY);
         expect(answer).toMatchObject({ outcome: "launched" });
-        const reads = ["fetch", "rev-parse", "for-each-ref"].map((name) => `${repository} ${name}`);
-        expect(read.slice(0, 3)).toEqual(reads);
+        const reads = ["fetch", "for-each-ref"].map((name) => `${repository} ${name}`);
+        expect(read.slice(0, 2)).toEqual(reads);
         expect(prepared).toEqual([`prepare ${repository} feature/DOT-9-first-title`]);
         expect(await branchOfTheNewRecord()).toEqual(["feature/DOT-9-first-title"]);
     });

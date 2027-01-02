@@ -68,7 +68,8 @@ export const isolatedGit: Exec = (args, input) =>
             args,
             { env: isolatedGitEnv, timeout: GIT_TIMEOUT_MS },
             (error, stdout, stderr) => {
-                resolve(toExecResult("git", GIT_TIMEOUT_MS, error, stdout, stderr));
+                const options = { keepOutputOnExit: true }; // as the git of run.ts
+                resolve(toExecResult("git", GIT_TIMEOUT_MS, error, stdout, stderr, options));
             },
         );
         if (input !== undefined) {

@@ -14,9 +14,9 @@ import { gitOutput, ifPresent, TIMED_OUT } from "./worktrees.ts";
 
 const SHOWN = 5;
 
-function shown(files: readonly string[]): string {
-    const more = files.length > SHOWN ? ` and ${files.length - SHOWN} more` : "";
-    return `${files.slice(0, SHOWN).join(", ")}${more}`;
+export function shown(names: readonly string[]): string {
+    const more = names.length > SHOWN ? ` and ${names.length - SHOWN} more` : "";
+    return `${names.slice(0, SHOWN).join(", ")}${more}`;
 }
 
 const paths = (output: string) => output.split("\0").filter((path) => path !== "");
