@@ -6,6 +6,7 @@ import { attemptId, type AttemptId, type AttemptRecord, type TaskRef } from "../
 import { attemptDir, receiptPath, writeJsonAtomic, writeRecord } from "../attempts/state.ts";
 import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { ExecResult } from "../exec.ts";
+import { LABELS } from "../label-contract/contract.ts";
 import type { CheckRun, PullRequests, ReviewThread } from "../pull-request/port.ts";
 import {
     digestOf,
@@ -54,7 +55,55 @@ export interface Work {
     findAnyError?: string; // the failure of looking up the branch's pull request in any state
     mergeState?: string; // GitHub's merge state, CLEAN by default
     threads?: ReviewThread[]; // the pull request's review threads
+    labels?: FakeLabels; // the pull request's labels, and its repository's
 }
+
+type LabelOperation = "pullRequestLabels" | "repositoryLabels" | "createLabel" | "changeLabels";
+
+export interface FakeLabels {
+    carries: string[]; // the pull request's labels
+    repository: string[];
+    failures: Partial<Record<LabelOperation, string>>;
+    calls: string[];
+}
+
+// A pull request with no label, in a repository that has every contract label.
+export const fakeLabels = (given: Partial<FakeLabels> = {}): FakeLabels => ({
+    carries: [],
+    repository: [...LABELS],
+    failures: {},
+    calls: [],
+    ...given,
+});
+
+// The label operations of the port over `labels`, which keeps what they change.
+export const labelOperations = (labels: FakeLabels): Pick<PullRequests, LabelOperation> => {
+    const act = async <T>(
+        operation: LabelOperation,
+        given: string,
+        work: () => T,
+    ): Promise<Result<T>> => {
+        labels.calls.push(`${operation}${given}`);
+        const error = labels.failures[operation];
+        return Promise.resolve(
+            error === undefined ? { ok: true, value: work() } : { ok: false, error },
+        );
+    };
+    return {
+        pullRequestLabels: async (number) =>
+            act("pullRequestLabels", ` ${number}`, () => [...labels.carries]),
+        repositoryLabels: async () => act("repositoryLabels", "", () => [...labels.repository]),
+        createLabel: async (name, colour) =>
+            act("createLabel", ` ${name} ${colour}`, () => {
+                labels.repository.push(name);
+            }),
+        changeLabels: async (number, { add, remove }) =>
+            act("changeLabels", ` ${number} +[${add.join(", ")}] -[${remove.join(", ")}]`, () => {
+                const others = labels.carries.filter((name) => !remove.includes(name));
+                labels.carries = [...others, ...add];
+            }),
+    };
+};
 
 const tasksFile = (unchecked: readonly string[]) =>
     ["- [x] 1.1 Done", ...unchecked.map((text) => `- [ ] ${text}`)].join("\n");
@@ -144,6 +193,7 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
             calls.push(`pr reviews ${number}`);
             return answer(undefined, []);
         },
+        ...labelOperations(work.labels ?? fakeLabels()),
     } as Partial<PullRequests> as PullRequests;
 }
 

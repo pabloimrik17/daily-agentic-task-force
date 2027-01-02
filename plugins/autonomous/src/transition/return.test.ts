@@ -24,6 +24,7 @@ import {
     runReturn,
     unconfiguredReturn,
 } from "./return.ts";
+import { workTools } from "./test-fixtures.ts";
 import { readTransitioned } from "./transitioned.ts";
 
 const STARTED = new Date("2026-12-05T10:00:00.000Z");
@@ -37,6 +38,8 @@ afterEach(() => {
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+const { pullRequests } = workTools();
 
 interface Arranged {
     state: string;
@@ -79,7 +82,11 @@ async function arrange(labels: string[], options: Options = {}): Promise<Arrange
 }
 
 const run = async ({ state, fakes }: Arranged, id: AttemptId = ATTEMPT) =>
-    runReturn(id, { config: config(), trackers: fakes, state, now: () => AT }, STARTED);
+    runReturn(
+        id,
+        { config: config(), trackers: fakes, state, pullRequests, now: () => AT },
+        STARTED,
+    );
 
 const writes = (calls: readonly string[]) =>
     calls.filter((call) => call.includes(":addLabel:") || call.includes(":removeLabel:"));
@@ -225,6 +232,7 @@ describe("Return mode", () => {
                 config: config(),
                 trackers: arranged.fakes,
                 state: arranged.state,
+                pullRequests,
                 now: () => AT,
                 wait: async (ms) => {
                     waits.push(ms);
@@ -474,6 +482,7 @@ describe("Return mode: the state follows the return", () => {
                 config: mappingGrillMe(),
                 trackers: withStatuses(arranged, writeError),
                 state: arranged.state,
+                pullRequests,
                 now: () => AT,
             },
             STARTED,
@@ -538,6 +547,7 @@ describe("Return mode: the state follows the return", () => {
                     },
                 },
                 state: arranged.state,
+                pullRequests,
                 now: () => AT,
             },
             STARTED,

@@ -16,7 +16,13 @@ import {
     recordPath,
     writeRecord,
 } from "../attempts/state.ts";
-import { fakeSessions, fakeWorkspace, record, resolverOf } from "../attempts/test-fixtures.ts";
+import {
+    fakeLabelPort,
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+} from "../attempts/test-fixtures.ts";
 import type { AutonomousConfig, ConfigLoad } from "../config.ts";
 import type { Exec } from "../exec.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
@@ -71,7 +77,13 @@ interface Machine {
     readers?: WorkReader[];
     addLabelErrors?: Record<string, string>;
     advice?: Exec;
+    pull?: Parameters<typeof fakeLabelPort>[1]; // by default the branch has no pull request
 }
+
+const labelPort = (
+    calls: string[],
+    { pull = { open: false } }: Machine,
+): ReturnType<typeof fakeLabelPort> => fakeLabelPort(calls, pull);
 
 // A host that can launch DOT-9, a personal task in `implement`, in its own repository.
 function host(options: Machine = {}) {
@@ -102,10 +114,12 @@ function host(options: Machine = {}) {
         config: options.config?.(own) ?? own,
         args: { apply: true },
     });
+    const pull = labelPort(calls, options);
     const ctx: RunContext = {
         ...base,
         io: {
             ...base.io,
+            pullRequests: () => pull.port,
             sessions: () => resolverOf(sessions),
             workspace: () => workspace,
             naming: fail("no model"),
@@ -127,7 +141,7 @@ function host(options: Machine = {}) {
         return read.answer;
     };
     const created = () => calls.filter((call) => call.startsWith("create "));
-    return { ask, calls, created, workspace, tracked };
+    return { ask, calls, created, workspace, tracked, pull };
 }
 
 const records = async () => listRecords(machine.state);
@@ -235,6 +249,33 @@ describe("Launch on another host, on that host", () => {
         expect(spec.title).toMatch(/^📡\|🌴\S+ .+ \(DOT-9\)$/);
         expect(spec.project).toBe(REPOSITORY);
         expect((await own()).session).toMatchObject({ title: spec.title, group: "Repo" });
+    });
+});
+
+describe("Launch on another host: the pull request labels, on that host", () => {
+    it("brings the pull request in line there", async () => {
+        const { ask, pull } = host({ pull: { carries: ["proposal"] } });
+
+        expect(await ask()).toMatchObject({ outcome: "launched", warnings: [] });
+
+        expect(pull.carries()).toEqual(["AFK", "by-autonomous", "implement"]);
+    });
+
+    it("answers launched with the warning, after that of the by-autonomous label", async () => {
+        const { ask } = host({
+            pull: { failing: { find: "gh pr list: HTTP 503" } },
+            addLabelErrors: { "by-autonomous": "linear issue update: 503" },
+        });
+
+        expect(await ask()).toMatchObject({
+            outcome: "launched",
+            warnings: [
+                expect.stringMatching(/^warning: by-autonomous: /),
+                expect.stringMatching(
+                    /^warning: pull request labels: finding the pull request of .+: gh pr list: HTTP 503$/,
+                ),
+            ],
+        });
     });
 });
 

@@ -2,6 +2,7 @@ import type { GithubConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import { parseError, runJson } from "../../label-triage/trackers/cli-json.ts";
 import {
+    isBugType,
     LIST_FIELDS,
     LIST_LIMIT,
     listedIssue,
@@ -19,10 +20,8 @@ const READER_FIELDS = `${LIST_FIELDS},blockedBy,blocking`;
 // sub-issue names its own.
 export const ISSUE_URL = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+$/;
 
-// issueType is read here and not in the listing: only pull-request mode needs it, after detail.
+// issueType is read here and not in the listing: only the pull request labels need it, after detail.
 const FIELDS = "subIssues,url,parent,issueType";
-
-const BUG_TYPE = "Bug";
 
 export function splitId(id: string): { repository: string; number: string } {
     const hash = id.lastIndexOf("#");
@@ -65,14 +64,6 @@ function parentLink(root: Json, taskRepository: string): TaskLink | null {
 function taskUrl(root: Json, repository: string, issue: string): string {
     const url = root.url;
     return typeof url === "string" ? url : `https://github.com/${repository}/issues/${issue}`;
-}
-
-// gh gives null for an issue without a type.
-function isBugType(root: Json): boolean {
-    const value = root.issueType;
-    return value === undefined || value === null
-        ? false
-        : string(object(value, "$.issueType"), "name", "$.issueType") === BUG_TYPE;
 }
 
 function parseDetail(value: unknown, task: WorkTask, repository: string, issue: string): WorkTask {

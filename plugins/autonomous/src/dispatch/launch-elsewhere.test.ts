@@ -168,6 +168,22 @@ describe("Launch on another host", () => {
         expect(await only()).toMatchObject({ attempt: ATTEMPT, open: true });
     });
 
+    it("Pull request labels not set there: the warning reaches the report naming the host", async () => {
+        const warning =
+            "warning: pull request labels: changing the labels of #7: gh pr edit 7: HTTP 503";
+        const { outcome, reasons, text } = await launch(
+            said({
+                outcome: "launched",
+                attempt: { id: ATTEMPT, state: "started", session: "session-1" },
+                warnings: [warning],
+            }),
+        );
+
+        expect(outcome).toBe("advance");
+        expect(reasons).toEqual([`launched ${ATTEMPT} on studio`, `studio: ${warning}`]);
+        expect(text).toContain(`studio: ${warning}`);
+    });
+
     it.each([
         ["a grill-me stage", { stage: "grill-me", autonomy: null }],
         ["an HITL task", { stage: "implement", autonomy: "HITL" }],
