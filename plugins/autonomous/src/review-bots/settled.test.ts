@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { botStates, pullRequestChecks } from "./classify.ts";
+import { botPredicate } from "./identify.ts";
 import { settledOf } from "./settled.ts";
 import {
     ALL_PASSED,
@@ -27,6 +28,7 @@ function settled(
         bots: botStates(runs, state, state.head.committedAt, CONFIG, now),
         checks: pullRequestChecks(runs, CONFIG.bots),
         threads,
+        isBot: botPredicate(CONFIG.bots),
         answerWaitMinutes: CONFIG.answerWaitMinutes,
         now,
     });
@@ -72,6 +74,21 @@ describe("A settled pull request", () => {
             settled: false,
             reasons: ["the review bots have 6 minutes left to answer the last wrap-up reply"],
         });
+    });
+
+    it.each([
+        [
+            "Copied marker and the answer wait: a stranger's copied resolution marker starts none",
+            "NONE",
+            false,
+        ],
+        ["a copied marker by an author with no association starts none", null, false],
+        ["Runner's account without access: its reply starts one", "CONTRIBUTOR", true],
+    ])("%s", (_name, association, isOwn) => {
+        const at = minutesAfter(COMMITTED_AT, 36).toISOString();
+        const reply = comment("mallory", externalReply(1, "f1", "none"), at, association);
+        const threads = [thread([comment("coderabbitai", "Major: a bug"), { ...reply, isOwn }])];
+        expect(settled(ALL_PASSED, LATER, threads).settled).toBe(!isOwn);
     });
 
     it("Everything in: two bots reported, Greptile not reviewing, checks ended and no reply within its wait, it is settled", () => {

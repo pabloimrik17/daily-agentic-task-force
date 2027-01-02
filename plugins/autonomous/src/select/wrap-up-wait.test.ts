@@ -40,7 +40,7 @@ const question = (round: number, finding: string): ThreadComment =>
 const decision = (finding: string, ...replies: ThreadComment[]): ReviewThread =>
     thread([question(1, finding), ...replies]);
 
-const reply = (association: string | undefined, author = "octocat", body = "fix"): ThreadComment =>
+const reply = (association: string | null, author = "octocat", body = "fix"): ThreadComment =>
     comment(author, body, undefined, association);
 
 describe("selectCandidates: waiting for your replies in decision threads", () => {
@@ -125,7 +125,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
         ["CodeRabbit with an owner's association", reply("OWNER", "coderabbitai")],
         ["a contributor", reply("CONTRIBUTOR", "mallory")],
         ["a stranger", reply("NONE", "mallory")],
-        ["an author with no association", reply(undefined, "mallory")],
+        ["an author with no association", reply(null, "mallory")],
     ])(
         "Comment of a review bot or of an untrusted author: %s is no reply",
         async (_name, other) => {

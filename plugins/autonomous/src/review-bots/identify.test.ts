@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { renderMarker } from "../publish/markers.ts";
-import { bareLogin, botOf, externalReviewReply, roundReply } from "./identify.ts";
+import { posted } from "../publish/test-fixtures.ts";
+import { bareLogin, botOf, botPredicate, externalReviewReply, roundReply } from "./identify.ts";
 import { CONFIG } from "./test-fixtures.ts";
+
+const isBot = botPredicate(CONFIG.bots);
 
 describe("identify", () => {
     it("drops the `[bot]` suffix REST gives and GraphQL omits", () => {
@@ -24,12 +27,14 @@ describe("identify", () => {
                 finding: "f1",
                 state: "fixed",
             });
-        expect(externalReviewReply(`Status: fixed\n${marker("external-review")}`)).toEqual({
+        expect(
+            externalReviewReply(posted(`Status: fixed\n${marker("external-review")}`), isBot),
+        ).toEqual({
             attempt: "linear:DOT-7:external-review:2",
             state: "fixed",
         });
-        expect(externalReviewReply(marker("code-review"))).toBeNull();
-        expect(externalReviewReply(marker("wrap-up"))).toBeNull();
+        expect(externalReviewReply(posted(marker("code-review")), isBot)).toBeNull();
+        expect(externalReviewReply(posted(marker("wrap-up")), isBot)).toBeNull();
     });
 
     it("reads a reply of an external review or a wrap-up round with the stage it names", () => {
@@ -40,13 +45,30 @@ describe("identify", () => {
                 finding: "f1",
                 state: "deferred",
             });
-        expect(roundReply(marker("wrap-up"))).toEqual({
+        expect(roundReply(posted(marker("wrap-up")), isBot)).toEqual({
             attempt: "linear:DOT-7:wrap-up:2",
             stage: "wrap-up",
             state: "deferred",
         });
-        expect(roundReply(marker("external-review"))?.stage).toBe("external-review");
-        expect(roundReply(marker("wrap-up"), ["external-review"])).toBeNull();
-        expect(roundReply(marker("qa"))).toBeNull();
+        expect(roundReply(posted(marker("external-review")), isBot)?.stage).toBe("external-review");
+        expect(roundReply(posted(marker("wrap-up")), isBot, ["external-review"])).toBeNull();
+        expect(roundReply(posted(marker("qa")), isBot)).toBeNull();
+    });
+
+    it("reads no reply in a stranger's or a review bot's comment, and the reading account's without access", () => {
+        const reply = posted(
+            renderMarker({
+                kind: "resolution",
+                attempt: "linear:DOT-7:external-review:2",
+                finding: "f1",
+                state: "fixed",
+            }),
+        );
+        const stranger = { ...reply, association: "NONE" };
+        for (const comment of [stranger, { ...reply, author: "coderabbitai" }]) {
+            expect(roundReply(comment, isBot)).toBeNull();
+            expect(externalReviewReply(comment, isBot)).toBeNull();
+        }
+        expect(externalReviewReply({ ...stranger, isOwn: true }, isBot)?.state).toBe("fixed");
     });
 });

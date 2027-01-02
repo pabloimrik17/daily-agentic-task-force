@@ -1,4 +1,4 @@
-// An untrusted author's comment never reaches the report as text, only as a link.
+// A comment that is not read (decisions.ts) never reaches the report as text, only as a link.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
@@ -6,16 +6,19 @@ import { threadMarker } from "../publish/markers.ts";
 import { statusOf } from "../publish/plan.ts";
 import type { Severity } from "../review-team/types.ts";
 import { locationOf } from "../stages/code-review/threads.ts";
+import type { IsBot } from "../trust.ts";
 import {
     adoptedIn,
     decidedIn,
+    isReadComment,
     isTrustedComment,
+    leftOutLinks,
     optionOf,
+    readComments,
     threadsWithoutReply,
     type Decided,
-    type IsBot,
 } from "./decisions.ts";
-import { bareLogin, botOf, roundReply, type RoundStage } from "./identify.ts";
+import { bareLogin, botOf, botPredicate, roundReply, type RoundStage } from "./identify.ts";
 import {
     bodiesOf,
     failedCheck,
@@ -127,26 +130,27 @@ interface Sorted {
 
 type Starter = { kind: "bot"; bot: ReviewBot } | { kind: "runner" } | { kind: "human" };
 
-function starterOf(first: ThreadComment, bots: readonly ReviewBot[]): Starter {
+// Asked only of a first comment that is read: an unread one is nobody's finding.
+function starterOf(first: ThreadComment, { bots, isBot }: Context): Starter {
     const bot = botOf(first.author, bots);
     if (bot !== null) {
         return { kind: "bot", bot };
     }
-    return threadMarker(first.body) === null ? { kind: "human" } : { kind: "runner" };
+    return threadMarker(first, isBot) === null ? { kind: "human" } : { kind: "runner" };
 }
 
-function runnerReporters(body: string): string[] {
-    const named = (REPORTED_BY.exec(body)?.[1] ?? "").split(",").map((name) => name.trim());
+function runnerReporters(first: ThreadComment, isBot: IsBot): string[] {
+    const named = (REPORTED_BY.exec(first.body)?.[1] ?? "").split(",").map((name) => name.trim());
     const reporters = named.filter((name) => name !== "");
-    const stage = parseAttemptId(threadMarker(body)?.attempt ?? "")?.stage;
+    const stage = parseAttemptId(threadMarker(first, isBot)?.attempt ?? "")?.stage;
     return reporters.length > 0 || stage === undefined ? reporters : [stage];
 }
 
-function reportersOf(first: ThreadComment, starter: Starter): string[] {
+function reportersOf(first: ThreadComment, starter: Starter, isBot: IsBot): string[] {
     if (starter.kind === "bot") {
         return [starter.bot.id];
     }
-    return starter.kind === "runner" ? runnerReporters(first.body) : ["human"];
+    return starter.kind === "runner" ? runnerReporters(first, isBot) : ["human"];
 }
 
 function severityOf({ body }: ThreadComment, starter: Starter): Severity {
@@ -157,31 +161,29 @@ function severityOf({ body }: ThreadComment, starter: Starter): Severity {
     return (traced as Severity | undefined) ?? humanSeverity(body);
 }
 
-function trustedOf(thread: ReviewThread, isBot: IsBot): ThreadComment[] {
-    return thread.comments.filter((comment) => isTrustedComment(comment, isBot));
-}
-
-function untrustedLinks(thread: ReviewThread, isBot: IsBot): string[] {
-    return thread.comments.flatMap((comment) =>
-        isTrustedComment(comment, isBot) ? [] : comment.url,
-    );
-}
-
-function isAnswered(trusted: readonly ThreadComment[], stages?: readonly RoundStage[]): boolean {
-    const last = trusted.at(-1);
+function isAnswered(
+    read: readonly ThreadComment[],
+    isBot: IsBot,
+    stages?: readonly RoundStage[],
+): boolean {
+    const last = read.at(-1);
     return (
         last !== undefined &&
-        roundReply(last.body, stages) !== null &&
+        roundReply(last, isBot, stages) !== null &&
         ACCOUNTED.test(statusOf(last.body))
     );
 }
 
-function markOf(trusted: readonly ThreadComment[], bot: ReviewBot): WrapUpFinding["mark"] {
-    const replies = trusted.flatMap(({ body }) => roundReply(body) ?? []);
+function markOf(
+    read: readonly ThreadComment[],
+    bot: ReviewBot,
+    isBot: IsBot,
+): WrapUpFinding["mark"] {
+    const replies = read.flatMap((comment) => roundReply(comment, isBot) ?? []);
     if (new Set(replies.map(({ attempt }) => attempt)).size >= JUDGED_ATTEMPTS) {
         return "judged-twice";
     }
-    const last = trusted.at(-1);
+    const last = read.at(-1);
     return replies.length > 0 && last !== undefined && botOf(last.author, [bot]) !== null
         ? "contested"
         : null;
@@ -198,13 +200,13 @@ interface Subject {
 }
 
 function subjectOf(thread: ReviewThread, first: ThreadComment, ctx: Context): Subject {
-    const starter = starterOf(first, ctx.bots);
+    const starter = starterOf(first, ctx);
     return {
         starter,
-        reporters: reportersOf(first, starter),
+        reporters: reportersOf(first, starter, ctx.isBot),
         severity: severityOf(first, starter),
         statement: quoted(first),
-        later: trustedOf(thread, ctx.isBot).slice(1),
+        later: readComments(thread, ctx.isBot).slice(1),
     };
 }
 
@@ -217,7 +219,7 @@ function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Cont
         reporters: ["human"],
         severity: humanSeverity(reason),
         statement: { ...quoted(adoption), body: reason },
-        later: after.filter((comment) => isTrustedComment(comment, ctx.isBot)),
+        later: after.filter((comment) => isReadComment(comment, ctx.isBot)),
     };
 }
 
@@ -225,8 +227,9 @@ function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Cont
 // its part and the person reviews again. Selection reads the same report (select/person-review.ts).
 function isAnsweredFor({ starter, statement, later }: Subject, ctx: Context): boolean {
     return starter.kind === "human"
-        ? ctx.requesting.has(bareLogin(statement.author)) && isAnswered(later, ["wrap-up"])
-        : isAnswered(later);
+        ? ctx.requesting.has(bareLogin(statement.author)) &&
+              isAnswered(later, ctx.isBot, ["wrap-up"])
+        : isAnswered(later, ctx.isBot);
 }
 
 function sortOpen(thread: ReviewThread, subject: Subject, ctx: Context, sorted: Sorted): void {
@@ -243,8 +246,8 @@ function sortOpen(thread: ReviewThread, subject: Subject, ctx: Context, sorted: 
         thread: linkOf(thread),
         statement: subject.statement,
         comments: later.map(quoted),
-        leftOut: untrustedLinks(thread, ctx.isBot),
-        mark: starter.kind === "bot" ? markOf(later, starter.bot) : null,
+        leftOut: leftOutLinks(thread, ctx.isBot),
+        mark: starter.kind === "bot" ? markOf(later, starter.bot, ctx.isBot) : null,
     });
 }
 
@@ -258,14 +261,14 @@ function sortDecided(thread: ReviewThread, decided: Decided, ctx: Context, sorte
         reply: quoted(decided.reply),
         option,
         reason,
-        comments: trustedOf(thread, ctx.isBot).map(quoted),
-        leftOut: untrustedLinks(thread, ctx.isBot),
+        comments: readComments(thread, ctx.isBot).map(quoted),
+        leftOut: leftOutLinks(thread, ctx.isBot),
     });
 }
 
 // Null for an untrusted author's thread nobody adopted, which is only listed by its link.
 function trustedSubject(thread: ReviewThread, first: ThreadComment, ctx: Context): Subject | null {
-    if (isTrustedComment(first, ctx.isBot)) {
+    if (isReadComment(first, ctx.isBot)) {
         return subjectOf(thread, first, ctx);
     }
     const adoption = adoptedIn(thread, ctx.isBot);
@@ -320,9 +323,9 @@ function sortThread(thread: ReviewThread, ctx: Context, sorted: Sorted): void {
         sortDecided(thread, decided, ctx, sorted);
         return;
     }
-    if (isTrustedComment(first, ctx.isBot)) {
+    if (isReadComment(first, ctx.isBot)) {
         sorted.accounted.push({
-            reporters: reportersOf(first, starterOf(first, ctx.bots)),
+            reporters: reportersOf(first, starterOf(first, ctx), ctx.isBot),
             thread: linkOf(thread),
             location: locationOf(thread),
             reason: thread.outdated ? "outdated-and-resolved" : "resolved",
@@ -357,7 +360,7 @@ export function personRequests(reviews: readonly Review[], isBot: IsBot): Person
 }
 
 export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
-    const isBot = (login: string) => botOf(login, input.bots) !== null;
+    const isBot = botPredicate(input.bots);
     const waiting = new Set(threadsWithoutReply(input.threads, isBot).map(({ id }) => id));
     const persons = personRequests(input.reviews, isBot);
     const requesting = new Set(persons.map(({ author }) => bareLogin(author)));
@@ -383,7 +386,7 @@ export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
         decisions: sorted.decisions,
         waiting: sorted.waiting,
         accounted: sorted.accounted,
-        fixedRounds: fixedRounds(input.threads, "wrap-up"),
+        fixedRounds: fixedRounds(input.threads, isBot, "wrap-up"),
         openBesidesRequests: hasOpenItems,
         quiet: !hasOpenItems && persons.length === 0,
     };

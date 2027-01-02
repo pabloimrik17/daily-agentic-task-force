@@ -477,13 +477,13 @@ it("lists the review threads with their comments, markers intact", async () => {
             createdAt: comment.createdAt,
         })),
     });
-    expect(threadMarker(first?.comments[0]?.body ?? "")).toEqual({
+    expect(threadMarker(first?.comments[0], () => false)).toEqual({
         kind: "finding",
         attempt: "linear:DOT-121:code-review:1",
         finding: "f3",
     });
     expect(second).toMatchObject({ path: FILE_LEVEL?.path, subjectType: "FILE", line: null });
-    expect(threadMarker(second?.comments[0]?.body ?? "")).toMatchObject({ for: "qa" });
+    expect(threadMarker(second?.comments[0], () => false)).toMatchObject({ for: "qa" });
     // A single-line thread's start line equal to its line reads as null; a deleted author as "".
     expect(third).toMatchObject({ line: 7, startLine: null, side: "LEFT", outdated: true });
     expect(third?.comments[0]).toMatchObject({

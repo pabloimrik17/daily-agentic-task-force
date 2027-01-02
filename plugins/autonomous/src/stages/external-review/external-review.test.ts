@@ -23,10 +23,12 @@ import { MATERIAL_NOTICE } from "../../review-bots/render.ts";
 import type { ExternalReviewReport, ThreadFinding } from "../../review-bots/report.ts";
 import {
     ALL_PASSED,
+    byStranger,
     comment,
     CONFIG,
     FIRST_LINES,
     run,
+    STRANGER_TEXT,
     thread,
 } from "../../review-bots/test-fixtures.ts";
 import type { Result } from "../../result.ts";
@@ -42,6 +44,7 @@ import {
     installHandoff,
     isInOrder,
     loggingReaders,
+    NO_THREADS,
     PERSIST_FAILED,
     recommendationCases,
     recommendationStep,
@@ -158,6 +161,7 @@ const QUIET_REPORT: ExternalReviewReport = {
     passedOn: [],
     bodies: [],
     accounted: [],
+    leftOut: [],
     fixedRounds: 0,
     quiet: true,
 };
@@ -175,6 +179,7 @@ function botFinding(id: string, reporter = "coderabbit", body = "Bound the retry
             body,
         },
         contested: null,
+        leftOut: [],
     };
 }
 
@@ -212,7 +217,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
             [ADVERSARIAL_REVIEW_KEY]: REVIEW_BODY,
             [EXTERNAL_REVIEW_KEY]: JSON.stringify(read),
-            [THREADS_KEY]: options.threads ?? "[]",
+            [THREADS_KEY]: options.threads ?? JSON.stringify(NO_THREADS),
         },
     };
 }
@@ -231,6 +236,12 @@ const tracked = (labels: string[], isClosed = false) =>
 // GraphQL names a review bot without `[bot]`.
 const botThread = (author: string, body: string, change: Partial<ReviewThread> = {}) =>
     thread([comment(author, body)], change);
+
+const codeReviewMarker = renderMarker({
+    kind: "finding",
+    attempt: "linear:DOT-121:code-review:1",
+    finding: "f9",
+});
 
 const fixedReply = (attempt: number) =>
     `Status: fixed in abc1234\n${renderMarker({
@@ -461,18 +472,46 @@ describe("What the prerequisites read reaches the prompt", () => {
         });
     });
 
-    it("lists each review bot's state, the code review's threads, the accounted threads and whether the report is quiet", () => {
-        const threads = JSON.stringify([
-            {
-                group: "published",
-                id: "PRRT_9",
-                url: `${PULL_REQUEST.url}#discussion_9`,
-                resolved: true,
-                location: "`src/a.ts`, line 3",
-                heading: "issue: Retry forever.",
-                markers: [],
-            },
+    it("Stranger's thread beside a finding: gives the count and the link once, the links of left-out comments, and none of their text", async () => {
+        const alone = thread([byStranger()]);
+        const published = thread([
+            comment("demo-user", `issue: Retry forever.\n${codeReviewMarker}`, BEFORE_HEAD),
+            byStranger(),
         ]);
+        const { ready } = await prerequisites({
+            threads: {
+                ok: true,
+                value: [botThread("coderabbitai", "Bound the retry."), alone, published],
+            },
+        });
+
+        const text = externalReviewStage.prompt({ ...promptInput(), context: contextOf(ready) });
+        const link = alone.comments[0]?.url ?? "";
+        expect(section(text, "The report")).toContain("Bound the retry.");
+        expect(section(text, "The report")).toContain("1 open thread(s) left out");
+        expect(text.split(link)).toHaveLength(2);
+        expect(section(text, "The code review's finding threads")).toContain(
+            `left out: ${published.comments[1]?.url}`,
+        );
+        expect(text).not.toContain(STRANGER_TEXT);
+    });
+
+    it("lists each review bot's state, the code review's threads, the accounted threads and whether the report is quiet", () => {
+        const threads = JSON.stringify({
+            ...NO_THREADS,
+            threads: [
+                {
+                    group: "published",
+                    id: "PRRT_9",
+                    url: `${PULL_REQUEST.url}#discussion_9`,
+                    resolved: true,
+                    location: "`src/a.ts`, line 3",
+                    heading: "issue: Retry forever.",
+                    markers: [],
+                    leftOut: [],
+                },
+            ],
+        });
         const text = prompt({
             threads,
             report: {
@@ -482,6 +521,7 @@ describe("What the prerequisites read reaches the prompt", () => {
                         thread: { id: "PRRT_4", url: `${PULL_REQUEST.url}#discussion_4` },
                         location: "`src/b.ts`, line 8",
                         reason: "answered",
+                        leftOut: [],
                     },
                 ],
             },

@@ -1,3 +1,5 @@
+import type { IsBot } from "../trust.ts";
+import { parseMarkers, threadMarker, type MarkedComment, type Marker } from "./markers.ts";
 import {
     FINDINGS_SCHEMA,
     type CarriedDecision,
@@ -9,6 +11,21 @@ import {
 } from "./record.ts";
 
 export const ATTEMPT = "linear:DOT-121:code-review:1";
+
+// A body as the runner posts it, with the person's own account.
+export const posted = (body: string): MarkedComment => ({
+    author: "me",
+    association: "OWNER",
+    isOwn: false,
+    body,
+});
+
+export const NO_BOTS: IsBot = () => false;
+
+// The markers of a body the runner posted.
+export const markersOf = (body: string): Marker[] => parseMarkers(posted(body), NO_BOTS);
+export const threadMarkerOf = (body: string): ReturnType<typeof threadMarker> =>
+    threadMarker(posted(body), NO_BOTS);
 
 export const REVIEWED_CHANGE = "add-code-review-stage";
 

@@ -3,12 +3,14 @@
 // reuse it with no pull request types.
 const TRUSTED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"] as const;
 
+export type IsBot = (login: string) => boolean;
+
 const hasTrustedAssociation = (association: string | null): boolean =>
     TRUSTED_ASSOCIATIONS.some((trusted) => trusted === association);
 
 export function isTrustedAuthor(
     author: { login: string; association: string | null },
-    isBot: (login: string) => boolean,
+    isBot: IsBot,
 ): boolean {
     return isBot(author.login) || hasTrustedAssociation(author.association);
 }
@@ -18,5 +20,5 @@ export function isTrustedAuthor(
 // else can post as, whatever its association. A review bot's never counts: it repeats what it reads.
 export const isMarkerAuthor = (
     author: { login: string; association: string | null; isOwn: boolean },
-    isBot: (login: string) => boolean,
+    isBot: IsBot,
 ): boolean => !isBot(author.login) && (author.isOwn || hasTrustedAssociation(author.association));

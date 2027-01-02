@@ -56,8 +56,9 @@ export interface StageEnv {
     branch: string; // the workspace branch the attempt will use
     readers: StageReaders;
     // What the external review's prerequisites read besides the readers (design D5 of
-    // add-external-review-stage): `review.external` and the run's clock. Launch always gives it;
-    // optional so that a stage reading neither is tested without it.
+    // add-external-review-stage): `review.external` and the run's clock. Every stage that reads the
+    // review threads needs its review bots. Launch always gives it; optional so that a stage reading
+    // neither is tested without it.
     externalReview?: { config: ExternalReviewConfig; now: Date };
     obsolescence?: { config: AutonomousConfig["obsolescence"]; now: Date };
     // Selection and launch supply this. Without it, the prompt offers only Claude.

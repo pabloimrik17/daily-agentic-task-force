@@ -4,7 +4,7 @@ import type { ReviewThread } from "../pull-request/port.ts";
 import { planEntries } from "./plan.ts";
 import { unaccountedForQa } from "./qa.ts";
 import { parseFindingsRecord } from "./record.ts";
-import { ATTEMPT, CHANGE_DIR, finding, recordText } from "./test-fixtures.ts";
+import { ATTEMPT, CHANGE_DIR, finding, NO_BOTS, recordText } from "./test-fixtures.ts";
 
 // Spec finding-threads, "A QA resolves the threads addressed to it that it accounts for": a thread
 // carrying `for=qa` is resolved for a refuted entry only when it is "refuted because its scenario
@@ -28,6 +28,7 @@ const passedOnThread: ReviewThread = {
             body: `issue: The change never says what happens offline.\n\nStatus: passed on to QA #qa\n<!-- autonomous:finding v1 attempt=${ATTEMPT} finding=f4 for=qa -->`,
             url: "https://github.com/owner/repo/pull/7#discussion-T9-0",
             author: "me",
+            association: "OWNER",
             isOwn: false,
             createdAt: "2026-11-25T09:00:00Z",
         },
@@ -53,7 +54,8 @@ describe("a QA's refuted entry whose scenario never passed, linked to a thread a
                 { reporters: ["qa"] }, // as prepare.ts reads a QA's record
             );
             expect(parsed.ok ? "" : parsed.error).toBe("");
-            const isRefused = unaccountedForQa(QA_ATTEMPT, [entry], [passedOnThread]).length > 0;
+            const isRefused =
+                unaccountedForQa(QA_ATTEMPT, [entry], [passedOnThread], NO_BOTS).length > 0;
             const planned = planEntries({
                 attempt: QA_ATTEMPT,
                 entries: [entry],

@@ -3,8 +3,10 @@ import type { CheckRun, Review, ReviewThread, ThreadComment } from "../pull-requ
 import { parseMarkers, threadMarker, type Marker } from "../publish/markers.ts";
 import type { Severity } from "../review-team/types.ts";
 import { locationOf } from "../stages/code-review/threads.ts";
+import type { IsBot } from "../trust.ts";
 import type { PullRequestChecks } from "./classify.ts";
-import { botOf, externalReviewReply, type RoundStage } from "./identify.ts";
+import { isReadComment, leftOutLinks, leftOutThreadLinks, readComments } from "./decisions.ts";
+import { botOf, botPredicate, externalReviewReply, type RoundStage } from "./identify.ts";
 import { botSeverity, humanSeverity } from "./severity.ts";
 import type { ReviewBot } from "./types.ts";
 
@@ -29,6 +31,7 @@ export interface ThreadFinding {
     thread: ThreadLink;
     statement: QuotedComment;
     contested: { reply: QuotedComment; answer: QuotedComment[] } | null;
+    leftOut: string[]; // the links of its comments that are not read (decisions.ts)
 }
 
 export interface CheckFinding {
@@ -54,6 +57,7 @@ export interface PassedOnThread {
     attempt: string;
     finding: string;
     statement: string;
+    leftOut: string[];
 }
 
 export interface AccountedThread {
@@ -61,6 +65,7 @@ export interface AccountedThread {
     thread: ThreadLink;
     location: string;
     reason: "resolved" | "outdated-and-resolved" | "answered";
+    leftOut: string[];
 }
 
 export interface ExternalReviewReport {
@@ -70,6 +75,9 @@ export interface ExternalReviewReport {
     passedOn: PassedOnThread[];
     bodies: ReviewBody[];
     accounted: AccountedThread[];
+    // The links of the unresolved threads untrusted authors started, which no entry may link to. They
+    // do not keep the report from being quiet.
+    leftOut: string[];
     fixedRounds: number;
     quiet: boolean;
 }
@@ -90,16 +98,20 @@ export function linkOf(thread: ReviewThread): ThreadLink {
     return { id: thread.id, url: thread.comments[0]?.url ?? "" };
 }
 
-function lastReplyIndex(comments: readonly ThreadComment[]): number {
-    return comments.findLastIndex(({ body }) => externalReviewReply(body) !== null);
+// A thread whose first comment is read, with the comments of it that are.
+interface ReadThread {
+    thread: ReviewThread;
+    first: ThreadComment;
+    read: readonly ThreadComment[];
+    leftOut: string[];
 }
 
-function contestedOf(comments: readonly ThreadComment[]): ThreadFinding["contested"] {
-    const at = lastReplyIndex(comments);
-    const reply = comments[at];
+function contestedOf(read: readonly ThreadComment[], isBot: IsBot): ThreadFinding["contested"] {
+    const at = read.findLastIndex((comment) => externalReviewReply(comment, isBot) !== null);
+    const reply = read[at];
     return reply === undefined
         ? null
-        : { reply: quoted(reply), answer: comments.slice(at + 1).map(quoted) };
+        : { reply: quoted(reply), answer: read.slice(at + 1).map(quoted) };
 }
 
 type Sorted =
@@ -110,39 +122,41 @@ type Sorted =
 // reply posted twice counts once.
 const JUDGED_ATTEMPTS = 2;
 
-function wasJudgedTwice(comments: readonly ThreadComment[]): boolean {
+function wasJudgedTwice(read: readonly ThreadComment[], isBot: IsBot): boolean {
     const attempts = new Set(
-        comments.flatMap(({ body }) => externalReviewReply(body)?.attempt ?? []),
+        read.flatMap((comment) => externalReviewReply(comment, isBot)?.attempt ?? []),
     );
     return attempts.size >= JUDGED_ATTEMPTS;
 }
 
-function accountedReason(thread: ReviewThread, isByBot: boolean): AccountedThread["reason"] | null {
+const wasAnsweredLast = (read: readonly ThreadComment[], isBot: IsBot): boolean => {
+    const last = read.at(-1);
+    return last !== undefined && externalReviewReply(last, isBot) !== null;
+};
+
+function accountedReason(
+    { thread, first, read }: ReadThread,
+    isBot: IsBot,
+): AccountedThread["reason"] | null {
     if (thread.resolved) {
         return thread.outdated ? "outdated-and-resolved" : "resolved";
     }
-    if (isByBot && wasJudgedTwice(thread.comments)) {
-        return "answered";
-    }
-    const last = thread.comments.at(-1);
-    return last === undefined || externalReviewReply(last.body) === null ? null : "answered";
+    const isJudged = isBot(first.author) && wasJudgedTwice(read, isBot);
+    return isJudged || wasAnsweredLast(read, isBot) ? "answered" : null;
 }
 
 // A human reviewer's thread stays a finding while a comment follows the last reply, however many
 // attempts replied.
-function sortThread(
-    thread: ReviewThread,
-    first: ThreadComment,
-    bots: readonly ReviewBot[],
-): Sorted {
+function sortThread(item: ReadThread, bots: readonly ReviewBot[], isBot: IsBot): Sorted {
+    const { thread, first, read, leftOut } = item;
     const bot = botOf(first.author, bots);
     const reporter = bot?.id ?? "human";
     const location = locationOf(thread);
-    const reason = accountedReason(thread, bot !== null);
+    const reason = accountedReason(item, isBot);
     if (reason !== null) {
         return {
             kind: "accounted",
-            thread: { reporter, thread: linkOf(thread), location, reason },
+            thread: { reporter, thread: linkOf(thread), location, reason, leftOut },
         };
     }
     const severity = bot === null ? humanSeverity(first.body) : botSeverity(bot.id, first.body);
@@ -154,33 +168,28 @@ function sortThread(
             location,
             thread: linkOf(thread),
             statement: quoted(first),
-            contested: contestedOf(thread.comments),
+            contested: contestedOf(read, isBot),
+            leftOut,
         },
     };
 }
 
-function wasAnsweredByExternalReview(thread: ReviewThread): boolean {
-    const last = thread.comments.at(-1);
-    return last !== undefined && externalReviewReply(last.body) !== null;
-}
-
 // A comment after the external review's own reply passes the thread on again.
 function sortPassedOn(
-    thread: ReviewThread,
-    first: ThreadComment,
-    bots: readonly ReviewBot[],
+    { thread, first, read, leftOut }: ReadThread,
+    isBot: IsBot,
     result: SortedThreads,
 ): void {
-    const marker = threadMarker(first.body);
+    const marker = threadMarker(first, isBot);
     if (marker?.for !== STAGE || thread.resolved) {
         return;
     }
     const location = locationOf(thread);
-    if (wasAnsweredByExternalReview(thread)) {
-        const reporter = botOf(first.author, bots)?.id ?? "human";
+    if (wasAnsweredLast(read, isBot)) {
+        const link = linkOf(thread);
         result.sorted.push({
             kind: "accounted",
-            thread: { reporter, thread: linkOf(thread), location, reason: "answered" },
+            thread: { reporter: "human", thread: link, location, reason: "answered", leftOut },
         });
         return;
     }
@@ -190,6 +199,7 @@ function sortPassedOn(
         attempt: marker.attempt,
         finding: marker.finding,
         statement: first.body,
+        leftOut,
     });
 }
 
@@ -198,17 +208,25 @@ interface SortedThreads {
     passedOn: PassedOnThread[];
 }
 
-function sortThreads(threads: readonly ReviewThread[], bots: readonly ReviewBot[]): SortedThreads {
+// A thread with no marker that counts is a bot's or a human's, so whether its first comment is read
+// comes first: a stranger's thread is then in neither list.
+function sortThreads(
+    threads: readonly ReviewThread[],
+    bots: readonly ReviewBot[],
+    isBot: IsBot,
+): SortedThreads {
     const result: SortedThreads = { sorted: [], passedOn: [] };
     for (const thread of threads) {
         const first = thread.comments[0];
-        if (first === undefined) {
+        if (first === undefined || !isReadComment(first, isBot)) {
             continue;
         }
-        if (parseMarkers(first.body).length > 0) {
-            sortPassedOn(thread, first, bots, result);
+        const read = readComments(thread, isBot);
+        const item = { thread, first, read, leftOut: leftOutLinks(thread, isBot) };
+        if (parseMarkers(first, isBot).length > 0) {
+            sortPassedOn(item, isBot, result);
         } else {
-            result.sorted.push(sortThread(thread, first, bots));
+            result.sorted.push(sortThread(item, bots, isBot));
         }
     }
     return result;
@@ -241,11 +259,15 @@ function fixedAttempt(marker: Marker, body: string, stage: RoundStage): string |
 }
 
 // Distinct attempts of `stage`, never an attempt's number: a discarded attempt raises it without a round.
-export function fixedRounds(threads: readonly ReviewThread[], stage: RoundStage = STAGE): number {
+export function fixedRounds(
+    threads: readonly ReviewThread[],
+    isBot: IsBot,
+    stage: RoundStage = STAGE,
+): number {
     const attempts = new Set<string>();
-    for (const { body } of threads.flatMap(({ comments }) => comments)) {
-        for (const marker of parseMarkers(body)) {
-            const attempt = fixedAttempt(marker, body, stage);
+    for (const comment of threads.flatMap(({ comments }) => comments)) {
+        for (const marker of parseMarkers(comment, isBot)) {
+            const attempt = fixedAttempt(marker, comment.body, stage);
             if (attempt !== null) {
                 attempts.add(attempt);
             }
@@ -255,7 +277,8 @@ export function fixedRounds(threads: readonly ReviewThread[], stage: RoundStage 
 }
 
 export function buildReport(input: ReportInput): ExternalReviewReport {
-    const { sorted, passedOn: passed } = sortThreads(input.threads, input.bots);
+    const isBot = botPredicate(input.bots);
+    const { sorted, passedOn: passed } = sortThreads(input.threads, input.bots, isBot);
     const found = sorted.flatMap((item) => (item.kind === "finding" ? [item.finding] : []));
     const report = {
         findings: found.filter(({ reporter }) => reporter !== "human"),
@@ -264,7 +287,8 @@ export function buildReport(input: ReportInput): ExternalReviewReport {
         passedOn: passed,
         bodies: bodiesOf(input),
         accounted: sorted.flatMap((item) => (item.kind === "accounted" ? [item.thread] : [])),
-        fixedRounds: fixedRounds(input.threads),
+        leftOut: leftOutThreadLinks(input.threads, isBot),
+        fixedRounds: fixedRounds(input.threads, isBot),
     };
     const isQuiet =
         report.findings.length +

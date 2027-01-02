@@ -2996,6 +2996,7 @@ describe("main --publish", () => {
                                 body,
                                 url: `${PR_URL}#${id}`,
                                 author: "me",
+                                association: "OWNER",
                                 isOwn: false,
                                 createdAt: "",
                             },
@@ -3019,6 +3020,7 @@ describe("main --publish", () => {
                     body,
                     url: "",
                     author: "me",
+                    association: "OWNER",
                     isOwn: false,
                     createdAt: "",
                 });
@@ -3167,6 +3169,22 @@ describe("main --publish", () => {
         expect(out[0]).not.toContain("[fake]");
         expect(posted(log)).toEqual(["reply"]);
         expect(existsSync(join(attempt, PUBLISH_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("External review that links a stranger's thread: nothing is posted, the report names both, exit 3", async () => {
+        const first = botThread.comments.map((item) => ({ ...item, author: "mallory" }));
+        const entry = finding({ reporters: [{ reviewer: "human", ids: [] }], thread: "B1" });
+        const { d, out, log } = await publishDependencies({
+            stage: "external-review",
+            record: recordText([entry], { attempt: EXTERNAL }),
+            threads: [{ ...botThread, comments: first }],
+        });
+        expect(await main(["--apply", "--publish", EXTERNAL, "--json"], d)).toBe(3);
+        const report = JSON.parse(out[0]!) as { reasons: string[] };
+        expect(report.reasons.join("\n")).toContain(
+            `$.entries[f1] links the thread ${PR_URL}#B1 of an author who is not trusted`,
+        );
+        expect(posted(log)).toEqual([]);
     });
 
     it("External review attempt: publish mode does not refuse it for its stage", async () => {

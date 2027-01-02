@@ -1,18 +1,14 @@
-// Carrying out a person's decision in a wrap-up, and the threads of authors who are not trusted. Read
-// from the pull request's threads before anything is posted, so a record at fault publishes nothing.
+// Carrying out a person's decision in a wrap-up, and the threads of authors who are not trusted, which
+// no other stage's record links. Read from the pull request's threads before anything is posted, so a
+// record at fault publishes nothing.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import {
-    adoptedIn,
-    isReply,
-    isTrustedComment,
-    optionOf,
-    type IsBot,
-} from "../review-bots/decisions.ts";
-import { botOf } from "../review-bots/identify.ts";
+import { adoptedIn, isReadComment, isReply, optionOf } from "../review-bots/decisions.ts";
+import { botPredicate } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
+import type { IsBot } from "../trust.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
 import type { Published } from "./outcome.ts";
 import type { CarriedDecision, RecordEntry } from "./record.ts";
@@ -33,12 +29,17 @@ export interface DecidedInput {
 
 type Starter = "runner" | "bot" | "person" | "untrusted" | "adopted";
 
+const isUntrustedThread = ({ comments }: ReviewThread, isBot: IsBot): boolean => {
+    const first = comments[0];
+    return first === undefined || !isReadComment(first, isBot);
+};
+
 function starterOf(thread: ReviewThread, isBot: IsBot): Starter {
     const first = thread.comments[0];
-    if (first === undefined || !isTrustedComment(first, isBot)) {
+    if (first === undefined || isUntrustedThread(thread, isBot)) {
         return adoptedIn(thread, isBot) === null ? "untrusted" : "adopted";
     }
-    if (threadMarker(first.body) !== null) {
+    if (threadMarker(first, isBot) !== null) {
         return "runner";
     }
     return isBot(first.author) ? "bot" : "person";
@@ -104,8 +105,8 @@ function starterFaults(entry: RecordEntry, thread: ReviewThread, starter: Starte
     return starter === "person" ? setAsideAlone(entry, thread) : [];
 }
 
-function askedWords(comment: ThreadComment): readonly string[] | null {
-    const marker = parseMarkers(comment.body).find((item) => item.kind === "decision");
+function askedWords(comment: ThreadComment, isBot: IsBot): readonly string[] | null {
+    const marker = parseMarkers(comment, isBot).find((item) => item.kind === "decision");
     return marker?.kind === "decision" ? (marker.options ?? []) : null;
 }
 
@@ -120,7 +121,7 @@ function replyFault(thread: ReviewThread, chosen: CarriedDecision, isBot: IsBot)
     }
     const asked = thread.comments
         .slice(0, at)
-        .map(askedWords)
+        .map((comment) => askedWords(comment, isBot))
         .findLast((words) => words !== null);
     if (asked === undefined || asked === null) {
         return "follows no decision in its thread";
@@ -172,11 +173,24 @@ async function sessionFaults(input: DecidedInput): Promise<string[]> {
           );
 }
 
+// Before wrap-up no entry links to an untrusted author's thread, adopted or not: adoption is wrap-up's.
+const foreignFaults = ({ entries, threads }: DecidedInput, isBot: IsBot): string[] =>
+    threads
+        .filter((thread) => isUntrustedThread(thread, isBot))
+        .flatMap((thread) =>
+            entries
+                .filter((entry) => entry.thread === thread.id)
+                .map(
+                    ({ id }) =>
+                        `$.entries[${id}] links the thread ${urlOf(thread)} of an author who is not trusted: only a wrap-up links it, so record no entry for it, or a person's own finding with no thread`,
+                ),
+        );
+
 export async function decidedFaults(input: DecidedInput): Promise<string[]> {
+    const isBot = botPredicate(input.bots);
     if (parseAttemptId(input.attempt)?.stage !== STAGE) {
-        return [];
+        return foreignFaults(input, isBot);
     }
-    const isBot: IsBot = (login) => botOf(login, input.bots) !== null;
     return [
         ...input.entries.flatMap((entry) => entryFaults(input, entry, isBot)),
         ...(await sessionFaults(input)),

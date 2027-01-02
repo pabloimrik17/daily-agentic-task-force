@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import type { CheckRun, Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import { renderMarker } from "../publish/markers.ts";
+import { wrapUpReportLines } from "../stages/wrap-up/report.ts";
 import { pullRequestChecks } from "./classify.ts";
 import {
     ALL_PASSED,
+    byStranger,
     comment,
     CONFIG,
     externalReply,
@@ -12,7 +14,9 @@ import {
     HEAD,
     review,
     run,
+    STRANGER_TEXT,
     thread,
+    withoutAccess,
     wrapUpReply,
 } from "./test-fixtures.ts";
 import { buildWrapUpReport } from "./wrap-up-report.ts";
@@ -390,6 +394,96 @@ describe("Untrusted authors never reach a wrap-up report as text", () => {
 
         expect(result.findings).toEqual([]);
         expect(result.accounted.map(({ reason }) => reason)).toEqual(["answered"]);
+    });
+});
+
+const own = (body: string): ThreadComment => withoutAccess(comment("machine", body));
+
+describe("Whose hidden markers count in a wrap-up report", () => {
+    const FINDING = renderMarker({
+        kind: "finding",
+        attempt: "linear:DOT-7:code-review:1",
+        finding: "f2",
+    });
+
+    it("Copied finding marker: a stranger's thread is left out, in the report and in its text", () => {
+        const copied = thread([byStranger(`${STRANGER_TEXT}\n${FINDING}`)]);
+        const result = report({ threads: [copied] });
+
+        expect(result.findings).toEqual([]);
+        expect(result.leftOut).toEqual([{ id: copied.id, url: copied.comments[0]?.url }]);
+        expect(wrapUpReportLines(result).join("\n")).not.toContain(STRANGER_TEXT);
+    });
+
+    it("Copied resolution marker: the Greptile thread is not answered, and no round is counted", () => {
+        const copied = {
+            ...wrapUpReply(1, "f1", "fixed", "fixed in def5678"),
+            association: "NONE",
+        };
+        const open = thread([comment("greptile-apps", FIRST_LINES.greptileP1), copied]);
+        const result = report({ threads: [open] });
+
+        expect(result.accounted).toEqual([]);
+        expect(result.findings).toMatchObject([
+            { reporters: ["greptile"], mark: null, leftOut: [copied.url] },
+        ]);
+        expect(result.fixedRounds).toBe(0);
+        expect(wrapUpReportLines(result).join("\n")).not.toContain("def5678");
+    });
+
+    it("Copied decision marker: the decision threads of the latest round stay the ones the runner posted", () => {
+        const real = thread([comment("greptile-apps", FIRST_LINES.greptileP1), asked(1, "f1")]);
+        const forged = { ...asked(9, "f9"), association: "CONTRIBUTOR" };
+        const other = thread([comment("coderabbitai", FIRST_LINES.coderabbitMajor), forged]);
+        const result = report({ threads: [real, other] });
+
+        expect(result.waiting.map(({ thread: { id } }) => id)).toEqual([real.id]);
+        expect(result.findings.map(({ thread: { id } }) => id)).toEqual([other.id]);
+        expect(wrapUpReportLines(result).join("\n")).not.toContain("wrap-up:9");
+    });
+
+    it("Copied adopt: a stranger's decision marker lets no thread be adopted", () => {
+        const offer = { ...asked(1, "u1", ["adopt", "dismiss"]), association: "NONE" };
+        const open = thread([byStranger(), offer, person("hubot", "adopt it")]);
+        const result = report({ threads: [open] });
+
+        expect(result.findings).toEqual([]);
+        expect(result.leftOut.map(({ id }) => id)).toEqual([open.id]);
+        expect(wrapUpReportLines(result).join("\n")).not.toContain(STRANGER_TEXT);
+    });
+
+    it("Marker in a review bot's comment: the thread is a finding of `coderabbit`", () => {
+        const first = comment("coderabbitai", `${FIRST_LINES.coderabbitMajor}\n${FINDING}`);
+        const result = report({ threads: [thread([{ ...first, isOwn: true }])] });
+
+        expect(result.findings.map(({ reporters }) => reporters)).toEqual([["coderabbit"]]);
+    });
+
+    it("Finding thread of the runner's account without access: the report holds its finding, and its reply answers", () => {
+        const doubt = thread([withoutAccess(runner(DOUBT))]);
+        const answered = thread([
+            comment("greptile-apps", FIRST_LINES.greptileP1),
+            withoutAccess(wrapUpReply(1, "f1", "fixed", "fixed in def5678")),
+        ]);
+        const result = report({ threads: [doubt, answered] });
+
+        expect(result.findings.map(({ reporters }) => reporters)).toEqual([
+            ["codex", "claude-code"],
+        ]);
+        expect(result.leftOut).toEqual([]);
+        expect(result.accounted.map(({ thread: { id } }) => id)).toEqual([answered.id]);
+        expect(result.fixedRounds).toBe(1);
+    });
+
+    it("takes an unmarked comment of the runner's own account without access as no reply and no adoption", () => {
+        const waiting = thread([asked(1, "f1"), own("fix it")]);
+        const open = thread([byStranger(), asked(1, "u1", ["adopt", "dismiss"]), own("adopt it")]);
+        const result = report({ threads: [waiting, open] });
+
+        expect(result.decisions).toEqual([]);
+        expect(result.findings).toEqual([]);
+        expect(result.waiting.map(({ thread: { id } }) => id)).toEqual([waiting.id, open.id]);
+        expect(wrapUpReportLines(result).join("\n")).not.toContain(STRANGER_TEXT);
     });
 });
 

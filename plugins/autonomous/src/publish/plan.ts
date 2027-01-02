@@ -10,8 +10,9 @@
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadAnchor, ThreadComment } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { botOf, roundStage, type RoundStage } from "../review-bots/identify.ts";
+import { botPredicate, roundStage, type RoundStage } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
+import type { IsBot } from "../trust.ts";
 import { anchorFor, type DiffFile } from "./anchor.ts";
 import { carriedOut } from "./decided.ts";
 import { isSameTitle, titleOf } from "./format.ts";
@@ -47,8 +48,8 @@ export interface PlanInput {
 }
 
 // A thread a code review published, whichever attempt.
-function wasPublishedByCodeReview(thread: ReviewThread): boolean {
-    const marker = threadMarker(thread.comments[0]?.body ?? "");
+function wasPublishedByCodeReview(thread: ReviewThread, isBot: IsBot): boolean {
+    const marker = threadMarker(thread.comments[0], isBot);
     return marker !== null && parseAttemptId(marker.attempt)?.stage === STAGE;
 }
 
@@ -58,13 +59,15 @@ function isMarkerForEntry(marker: Marker, attempt: string, finding: string): boo
 
 // The thread this attempt already posted the finding in: opened for it, or answered for it.
 function postedIn(
-    threads: readonly ReviewThread[],
-    attempt: string,
+    { threads, attempt, bots }: PlanInput,
     finding: string,
 ): ReviewThread | undefined {
+    const isBot = botPredicate(bots);
     return threads.find(({ comments }) =>
-        comments.some(({ body }) =>
-            parseMarkers(body).some((marker) => isMarkerForEntry(marker, attempt, finding)),
+        comments.some((comment) =>
+            parseMarkers(comment, isBot).some((marker) =>
+                isMarkerForEntry(marker, attempt, finding),
+            ),
         ),
     );
 }
@@ -87,13 +90,14 @@ function exactMatch(
     anchor: ThreadAnchor,
     taken: ReadonlySet<string>,
 ): ReviewThread | undefined {
+    const isBot = botPredicate(input.bots);
     return input.threads.find((thread) => {
-        const first = thread.comments[0]?.body ?? "";
-        const title = titleOf(first);
+        const first = thread.comments[0];
+        const title = titleOf(first?.body ?? "");
         return (
             !taken.has(thread.id) &&
-            wasPublishedByCodeReview(thread) &&
-            threadMarker(first)?.attempt !== input.attempt &&
+            wasPublishedByCodeReview(thread, isBot) &&
+            threadMarker(first, isBot)?.attempt !== input.attempt &&
             hasSameAnchor(thread, anchor) &&
             title !== null &&
             isSameTitle(title, entry.title)
@@ -119,7 +123,7 @@ function targetOf(
     if (entry.thread !== null) {
         return linkedThread(input, entry, entry.thread);
     }
-    const posted = postedIn(input.threads, input.attempt, entry.id);
+    const posted = postedIn(input, entry.id);
     if (posted !== undefined) {
         return { ok: true, value: { kind: "thread", thread: posted, match: false } };
     }
@@ -139,19 +143,15 @@ function targetOf(
 function held(input: PlanInput): Set<string> {
     return new Set(
         input.entries.flatMap((entry) => {
-            const id = entry.thread ?? postedIn(input.threads, input.attempt, entry.id)?.id;
+            const id = entry.thread ?? postedIn(input, entry.id)?.id;
             return id === undefined ? [] : [id];
         }),
     );
 }
 
-function isHeldBy(
-    stage: RoundStage,
-    first: ThreadComment | undefined,
-    bots: readonly ReviewBot[],
-): boolean {
-    return threadMarker(first?.body ?? "") === null
-        ? stage === "external-review" || botOf(first?.author ?? "", bots) !== null
+function isHeldBy(stage: RoundStage, first: ThreadComment | undefined, isBot: IsBot): boolean {
+    return threadMarker(first, isBot) === null
+        ? stage === "external-review" || isBot(first?.author ?? "")
         : false;
 }
 
@@ -160,7 +160,7 @@ function isTargetHeld(input: PlanInput, target: Target): boolean {
     return (
         target.kind === "thread" &&
         stage !== null &&
-        isHeldBy(stage, target.thread.comments[0], input.bots)
+        isHeldBy(stage, target.thread.comments[0], botPredicate(input.bots))
     );
 }
 
@@ -169,6 +169,7 @@ function isTargetHeld(input: PlanInput, target: Target): boolean {
 export function planEntries(input: PlanInput): Result<Planned[]> {
     const planned: Planned[] = [];
     const taken = held(input);
+    const isBot = botPredicate(input.bots);
     for (const entry of input.entries) {
         const published = outcomeOf(entry);
         if (published === null) {
@@ -183,9 +184,10 @@ export function planEntries(input: PlanInput): Result<Planned[]> {
             taken.add(thread.id);
         }
         // A person's decision is final: its thread is resolved even when a review bot started it.
+        const answered = answeredForQa(entry, published, target.value, isBot);
         planned.push({
             entry,
-            published: carriedOut(entry, answeredForQa(entry, published, target.value), thread),
+            published: carriedOut(entry, answered, thread),
             target: target.value,
             held: entry.decided === undefined && isTargetHeld(input, target.value),
         });
@@ -197,6 +199,7 @@ export function planEntries(input: PlanInput): Result<Planned[]> {
 // line that starts with `Status: ` too, above it.
 const STATUS = /^Status: (.*)\r?\n(?:<details><summary>Trace<\/summary>|<!-- autonomous:)/gmu;
 
+// Asked only of a comment whose marker counts.
 export function statusOf(body: string): string {
     return [...body.matchAll(STATUS)].at(-1)?.[1]?.trimEnd() ?? "";
 }
@@ -208,20 +211,28 @@ function lastPosted(
     thread: ReviewThread,
     attempt: string,
     finding: string,
+    isBot: IsBot,
 ): { status: string; state: string | null } | null {
     let last: { status: string; state: string | null } | null = null;
-    for (const { body } of thread.comments) {
-        const marker = parseMarkers(body).find((item) => isMarkerForEntry(item, attempt, finding));
+    for (const comment of thread.comments) {
+        const marker = parseMarkers(comment, isBot).find((item) =>
+            isMarkerForEntry(item, attempt, finding),
+        );
         if (marker !== undefined) {
             const state = marker.kind === "resolution" ? marker.state : null;
-            last = { status: statusOf(body), state };
+            last = { status: statusOf(comment.body), state };
         }
     }
     return last;
 }
 
-export function doesShowState(thread: ReviewThread, attempt: string, planned: Planned): boolean {
-    const last = lastPosted(thread, attempt, planned.entry.id);
+export function doesShowState(
+    thread: ReviewThread,
+    attempt: string,
+    planned: Planned,
+    isBot: IsBot,
+): boolean {
+    const last = lastPosted(thread, attempt, planned.entry.id, isBot);
     const { status, publication } = planned.published;
     return last !== null && last.status === status && (last.state ?? publication) === publication;
 }

@@ -4,9 +4,11 @@ import type { CheckRun, Review, ReviewThread } from "../pull-request/port.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { pullRequestChecks } from "./classify.ts";
 import { botStateText, MATERIAL_NOTICE, reportLines } from "./render.ts";
-import { buildReport, fixedRounds } from "./report.ts";
+import { botPredicate } from "./identify.ts";
+import { buildReport, fixedRounds, type ExternalReviewReport } from "./report.ts";
 import {
     ALL_PASSED,
+    byStranger,
     comment,
     CONFIG,
     externalReply,
@@ -14,8 +16,12 @@ import {
     HEAD,
     review,
     run,
+    STRANGER_TEXT,
     thread,
+    withoutAccess,
 } from "./test-fixtures.ts";
+
+const isBot = botPredicate(CONFIG.bots);
 
 function report(threads: ReviewThread[], reviews: Review[] = [], runs: CheckRun[] = ALL_PASSED) {
     return buildReport({
@@ -26,6 +32,16 @@ function report(threads: ReviewThread[], reviews: Review[] = [], runs: CheckRun[
         bots: CONFIG.bots,
     });
 }
+
+const rendered = (result: ExternalReviewReport): string => reportLines(result).join("\n");
+
+const markedFinding = (finding: string): string =>
+    renderMarker({
+        kind: "finding",
+        attempt: "linear:DOT-7:code-review:1",
+        finding,
+        for: "external-review",
+    });
 
 const AGENT_BLOCK = [
     FIRST_LINES.coderabbitMajor,
@@ -56,6 +72,7 @@ describe("The reported findings of a round", () => {
                     body: AGENT_BLOCK,
                 },
                 contested: null,
+                leftOut: [],
             },
         ]);
         expect(quiet).toBe(false);
@@ -73,6 +90,7 @@ describe("The reported findings of a round", () => {
                 thread: { id: resolved.id, url: resolved.comments[0]?.url },
                 location: "`src/a.ts`, line 12, new side",
                 reason: "resolved",
+                leftOut: [],
             },
         ]);
     });
@@ -121,6 +139,49 @@ describe("A contested answer is reported as such", () => {
         });
     });
 
+    it("Stranger disagrees: a later comment of an untrusted author does not contest the answer", () => {
+        const answered = thread([
+            comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+            comment("someone", externalReply(1, "f1", "none")),
+            byStranger(),
+        ]);
+        const result = report([answered]);
+        expect(result.findings).toEqual([]);
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
+    });
+
+    it("quotes the reply and the bot's answer only, when a stranger commented between and after", () => {
+        const between = byStranger();
+        const after = byStranger();
+        const contested = thread([
+            comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+            comment("someone", externalReply(1, "f1", "none")),
+            between,
+            comment("coderabbitai", "The guard does not cover the empty case."),
+            after,
+        ]);
+        const result = report([contested]);
+        const [finding] = result.findings;
+        expect(finding?.contested?.answer.map(({ author }) => author)).toEqual(["coderabbitai"]);
+        expect(finding?.leftOut).toEqual([between.url, after.url]);
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
+    });
+
+    it("a stranger's copy of a second attempt's reply does not count as a second judgement", () => {
+        const copied = byStranger(externalReply(2, "f1", "none"));
+        const contested = thread([
+            comment("pullfrog", "The citation is wrong."),
+            comment("someone", externalReply(1, "f1", "none")),
+            copied,
+            comment("pullfrog", "The citation still points at D4."),
+        ]);
+        const result = report([contested]);
+        const [finding] = result.findings;
+        expect(finding?.contested?.answer).toHaveLength(1);
+        expect(finding?.leftOut).toEqual([copied.url]);
+        expect(rendered(result)).not.toContain("external-review:2");
+    });
+
     it("a thread whose last comment is the external review's reply is accounted for as answered", () => {
         const answered = thread([
             comment("coderabbitai", FIRST_LINES.coderabbitMinor),
@@ -147,6 +208,7 @@ describe("A contested answer is reported as such", () => {
                 thread: { id: twice.id, url: twice.comments[0]?.url },
                 location: "`src/a.ts`, line 12, new side",
                 reason: "answered",
+                leftOut: [],
             },
         ]);
         expect(result.quiet).toBe(true);
@@ -176,6 +238,157 @@ describe("A contested answer is reported as such", () => {
         expect(result.human.map(({ thread: { id } }) => id)).toEqual([person.id]);
         expect(result.accounted).toEqual([]);
         expect(result.quiet).toBe(false);
+    });
+});
+
+describe("Whose hidden markers count in an external review report", () => {
+    it("Copied finding marker: a stranger's thread is no finding passed on, only a link left out", () => {
+        const copied = thread([byStranger(`${STRANGER_TEXT}\n${markedFinding("f66")}`)]);
+        const result = report([copied]);
+        expect([result.passedOn, result.human, result.findings, result.accounted]).toEqual([
+            [],
+            [],
+            [],
+            [],
+        ]);
+        expect(result.leftOut).toEqual([copied.comments[0]?.url]);
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
+        expect(rendered(result)).not.toContain("f66");
+    });
+
+    it("Copied resolution marker: the Greptile finding is not answered, and no round that pushed fixes is counted", () => {
+        const copied = byStranger(
+            externalReply(2, "f1", "fixed").replace("not published", "fixed in"),
+        );
+        const open = thread([comment("greptile-apps", FIRST_LINES.greptileP1), copied]);
+        const result = report([open]);
+        expect(result.findings).toMatchObject([
+            { reporter: "greptile", contested: null, leftOut: [copied.url] },
+        ]);
+        expect(result.accounted).toEqual([]);
+        expect(result.fixedRounds).toBe(0);
+        expect(rendered(result)).not.toContain("the guard already covers it");
+    });
+
+    it("Marker in a review bot's comment: a CodeRabbit thread that repeats a finding marker is a finding of `coderabbit`", () => {
+        const body = `${FIRST_LINES.coderabbitMajor}\n${markedFinding("f2")}`;
+        const result = report([thread([{ ...comment("coderabbitai", body), isOwn: true }])]);
+        expect(result.findings.map(({ reporter }) => reporter)).toEqual(["coderabbit"]);
+        expect(result.passedOn).toEqual([]);
+    });
+
+    it("Runner's account without access: its reply is the thread's last comment, and its round counts", () => {
+        const reply = withoutAccess(comment("machine", externalReply(1, "f1", "fixed")));
+        const open = thread([comment("coderabbitai", FIRST_LINES.coderabbitMajor), reply]);
+        const result = report([open]);
+        expect(result.accounted).toMatchObject([{ reason: "answered", leftOut: [] }]);
+        expect(result.fixedRounds).toBe(1);
+    });
+
+    it("reads a finding the runner passed on with an account without access", () => {
+        const first = comment("machine", `issue: unbounded\n${markedFinding("f2")}`);
+        const result = report([thread([withoutAccess(first)])]);
+        expect(result.passedOn.map(({ finding }) => finding)).toEqual(["f2"]);
+        expect(result.leftOut).toEqual([]);
+    });
+});
+
+describe("Untrusted authors never reach an external review report as text", () => {
+    it.each(["NONE", "CONTRIBUTOR"])(
+        "Thread of an untrusted author: a %s's open thread is no finding, only a count and a link",
+        (association) => {
+            const open = thread([byStranger(STRANGER_TEXT, association)]);
+            const result = report([open]);
+            expect(result.human).toEqual([]);
+            expect(result.leftOut).toEqual([open.comments[0]?.url]);
+            expect(rendered(result)).toContain("1 open thread(s) left out");
+            expect(rendered(result)).toContain(`- ${open.comments[0]?.url}`);
+            expect(rendered(result)).not.toContain(open.id);
+            expect(JSON.stringify(result)).not.toContain(STRANGER_TEXT);
+        },
+    );
+
+    it("leaves a stranger's resolved thread out of every list and every count", () => {
+        const resolved = thread([byStranger()], { resolved: true });
+        const result = report([resolved]);
+        expect(result).toMatchObject({ human: [], accounted: [], leftOut: [] });
+        expect(rendered(result)).not.toContain(resolved.comments[0]?.url);
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
+    });
+
+    it("leaves out a thread a wrap-up adopted", () => {
+        const decision = renderMarker({
+            kind: "decision",
+            attempt: "linear:DOT-7:wrap-up:1",
+            finding: "u1",
+            options: ["adopt", "dismiss"],
+        });
+        const adopted = thread([
+            byStranger(),
+            comment("someone", `Only you can decide this.\n${decision}`),
+            comment("someone", "adopt the key ignores the locale"),
+        ]);
+        const result = report([adopted]);
+        expect(result.human).toEqual([]);
+        expect(result.leftOut).toEqual([adopted.comments[0]?.url]);
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
+    });
+
+    it("Untrusted comment after an external review reply: accounted for as answered, with the comment's link", () => {
+        const late = byStranger();
+        const open = thread([
+            comment("greptile-apps", FIRST_LINES.greptileP1),
+            comment("someone", externalReply(1, "f1", "none")),
+            late,
+        ]);
+        const result = report([open]);
+        expect(result.findings).toEqual([]);
+        expect(result.accounted).toMatchObject([{ reason: "answered", leftOut: [late.url] }]);
+        expect(rendered(result)).toContain(
+            `1 comment(s) of authors who are not trusted, left out: ${late.url}`,
+        );
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
+    });
+
+    it("Untrusted reply in an unanswered thread: the finding quotes CodeRabbit and gives the reply's link", () => {
+        const reply = byStranger(STRANGER_TEXT, "CONTRIBUTOR");
+        const open = thread([comment("coderabbitai", FIRST_LINES.coderabbitMajor), reply]);
+        const result = report([open]);
+        expect(result.findings[0]?.statement.body).toBe(FIRST_LINES.coderabbitMajor);
+        expect(result.findings[0]?.leftOut).toEqual([reply.url]);
+        expect(rendered(result)).toContain(reply.url);
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
+    });
+
+    it("Trusted person in the same thread: a collaborator's comment after the reply contests it", () => {
+        const reply = comment("someone", externalReply(1, "f1", "none"));
+        const person = comment("hubot", "It is still wrong.", undefined, "COLLABORATOR");
+        const open = thread([comment("pullfrog", "The citation is wrong."), reply, person]);
+        const [finding] = report([open]).findings;
+        expect(finding?.contested?.reply.url).toBe(reply.url);
+        expect(finding?.contested?.answer.map(({ url }) => url)).toEqual([person.url]);
+    });
+
+    it("leaves out an unmarked comment of the runner's own account without access", () => {
+        const open = thread([withoutAccess(comment("machine", STRANGER_TEXT))]);
+        const result = report([open]);
+        expect(result.human).toEqual([]);
+        expect(result.leftOut).toEqual([open.comments[0]?.url]);
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
+    });
+
+    it("gives the link of a stranger's comment in a thread passed on, answered or not", () => {
+        const first = comment("someone", `issue: unbounded\n${markedFinding("f2")}`);
+        const reply = comment("someone", externalReply(1, "f2", "none"));
+        const late = byStranger();
+        const open = report([thread([first, late])]);
+        expect(open.passedOn.map(({ leftOut }) => leftOut)).toEqual([[late.url]]);
+        expect(rendered(open)).toContain(late.url);
+        expect(rendered(open)).not.toContain(STRANGER_TEXT);
+        const answered = report([thread([first, reply, late])]);
+        expect(answered.passedOn).toEqual([]);
+        expect(answered.accounted).toMatchObject([{ reason: "answered", leftOut: [late.url] }]);
+        expect(rendered(answered)).not.toContain(STRANGER_TEXT);
     });
 });
 
@@ -254,6 +467,7 @@ describe("Failed checks, human reviewers and passed-on threads are reported", ()
                 attempt: "linear:DOT-7:code-review:1",
                 finding: "f2",
                 statement: body,
+                leftOut: [],
             },
         ]);
         expect(result.human).toEqual([]);
@@ -280,6 +494,7 @@ describe("Failed checks, human reviewers and passed-on threads are reported", ()
                     thread: { id: answered.id, url: statement.url },
                     location: "`src/a.ts`, line 12, new side",
                     reason: "answered",
+                    leftOut: [],
                 },
             ]);
             expect(result.quiet).toBe(true);
@@ -393,7 +608,7 @@ describe("Rounds are counted from the pull request", () => {
                 comment("someone", externalReply(2, "f2", "none")),
             ]),
         ];
-        expect(fixedRounds(threads)).toBe(1);
+        expect(fixedRounds(threads, isBot)).toBe(1);
     });
 
     it("counts a finding thread an external review opened with a fixed status, and no other stage's", () => {
@@ -403,7 +618,7 @@ describe("Rounds are counted from the pull request", () => {
             thread([comment("someone", opened("external-review", 1))]),
             thread([comment("someone", opened("code-review", 1))]),
         ];
-        expect(fixedRounds(threads)).toBe(1);
+        expect(fixedRounds(threads, isBot)).toBe(1);
     });
 
     const roundReply = (stage: string, n: number, state: string, extra = "") =>
@@ -416,8 +631,8 @@ describe("Rounds are counted from the pull request", () => {
                 comment("someone", roundReply("external-review", n, "fixed")),
             ]),
         );
-        expect(fixedRounds(threads, "wrap-up")).toBe(0);
-        expect(fixedRounds(threads, "external-review")).toBe(3);
+        expect(fixedRounds(threads, isBot, "wrap-up")).toBe(0);
+        expect(fixedRounds(threads, isBot, "external-review")).toBe(3);
     });
 
     it("Round that only answered or asked: wrap-up attempt 2 answered and put two decisions, so one wrap-up round has pushed fixes", () => {
@@ -439,7 +654,7 @@ describe("Rounds are counted from the pull request", () => {
             ]),
             thread([comment("someone", opened)]),
         ];
-        expect(fixedRounds(threads, "wrap-up")).toBe(1);
+        expect(fixedRounds(threads, isBot, "wrap-up")).toBe(1);
     });
 });
 
@@ -461,6 +676,15 @@ describe("A quiet report", () => {
             "outdated-and-resolved",
             "answered",
         ]);
+    });
+
+    it("Only a stranger's thread left: the report is quiet, and gives the count and the link", () => {
+        const open = thread([byStranger()]);
+        const result = report([open]);
+        expect(result.quiet).toBe(true);
+        expect(rendered(result)).toContain("1 open thread(s) left out");
+        expect(rendered(result)).toContain(open.comments[0]?.url);
+        expect(rendered(result)).not.toContain(STRANGER_TEXT);
     });
 });
 

@@ -1,8 +1,9 @@
 // Who wrote a comment (design D2, D7): GraphQL names a bot without the `[bot]` suffix REST gives
-// it, and a hidden marker, not the author, tells an external review's reply from anyone's comment.
+// it, and a hidden marker that counts tells an external review's reply from anyone's comment.
 
 import { parseAttemptId } from "../attempts/record.ts";
-import { parseMarkers } from "../publish/markers.ts";
+import { parseMarkers, type MarkedComment } from "../publish/markers.ts";
+import type { IsBot } from "../trust.ts";
 import type { ReviewBot } from "./types.ts";
 
 const BOT_SUFFIX = "[bot]";
@@ -16,6 +17,11 @@ export function botOf(author: string, bots: readonly ReviewBot[]): ReviewBot | n
     return bots.find(({ login }) => bareLogin(login) === bare) ?? null;
 }
 
+export const botPredicate =
+    (bots: readonly ReviewBot[]): IsBot =>
+    (login) =>
+        botOf(login, bots) !== null;
+
 const ROUND_STAGES = ["external-review", "wrap-up"] as const;
 
 export type RoundStage = (typeof ROUND_STAGES)[number];
@@ -25,10 +31,11 @@ export function roundStage(value: string | undefined): RoundStage | null {
 }
 
 export function roundReply(
-    body: string,
+    comment: MarkedComment,
+    isBot: IsBot,
     stages: readonly RoundStage[] = ROUND_STAGES,
 ): { attempt: string; stage: RoundStage; state: string } | null {
-    for (const marker of parseMarkers(body)) {
+    for (const marker of parseMarkers(comment, isBot)) {
         if (marker.kind !== "resolution") {
             continue;
         }
@@ -40,7 +47,10 @@ export function roundReply(
     return null;
 }
 
-export function externalReviewReply(body: string): { attempt: string; state: string } | null {
-    const reply = roundReply(body, ["external-review"]);
+export function externalReviewReply(
+    comment: MarkedComment,
+    isBot: IsBot,
+): { attempt: string; state: string } | null {
+    const reply = roundReply(comment, isBot, ["external-review"]);
     return reply === null ? null : { attempt: reply.attempt, state: reply.state };
 }

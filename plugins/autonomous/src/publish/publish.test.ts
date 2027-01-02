@@ -19,6 +19,7 @@ import type {
     Review,
     ReviewThread,
     ThreadAnchor,
+    ThreadComment,
 } from "../pull-request/port.ts";
 import { READ_BACK_TRIES } from "../read-back.ts";
 import type { Result } from "../result.ts";
@@ -32,7 +33,6 @@ import {
     temporaryDirectories,
 } from "../stages/test-fixtures.ts";
 import { decisionReply, firstComment, stateReply } from "./format.ts";
-import { parseMarkers, threadMarker } from "./markers.ts";
 import { outcomeOf, publicationOf } from "./outcome.ts";
 import { runPublish, type PublishDeps as PublishDependencies } from "./publish.ts";
 import { digestOf, FINDINGS_FILE, isQuietReceipt, PUBLISH_RECEIPT_FILE } from "./receipt.ts";
@@ -47,9 +47,11 @@ import {
     doubt,
     finding,
     findingsRecord,
+    markersOf,
     recordText,
     REVIEWED_CHANGE,
     ROUND_ONE,
+    threadMarkerOf,
 } from "./test-fixtures.ts";
 import type { PlannotatorAccess, WalkthroughInput, WalkthroughOutcome } from "./walkthrough.ts";
 
@@ -75,7 +77,13 @@ interface PortOptions {
     failing?: { method: Method; error: string }; // every call of that method fails
     sticky?: boolean; // false: resolve and unresolve succeed but change nothing
     lag?: number; // the thread reads after a review that still return the list before it
+    poster?: Poster; // the account that posts; the person's own, with access, by default
 }
+
+type Poster = Pick<ThreadComment, "author" | "association" | "isOwn">;
+
+// The runner's own account when it is no collaborator: GitHub still says it wrote its comments.
+const NO_ACCESS: Poster = { author: "machine", association: "CONTRIBUTOR", isOwn: true };
 
 interface FakePort {
     port: PullRequests;
@@ -117,6 +125,12 @@ function thread(
         ...overrides,
     };
 }
+
+// The thread with every comment posted by `poster`.
+const postedBy = (item: ReviewThread, poster: Partial<Poster>): ReviewThread => ({
+    ...item,
+    comments: item.comments.map((made) => ({ ...made, ...poster })),
+});
 
 function placed(id: string, anchor: ThreadAnchor, body: string): ReviewThread {
     return anchor.kind === "file"
@@ -199,7 +213,8 @@ function fakePort(options: PortOptions = {}): FakePort {
                 fake.reviews.push({ body, threads });
                 stale = { threads: structuredClone(fake.threads), reads: options.lag ?? 0 };
                 for (const { anchor, body: first } of threads) {
-                    fake.threads.push(placed(`T${fake.threads.length + 1}`, anchor, first));
+                    const opened = placed(`T${fake.threads.length + 1}`, anchor, first);
+                    fake.threads.push(postedBy(opened, options.poster ?? {}));
                 }
                 const n = fake.reviews.length;
                 return { id: `R${n}`, url: `${PR_URL}#pullrequestreview-${n}` };
@@ -207,7 +222,8 @@ function fakePort(options: PortOptions = {}): FakePort {
         reply: async (id, body) =>
             call("reply", id, () => {
                 const target = find(id);
-                target.comments.push(comment(id, target.comments.length, body));
+                const made = comment(id, target.comments.length, body);
+                target.comments.push({ ...made, ...options.poster });
             }),
         resolve: async (id) =>
             call("resolve", id, () => {
@@ -448,7 +464,7 @@ const POSTS: ReadonlySet<string> = new Set(["review", "reply", "resolve", "unres
 const posts = (calls: readonly string[]) =>
     calls.filter((call) => POSTS.has(call.split(" ", 1)[0] ?? ""));
 
-const findingOf = (thread: ReviewThread) => threadMarker(thread.comments[0]?.body ?? "")?.finding;
+const findingOf = (thread: ReviewThread) => threadMarkerOf(thread.comments[0]?.body ?? "")?.finding;
 
 const threadFor = (fake: FakePort, id: string) =>
     fake.threads.find((item) => findingOf(item) === id);
@@ -480,7 +496,7 @@ describe("runPublish: one review per round that opens threads", () => {
         expect(report.outcome).toBe("advance");
         expect(harness.fake.reviews).toHaveLength(1);
         const [review] = harness.fake.reviews;
-        expect(review?.threads.map(({ body }) => threadMarker(body)?.finding)).toEqual([
+        expect(review?.threads.map(({ body }) => threadMarkerOf(body)?.finding)).toEqual([
             "f1",
             "f4",
             "f5",
@@ -593,7 +609,7 @@ describe("runPublish: existing threads are answered, never duplicated", () => {
         expect(posts(port.calls)).toEqual(["reply H1", "resolve H1"]);
         const [, reply] = port.threads[0]?.comments ?? [];
         expect(reply?.body).toContain("Status: fixed in abc1234");
-        expect(parseMarkers(reply?.body ?? "")).toEqual([
+        expect(markersOf(reply?.body ?? "")).toEqual([
             { kind: "resolution", attempt: ATTEMPT, finding: "h1", state: "fixed" },
         ]);
         expect(port.threads[0]?.resolved).toBe(true);
@@ -618,7 +634,7 @@ describe("runPublish: existing threads are answered, never duplicated", () => {
         expect(port.threads).toHaveLength(1);
         const [, reply] = port.threads[0]?.comments ?? [];
         expect(reply?.body).toContain("Status: fixed in abc1234");
-        expect(parseMarkers(reply?.body ?? "")).toEqual([
+        expect(markersOf(reply?.body ?? "")).toEqual([
             { kind: "resolution", attempt: ATTEMPT, finding: "h1", state: "fixed" },
         ]);
         expect(port.threads[0]?.resolved).toBe(true);
@@ -844,6 +860,36 @@ describe("runPublish: publishing is idempotent within an attempt", () => {
         expect(existsSync(join(harness.dir, PUBLISH_RECEIPT_FILE))).toBe(true);
     });
 
+    it("Runner's account without access: what it posted is found, so the second run posts nothing", async () => {
+        const port = fakePort({ threads: [human("H1")], poster: NO_ACCESS });
+        const entries = [...ROUND_ONE, fixedByHuman({ id: "h1", thread: "H1" })];
+        const harness = await setup({ port, entries });
+        expect((await publish(harness)).outcome).toBe("advance");
+        expect(port.reviews).toHaveLength(1);
+        rmSync(join(harness.dir, PUBLISH_RECEIPT_FILE));
+        const before = port.calls.length;
+        const second = await publish(harness);
+        expect(second.outcome).toBe("advance");
+        expect(posts(port.calls.slice(before))).toEqual([]);
+        expect(second.threads).toEqual({ opened: [], answered: [], resolved: [], unresolved: [] });
+    });
+
+    it.each([
+        ["a stranger", { author: "mallory", association: "NONE" }],
+        ["a review bot", { author: CODERABBIT, association: "OWNER" }],
+    ])(
+        "Marker copied by a stranger: f3 is published, though %s holds its marker",
+        async (_name, author) => {
+            const copied = postedBy(published("X1", ATTEMPT, finding({ id: "f3" }), false), author);
+            const port = fakePort({ threads: [copied] });
+            const harness = await setup({ port, entries: [finding({ id: "f3" })] });
+            const report = await publish(harness);
+            expect(report.outcome).toBe("advance");
+            expect(report.threads.opened.map(({ finding: id }) => id)).toEqual(["f3"]);
+            expect(port.threads[0]).toEqual(copied);
+        },
+    );
+
     it("Run cut short: the next run resolves the fixed threads and posts no second review", async () => {
         const port = fakePort({ failing: { method: "resolve", error: "secondary rate limit" } });
         const harness = await setup({ port });
@@ -962,7 +1008,7 @@ describe("runPublish: an exact match continues an existing thread", () => {
         expect(report.matches).toEqual([{ finding: "f2", url: `${PR_URL}#discussion-E1-0` }]);
         const reply = port.threads[0]?.comments[1]?.body ?? "";
         expect(reply).toContain("Status: fixed in def5678");
-        expect(parseMarkers(reply)).toEqual([
+        expect(markersOf(reply)).toEqual([
             { kind: "resolution", attempt: SECOND, finding: "f2", state: "fixed" },
         ]);
         const rerun = await publish(harness, SECOND);
@@ -1008,6 +1054,21 @@ describe("runPublish: an exact match continues an existing thread", () => {
         const report = await publish(harness, SECOND);
         expect(report.matches).toEqual([]);
         expect(port.reviews).toHaveLength(1);
+    });
+});
+
+describe("runPublish: a copied marker matches no finding", () => {
+    it("opens a new thread beside a stranger's thread with the same place, title and a code review's marker", async () => {
+        const copied = postedBy(published("X1", ATTEMPT, finding(), false), {
+            author: "mallory",
+            association: "NONE",
+        });
+        const port = fakePort({ threads: [copied] });
+        const harness = await setup({ id: SECOND, port, entries: [finding({ id: "f2" })] });
+        const report = await publish(harness, SECOND);
+        expect(report.matches).toEqual([]);
+        expect(report.threads.opened.map(({ finding: id }) => id)).toEqual(["f2"]);
+        expect(port.threads[0]).toEqual(copied);
     });
 });
 
@@ -1123,7 +1184,7 @@ describe("runPublish: comments are posted with the user's account", () => {
         await publish(harness);
         const comments = port.threads[0]?.comments ?? [];
         expect(comments.map(({ author }) => author)).toEqual(["me", "me"]);
-        expect(comments.map(({ body }) => parseMarkers(body).length)).toEqual([0, 1]);
+        expect(comments.map(({ body }) => markersOf(body).length)).toEqual([0, 1]);
     });
 
     it("never takes a marker-less thread of the same account for a code review thread", async () => {
@@ -1235,7 +1296,7 @@ describe("runPublish: an external review holds the threads it answers open", () 
         expect(replies[0]?.body).toContain(
             "Status: not published (refuted): The token is checked before the loop.",
         );
-        expect(parseMarkers(replies[0]?.body ?? "")).toEqual([
+        expect(markersOf(replies[0]?.body ?? "")).toEqual([
             { kind: "resolution", attempt: EXTERNAL, finding: "g1", state: "none" },
         ]);
         expect(port.threads[0]?.resolved).toBe(false);
@@ -1271,7 +1332,7 @@ describe("runPublish: an external review holds the threads it answers open", () 
             publication: { state: "passed-on", stage: "external-review" },
         });
         const addressed = published("P1", ATTEMPT, passed, false);
-        expect(threadMarker(addressed.comments[0]?.body ?? "")?.for).toBe("external-review");
+        expect(threadMarkerOf(addressed.comments[0]?.body ?? "")?.for).toBe("external-review");
         const port = fakePort({ threads: [addressed] });
         const harness = await setup({
             id: EXTERNAL,
@@ -1283,6 +1344,20 @@ describe("runPublish: an external review holds the threads it answers open", () 
         expect(lastBody(port.threads[0])).toContain("Status: fixed in abc1234");
         expect(port.threads[0]?.resolved).toBe(true);
     });
+});
+
+describe("runPublish: a review bot's thread that repeats a marker stays the bot's", () => {
+    it.each<AttemptId>([EXTERNAL, "linear:DOT-121:wrap-up:1"])(
+        "Marker in a review bot's comment: %s answers the thread and holds it open",
+        async (id) => {
+            const repeated = published("C1", ATTEMPT, finding(), false);
+            const port = fakePort({ threads: [postedBy(repeated, { author: CODERABBIT })] });
+            const entry = reportedBy("coderabbit", { id: "c1", thread: "C1" });
+            const harness = await setup({ id, port, entries: [entry] });
+            expect((await publish(harness, id)).outcome).toBe("advance");
+            expect(posts(port.calls)).toEqual(["reply C1"]);
+        },
+    );
 });
 
 describe("runPublish: a reply may mention its review bot", () => {
@@ -1750,7 +1825,7 @@ const PULLFROG = "pullfrog";
 const PULLFROG_THREAD = () => botThread("P1", PULLFROG, ["The loop never stops."]);
 
 const decisionMarkerOf = (body: string) =>
-    parseMarkers(body).find((marker) => marker.kind === "decision");
+    markersOf(body).find((marker) => marker.kind === "decision");
 
 function askedOf(attempt: string, entry: RecordEntry): string {
     const outcome = publicationOf(entry);
@@ -1819,7 +1894,7 @@ describe("runPublish: a decision is put to the person in a decision thread", () 
     it("Marker of a decision: the new thread's first comment carries a finding marker and a decision marker, each naming the attempt and f2", async () => {
         const port = fakePort();
         await publish(await setup({ id: WRAP_UP, port, entries: [FAILED_CHECK] }), WRAP_UP);
-        expect(parseMarkers(port.threads[0]?.comments[0]?.body ?? "")).toEqual([
+        expect(markersOf(port.threads[0]?.comments[0]?.body ?? "")).toEqual([
             { kind: "finding", attempt: WRAP_UP, finding: "f2" },
             { kind: "decision", attempt: WRAP_UP, finding: "f2", options: DECISION_WORDS },
         ]);
@@ -1967,8 +2042,8 @@ describe("runPublish: a decision thread's label, state and idempotency", () => {
     });
 });
 
-// A stranger's comment does not hold a wrap-up thread open.
-describe("runPublish: comments of untrusted authors do not hold a wrap-up thread open", () => {
+// A stranger's comment does not hold a thread an external review or a wrap-up answered open.
+describe("runPublish: comments of untrusted authors do not hold an answered thread open", () => {
     function answeredThenStranger(attempt: AttemptId): ReviewThread {
         const fixed = reportedBy("coderabbit", { id: "c1", thread: "C1" });
         const made = botThread("C1", CODERABBIT, ["Bound the loop.", replyOf(attempt, fixed)]);
@@ -1985,12 +2060,38 @@ describe("runPublish: comments of untrusted authors do not hold a wrap-up thread
         ]);
     });
 
-    it("keeps reading every comment in a quiet round of external review: the thread is left open", async () => {
+    it("Untrusted comment after an external review reply: a quiet round of external review resolves the thread", async () => {
         const port = fakePort({ threads: [answeredThenStranger(EXTERNAL)] });
         const harness = await quietRound(port);
         expect((await publish(harness, QUIET)).outcome).toBe("advance");
-        expect(posts(port.calls)).toEqual([]);
-        expect(port.threads[0]?.resolved).toBe(false);
+        expect(posts(port.calls)).toEqual(["resolve C1"]);
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+
+    it.each<AttemptId>([QUIET, "linear:DOT-121:wrap-up:2"])(
+        "Copied reply: a quiet round of %s leaves open a Greptile thread a stranger answered with a copied reply",
+        async (id) => {
+            const fixed = reportedBy("greptile", { id: "g1", thread: "G1" });
+            const made = botThread("G1", GREPTILE, ["**P1** It loops.", replyOf(EXTERNAL, fixed)]);
+            const copied = made.comments.map((item, index) =>
+                index === 1 ? { ...item, author: "mallory", association: "NONE" } : item,
+            );
+            const port = fakePort({ threads: [{ ...made, comments: copied }] });
+            const harness = await quietRound(port, BOTS, id);
+            expect((await publish(harness, id)).outcome).toBe("advance");
+            expect(posts(port.calls)).toEqual([]);
+        },
+    );
+
+    it("Runner's account without access: its reply is the last comment, and the thread is resolved", async () => {
+        const fixed = reportedBy("greptile", { id: "g1", thread: "G1" });
+        const made = botThread("G1", GREPTILE, ["**P1** It loops.", replyOf(EXTERNAL, fixed)]);
+        const own = made.comments.map((item, index) =>
+            index === 1 ? { ...item, ...NO_ACCESS } : item,
+        );
+        const port = fakePort({ threads: [{ ...made, comments: own }] });
+        await publish(await quietRound(port), QUIET);
+        expect(posts(port.calls)).toEqual(["resolve G1"]);
     });
 });
 
@@ -2294,6 +2395,45 @@ describe("runPublish: a thread of an untrusted author", () => {
         );
     });
 
+    it.each<AttemptId>([ATTEMPT, "linear:DOT-121:qa:1", EXTERNAL])(
+        "Untrusted thread linked by another stage: %s posts nothing, the report names the entry and the thread, and the exit is 3",
+        async (id) => {
+            const marked = published("U2", ATTEMPT, finding(), false);
+            const adopted = repliedIn(untrustedAsked(), "adopt the cache key ignores the locale");
+            const port = fakePort({
+                threads: [postedBy(marked, { author: "mallory", association: "NONE" }), adopted],
+            });
+            const entries = [
+                fixedByHuman({ id: "u2", thread: "U2" }),
+                fixedByHuman({ id: "u1", thread: "U1" }),
+            ];
+            const reviewer = id.includes(":qa:") ? "qa" : "human";
+            const reported = entries.map((entry) => ({
+                ...entry,
+                reporters: [{ reviewer, ids: [] }],
+            }));
+            const report = await publish(await setup({ id, port, entries: reported }), id);
+            expect(report.outcome).toBe("not-evaluable");
+            expect(JSON.stringify(report)).not.toContain(UNTRUSTED_TEXT);
+            expect(posts(port.calls)).toEqual([]);
+            expect(report.reasons.join("\n")).toContain(
+                `$.entries[u2] links the thread ${PR_URL}#discussion-U2-0 of an author who is not trusted`,
+            );
+            expect(report.reasons.join("\n")).toContain(
+                `$.entries[u1] links the thread ${PR_URL}#discussion-U1-0 of an author who is not trusted`,
+            );
+        },
+    );
+
+    it("Finding thread of the runner's account without access: an external review's entry is answered in it", async () => {
+        const own = postedBy(published("P1", ATTEMPT, finding(), false), NO_ACCESS);
+        const port = fakePort({ threads: [own], poster: NO_ACCESS });
+        const entries = [finding({ id: "e1", thread: "P1" })];
+        const report = await publish(await setup({ id: EXTERNAL, port, entries }), EXTERNAL);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply P1", "resolve P1"]);
+    });
+
     it("refuses adopt on a thread a trusted author started, or on an entry with no thread", async () => {
         const port = fakePort({ threads: [PULLFROG_THREAD()] });
         const entries = [
@@ -2580,6 +2720,14 @@ describe("runPublish: a QA accounts for the threads addressed to it", () => {
             `the thread ${PASSED_ON_URL} is addressed to QA and no entry of the record links to it: link the entry of the scenario that tried it`,
         ]);
         expect(posts(port.calls)).toEqual([]);
+    });
+
+    it("Copied for=qa marker: a stranger's thread needs no entry, and is left untouched", async () => {
+        const copied = postedBy(passedOnThread(), { author: "mallory", association: "NONE" });
+        const port = fakePort({ threads: [copied] });
+        const report = await publish(await qaRound([qaFinding()], port), QA_ATTEMPT);
+        expect(report.outcome).toBe("advance");
+        expect(port.threads[0]).toEqual(copied);
     });
 
     it("Entry with no scenario: nothing is posted and the report names the entry and the field", async () => {

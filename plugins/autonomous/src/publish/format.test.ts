@@ -9,10 +9,9 @@ import {
     stateReply,
     titleOf,
 } from "./format.ts";
-import { parseMarkers, threadMarker } from "./markers.ts";
 import { outcomeOf, publicationOf, type Published } from "./outcome.ts";
 import type { RecordEntry } from "./record.ts";
-import { ATTEMPT, doubt, finding } from "./test-fixtures.ts";
+import { ATTEMPT, doubt, finding, markersOf, threadMarkerOf } from "./test-fixtures.ts";
 
 function published(entry: RecordEntry): Published {
     const value = publicationOf(entry);
@@ -85,7 +84,7 @@ describe("A finding passed on is addressed to its stage (format)", () => {
         });
         const body = first(entry);
         expect(body).toContain("Status: passed on to QA #qa");
-        expect(threadMarker(body)).toEqual({
+        expect(threadMarkerOf(body)).toEqual({
             kind: "finding",
             attempt: ATTEMPT,
             finding: "f4",
@@ -96,7 +95,7 @@ describe("A finding passed on is addressed to its stage (format)", () => {
 
 describe("Hidden markers", () => {
     it("Marker of a finding: the first comment names the attempt and the finding", () => {
-        expect(threadMarker(first(CRITICAL))).toEqual({
+        expect(threadMarkerOf(first(CRITICAL))).toEqual({
             kind: "finding",
             attempt: ATTEMPT,
             finding: "f3",
@@ -104,7 +103,7 @@ describe("Hidden markers", () => {
     });
 
     it("marks a doubt's first comment as a doubt", () => {
-        expect(threadMarker(first(doubt()))).toMatchObject({ kind: "doubt", finding: "d1" });
+        expect(threadMarkerOf(first(doubt()))).toMatchObject({ kind: "doubt", finding: "d1" });
     });
 
     it("a state reply holds the status line and a resolution marker", () => {
@@ -134,7 +133,7 @@ describe("Hidden markers", () => {
         const body = continuingReply(ATTEMPT, CRITICAL, published(CRITICAL));
         expect(body.startsWith("issue (blocking): ")).toBe(true);
         expect(body).toContain("<details><summary>Trace</summary>");
-        expect(parseMarkers(body)).toEqual([
+        expect(markersOf(body)).toEqual([
             { kind: "resolution", attempt: ATTEMPT, finding: "f3", state: "fixed" },
         ]);
     });
@@ -173,7 +172,7 @@ describe("Hidden markers", () => {
             "Review team: tier S, none skipped",
         ]);
         expect(body).toContain(`\n\n${comment}\n`);
-        expect(parseMarkers(body).at(-1)).toEqual({ kind: "review", attempt: ATTEMPT, round: 2 });
+        expect(markersOf(body).at(-1)).toEqual({ kind: "review", attempt: ATTEMPT, round: 2 });
     });
 });
 

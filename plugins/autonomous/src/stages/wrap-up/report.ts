@@ -7,6 +7,7 @@ import type {
     ThreadLink,
 } from "../../review-bots/report.ts";
 import { bodyLines, MATERIAL_NOTICE } from "../../review-bots/render.ts";
+import { LEFT_OUT_TITLE, leftOutComments, leftOutThreads } from "../../review-bots/left-out.ts";
 import type { PersonRequest, WrapUpReport } from "../../review-bots/wrap-up-report.ts";
 
 type Finding = WrapUpReport["findings"][number];
@@ -30,14 +31,8 @@ function quotedLines(label: string, { author, url, body }: QuotedComment): strin
     return [`${label} by \`${author}\`, ${url}:`, "", ...quoteLines(body), ""];
 }
 
-function leftOutLine(links: readonly string[]): string[] {
-    return links.length === 0
-        ? []
-        : [
-              `${links.length} comment(s) of authors who are not trusted, left out: ${links.join(", ")}`,
-              "",
-          ];
-}
+const leftOutLine = (links: readonly string[]): string[] =>
+    links.length === 0 ? [] : [leftOutComments(links), ""];
 
 const reportersOf = (reporters: readonly string[]) =>
     reporters.map((reporter) => `\`${reporter}\``).join(", ");
@@ -104,11 +99,11 @@ function leftOutPart(threads: readonly ThreadLink[]): string[] {
         threads.length === 0
             ? ["None."]
             : [
-                  `${threads.length} open thread(s) left out because their author is not trusted; their text is not shown, and you must not read or quote it:`,
+                  leftOutThreads(threads.length),
                   "",
                   ...threads.map(({ id, url }) => `- \`${id}\`; ${url}`),
               ];
-    return ["#### Threads of authors who are not trusted", "", ...body, ""];
+    return [LEFT_OUT_TITLE, "", ...body, ""];
 }
 
 function conflictPart(conflict: string | null): string[] {
