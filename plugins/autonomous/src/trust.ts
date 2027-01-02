@@ -1,7 +1,7 @@
 // Who may instruct the agent through a pull request: the repository's owner, a member or a
 // collaborator, or a configured review bot. Neutral on purpose, so the tracker comment readers can
 // reuse it with no pull request types.
-const TRUSTED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"] as const;
+export const TRUSTED_ASSOCIATIONS = ["OWNER", "MEMBER", "COLLABORATOR"] as const;
 
 export type IsBot = (login: string) => boolean;
 

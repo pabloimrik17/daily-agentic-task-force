@@ -7,7 +7,12 @@ import type { DiffSide, ReviewThread } from "../../pull-request/port.ts";
 import { parseMarkers, renderMarker, threadMarker } from "../../publish/markers.ts";
 import { leftOutLinks, leftOutThreadLinks } from "../../review-bots/decisions.ts";
 import { botPredicate } from "../../review-bots/identify.ts";
-import { LEFT_OUT_TITLE, leftOutComments, leftOutThreads } from "../../review-bots/left-out.ts";
+import {
+    LEFT_OUT_TITLE,
+    leftOutComments,
+    leftOutThreads,
+    type LeftOut,
+} from "../../review-bots/left-out.ts";
 import type { ReviewBot } from "../../review-bots/types.ts";
 import type { IsBot } from "../../trust.ts";
 import { contextValue, requiredPullRequest, type Check } from "../openspec-stage.ts";
@@ -152,6 +157,14 @@ function group(threads: readonly ListedThread[], which: ThreadGroup, none: strin
 const listingIn = (context: StageContext, stage: ReadingStage) =>
     JSON.parse(contextValue(context, stage, THREADS_KEY)) as ThreadListing;
 
+export const listedBots = (context: StageContext, stage: ReadingStage): string[] =>
+    listingIn(context, stage).bots;
+
+export const leftOutOfListing = (context: StageContext, stage: ReadingStage): LeftOut => {
+    const { threads, leftOut } = listingIn(context, stage);
+    return { threads: leftOut, comments: threads.flatMap((thread) => thread.leftOut) };
+};
+
 const leftOutLines = (links: readonly string[]): string[] =>
     links.length === 0
         ? []
@@ -192,6 +205,12 @@ export function publishedThreadLines(context: StageContext): string[] {
     const { stage, published } = CODE_REVIEW_GROUPS;
     return group(listingIn(context, stage).threads, "published", published[1]);
 }
+
+// The links of the comments left out of the threads `publishedThreadLines` lists.
+export const publishedLeftOut = (context: StageContext): string[] =>
+    listingIn(context, CODE_REVIEW_GROUPS.stage)
+        .threads.filter((thread) => thread.group === "published")
+        .flatMap((thread) => thread.leftOut);
 
 export function threadLines(
     context: StageContext,

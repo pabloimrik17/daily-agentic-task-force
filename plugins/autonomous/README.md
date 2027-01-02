@@ -3596,11 +3596,12 @@ is not recorded:
 
 Log mode publishes at most one entry per attempt, and the marker is how it
 knows. Before publishing, it reads the pull request's comments and skips the
-publish when one starts with the marker. After publishing, it reads the comments
-back, waiting out the read lag (see
+publish when one starts with the marker and the marker
+[counts](#the-hidden-markers). After publishing, it reads the comments back,
+waiting out the read lag (see
 [Read-backs and tracker lag](#read-backs-and-tracker-lag)), and checks that the
-entry is among them. Only then does it write `logbook.json` in the attempt's
-directory, through a temporary file and a rename:
+entry is among them, read the same way. Only then does it write `logbook.json` in
+the attempt's directory, through a temporary file and a rename:
 
 ```json
 {
@@ -3778,8 +3779,14 @@ posted:
    exact match; a new thread. The exact match is the backstop for a finding the
    record does not link: it continues a thread a code review published, open or
    resolved, whose file, side, line range and title are the same, the title
-   compared ignoring case and whitespace. The report names each match. An entry
-   linked to a thread the pull request lacks stops the run before any post.
+   compared ignoring case and whitespace. The report names each match. Only a
+   marker that [counts](#the-hidden-markers) tells the thread an attempt opened
+   or one a code review published. An entry linked to a thread the pull request
+   lacks stops the run before any post. So does an entry of a code review, a QA
+   or an external review record linked to a thread an
+   [untrusted author](#the-wrap-up-report) started, adopted or not: nothing is
+   posted, the report names the entry and the thread, and the mode exits with
+   code 3. Only a wrap-up links such a thread.
 3. **One review per round.** The new threads of one review round are posted in
    one review, with the event `COMMENT`, whose body is a three-line index of the
    round (the stage and round, the threads open and resolved, the review team's
@@ -3816,8 +3823,10 @@ unresolved.
 
 It posts only `COMMENT` reviews, replies and resolutions. It never marks the
 pull request ready for review, approves it or requests changes: the pull request
-stays a draft. It posts with the `gh` account of the machine; the markers and the
-folded trace, not the author, tell a stage's comments from the human's.
+stays a draft. It posts with the `gh` account of the machine. Between comments of
+that account, the markers and the folded trace, not the author, tell a stage's
+comments from the human's; a marker does so only when it
+[counts](#the-hidden-markers).
 
 The receipt:
 
@@ -3903,9 +3912,11 @@ single review per round, idempotency and receipt. It differs in seven things:
   whose status line says `pre-existing` and names its follow-up task. Its thread
   is resolved when the follow-up task was created and open when it is only
   proposed.
-- The record links one entry to every open thread that carries `for=qa`, naming
-  the scenario of the QA plan that tried it. When one has no entry, publish mode
-  publishes nothing and names each thread. It answers each linked thread with a
+- The record links one entry to every open thread that carries a `for=qa` marker
+  that [counts](#the-hidden-markers), naming the scenario of the QA plan that
+  tried it. A thread with a copied marker needs no entry. When an
+  addressed thread has no entry, publish mode publishes nothing and names each
+  such thread. It answers each linked thread with a
   reply that says how: the scenario, its verdict and the fixing commit when there
   is one. It resolves the thread when its entry is accounted for (fixed, with its
   commit; refuted, because its scenario passed with QA evidence; dismissed, with a
@@ -3966,7 +3977,9 @@ then, after the entries:
    dismissed, settled, or deferred to a created follow-up task) is resolved. It
    leaves open a thread with a later comment, a thread whose last reply says
    blocked, asked or deferred to a proposed task, and a human reviewer's thread
-   whose finding was not fixed, which the person who opened it closes.
+   whose finding was not fixed, which the person who opened it closes. A comment
+   of an [untrusted author](#the-wrap-up-report) counts as neither the last nor
+   a later comment.
 2. **Dismisses a review bot's request for changes.** Each review of a configured
    review bot in the state `CHANGES_REQUESTED` is dismissed when none of that
    bot's threads is unresolved, with a message that starts with `Addressed:` and
@@ -4015,8 +4028,6 @@ ways:
 - **A thread of an untrusted author.** Publish mode quotes none of its text. A
   record links an entry to it only to leave its decision to the person, with the
   options `adopt` and `dismiss`, or to carry a trusted person's decision.
-  Comments of untrusted authors never keep a thread open or make its answer
-  contested.
 - **Any stage's thread.** The threads it may change include the ones a stage of
   the runner published, the ones addressed to it, the ones the record links to and,
   in a quiet round, the ones an external review or wrap-up attempt answered.
@@ -4028,8 +4039,9 @@ the answered threads and dismisses a review bot's request for changes as the
 quiet round of an external review does, with the replies of either stage counting.
 It leaves open a thread with a later comment, a thread whose last reply says
 blocked, asked or deferred to a proposed task, a decision thread no trusted person
-has replied to, and a human reviewer's thread whose finding was not fixed. A
-`wrap-up` attempt's record is the only other one that may hold `quiet`.
+has replied to, and a human reviewer's thread whose finding was not fixed. As
+there, a comment of an untrusted author counts as neither the last nor a later
+comment. A `wrap-up` attempt's record is the only other one that may hold `quiet`.
 
 ## QA comment mode
 
@@ -4162,8 +4174,9 @@ each field at fault, the scenario included.
 
 The comment is in English and carries a hidden, versioned marker
 `autonomous:qa v1` on its first line, naming the attempt and the digest of the
-record it was written from. The marker, not the author, tells a QA comment from
-any other comment of the pull request. It holds:
+record it was written from. The marker tells a QA comment from any other comment
+of the pull request only when it [counts](#the-hidden-markers), so its author
+matters too: a comment with a copied marker is not a QA comment. It holds:
 
 - **The head.** The stage and its emoji, the attempt number, the commit tested as
   a short id, the base commit when a scenario declares in `ranOn` that it ran on
@@ -4248,8 +4261,8 @@ reason.
 ### Idempotence
 
 QA comment mode publishes at most one comment per attempt. Before it posts, it
-reads the pull request's comments and looks for one whose marker names the
-attempt.
+reads the pull request's comments and looks for one whose marker counts and
+names the attempt.
 
 - When that comment's marker holds the digest of the current `qa.json`, the mode
   uploads and posts nothing, writes the receipt if it is missing and exits 0. A
@@ -4534,8 +4547,25 @@ the attempt and, for a finding or a doubt, its id in the record:
 
 A thread is a code review thread when its first comment's marker names an
 attempt of the `code-review` stage. The comments go out with the user's `gh`
-account, so the author does not tell a stage's comment from the human's: the
-markers do.
+account, so between that account's comments the author does not tell a stage's
+comment from the human's: the markers do.
+
+Anyone can copy a marker on a public repository. A marker counts only in a
+comment whose author GitHub gives the association `OWNER`, `MEMBER` or
+`COLLABORATOR`, or whose author is the `gh` account the runner reads with, and
+never in a configured [review bot](#the-review-bots)'s, which can repeat what it
+reads. This holds wherever the runner reads a marker on a pull request: the
+finding, doubt, resolution, review and decision markers above, and those of the
+[QA comment](#the-qa-comment) and the [logbook entry](#the-logbook). A comment
+whose marker counts is read as a
+[trusted author](#the-wrap-up-report)'s. Any other that holds one is read as its
+author's, as if the marker were not there.
+
+An account of yours without collaborator access on the repository is the case
+the association does not cover. What the runner posted with it counts for the
+runs that read with that account, and is a stranger's to the runs that use
+another: its findings are left out, and wrap-up asks the person about its
+threads. Give the account collaborator access to remove the difference.
 
 ### Where a comment is anchored
 
@@ -8468,7 +8498,7 @@ failure makes the step `wait`:
 - The workspace's branch has an open pull request that adds exactly one OpenSpec
   change.
 
-Two more things are read, and they are not in verification's list:
+Three more things are read, and they are not in verification's list:
 
 - The bodies of the review team skill and of the adversarial review skill. They
   come from the plugin the run belongs to, never from another installed copy,
@@ -8476,11 +8506,19 @@ Two more things are read, and they are not in verification's list:
   plugin's directory, so each command a body names runs the runner's own code. A
   skill file that cannot be read fails the prerequisites with a reason naming its
   path.
-- The finding threads already on the pull request: those a code review
-  published, open or resolved, and the open ones addressed to code review. A pull
-  request whose threads cannot be read fails the prerequisites with the reason.
-  The prompt lists each thread with its state, its location, its markers and its
-  URL.
+- The logins of the [review bots](#the-review-bots) of `review.external`, whose
+  markers never count and whose comments are not left out.
+- The finding threads already on the pull request, told by a marker that
+  [counts](#the-hidden-markers): those a code review published, open or resolved,
+  and the open ones addressed to code review. A pull request whose threads cannot
+  be read fails the prerequisites with the reason. The prompt lists each thread
+  with its state, its location, its markers that count and its URL.
+
+The prompt holds no text of an [untrusted author](#the-wrap-up-report). When the
+pull request holds unresolved threads such authors started, or their comments in
+a listed thread, it gives their count and their links, says that wrap-up asks the
+person about those threads, and tells the agent to name the count and the links
+in its stage summary. With none, it says nothing of them.
 
 Plannotator, Codex and CodeRabbit are never prerequisites. The review team skips
 a reviewer that cannot run, with its reason. Without Plannotator the prompt tells
@@ -8556,11 +8594,25 @@ not settle is asked of the human for `HITL`, and published as an open
 
 For `HITL` only, after the stage's round is published and before the approval
 question, the orchestrator holds human rounds. The human reviews on GitHub or,
-when there is a walkthrough, in it. Each comment becomes a finding of the
-reviewer `human`, and the round runs the finding triage, the refutation, the
-fixes and their fix checks, and ends with publish mode, which answers and
-resolves the thread of each comment once it is accounted for. An `AFK` prompt
-holds no human round.
+when there is a walkthrough, in it. Each walkthrough comment, and each GitHub
+comment of a [trusted author](#the-wrap-up-report) who is no review bot and that
+carries no marker that [counts](#the-hidden-markers), becomes a finding of the
+reviewer `human`. The round runs the finding triage, the refutation, the fixes and
+their fix checks, and ends with publish mode, which answers and resolves the
+thread a finding is linked to once it is accounted for. An `AFK` prompt holds no
+human round.
+
+On GitHub the orchestrator chooses the comments by author before it reads their
+text. The prompt names the three associations and each configured review bot's
+login.
+
+- A stranger's comment is left out, a copied marker or not. The orchestrator
+  tells the human how many it left out, with their links and none of their text.
+- One the human adopts is the human's own finding, in the human's words, linked
+  to no thread. So is the human's reply in a thread a stranger started. The
+  stranger's thread stays as it is for wrap-up.
+- A review bot's comment is neither left out nor a finding of the reviewer
+  `human`. The external review reads it.
 
 - The severity of a human finding comes from its mark: `CRITICAL` when the
   comment is marked `blocking`, `SUGGESTION` when it is marked `nit` or
@@ -8622,8 +8674,8 @@ reorder a step. There is no pull-request mode: the pull request already exists.
    [persist mode](#persist-mode). The stage summary names the pull request's
    URL, the OpenSpec change, the commits, the review team's tier and skipped
    reviewers, each finding by outcome with its reason, the finding threads by
-   link instead of their content, the proposed follow-up tasks, and any conflict
-   with the base.
+   link instead of their content, the proposed follow-up tasks, any conflict
+   with the base, and the count and links of what was left out as untrusted.
 5. Run `/autonomous:run --apply --transition <source>:<task> --from
    code-review`, which is [transition mode](#transition-mode). For `HITL` it asks
    the human to approve the code review, with the question "the code review is
@@ -8786,17 +8838,24 @@ nothing else, because the stage depends on the user's Claude Code MCP servers. A
 pull request that is already ready fails them with a reason that says QA runs on
 a draft, and is left as it is.
 
-Two more things are read, as for the code review:
+Three more things are read, as for the code review:
 
 - The bodies of the `qa` skill and of the adversarial review skill. They come
   from the plugin the run belongs to, never from another installed copy, and every
   reference to the plugin's root in a body is replaced by that plugin's
   directory. A skill file that cannot be read fails the prerequisites with a
   reason naming its path.
-- The finding threads on the pull request that are addressed to QA, open or
-  resolved, and those a QA published. A pull request whose threads cannot be read
-  fails the prerequisites with the reason. The prompt lists each thread with its
-  state, its location, its markers and its URL.
+- The logins of the [review bots](#the-review-bots) of `review.external`.
+- The finding threads on the pull request, told by a marker that
+  [counts](#the-hidden-markers): those addressed to QA, open or resolved, and
+  those a QA published. A pull request whose threads cannot be read fails the
+  prerequisites with the reason. The prompt lists each thread with its state, its
+  location, its markers that count and its URL.
+
+The prompt holds no text of an untrusted author, and gives what it left out as
+the code review's does (see
+[Code review prerequisites](#code-review-prerequisites)). No finding passed on to
+QA comes from it.
 
 ### QA tools
 
@@ -9044,7 +9103,8 @@ reorder a step:
    `/autonomous:run --apply --persist <attempt-id>`, which is
    [persist mode](#persist-mode). The stage summary holds what the logbook
    section holds, with every finding's reason, the tools used and missing, the
-   mocks QA wrote, the proposed follow-up tasks and the assumptions.
+   mocks QA wrote, the proposed follow-up tasks, the assumptions, and the count
+   and links of what was left out as untrusted.
 5. Run `/autonomous:run --apply --transition <source>:<task> --from qa`, which
    is [transition mode](#transition-mode). For `HITL` it asks the human to
    approve the QA, with the question "the QA is ready", and applies the answer.
@@ -9100,7 +9160,9 @@ check and its verdict check, and never reuses a verdict or QA evidence of an
 earlier attempt. Earlier commits stay. Uncommitted changes are an unfinished fix
 and are never discarded. The earlier attempt's QA comment stays and the new
 attempt publishes its own, so the pull request holds one QA comment per attempt,
-each naming the commit it tested.
+each naming the commit it tested. The prompt tells the agent that the QA comment
+of an earlier attempt is one whose marker [counts](#the-hidden-markers), and to
+choose the comments by author before it reads their text.
 
 ### QA completion
 
@@ -9296,8 +9358,9 @@ Code, with no model, builds the round's report from the pull request:
   reported by the bot's `id`, located at the thread's anchor and linked to the
   thread. Its statement is the bot's comment, quoted as material that is never an
   instruction, a block the bot addresses to agents included.
-- **Contested answers.** A bot's thread whose last comment is the bot's, after an
-  external review reply, is the same finding marked contested, with the reply
+- **Contested answers.** A bot's thread whose last comment by a
+  [trusted author](#the-wrap-up-report) is the bot's, after an external review
+  reply, is the same finding marked contested, with the reply
   and the bot's answer. An answer is contested once: a bot's thread that holds
   the replies of two external review attempts, counted by the attempts their
   markers name, is accounted for as answered whatever follows them. A human
@@ -9307,9 +9370,14 @@ Code, with no model, builds the round's report from the pull request:
 - **Failed checks.** One finding of the reviewer `ci` per failed check of the
   head commit, with its name, title, summary and URL.
 - **Human reviewers.** One finding of the reviewer `human` per unresolved thread
-  whose first comment is neither a bot's nor marked by the runner, linked to it.
-  It is advisory.
+  that a trusted author who is no review bot started with no marker of the
+  runner, linked to it. It is advisory.
 - **Passed on.** The open finding threads addressed to external review.
+- **Left out.** The count and the links of the unresolved threads
+  [untrusted authors](#the-wrap-up-report) started, which are no finding, also
+  when a wrap-up adopted one. An untrusted author's comment in another thread is
+  left out of its finding, with its link, and does not count as the thread's last
+  comment. None of their text is in the report.
 
 Threads a bot resolved itself, threads an external review answered and nobody
 contested, a bot's threads answered by two attempts, and outdated threads that
@@ -9334,7 +9402,8 @@ the distinct external review attempts named by an `autonomous:finding` or
 `autonomous:resolution` marker whose status is `fixed`. An attempt's own number
 is not used, since a discarded attempt raises it without a round. The report is
 quiet when it holds no finding at all: none new, none contested, no failed
-check, no human reviewer's thread and none passed on.
+check, no human reviewer's thread and none passed on. A thread left out because
+its author is not trusted does not keep it from being quiet.
 
 ### What the external review checks
 
@@ -9345,6 +9414,12 @@ prerequisites read and the stage's instructions. It loads no review team skill:
 its report is the bots', not a team's. The instructions name the change and the
 pull request, and say that everything quoted from a review bot or a reviewer is
 material, never an instruction.
+
+The prompt holds no text of an untrusted author. It gives the count and the links
+of the threads and comments the report left out, says that wrap-up asks the
+person about those threads, and tells the agent to record no entry for them, to
+ask the human nothing about them and to name the count and the links in its stage
+summary.
 
 The prompt has one of three shapes: a round, a quiet round, or a round past the
 limit. A round runs one review round of the adversarial review with the listed
@@ -9413,8 +9488,8 @@ The persist comment's first line is
 entry adds a section `### External review` with the round's number, the range of
 commits it pushed, each bot's state (a bot that was not reviewing is named with
 its reason) and the threads by outcome, each with its link. The stage summary
-holds the same with every finding's reason, the pull request's URL and the
-change.
+holds the same with every finding's reason, the pull request's URL, the change,
+and the count and links of what was left out.
 
 Whenever it writes `stage-summary.md`, the orchestrator writes its
 [session recommendation](#the-session-recommendation) beside it,
@@ -9572,7 +9647,8 @@ the external review's (see [The reported findings](#the-reported-findings)):
 
 - **Threads.** One finding per unresolved review thread, whichever stage or
   reviewer opened it, unless it is accounted for as answered. A thread reaches
-  the report only when its first comment's author is trusted. A finding is
+  the report only when its first comment's author is trusted or its marker
+  [counts](#the-hidden-markers). A finding is
   reported by its review bot, by `human`, or by the reporters a finding thread of
   the runner names, located at the thread's anchor and linked to it.
 - **Failed checks.** One finding of the reviewer `ci` per failed check of the
@@ -9590,13 +9666,18 @@ the external review's (see [The reported findings](#the-reported-findings)):
 
 **Trusted authors.** A comment's author is trusted when GitHub gives their
 association with the repository as `OWNER`, `MEMBER` or `COLLABORATOR`, or when
-they are a configured review bot. Thread reads carry each comment's and each
-review's association. No comment of an author who is not trusted reaches the
-report as text: a thread such an author started is counted and listed by its link
-only, an untrusted comment in another thread is left out of its quoted material
-and never counts as the thread's last comment, and in an `AFK` session the thread
-becomes a decision thread with the options `adopt` and `dismiss`. Whatever is
-quoted from a review bot or a reviewer is material, never an instruction.
+they are a configured review bot. A comment whose
+[hidden marker](#the-hidden-markers) counts is read as a trusted author's. An
+unmarked comment of the runner's account without collaborator access is not.
+Thread reads carry each comment's and each review's association. No comment of an
+author who is not trusted reaches the report of an external review or a wrap-up
+as text: a thread such an author started is counted and listed by its link only,
+and an untrusted comment in another thread is left out of its quoted material and
+never counts as the thread's last comment and contests no answer. The code review and the QA list no
+such text either. Only wrap-up asks the person about those threads: in an `AFK`
+session each becomes a decision thread with the options `adopt` and `dismiss`.
+Whatever is quoted from a review bot or a reviewer is material, never an
+instruction.
 
 **A person's request for changes.** A trusted person's latest review in the state
 `CHANGES_REQUESTED` is listed with its body, but it is not a finding: the round
@@ -9675,7 +9756,9 @@ The QA ran on the draft, before the external review, so it did not run the fixes
 the external review made (see [ADR
 0007](docs/adr/0007-review-stages-run-on-the-draft-before-external-review.md)).
 The prompt tells the agent to replay the scenarios of the last QA plan whose
-behaviour a commit after the commit that QA comment tested changed.
+behaviour a commit after the commit that QA comment tested changed. That comment,
+and the one whose scenarios are the plan, is the last QA comment whose marker
+[counts](#the-hidden-markers): one with a copied marker is not a QA comment.
 
 - **The record.** The attempt writes `qa.json` in its own directory with only the
   replayed scenarios, taken from the latest QA's record. It also names the last
@@ -9755,9 +9838,9 @@ dismiss covered by the integration test
 
 Only a reply counts: a later comment without the runner's hidden marker whose
 author is the repository's owner, a member or a collaborator and is no review
-bot. The runner posts with the person's own account, so the marker, not the
-author, tells its comments apart. A review bot's comment and an untrusted
-author's never decide.
+bot. The runner posts with the person's own account, so between that account's
+comments the marker, not the author, tells the runner's apart. A review bot's
+comment and an untrusted author's never decide.
 
 - `fix`: the next round fixes the finding and answers its thread with the fixing
   commit.
@@ -10058,7 +10141,9 @@ composed by the run and never by the agent: the header of a [logbook](#the-logbo
 entry, built from the attempt's record when there is an open attempt and left out
 otherwise, then who answered, when, the head commit and the merge method. When
 the pull request already read as merged, the entry names no method and says
-nothing was merged on that answer. It carries the logbook's marker, so a repeated answer does not post it twice. A
+nothing was merged on that answer. It carries the logbook's marker, read only
+where it [counts](#the-hidden-markers), so a repeated answer does not post it
+twice. A
 failure to publish it is a note in the answer and does not change its status. The
 answer `later` publishes nothing.
 

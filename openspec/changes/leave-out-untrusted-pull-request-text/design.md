@@ -86,6 +86,15 @@ Decided without a human, since the task is `AFK`:
 - In the human rounds a review bot's comment is trusted, so it is not counted as left out, but it is not the human's either: external review reads it.
 - "Trusted author" enters the glossary with pull request #247, so this change adds no term. ADR 0008 is corrected here instead of writing a new ADR.
 
+Decided while implementing:
+
+- **The stage prompts say that wrap-up asks about what was left out only when a thread was** (a deviation: the deltas asked for that sentence when only a comment was). Wrap-up asks about the threads strangers started, never about their comments in other threads, so the sentence would be false there. The three stage deltas now say so.
+- The code review and QA prerequisites fail when they are given no `review.external` settings: without the review bots' logins, each bot's thread would pass for a stranger's. Launch always gives them.
+- Passed-on threads and threads accounted for carry the links of their left-out comments too, and a resolved thread a stranger started is in no list, as in wrap-up.
+- In a human round a review's own text is a comment, and the comments left out are those of that round's time window. When the human only says that a stranger is right, the agent asks them to state the finding, so that its words are theirs.
+- The prompts give the agent `gh api graphql` commands that choose by author before printing (`stages/comment-reads.ts`), for the human rounds and for the QA comments of earlier attempts. The tests hold the commands' text; running them stays a manual check.
+- In a quiet round, a stranger's thread that an earlier release answered is resolved only when its finding was fixed, as a person's.
+
 ## Risks / Trade-offs
 
 - [Two accounts on one pull request: what the one without access posted is a stranger's to the other, so its findings are left out and wrap-up asks about its threads] → give that account collaborator access; the README says so. GitHub gives the association at each read, so older comments should count from then on.

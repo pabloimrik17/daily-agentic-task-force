@@ -4,7 +4,7 @@
 
 ### Requirement: Untrusted authors in the external review prompt
 
-The external review prompt SHALL hold no text of an author who is not trusted, as the review bots define it. It SHALL give the count and the links of the threads and comments its report left out, say that wrap-up asks the person about those threads, and tell the agent to record no entry for them, to ask the human nothing about them, and to name the count and the links in its stage summary.
+The external review prompt SHALL hold no text of an author who is not trusted, as the review bots define it. It SHALL give the count and the links of the threads and comments its report left out, and tell the agent to record no entry for them, to ask the human nothing about them, and to name the count and the links in its stage summary. When it leaves threads out, it SHALL say that wrap-up asks the person about them. With none of either, it SHALL add no such instruction.
 
 #### Scenario: Stranger's thread beside a finding
 

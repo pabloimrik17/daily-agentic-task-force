@@ -7,10 +7,11 @@ import { dirname, join } from "node:path";
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { FINDINGS_FILE } from "../../publish/receipt.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
+import { leftOutSummary, type LeftOut } from "../../review-bots/left-out.ts";
 import { botStateText, reportLines } from "../../review-bots/render.ts";
 import { briefingSections } from "../briefing-prompt.ts";
 import { ADVERSARIAL_REVIEW_KEY, recordJson } from "../code-review/prompt.ts";
-import { publishedThreadLines } from "../code-review/threads.ts";
+import { publishedLeftOut, publishedThreadLines } from "../code-review/threads.ts";
 import {
     ACCEPTED_FIXES,
     afkReviewSection,
@@ -65,7 +66,7 @@ import {
     roundPushStep,
 } from "../review-round.ts";
 import type { Recommends } from "../recommendation-prompt.ts";
-import type { StagePromptInput } from "../stage.ts";
+import type { StageContext, StagePromptInput } from "../stage.ts";
 import { externalReviewOf, type ExternalReviewContext } from "./read.ts";
 
 const STAGE = "external-review";
@@ -211,7 +212,36 @@ function externalReviewSection(work: Work, autonomy: Autonomy): Section {
     };
 }
 
-function reportSection(work: Work): Section {
+// What the prompt leaves out: the report's threads, and the comments of every thread it or the code
+// review's list shows, each once.
+function leftOutOfRound(context: StageContext, { report }: ExternalReviewContext): LeftOut {
+    const { findings, human, passedOn, accounted, leftOut } = report;
+    const comments = [...findings, ...human, ...passedOn, ...accounted].flatMap(
+        (item) => item.leftOut,
+    );
+    return {
+        threads: leftOut,
+        comments: [...new Set([...comments, ...publishedLeftOut(context)])],
+    };
+}
+
+// Spec external-review-stage, "Untrusted authors in the external review prompt".
+const leftOutRules = ({ threads, comments }: LeftOut): string[] => [
+    ...(threads.length === 0
+        ? []
+        : [
+              "",
+              "Wrap-up asks the person about the threads left out: record no entry for one, and ask the human nothing about it.",
+          ]),
+    ...(comments.length === 0
+        ? []
+        : [
+              "",
+              "A comment left out is no finding: record no entry for it, and ask the human nothing about it. A listed finding whose thread holds one keeps its own entry.",
+          ]),
+];
+
+function reportSection(work: Work, leftOut: LeftOut): Section {
     const { head, bots, report } = work.read;
     return {
         title: REPORT_TITLE,
@@ -225,6 +255,7 @@ function reportSection(work: Work): Section {
             BOT_FORMATS,
             "",
             ...reportLines(report),
+            ...leftOutRules(leftOut),
         ],
     };
 }
@@ -359,10 +390,11 @@ const INTRO =
 function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] {
     const paths = promptPaths(input);
     const work = workOf(input);
+    const leftOut = leftOutOfRound(input.context, work.read);
     return [
         contextSection(input.context, STAGE, WEIGH),
         externalReviewSection(work, autonomy),
-        reportSection(work),
+        reportSection(work, leftOut),
         threadsSection(input, work),
         reviewSection(input, work, autonomy),
         recordSection(work),
@@ -373,7 +405,7 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         closingSection(paths, closing(paths, autonomy)),
         summarySection(input.context, {
             paths,
-            names: SUMMARY_NAMES,
+            names: `${SUMMARY_NAMES}${leftOutSummary(leftOut, `the lines of the sections "${REPORT_TITLE}" and "${THREADS_TITLE}"`)}`,
             recommends: RECOMMENDS,
             blocked: true,
         }),

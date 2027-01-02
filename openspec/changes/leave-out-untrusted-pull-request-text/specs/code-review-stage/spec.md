@@ -4,7 +4,7 @@
 
 ### Requirement: Untrusted authors in the threads a code review lists
 
-The code review prompt SHALL hold no text of an author who is not trusted, as the review bots define it. When the pull request holds unresolved threads such authors started, or their comments in a listed thread, the prompt SHALL give their count and their links, say that wrap-up asks the person about those threads, and tell the agent to name the count and the links in its stage summary. With none, it SHALL say nothing of them.
+The code review prompt SHALL hold no text of an author who is not trusted, as the review bots define it. When the pull request holds unresolved threads such authors started, or their comments in a listed thread, the prompt SHALL give their count and their links, and tell the agent to name the count and the links in its stage summary. When it leaves threads out, it SHALL say that wrap-up asks the person about them. With none of either, it SHALL say nothing of them.
 
 #### Scenario: Stranger's open thread
 

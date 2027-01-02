@@ -1035,3 +1035,82 @@ describe("The external review's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describe("Untrusted authors in the external review prompt", () => {
+    const link = (id: string): string => `${PULL_REQUEST.url}#stranger_${id}`;
+    const noThreadEntry =
+        "Wrap-up asks the person about the threads left out: record no entry for one, and ask the human nothing about it.";
+    const noCommentEntry =
+        "A comment left out is no finding: record no entry for it, and ask the human nothing about it. A listed finding whose thread holds one keeps its own entry.";
+    const named =
+        'Name in it too the count and the links of what was left out because its author is not trusted, as the lines of the sections "The report" and "The code review\'s finding threads" give them, and none of its text.';
+
+    it.each(["AFK", "HITL"] as const)(
+        "Stranger's thread beside a finding, %s: lists the finding, and asks for no entry and no question",
+        (autonomy) => {
+            const text = prompt({
+                autonomy,
+                report: { findings: [botFinding("PRRT_1")], leftOut: [link("1")] },
+            });
+            const report = section(text, "The report");
+
+            expect(report).toContain("- `PRRT_1`, reporter `coderabbit`");
+            expect(report).toContain("1 open thread(s) left out");
+            expect(report).toContain(link("1"));
+            expect(report).toContain(noThreadEntry);
+            expect(report).not.toContain(noCommentEntry);
+            expect(section(text, "Stage summary")).toContain(named);
+        },
+    );
+
+    it("Stranger's thread alone: says the round is the quiet round, and gives the count and the link", () => {
+        const text = prompt({ report: { ...QUIET_REPORT, leftOut: [link("1")] } });
+        const report = section(text, "The report");
+
+        expect(report).toContain("This round is the quiet round");
+        expect(report).toContain("1 open thread(s) left out");
+        expect(report).toContain(link("1"));
+        expect(report).toContain(noThreadEntry);
+        expect(section(text, "Stage summary")).toContain(named);
+    });
+
+    it("Comment left out of a finding's thread alone: no entry for it, and nothing said of wrap-up", () => {
+        const finding = { ...botFinding("PRRT_1"), leftOut: [link("2")] };
+        const text = prompt({ report: { findings: [finding] } });
+
+        expect(section(text, "The report")).toContain(noCommentEntry);
+        expect(section(text, "The report")).not.toContain("Wrap-up asks the person");
+        expect(section(text, "Stage summary")).toContain(named);
+    });
+
+    it("Comment left out of a code review's thread alone: counted too", () => {
+        const threads = JSON.stringify({
+            ...NO_THREADS,
+            threads: [
+                {
+                    group: "published",
+                    id: "PRRT_9",
+                    url: `${PULL_REQUEST.url}#discussion_9`,
+                    resolved: true,
+                    location: "`src/a.ts`, line 3",
+                    heading: "issue: Retry forever.",
+                    markers: [],
+                    leftOut: [link("9")],
+                },
+            ],
+        });
+        const text = prompt({ ...QUIET, threads });
+
+        expect(section(text, "The report")).toContain(noCommentEntry);
+        expect(section(text, "Stage summary")).toContain(named);
+    });
+
+    it("Nothing left out: the report says none, and the prompt adds no instruction about it", () => {
+        const text = prompt();
+
+        expect(section(text, "The report")).toContain(
+            "#### Threads of authors who are not trusted\n\nNone.",
+        );
+        expect(text).not.toContain("left out");
+    });
+});
