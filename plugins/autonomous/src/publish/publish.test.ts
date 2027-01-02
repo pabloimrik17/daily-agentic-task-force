@@ -893,6 +893,25 @@ describe("runPublish: publishing is idempotent within an attempt", () => {
     });
 });
 
+describe("runPublish: a finding deferred to a Beads task", () => {
+    it("replies with the reference and resolves the thread", async () => {
+        const port = fakePort({ threads: [human("H1")] });
+        const deferred = fixedByHuman({
+            thread: "H1",
+            destination: "defer",
+            publication: { state: "deferred", followUp: "beads:agentic-task-k70.12" },
+        });
+        const harness = await setup({ port, entries: [deferred] });
+        const report = await publish(harness);
+        expect(report.outcome).toBe("advance");
+        expect(lastBody(port.threads[0])).toContain(
+            "Status: deferred to beads:agentic-task-k70.12\n",
+        );
+        expect(posts(port.calls)).toEqual(["reply H1", "resolve H1"]);
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+});
+
 describe("runPublish: the thread read that follows a review can lag it", () => {
     it("waits the lag out and publishes", async () => {
         const port = fakePort({ lag: 2 });
@@ -1378,6 +1397,13 @@ describe("runPublish: the record may mark a quiet round", () => {
     });
 });
 
+const deferredToBeads = (reviewer: string, id: string): FindingEntry =>
+    reportedBy(reviewer, {
+        id,
+        destination: "defer",
+        publication: { state: "deferred", followUp: "beads:agentic-task-awpo" },
+    });
+
 describe("runPublish: the quiet round resolves the answered threads", () => {
     it("Greptile thread answered as fixed: the thread is resolved", async () => {
         const entry = reportedBy("greptile", { id: "g1", thread: "G1" });
@@ -1433,6 +1459,25 @@ describe("runPublish: the quiet round resolves the answered threads", () => {
         const harness = await quietRound(port);
         expect((await publish(harness, QUIET)).outcome).toBe("advance");
         expect(posts(port.calls)).toEqual(["resolve H1"]);
+    });
+
+    it("resolves a runner's and a bot's thread whose last reply says deferred to a Beads task", async () => {
+        const runner = deferredToBeads("codex", "f1");
+        const own = published("R1", EXTERNAL, runner, false);
+        own.comments.push({ ...comment("R1", 1, replyOf(EXTERNAL, runner)) });
+        const port = fakePort({
+            threads: [
+                own,
+                botThread("G1", GREPTILE, [
+                    "**P1** The loop never stops.",
+                    replyOf(EXTERNAL, deferredToBeads("greptile", "g1")),
+                ]),
+            ],
+        });
+        const harness = await quietRound(port);
+        const report = await publish(harness, QUIET);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["resolve R1", "resolve G1"]);
     });
 
     it("leaves open a thread whose last reply says blocked, or deferred to a proposed task", async () => {

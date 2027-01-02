@@ -711,6 +711,23 @@ describe("The external review never changes the proposal or the definition", () 
     });
 });
 
+describe("External review follow-up tasks", () => {
+    it("HITL follow-up created: recorded by its URL or Beads reference", () => {
+        const text = prompt({ autonomy: "HITL" });
+
+        expect(section(text, "The adversarial review")).toContain(
+            "Record a created one with its URL, or `beads:<id>` for a task created in Beads, and one only proposed with its proposed title.",
+        );
+        const written = section(text, "The record");
+        expect(written).toContain(
+            "`deferred` with the proposed title or, once the follow-up task is created, with its URL, or `beads:<id>` for a task created in Beads;",
+        );
+        expect(written).toContain(
+            '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',
+        );
+    });
+});
+
 describe("A round that acted ends without a transition", () => {
     it("Commands named: confirms the checks and pushes once, then publish, persist and log for the attempt, then round-ended", () => {
         const closing = section(prompt(), "Closing");

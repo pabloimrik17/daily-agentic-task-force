@@ -522,9 +522,18 @@ describe("An HITL wrap-up asks the human in the session", () => {
         );
     });
 
-    it("Follow-up confirmed: the agent creates it, and the record defers the finding to its URL", () => {
+    it("Follow-up confirmed: the agent creates it, and the record defers the finding to its URL or Beads reference", () => {
         expect(decides).toContain("create only those they confirm");
-        expect(decides).toContain("Record a created one with its URL");
+        expect(decides).toContain(
+            "Record a created one with its URL, or `beads:<id>` for a task created in Beads,",
+        );
+        const written = section(prompt(HITL), "The record");
+        expect(written).toContain(
+            "`deferred` with the proposed title or, once the follow-up task is created, with its URL, or `beads:<id>` for a task created in Beads;",
+        );
+        expect(written).toContain(
+            '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',
+        );
         expect(decides).toContain(
             "ask the human in this session, with its options and your recommendation, and act on their answer in this round",
         );
@@ -575,7 +584,7 @@ describe("The human's replies are decisions", () => {
         );
     });
 
-    it("Defer: the round creates the follow-up task even for AFK, answered with its URL", () => {
+    it("Defer: the round creates the follow-up task even for AFK, answered with its URL or Beads reference", () => {
         const text = prompt({
             attempt: 2,
             report: { decisions: [decided("defer", "defer later")] },
@@ -586,6 +595,15 @@ describe("The human's replies are decisions", () => {
         );
         expect(section(text, "Wrap-up")).toContain(
             "`defer` confirms its follow-up task, which you create, even for `AFK`",
+        );
+        expect(section(text, "Wrap-up")).toContain(
+            "and record it deferred with its URL, or `beads:<id>` for a task created in Beads;",
+        );
+        expect(section(text, "What only the person decides")).toContain(
+            "Record it with its URL, or `beads:<id>` for a task created in Beads.",
+        );
+        expect(section(text, "The record")).toContain(
+            '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',
         );
     });
 

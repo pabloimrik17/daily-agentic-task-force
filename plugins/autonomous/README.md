@@ -4428,22 +4428,22 @@ outside the repository publishes nothing. It holds the attempt id, a `review`
 object (the review team's `tier` and the reviewers it `skipped`, each with its
 reason) and one entry per finding or doubt of every round, with these fields:
 
-| Field         | Content                                                                                                                                                                 |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | Unique in the record                                                                                                                                                    |
-| `round`       | `1` for the stage's round, `2` and later for human rounds                                                                                                               |
-| `kind`        | `finding` or `doubt`                                                                                                                                                    |
-| `reporters`   | At least one `{ reviewer, ids, engine? }`; `reviewer` is a review team reviewer, `verification` or `human`                                                              |
-| `title`       | One line                                                                                                                                                                |
-| `statement`   | One to three lines                                                                                                                                                      |
-| `location`    | `line` (file, start and end line, `side` `new` or `old`), `file` or `change`, as the review team locates a finding                                                      |
-| `severity`    | `CRITICAL`, `WARNING` or `SUGGESTION`; findings only                                                                                                                    |
-| `label`       | `issue` or `suggestion`; findings only                                                                                                                                  |
-| `destination` | For a finding `fix`, `pass-on`, `defer` or `dismiss`; for a doubt `settled`, `ask` or `publish`                                                                         |
-| `reason`      | Why this destination                                                                                                                                                    |
-| `refutation`  | `outcome` `survived`, `refuted` or `not-refuted`, and the `reproduction` or null; findings only                                                                         |
-| `publication` | What happened to it: `fixed` with a commit, `deferred` with a `followUp` URL or a `proposedTitle`, `passed-on` with a stage, `blocked` with a reason, `asked` or `none` |
-| `thread`      | The node id of the existing thread the entry continues, or null                                                                                                         |
+| Field         | Content                                                                                                                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`          | Unique in the record                                                                                                                                                                         |
+| `round`       | `1` for the stage's round, `2` and later for human rounds                                                                                                                                    |
+| `kind`        | `finding` or `doubt`                                                                                                                                                                         |
+| `reporters`   | At least one `{ reviewer, ids, engine? }`; `reviewer` is a review team reviewer, `verification` or `human`                                                                                   |
+| `title`       | One line                                                                                                                                                                                     |
+| `statement`   | One to three lines                                                                                                                                                                           |
+| `location`    | `line` (file, start and end line, `side` `new` or `old`), `file` or `change`, as the review team locates a finding                                                                           |
+| `severity`    | `CRITICAL`, `WARNING` or `SUGGESTION`; findings only                                                                                                                                         |
+| `label`       | `issue` or `suggestion`; findings only                                                                                                                                                       |
+| `destination` | For a finding `fix`, `pass-on`, `defer` or `dismiss`; for a doubt `settled`, `ask` or `publish`                                                                                              |
+| `reason`      | Why this destination                                                                                                                                                                         |
+| `refutation`  | `outcome` `survived`, `refuted` or `not-refuted`, and the `reproduction` or null; findings only                                                                                              |
+| `publication` | What happened to it: `fixed` with a commit, `deferred` with a `followUp` (a URL, or `beads:<id>`) or a `proposedTitle`, `passed-on` with a stage, `blocked` with a reason, `asked` or `none` |
+| `thread`      | The node id of the existing thread the entry continues, or null                                                                                                                              |
 
 ### What is published
 
@@ -4459,7 +4459,7 @@ A thread's state follows the finding's outcome:
 | Outcome                           | Thread   | Status line                                                               |
 | --------------------------------- | -------- | ------------------------------------------------------------------------- |
 | A fixed `CRITICAL` or `WARNING`   | Resolved | `fixed in <commit>`                                                       |
-| Deferred, follow-up task created  | Resolved | `deferred to <URL>`                                                       |
+| Deferred, follow-up task created  | Resolved | `deferred to <URL>`, or `deferred to beads:<id>` for a task in Beads      |
 | Deferred, follow-up only proposed | Open     | `deferred: follow-up proposed, "<title>"`                                 |
 | Passed on to a later stage        | Open     | `passed on to QA #qa`, and generally `passed on to <Stage name> #<stage>` |
 | Blocked                           | Open     | `blocked: <reason>`                                                       |
@@ -4506,7 +4506,8 @@ Each comment is in English and opens with a Conventional Comments label:
 label is decorated `(blocking)` for a `CRITICAL` finding and for every doubt.
 Then come the statement, the status line, a folded trace (reporters, severity,
 reproduction, tool versions) and hidden markers. References to follow-up tasks
-are full URLs.
+are full URLs, except a task in Beads, which has none and is named
+`beads:<id>`.
 
 ```text
 issue (blocking): The retry loop never stops when the token is revoked.
@@ -8601,7 +8602,7 @@ task.
   task's own tracker, labelled at creation (see
   [Labelling at creation](#labelling-at-creation)), related to the task and never
   one of its subtasks. The finding is published resolved, with the new task's
-  URL.
+  URL, or `beads:<id>` for a task created in Beads.
 
 ### What the orchestrator does when it closes
 
@@ -9762,7 +9763,8 @@ author's never decide.
 - `fix`: the next round fixes the finding and answers its thread with the fixing
   commit.
 - `defer`: the next round creates the follow-up task, even for an `AFK` task, and
-  answers the thread with its URL.
+  answers the thread with its URL, or `beads:<id>` for a task created in
+  Beads.
 - `dismiss`: the thread is answered `dismissed` with the reason and resolved.
 - `adopt` on an untrusted author's thread makes it a finding of the reviewer
   `human` whose statement is the rest of the reply; the author's text is never

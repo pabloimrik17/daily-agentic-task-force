@@ -1025,7 +1025,7 @@ describe("Findings split by where they fail", () => {
             "A surviving finding below the floor may also go to a proposed follow-up task, but only when the scenario that tried it ended `passed`, `flaky` or `pre-existing`.",
         );
         expect(section(prompt(), "The findings record")).toContain(
-            "or for a finding below the floor whose scenario ended `passed` or `flaky`, its reason saying so;",
+            "or for a finding below the floor whose scenario ended `passed` or `flaky`, its reason saying so:",
         );
     });
 
@@ -1172,6 +1172,23 @@ describe("QA keeps the code review's other rules", () => {
     it("Linear task: holds the rule about absolute paths and machine details", () => {
         expect(section(prompt(), "Constraints")).toContain(
             "- The repository and its pull request may be public: write no absolute path and no other detail of this machine (user name, home directory, host name) in the commits, `findings.json`, `qa.json`, the QA evidence, any follow-up task, the stage summary or the logbook entry",
+        );
+    });
+});
+
+describe("QA follow-up tasks", () => {
+    it("HITL follow-up created: recorded by its URL or Beads reference", () => {
+        const text = prompt({ autonomy: "HITL" });
+
+        expect(section(text, "The adversarial review")).toContain(
+            "Record a created one with its URL, or `beads:<id>` for a task created in Beads, and one only proposed with its proposed title.",
+        );
+        const written = section(text, "The findings record");
+        expect(written).toContain(
+            "`deferred`, for a pre-existing finding, its reason saying it fails the same on the base, or for a finding below the floor whose scenario ended `passed` or `flaky`, its reason saying so: with the proposed title or, once the follow-up task is created, with its URL, or `beads:<id>` for a task created in Beads;",
+        );
+        expect(written).toContain(
+            '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',
         );
     });
 });

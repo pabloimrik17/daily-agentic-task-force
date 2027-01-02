@@ -758,7 +758,7 @@ describe("Code review follow-up tasks", () => {
         );
     });
 
-    it("HITL follow-up created: related to the task and never its subtask, its URL in the record", () => {
+    it("HITL follow-up created: related to the task and never its subtask, its URL or Beads reference in the record", () => {
         const review = section(prompt({ autonomy: "HITL" }), "The adversarial review");
 
         expect(review).toContain(
@@ -766,10 +766,14 @@ describe("Code review follow-up tasks", () => {
         );
         expect(review).toContain("Relate each one to the task, never as its subtask");
         expect(review).toContain(
-            "Record a created one with its URL, and publish mode resolves its thread",
+            "Record a created one with its URL, or `beads:<id>` for a task created in Beads, and publish mode resolves its thread",
         );
-        expect(section(prompt(), "The record")).toContain(
-            '{ "state": "deferred", "followUp": "https://linear.app/..." }',
+        const written = section(prompt(), "The record");
+        expect(written).toContain(
+            "`deferred` with the proposed title or, once the follow-up task is created, with its URL, or `beads:<id>` for a task created in Beads;",
+        );
+        expect(written).toContain(
+            '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',
         );
     });
 });
