@@ -256,10 +256,10 @@ const doesPushAtEnd = (args: RunArgs): boolean =>
     args.hostRequest === undefined && !isLooping(args);
 
 // A `sync` of null is Beads not enabled, or no sync wired.
-function beadsSource(
+const beadsSource = (
     dependencies: MainDeps,
     options?: Parameters<BeadsSyncFactory>[1],
-): { ok: true; sync: BeadsSync | null } | { ok: false; error: string } {
+): { ok: true; sync: BeadsSync | null } | { ok: false; error: string } => {
     const load = loadConfig(dependencies.env);
     if (!load.ok) {
         return { ok: false, error: load.error };
@@ -269,41 +269,46 @@ function beadsSource(
         ok: true,
         sync: beads.enabled ? (dependencies.beadsSync?.(beads, options) ?? null) : null,
     };
-}
+};
 
-async function pushWritten(startedAt: Date, dependencies: MainDeps): Promise<UnpushedPush> {
-    const deadline = deadlineFrom(startedAt).getTime();
+const pushBy = async (deadline: number, dependencies: MainDeps): Promise<UnpushedPush> => {
     const left = (): number => deadline - dependencies.now().getTime();
+    // bd can exit 0 on its time limit, and a push cut short must not clear the record.
+    const beads = beadsSource(dependencies, { failOnLateExit: true });
+    return beads.ok
+        ? await pushUnpushed(resolveStateDir(dependencies.env), beads.sync, left)
+        : { outcome: "failed", reason: beads.error };
+};
+
+const pushWritten = async (startedAt: Date, dependencies: MainDeps): Promise<UnpushedPush> => {
+    const deadline = deadlineFrom(startedAt).getTime();
     try {
-        // bd can exit 0 on its time limit, and a push cut short must not clear the record.
-        const beads = beadsSource(dependencies, { failOnLateExit: true });
-        return beads.ok
-            ? await pushUnpushed(resolveStateDir(dependencies.env), beads.sync, left)
-            : { outcome: "failed", reason: beads.error };
+        return await pushBy(deadline, dependencies);
     } catch (error) {
         return { outcome: "failed", reason: Error.isError(error) ? error.message : String(error) };
     }
-}
+};
 
 // After the report, which a command stopped during the push has then already given. It changes no
 // exit code: what the command wrote stands.
-async function pushAtEnd(startedAt: Date, dependencies: MainDeps): Promise<void> {
+const pushAtEnd = async (startedAt: Date, dependencies: MainDeps): Promise<void> => {
     const line = pushLine(await pushWritten(startedAt, dependencies));
     if (line !== null) {
         dependencies.stderr(line);
     }
-}
+};
 
-async function exitCodeOf(args: RunArgs, dependencies: MainDeps): Promise<number> {
+const exitCodeOf = async (args: RunArgs, dependencies: MainDeps): Promise<number> => {
+    const steps = dependencies.steps ?? STEPS;
     try {
-        return await dispatch(args, dependencies.steps ?? STEPS, dependencies);
+        return await dispatch(args, steps, dependencies);
     } catch (error) {
         dependencies.stderr(
             `autonomous run failed: ${Error.isError(error) ? error.message : String(error)}`,
         );
         return USAGE_EXIT_CODE;
     }
-}
+};
 
 export async function main(argv: readonly string[], given: MainDeps): Promise<number> {
     const parsed = parseArgs(argv);

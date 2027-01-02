@@ -9,7 +9,7 @@ import type { BeadsSync, PushResult } from "../label-triage/trackers/beads-sync.
 import { pushLine, pushUnpushed } from "./push.ts";
 import { noteUnpushed, readUnpushed } from "./record.ts";
 
-const AT = new Date("2026-01-01T10:00:00.000Z");
+const WRITTEN_AT = new Date("2026-01-01T10:00:00.000Z");
 const left = (): number => 60_000;
 
 let state: string;
@@ -18,7 +18,7 @@ let calls: string[];
 beforeEach(async () => {
     state = temporaryState();
     calls = [];
-    await noteUnpushed(state, AT);
+    await noteUnpushed(state, WRITTEN_AT);
 });
 
 afterEach(() => {
@@ -60,7 +60,7 @@ describe("The push of what a host wrote", () => {
 
     it("Write during a push: keeps the record of a write it did not carry", async () => {
         const sync = pushing(async () => {
-            await noteUnpushed(state, AT);
+            await noteUnpushed(state, WRITTEN_AT);
             return { ok: true };
         });
 

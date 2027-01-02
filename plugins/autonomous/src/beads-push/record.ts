@@ -15,26 +15,29 @@ const unpushedPath = (state: string): string => path.join(state, UNPUSHED_FILE);
 const hasCode = (error: unknown, code: string): boolean =>
     (error as NodeJS.ErrnoException).code === code;
 
-export async function noteUnpushed(state: string, at: Date): Promise<void> {
-    return writeJsonAtomic(unpushedPath(state), {
+export const noteUnpushed = async (state: string, at: Date): Promise<void> =>
+    writeJsonAtomic(unpushedPath(state), {
         schema: UNPUSHED_SCHEMA,
         token: randomUUID(),
         at: at.toISOString(),
     });
-}
+
+const parsedToken = (text: string): unknown =>
+    (JSON.parse(text) as { token?: unknown } | null)?.token;
 
 // A file with no token to read still says that there is something to push: its text is its token.
-function tokenOf(text: string): string {
+const tokenOf = (text: string): string => {
+    let token: unknown;
     try {
-        const token = (JSON.parse(text) as { token?: unknown } | null)?.token;
-        return typeof token === "string" ? token : text;
+        token = parsedToken(text);
     } catch {
         return text;
     }
-}
+    return typeof token === "string" ? token : text;
+};
 
 // Null only when there is no record: a state directory that cannot be read may hold one.
-export async function readUnpushed(state: string): Promise<string | null> {
+export const readUnpushed = async (state: string): Promise<string | null> => {
     try {
         return tokenOf(await readFile(unpushedPath(state), "utf8"));
     } catch (error) {
@@ -43,10 +46,10 @@ export async function readUnpushed(state: string): Promise<string | null> {
         }
         throw error;
     }
-}
+};
 
 // `link` and not `rename`, which would replace a newer record with this one.
-async function putBack(claimed: string, file: string): Promise<void> {
+const putBack = async (claimed: string, file: string): Promise<void> => {
     try {
         await link(claimed, file);
     } catch (error) {
@@ -54,11 +57,11 @@ async function putBack(claimed: string, file: string): Promise<void> {
             throw error;
         }
     }
-}
+};
 
 // The record is claimed before it is compared, so a write noted meanwhile makes a new one and is
 // never removed unread.
-export async function clearUnpushedIf(state: string, token: string): Promise<void> {
+export const clearUnpushedIf = async (state: string, token: string): Promise<void> => {
     const file = unpushedPath(state);
     const claimed = `${file}.${process.pid}.${randomUUID()}.claimed`;
     try {
@@ -78,4 +81,4 @@ export async function clearUnpushedIf(state: string, token: string): Promise<voi
         }
     }
     await rm(claimed, { force: true });
-}
+};

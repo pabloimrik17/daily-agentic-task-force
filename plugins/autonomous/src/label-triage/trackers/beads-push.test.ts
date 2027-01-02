@@ -35,17 +35,20 @@ interface FakeBd {
 }
 
 // The real primitives over a fake bd and a clock that only its calls move.
-function fakeBd(script: Script = {}): FakeBd {
+const fakeBd = (script: Script = {}): FakeBd => {
     let nowMs = 0;
     const calls: Call[] = [];
-    const pushes = [...(script.pushes ?? [])];
+    const pushes = script.pushes ?? [];
+    let pushCount = 0;
     const answer = (command: string): ExecResult => {
         switch (command) {
             case "dolt remote list --json": {
                 return script.remotes ?? ORIGIN;
             }
             case "dolt push --no-adopt": {
-                return pushes.shift() ?? ok("Push complete.");
+                const pushed = pushes[pushCount] ?? ok("Push complete.");
+                pushCount += 1;
+                return pushed;
             }
             case "dolt pull": {
                 return script.pull ?? ok("");
@@ -75,7 +78,7 @@ function fakeBd(script: Script = {}): FakeBd {
             () =>
                 deadlineMs - nowMs,
     };
-}
+};
 
 const LIST = "dolt remote list --json";
 const PUSH = "dolt push --no-adopt";

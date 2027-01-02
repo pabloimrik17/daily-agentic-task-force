@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import * as fs from "node:fs/promises";
+import * as fsPromises from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,9 +8,9 @@ import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { clearUnpushed, hasUnpushed, setUnpushed } from "../label-triage/unpushed.ts";
 import { clearUnpushedIf, noteUnpushed, readUnpushed } from "./record.ts";
 
-vi.mock("node:fs/promises", async (original) => ({ ...(await original<typeof fs>()) }));
+vi.mock("node:fs/promises", async (original) => ({ ...(await original<typeof fsPromises>()) }));
 
-const AT = new Date("2026-01-01T10:00:00.000Z");
+const WRITTEN_AT = new Date("2026-01-01T10:00:00.000Z");
 
 let state: string;
 let file: string;
@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 const noted = async (): Promise<string> => {
-    await noteUnpushed(state, AT);
+    await noteUnpushed(state, WRITTEN_AT);
     return (await readUnpushed(state))!;
 };
 
@@ -37,7 +37,7 @@ describe("The record of what a host has to push", () => {
         expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
             schema: "autonomous.beads-unpushed.v1",
             token,
-            at: AT.toISOString(),
+            at: WRITTEN_AT.toISOString(),
         });
         expect(readdirSync(state)).toEqual(["beads-unpushed.json"]);
     });
@@ -76,11 +76,11 @@ describe("The record of what a host has to push", () => {
         ["another token", false],
     ])("keeps a write noted while a record with %s is compared", async (_, isSameToken) => {
         const held = await noted();
-        const { readFile } = await vi.importActual<typeof fs>("node:fs/promises");
-        vi.spyOn(fs, "readFile").mockImplementationOnce((async (claimed: string) => {
-            await noteUnpushed(state, AT);
+        const { readFile } = await vi.importActual<typeof fsPromises>("node:fs/promises");
+        vi.spyOn(fsPromises, "readFile").mockImplementationOnce((async (claimed: string) => {
+            await noteUnpushed(state, WRITTEN_AT);
             return readFile(claimed, "utf8");
-        }) as unknown as typeof fs.readFile);
+        }) as unknown as typeof fsPromises.readFile);
 
         await clearUnpushedIf(state, isSameToken ? held : "another");
 
@@ -91,7 +91,7 @@ describe("The record of what a host has to push", () => {
 
     it("is put back when the claimed copy cannot be read", async () => {
         const token = await noted();
-        vi.spyOn(fs, "readFile").mockRejectedValueOnce(new Error("EIO"));
+        vi.spyOn(fsPromises, "readFile").mockRejectedValueOnce(new Error("EIO"));
 
         await expect(clearUnpushedIf(state, token)).rejects.toThrow("EIO");
 
@@ -119,12 +119,12 @@ describe("The record of what a host has to push", () => {
         const token = await noted();
         expect(await hasUnpushed(state)).toBe(false);
 
-        await setUnpushed(state, AT);
+        await setUnpushed(state, WRITTEN_AT);
         expect(await readUnpushed(state)).toBe(token);
         await clearUnpushed(state);
         expect(await readUnpushed(state)).toBe(token);
 
-        await setUnpushed(state, AT);
+        await setUnpushed(state, WRITTEN_AT);
         await clearUnpushedIf(state, token);
         expect(await hasUnpushed(state)).toBe(true);
         expect(await readUnpushed(state)).toBeNull();

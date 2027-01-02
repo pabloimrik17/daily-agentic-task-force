@@ -111,17 +111,17 @@ describe("beads-pull with a bd that exits 0 after its time limit", () => {
     });
 });
 
-describe("a push with a bd that exits 0 after its time limit", () => {
-    const push = async (options?: { failOnLateExit: boolean }): Promise<PushResult> => {
-        bdThatIsLate(() => true);
-        const beads = { ...config().sources.beads, directory: tmpdir() };
-        const pushed = cliBeadsSync(beads, options).push(1000);
-        await vi.advanceTimersByTimeAsync(1000 + EXIT_AFTER_SIGNAL_MS);
-        return pushed;
-    };
+const latePush = async (options?: { failOnLateExit: boolean }): Promise<PushResult> => {
+    bdThatIsLate(() => true);
+    const beads = { ...config().sources.beads, directory: tmpdir() };
+    const pushed = cliBeadsSync(beads, options).push(1000);
+    await vi.advanceTimersByTimeAsync(1000 + EXIT_AFTER_SIGNAL_MS);
+    return pushed;
+};
 
+describe("a push with a bd that exits 0 after its time limit", () => {
     it("counts the push as failed when asked to fail on a late exit", async () => {
-        expect(await push({ failOnLateExit: true })).toEqual({
+        expect(await latePush({ failOnLateExit: true })).toEqual({
             ok: false,
             behind: false,
             error: "bd dolt push --no-adopt: bd timed out after 1 s",
@@ -129,6 +129,6 @@ describe("a push with a bd that exits 0 after its time limit", () => {
     });
 
     it("takes the exit status when not asked to", async () => {
-        expect(await push()).toEqual({ ok: true });
+        expect(await latePush()).toEqual({ ok: true });
     });
 });

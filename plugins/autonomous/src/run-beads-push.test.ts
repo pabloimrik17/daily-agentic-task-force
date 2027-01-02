@@ -28,8 +28,8 @@ const PUSHED = "Beads: pushed from this machine";
 const made: string[] = [];
 
 afterEach(() => {
-    for (const dir of made.splice(0)) {
-        rmSync(dir, { recursive: true, force: true });
+    for (const directory of made.splice(0)) {
+        rmSync(directory, { recursive: true, force: true });
     }
 });
 
@@ -37,7 +37,7 @@ const refused = async (): Promise<{ ok: false; error: string }> =>
     Promise.resolve({ ok: false, error: "unused" });
 
 // A tracker that keeps what is written to its one task, so that each mode reads its writes back.
-function keeping(tracker: Tracker): Tracker {
+const keeping = (tracker: Tracker): Tracker => {
     const comments: string[] = [];
     let description: string | null = null;
     let isClosed = false;
@@ -77,7 +77,7 @@ function keeping(tracker: Tracker): Tracker {
                 value: [{ name: "in_progress", finished: false, phase: "started" }],
             }),
     };
-}
+};
 
 // A step that writes to the task, as `reconcile` does when it finalises a stage.
 const writing = (after?: () => void): Step => ({
@@ -117,17 +117,20 @@ interface Host {
 }
 
 // The host `studio`, with one attempt of one task.
-async function studio(options: Studio): Promise<Host> {
+const studio = async (options: Studio): Promise<Host> => {
     const { source = "beads", stage, labels, isDispatched = true } = options;
     const state = temporaryState();
     made.push(state);
     const taskId = source === "beads" ? "X-12" : "DOT-9";
-    const { dir } = await startAttempt(state, { source, taskId, stage });
+    const { dir: directory } = await startAttempt(state, { source, taskId, stage });
     if (isDispatched) {
-        await writeRecord(state, { ...(await readRecord(recordPath(dir))), dispatch: DISPATCH });
+        await writeRecord(state, {
+            ...(await readRecord(recordPath(directory))),
+            dispatch: DISPATCH,
+        });
     }
     if (options.hasReceipt === true) {
-        writeFileSync(receiptPath(dir), "{}");
+        writeFileSync(receiptPath(directory), "{}");
     }
     const settings = config();
     const beads = { ...settings.sources.beads, states: { implement: "in_progress" } };
@@ -208,7 +211,7 @@ async function studio(options: Studio): Promise<Host> {
         limits,
         synced,
     };
-}
+};
 
 const ID = attemptId({ source: "beads", id: "X-12" }, "implement", 1);
 

@@ -24,18 +24,18 @@ const outOfTime = (call: string): BeadsPushData => ({
 });
 
 // bd exits 0 without pushing when the database has no remote, so a success is not always a push.
-function answered(pushed: PushResult, isRetried: boolean): BeadsPushData {
+const answered = (pushed: PushResult, isRetried: boolean): BeadsPushData => {
     if (!pushed.ok) {
         return { result: "failed", retried: isRetried, error: pushed.error };
     }
     return { result: pushed.noRemote ? "no-remote" : "pushed", retried: isRetried };
-}
+};
 
 // `left` gives what remains of a deadline; with none, every call keeps its own limit.
-export async function pushBeads(
+export const pushBeads = async (
     sync: BeadsSync,
     { left }: { left?: () => number } = {},
-): Promise<BeadsPushData> {
+): Promise<BeadsPushData> => {
     const beforeListing = timeLeft(left);
     if (isSpent(beforeListing)) {
         return outOfTime("the remote listing");
@@ -65,9 +65,8 @@ export async function pushBeads(
         return { result: "failed", retried: false, error: pulled.error };
     }
     const beforeSecond = timeLeft(left);
-    if (isSpent(beforeSecond)) {
-        return outOfTime("the second push");
-    }
     // The second push is the last, whatever it answers.
-    return answered(await sync.push(beforeSecond), true);
-}
+    return isSpent(beforeSecond)
+        ? outOfTime("the second push")
+        : answered(await sync.push(beforeSecond), true);
+};

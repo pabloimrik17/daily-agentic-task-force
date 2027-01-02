@@ -14,49 +14,57 @@ export type UnpushedPush =
 const messageOf = (error: unknown): string =>
     Error.isError(error) ? error.message : String(error);
 
-async function clearFailure(state: string, token: string): Promise<string | undefined> {
+const clearFailure = async (state: string, token: string): Promise<string | undefined> => {
     try {
         await clearUnpushedIf(state, token);
         return undefined;
     } catch (error) {
         return messageOf(error);
     }
-}
+};
 
 // The token is read before the push, so a write made during it keeps its record. A `sync` of null
 // stands for Beads not enabled, or no sync wired.
-export async function pushUnpushed(
+const pushRecorded = async (
     state: string,
     sync: BeadsSync | null,
     left: () => number,
-): Promise<UnpushedPush> {
+): Promise<UnpushedPush> => {
+    const token = await readUnpushed(state);
+    if (token === null) {
+        return { outcome: "nothing to push" };
+    }
+    if (sync === null) {
+        return { outcome: "failed", reason: "Beads is not enabled on this machine" };
+    }
+    const pushed = await pushBeads(sync, { left });
+    if (pushed.result === "failed") {
+        return { outcome: "failed", reason: pushed.error };
+    }
+    const uncleared = await clearFailure(state, token);
+    return pushed.result === "no-remote"
+        ? { outcome: "nothing to push" }
+        : {
+              outcome: "pushed",
+              retried: pushed.retried,
+              ...(uncleared !== undefined && { uncleared }),
+          };
+};
+
+export const pushUnpushed = async (
+    state: string,
+    sync: BeadsSync | null,
+    left: () => number,
+): Promise<UnpushedPush> => {
     try {
-        const token = await readUnpushed(state);
-        if (token === null) {
-            return { outcome: "nothing to push" };
-        }
-        if (sync === null) {
-            return { outcome: "failed", reason: "Beads is not enabled on this machine" };
-        }
-        const pushed = await pushBeads(sync, { left });
-        if (pushed.result === "failed") {
-            return { outcome: "failed", reason: pushed.error };
-        }
-        const uncleared = await clearFailure(state, token);
-        return pushed.result === "no-remote"
-            ? { outcome: "nothing to push" }
-            : {
-                  outcome: "pushed",
-                  retried: pushed.retried,
-                  ...(uncleared !== undefined && { uncleared }),
-              };
+        return await pushRecorded(state, sync, left);
     } catch (error) {
         return { outcome: "failed", reason: messageOf(error) };
     }
-}
+};
 
 // Null when there is nothing to tell.
-export function pushLine(push: UnpushedPush): string | null {
+export const pushLine = (push: UnpushedPush): string | null => {
     if (push.outcome === "nothing to push") {
         return null;
     }
@@ -70,4 +78,4 @@ export function pushLine(push: UnpushedPush): string | null {
         : oneLine(
               `Beads: pushed from this machine · the record of it could not be cleared, so the next push is made again: ${push.uncleared}`,
           );
-}
+};

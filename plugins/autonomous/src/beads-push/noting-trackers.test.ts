@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { launchStepFor } from "../attempts/launch.ts";
 import { attemptId, type AttemptRecord, type Dispatch } from "../attempts/record.ts";
-import { attemptDir, dispatchPath, recordPath, writeRecord } from "../attempts/state.ts";
+import {
+    attemptDir as attemptDirectory,
+    dispatchPath,
+    recordPath,
+    writeRecord,
+} from "../attempts/state.ts";
 import {
     fakeSessions,
     fakeWorkspace,
@@ -28,7 +33,7 @@ import { STAGES } from "../stages/registry.ts";
 import { notingTrackers, type NotingTrackers } from "./noting-trackers.ts";
 import { clearUnpushedIf, readUnpushed } from "./record.ts";
 
-const AT = new Date("2026-01-01T10:00:00.000Z");
+const WRITTEN_AT = new Date("2026-01-01T10:00:00.000Z");
 const DISPATCH: Dispatch = { launch: "launch-1", loopMachine: "laptop" };
 
 let state: string;
@@ -44,16 +49,16 @@ afterEach(() => {
     rmSync(state, { recursive: true, force: true });
 });
 
-async function attempt(
+const attempt = async (
     changes: Partial<AttemptRecord> = {},
     source: Source = "beads",
-): Promise<string> {
+): Promise<string> => {
     const ref = { source, id: source === "beads" ? "X-12" : "DOT-9" };
     const id = attemptId(ref, "implement", 1);
     const made = record({ id, task: { ...ref, title: "A task" }, stage: "implement", ...changes });
     await writeRecord(state, made);
-    return attemptDir(state, id);
-}
+    return attemptDirectory(state, id);
+};
 
 interface Noting extends Pick<NotingTrackers, "wrote"> {
     factory: NotingTrackers["trackers"];
@@ -61,7 +66,7 @@ interface Noting extends Pick<NotingTrackers, "wrote"> {
     wrapped: Trackers;
 }
 
-function noting(beads: Partial<Tracker> = {}): Noting {
+const noting = (beads: Partial<Tracker> = {}): Noting => {
     const calls: string[] = [];
     const made: Trackers = trackers(calls, {
         beads: [task("beads", "X-12", []), task("beads", "X-13", [])],
@@ -71,10 +76,10 @@ function noting(beads: Partial<Tracker> = {}): Noting {
     const { trackers: factory, wrote } = notingTrackers(
         () => inner,
         state,
-        () => AT,
+        () => WRITTEN_AT,
     );
     return { factory, wrote, calls, wrapped: factory(config()) };
-}
+};
 
 type Write = (tracker: Tracker) => Promise<TrackerResult<void>>;
 
@@ -101,14 +106,15 @@ const ARGUMENTS: Partial<Record<keyof Tracker, string[]>> = {
     writeState: ["X-12", "in_progress"],
 };
 
-async function failureOf(write: () => Promise<TrackerResult<void>>): Promise<string | null> {
+const errorOf = (answer: TrackerResult<void>): string | null => (answer.ok ? null : answer.error);
+
+const failureOf = async (write: () => Promise<TrackerResult<void>>): Promise<string | null> => {
     try {
-        const answer = await write();
-        return answer.ok ? null : answer.error;
+        return errorOf(await write());
     } catch (error) {
         return (error as Error).message;
     }
-}
+};
 
 describe("A write to a Beads task that a loop dispatched here", () => {
     it.each(WRITES)("%s is noted before it is made and again after it", async (method, write) => {
@@ -261,8 +267,8 @@ describe("A record that cannot be read", () => {
         ["counts as dispatched with a dispatch file beside it", DISPATCH, true],
         ["does not without one", undefined, false],
     ])("%s", async (_, dispatch, isNoted) => {
-        const dir = await attempt(dispatch === undefined ? {} : { dispatch });
-        writeFileSync(recordPath(dir), "{");
+        const directory = await attempt(dispatch === undefined ? {} : { dispatch });
+        writeFileSync(recordPath(directory), "{");
         const { wrapped, wrote } = noting();
 
         expect(await wrapped.beads.addLabel("X-12", "verify")).toMatchObject({ ok: true });
@@ -272,9 +278,9 @@ describe("A record that cannot be read", () => {
     });
 
     it("says nothing when a launch stopped before it wrote one", async () => {
-        const dir = await attempt({ dispatch: DISPATCH });
-        rmSync(recordPath(dir));
-        expect(existsSync(dispatchPath(dir))).toBe(true);
+        const directory = await attempt({ dispatch: DISPATCH });
+        rmSync(recordPath(directory));
+        expect(existsSync(dispatchPath(directory))).toBe(true);
         const { wrapped, wrote } = noting();
 
         await wrapped.beads.addLabel("X-12", "verify");
@@ -304,7 +310,7 @@ describe("A launch that another machine's loop asked for", () => {
             const { trackers: factory, wrote } = notingTrackers(
                 () => ({ ...made, beads: inner }),
                 machine.state,
-                () => AT,
+                () => WRITTEN_AT,
             );
             const base = selectContext({
                 calls,
