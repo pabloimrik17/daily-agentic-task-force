@@ -7,6 +7,7 @@ import type { TrackerResult } from "./trackers/tracker.ts";
 export interface FakeSyncOptions {
     remotes?: TrackerResult<boolean>; // default: the database has a remote
     pull?: PullResult; // default: the pull succeeds
+    onPull?: () => void;
 }
 
 // `calls` may be the array the fake trackers write to; each call is recorded as `beads-sync:<name>`.
@@ -18,7 +19,11 @@ export function fakeBeadsSync(calls: string[], options: FakeSyncOptions = {}): B
         },
         pull: async () => {
             calls.push("beads-sync:pull");
-            return Promise.resolve(options.pull ?? { ok: true });
+            const pulled = options.pull ?? { ok: true };
+            if (pulled.ok) {
+                options.onPull?.();
+            }
+            return Promise.resolve(pulled);
         },
         push: async () => {
             calls.push("beads-sync:push");

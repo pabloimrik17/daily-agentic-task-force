@@ -68,7 +68,7 @@ export interface RunContext {
         quota: QuotaSource;
         login: Exec; // claude, asked which account it is logged in as
         trackers: TrackerFactory;
-        beadsSync?: BeadsSyncFactory; // the triage phase's pull; absent, nothing is pulled
+        beadsSync?: BeadsSyncFactory; // for the `beads-pull` step; absent, the run has none
         judgement: JudgementExec;
         chezmoi: Exec;
         work: WorkReaderFactory;

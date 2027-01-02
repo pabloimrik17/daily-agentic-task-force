@@ -774,9 +774,16 @@ _Avoid_: triage (alone), label triage
 
 **Triage push**:
 The one push of the Beads database that ends a triage phase, made only when the
-phase saved at least one answer to a Beads task. The pull that opens the phase
-has no name of its own. A failed push warns and never stops the loop.
+phase saved at least one answer to a Beads task. A failed push warns and never
+stops the loop.
 _Avoid_: sync (alone), Beads sync, triage sync
+
+**Beads pull**:
+The one pull of the Beads database, from its remote, that comes before a run or
+an iteration chooses a task or makes a named launch of a Beads task, and that
+opens a triage phase before a loop. After one that fails, no Beads task is
+launched and no question about a Beads task is asked; the other trackers go on.
+_Avoid_: sync (alone), Beads sync, triage pull
 
 **Round**:
 One asking of a handoff's questions, followed by at most one answer mode

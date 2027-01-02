@@ -96,6 +96,7 @@ export function selected(
     machineScope: Scope | null = "personal",
     unreadable: SelectData["unreadable"] = null,
     noLoop: SelectData["noLoop"] = [],
+    skipped: SelectData["skipped"] = [],
 ): StepResult<SelectData> {
     return {
         step: "select",
@@ -112,6 +113,7 @@ export function selected(
             noLoop,
             comparison: null,
             unreadable,
+            skipped,
         },
     };
 }

@@ -4,12 +4,14 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeRecord } from "../attempts/state.ts";
+import { beadsPull } from "../beads-pull/test-fixtures.ts";
 import { record } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, UNREAD_ONCE } from "../loop/files.ts";
 import { exitCodeFor } from "../report.ts";
 import { ALL_PASSED } from "../review-bots/test-fixtures.ts";
+import type { StepResult } from "../runner.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { implementStage } from "../stages/implement/stage.ts";
@@ -22,6 +24,7 @@ import { githubWorkReader } from "./readers/github.ts";
 import { selectStep } from "./step.ts";
 import {
     closingTrackers,
+    failedPull,
     fakeChezmoi,
     fakePullRequests,
     fakeReader,
@@ -78,6 +81,7 @@ const EMPTY: SelectData = {
     readyToClose: [],
     comparison: null,
     unreadable: null,
+    skipped: [],
 };
 
 // Two in-scope grill-me candidates, one per source; the LLM picks DOT-120.
@@ -639,6 +643,7 @@ describe("select: JSON data", () => {
             noLoop: [],
             comparison: null,
             unreadable: null,
+            skipped: [],
         });
     });
 
@@ -1831,5 +1836,238 @@ describe("select: a no-loop task", () => {
 
         expect(result.data.excluded).toMatchObject([{ id: "DOT-9", reason: "no-loop" }]);
         expect(calls.filter((call) => call.startsWith("pr "))).toEqual([]);
+    });
+});
+
+const beadsCalls = (calls: string[]): string[] => calls.filter((call) => call.startsWith("beads:"));
+
+describe("select: after a failed Beads pull", () => {
+    const REASON = "the pull failed: bd dolt pull: timed out";
+    const SKIPPED = [{ source: "beads", reason: REASON }];
+    const UNREAD = "bd list --json: must not be read";
+
+    it.each([
+        ["pull", REASON],
+        ["conflict", "a conflict is unresolved: bd dolt pull: timed out"],
+        ["unchecked", "a conflict is unresolved: bd dolt pull: timed out"],
+    ] as const)(
+        "never calls the Beads reader after a %s failure, selects the Linear candidate and names Beads as skipped",
+        async (kind, reason) => {
+            const calls: string[] = [];
+            const result = await selectStep.run(
+                selectContext({
+                    workspace,
+                    calls,
+                    readers: [
+                        locatedReader("beads", UNREAD, calls),
+                        locatedReader("linear", [workTask("linear", "DOT-120")], calls),
+                    ],
+                    results: [failedPull(kind)],
+                }),
+            );
+
+            expect(result.outcome).toBe("advance");
+            expect(result.data.selected).toMatchObject({ source: "linear", id: "DOT-120" });
+            expect(result.data.skipped).toEqual([{ source: "beads", reason }]);
+            expect(beadsCalls(calls)).toEqual([]);
+        },
+    );
+
+    it.each([{ result: "pulled" }, { result: "no-remote" }] as const)(
+        "reads Beads and skips nothing when the pull's result is $result",
+        async (data) => {
+            const calls: string[] = [];
+            const result = await selectStep.run(
+                selectContext({
+                    workspace,
+                    calls,
+                    readers: [locatedReader("beads", [workTask("beads", "B-7")], calls)],
+                    results: [beadsPull(data)],
+                }),
+            );
+
+            expect(result.data.selected).toMatchObject({ source: "beads", id: "B-7" });
+            expect(result.data.skipped).toEqual([]);
+        },
+    );
+
+    it("waits with the counts per exclusion first and then the skip", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader("beads", [workTask("beads", "B-7")], calls),
+                    locatedReader(
+                        "linear",
+                        [workTask("linear", "DOT-4", ["personal", "grill-me", "taken"])],
+                        calls,
+                    ),
+                ],
+                results: [failedPull()],
+            }),
+        );
+
+        expect(result.outcome).toBe("wait");
+        expect(result.reasons).toEqual(["1 taken", `beads skipped: ${REASON}`]);
+        expect(result.data.skipped).toEqual(SKIPPED);
+    });
+
+    it("waits with the skip as its only reason, not with no open task, when only Beads has tasks", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader("beads", [workTask("beads", "B-7")], calls),
+                    locatedReader("linear", [], calls),
+                ],
+                results: [failedPull()],
+            }),
+        );
+
+        expect(result.outcome).toBe("wait");
+        expect(result.reasons).toEqual([`beads skipped: ${REASON}`]);
+    });
+
+    it("keeps the skip after the choices that failed their prerequisites", async () => {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({
+            ok: false,
+            reason: "no skill",
+        });
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [locatedReader("linear", [workTask("linear", "DOT-1")], calls)],
+                results: [failedPull()],
+            }),
+        );
+
+        expect(result.reasons).toEqual([
+            "1 choice failed its prerequisites",
+            "1 prerequisites",
+            `beads skipped: ${REASON}`,
+        ]);
+    });
+
+    // Without the pull's failure the Beads task would be stuck for its repository.
+    it("has no Beads task in excluded, so none is stuck", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [fakeReader("beads", [workTask("beads", "B-7")], calls)],
+                results: [failedPull()],
+                args: { loop: true },
+            }),
+        );
+
+        expect(result.data.excluded).toEqual([]);
+        expect(beadsCalls(calls)).toEqual([]);
+    });
+
+    it.each([
+        [
+            "the configuration",
+            { config: { ok: false, path: "/c.json", error: "no configuration" } },
+        ],
+        ["the machine scope", { chezmoi: fakeChezmoi("chezmoi CLI not found on PATH", []) }],
+        ["a Linear listing", { linear: "linear issue list: boom" }],
+        ["a Linear detail", { detailErrors: { "DOT-1": "linear issue view DOT-1: boom" } }],
+    ] as const)(
+        "still names Beads as skipped when %s makes the step not evaluable",
+        async (_cause, broken) => {
+            const calls: string[] = [];
+            const result = await selectStep.run(
+                selectContext({
+                    workspace,
+                    calls,
+                    ...("config" in broken && { config: broken.config }),
+                    ...("chezmoi" in broken && { chezmoi: broken.chezmoi }),
+                    readers: [
+                        locatedReader("beads", UNREAD, calls),
+                        locatedReader(
+                            "linear",
+                            "linear" in broken ? broken.linear : [workTask("linear", "DOT-1")],
+                            calls,
+                            "detailErrors" in broken ? { detailErrors: broken.detailErrors } : {},
+                        ),
+                    ],
+                    results: [failedPull()],
+                }),
+            );
+
+            expect(result.outcome).toBe("not-evaluable");
+            expect(result.data.skipped).toEqual(SKIPPED);
+        },
+    );
+
+    describe("merged by hand", () => {
+        const LABELS = ["personal", "AFK", "ready-to-merge"];
+        const MERGED = {
+            number: 12,
+            url: "https://example.test/pull/12",
+            title: "Build",
+            state: "MERGED",
+        } as const;
+        let state: string;
+
+        beforeEach(async () => {
+            state = await readyToMergeState({ source: "beads", id: "B-7" });
+        });
+
+        afterEach(() => {
+            rmSync(state, { recursive: true, force: true });
+        });
+
+        const runAfter = async (
+            calls: string[],
+            pull: StepResult,
+            isClosed = false,
+        ): Promise<Awaited<ReturnType<typeof selectStep.run>>> =>
+            selectStep.run(
+                selectContext({
+                    workspace,
+                    calls,
+                    readers: [
+                        locatedReader(
+                            "beads",
+                            [workTask("beads", "B-7", LABELS, { closed: isClosed })],
+                            calls,
+                        ),
+                    ],
+                    pullRequests: fakePullRequests(calls, { any: MERGED }),
+                    trackers: closingTrackers(calls, "B-7", LABELS, "beads"),
+                    state,
+                    args: { apply: true },
+                    results: [pull],
+                }),
+            );
+
+        it.each([
+            ["an open", false],
+            ["a closed", true],
+        ])("leaves %s Beads task as it is while the pull fails", async (_kind, isClosed) => {
+            const calls: string[] = [];
+            const result = await runAfter(calls, failedPull(), isClosed);
+
+            expect(beadsCalls(calls)).toEqual([]);
+            expect(calls.filter((call) => call.startsWith("pr "))).toEqual([]);
+            expect(result.data.excluded).toEqual([]);
+        });
+
+        it("finishes it once the pull works", async () => {
+            const calls: string[] = [];
+            const result = await runAfter(calls, beadsPull({ result: "pulled" }));
+
+            expect(calls).toContain("beads:closeTask:B-7");
+            expect(calls).toContain("beads:removeLabel:B-7:ready-to-merge");
+            expect(result.data.excluded).toMatchObject([{ source: "beads", reason: "merged" }]);
+        });
     });
 });

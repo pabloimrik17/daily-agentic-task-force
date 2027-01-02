@@ -137,7 +137,7 @@ describe("beadsSync.pull", () => {
         expect(calls).toHaveLength(1);
     });
 
-    // What bd 1.3.4 prints when both sides changed the same field; `bd conflicts list` then says 0.
+    // What bd 1.3.4 prints for a collision it declines to settle; `bd conflicts list` then says 0.
     const MERGE_CONFLICT_STDERR =
         "Error: merge conflicts in issues require operator resolution; merge aborted and working set restored";
 
@@ -206,7 +206,7 @@ describe("beadsSync.pull", () => {
         });
     });
 
-    it("treats a conflict check that fails as an unresolved conflict, keeping bd's text", async () => {
+    it("reports a conflict check that fails as unchecked, keeping bd's text", async () => {
         const { sync } = fake(
             byCommand({
                 [PULL]: ok(""),
@@ -215,7 +215,7 @@ describe("beadsSync.pull", () => {
         );
         expect(await sync.pull()).toEqual({
             ok: false,
-            kind: "conflict",
+            kind: "unchecked",
             error: "bd conflicts list --json: bd failed: database is locked; a conflict is treated as unresolved",
         });
     });
@@ -226,11 +226,11 @@ describe("beadsSync.pull", () => {
         ["JSON without a count", "{}"],
         ["a count that is not a number", '{"conflicts":"0"}'],
         ["a list", "[]"],
-    ])("treats a conflict check printing %s as an unresolved conflict", async (_name, output) => {
+    ])("reports a conflict check printing %s as unchecked", async (_name, output) => {
         const { sync } = fake(byCommand({ [PULL]: ok(""), [CONFLICTS]: ok(output) }));
         expect(await sync.pull()).toMatchObject({
             ok: false,
-            kind: "conflict",
+            kind: "unchecked",
             error: expect.stringContaining("a conflict is treated as unresolved") as string,
         });
     });

@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { beadsPull } from "../beads-pull/test-fixtures.ts";
 import { timeFormatter } from "../loop/time.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import { buildReport, renderJson } from "../report.ts";
@@ -10,6 +11,7 @@ import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 
 import { selectStep } from "./step.ts";
 import {
+    failedPull,
     fakeChezmoi,
     fakePullRequests,
     fakeReader,
@@ -420,6 +422,7 @@ describe("renderSelect: candidates set aside", () => {
         noLoop: [],
         comparison: null,
         unreadable: null,
+        skipped: [],
     };
 
     it("lists a set-aside candidate with its stage and reason, apart from the excluded tasks", () => {
@@ -856,6 +859,7 @@ const EMPTY_DATA: SelectData = {
     noLoop: [],
     comparison: null,
     unreadable: null,
+    skipped: [],
 };
 
 describe("renderSelect: a ready-to-merge task", () => {
@@ -936,5 +940,67 @@ describe("renderSelect: a ready-to-merge task", () => {
         });
 
         expect(text).toContain("cannot finish the task: offline; the next run tries again");
+    });
+});
+
+describe("renderSelect: a source left out", () => {
+    const SKIPPED = "  skipped: beads: the pull failed: bd dolt pull: timed out";
+
+    it("names Beads as skipped and why, after the machine scope", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [locatedReader("beads", [workTask("beads", "B-7")], calls)],
+                results: [failedPull()],
+            }),
+        );
+
+        expect(selectStep.render(result)).toBe(
+            [
+                "[select] wait (code)",
+                "  machine scope  personal",
+                SKIPPED,
+                "  reasons:",
+                "    - beads skipped: the pull failed: bd dolt pull: timed out",
+            ].join("\n"),
+        );
+    });
+
+    it("names it too when the step ends before it knows the machine scope", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                chezmoi: fakeChezmoi("chezmoi CLI not found on PATH", calls),
+                readers: [],
+                results: [failedPull()],
+            }),
+        );
+
+        expect(selectStep.render(result).split("\n")).toContain(SKIPPED);
+    });
+
+    it("keeps an error of several lines on one line, also among the reasons", async () => {
+        const calls: string[] = [];
+        const error = "bd dolt pull: exit 1\n  hint: check the remote";
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [],
+                results: [beadsPull({ result: "failed", kind: "pull", error })],
+            }),
+        );
+        const reason = "the pull failed: bd dolt pull: exit 1 hint: check the remote";
+
+        expect(selectStep.render(result).split("\n")).toEqual(
+            expect.arrayContaining([
+                `  skipped: beads: ${reason}`,
+                `    - beads skipped: ${reason}`,
+            ]),
+        );
     });
 });
