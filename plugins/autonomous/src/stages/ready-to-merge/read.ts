@@ -2,7 +2,12 @@
 // reaches the question"; design D2 and D12. The merge guards, then the change the branch holds:
 // what the merge question is composed from, never the agent's text.
 
-import { type MergeGuards, type MergeReading, mergeGuards } from "../../merge/guards.ts";
+import {
+    alreadyMerged,
+    type MergeGuards,
+    type MergeReading,
+    mergeGuards,
+} from "../../merge/guards.ts";
 import { missingBranch } from "../../workspace/branch.ts";
 import { type BranchChange, readBranchChange } from "../openspec-change.ts";
 import {
@@ -25,8 +30,7 @@ function guardsNotMet(
     branch: string,
 ): StagePrerequisites {
     if (guards.outcome === "merged") {
-        const { number } = guards.reading;
-        return { ok: false, reason: `pull request #${number} of ${branch} is already merged` };
+        return { ok: false, reason: alreadyMerged(guards.reading, branch) };
     }
     return guards.outcome === "unreadable"
         ? { ok: false, reason: guards.reason, unreadable: true }

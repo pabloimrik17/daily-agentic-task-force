@@ -224,7 +224,7 @@ describe("A missing branch in ready-to-merge", () => {
 
         expect(await launchPrerequisites(stage, check(clones, { pullRequests }))).toEqual({
             ok: false,
-            reason: `pull request #90 of ${BRANCH} is already merged`,
+            reason: `pull request #90 of ${BRANCH} is already merged; close the task in its tracker`,
         });
     });
 

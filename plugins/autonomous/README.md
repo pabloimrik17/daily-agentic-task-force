@@ -9602,8 +9602,10 @@ The stage declares no repository prerequisite, so a repository with no OpenSpec
 root does not exclude the task. Its prerequisites are the
 [merge guards](#the-merge-guards). A branch whose pull request was closed
 without being merged, or that has none, fails them with that reason, and the task
-is a stuck task. A pull request already merged fails them too: the
-[merged-by-hand rule](#a-pull-request-merged-by-hand) finishes such a task.
+is a stuck task. A pull request already merged fails them too, and the reason
+says to close the task in its tracker. When the task has an attempt record on this
+machine and no open attempt, a run with `--apply` and without `--task`, or a task
+loop, closes it (see [A pull request merged by hand](#a-pull-request-merged-by-hand)).
 
 They also read what the question is composed from: the pull request's number,
 link and head commit and, when the branch adds an OpenSpec change, its name,
@@ -9768,7 +9770,8 @@ iteration ends before `select`, as when nobody has quota, the next one whose
 loop keeps what its hosts changed only in memory.
 Any other task with no attempt record on this machine is not looked up here. Its
 prerequisites, which find [its branch](#the-tasks-branch) without a record,
-report a merged or missing pull request as failed, and a person closes it.
+report a merged or missing pull request as failed. When it is merged, the reason
+says to close the task in its tracker, and a person does it.
 
 ### The workspace after a merge
 

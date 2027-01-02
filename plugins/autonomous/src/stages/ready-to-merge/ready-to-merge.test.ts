@@ -306,7 +306,7 @@ describe("Ready to merge prerequisites", () => {
         });
         expect(ready).toEqual({
             ok: false,
-            reason: `pull request #90 of ${BRANCH} is already merged`,
+            reason: `pull request #90 of ${BRANCH} is already merged; close the task in its tracker`,
         });
     });
 

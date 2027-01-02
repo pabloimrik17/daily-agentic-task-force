@@ -12,7 +12,7 @@ import type { PullRequests } from "../pull-request/port.ts";
 import { readBranchChange } from "../stages/openspec-change.ts";
 import type { ReadyToMergeContext } from "../stages/ready-to-merge/read.ts";
 import { type GuardTools, workspaceOf } from "../transition/guards.ts";
-import { type MergeGuards, mergeGuards } from "./guards.ts";
+import { alreadyMerged, type MergeGuards, mergeGuards } from "./guards.ts";
 import { LATER, mergeValue } from "./value.ts";
 
 interface AskedTask {
@@ -62,8 +62,7 @@ export async function mergeFacts(
     }
     const { path, branch, pullRequests, guards } = read.value;
     if (guards.outcome === "merged") {
-        const { number } = guards.reading;
-        return { ok: false, error: `pull request #${number} of ${branch} is already merged` };
+        return { ok: false, error: alreadyMerged(guards.reading, branch) };
     }
     if (guards.outcome !== "held") {
         return { ok: false, error: guards.reason };

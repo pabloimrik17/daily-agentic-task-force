@@ -123,6 +123,10 @@ async function openGuards(open: Open): Promise<MergeGuards> {
     return { outcome: "held", reading: open.reading };
 }
 
+// For the callers that refuse a merged pull request: the stage's prerequisites and the merge question.
+export const alreadyMerged = ({ number }: MergeReading, branch: string): string =>
+    `pull request #${number} of ${branch} is already merged; close the task in its tracker`;
+
 // The newest pull request of the branch in any state; its lifecycle is the state's, read after it.
 export async function mergeGuards(
     pullRequests: PullRequests,

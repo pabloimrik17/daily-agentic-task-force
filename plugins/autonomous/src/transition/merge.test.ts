@@ -322,7 +322,9 @@ describe("transition mode: the merge question", () => {
         const { tools } = fakeGitHub(calls, { lifecycle: "MERGED" });
         const report = await transitioning(await openAttempt(), { ...fakeTracker(calls), tools });
         expect(report.handoff).toBeUndefined();
-        expect(report.reasons[0]).toMatch(/^pull request #130 of .+ is already merged$/);
+        expect(report.reasons[0]).toMatch(
+            /^pull request #130 of .+ is already merged; close the task in its tracker$/,
+        );
         expect(exitCodeFor(report.outcome)).toBe(3);
     });
 
