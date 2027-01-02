@@ -117,7 +117,7 @@ When a push of this capability is rejected because the remote has changes the da
 
 ### Requirement: A failed push is told and repeated
 
-While a host has Beads writes to push, each iteration SHALL ask it to push again, and its report SHALL name the host and the reason of a failure. The iteration SHALL go on. The loop SHALL record one detail line when the push of a host, or of the loop's own machine, starts to fail and one when it works again, none in between.
+While a host has Beads writes to push, each iteration whose `status` call it answers SHALL ask it to push again, and its report SHALL name the host and the reason of a failure. The iteration SHALL go on. The loop SHALL record one detail line when the push of a host, or of the loop's own machine, starts to fail and one when it works again, none in between.
 
 #### Scenario: Three failures in a row
 

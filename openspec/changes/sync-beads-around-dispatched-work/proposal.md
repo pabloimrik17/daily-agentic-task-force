@@ -42,8 +42,8 @@ Not in this change: the loop's own pull and what its failure does (`agentic-task
 - `autonomous-loop`: the notices of a Beads push that starts to fail or works again.
 - `host-dispatch`: a host other than the local one can take a Beads task, when its Beads database is in step.
 - `host-requests`: the version 2 exchange, its `push` operation, and what the `status` answer says about Beads.
-- `autonomous-run`: the pull that retries a rejected push is the one exception to the rule that only the `beads-pull` step pulls.
-- `triage-sync`: an iteration may push Beads around dispatched work, without touching the record of unpushed triage answers.
+- `autonomous-run`: "The Beads pull step" and "Runs that do not pull Beads". The commands of a push around dispatched work, the pull that retries one included, are the exception to the rules that only the `beads-pull` step pulls and that some runs run no `bd` sync command.
+- `triage-sync`: "The triage of a run uses the run's pull" and "Runs that open no triage phase". A push around dispatched work may run in an iteration or after the report of a run, and leaves the record of unpushed triage answers as it is.
 
 ## Impact
 

@@ -2,6 +2,20 @@
 
 ## MODIFIED Requirements
 
+### Requirement: The triage of a run uses the run's pull
+
+The `label-triage` step SHALL NOT pull Beads. When the run's `beads-pull` step failed, only the Beads questions SHALL leave the step's questions, and the step's reasons SHALL say why; the step still triages the Beads tasks it read.
+
+#### Scenario: Pull failed earlier in the run
+
+- **WHEN** the `beads-pull` step of `/autonomous:run --apply` fails, and a Beads task and a GitHub task each have a question
+- **THEN** the handoff carries only the GitHub question, the report says the Beads questions were skipped and why, and `label-triage` tries no second pull
+
+#### Scenario: Label triage after the launch
+
+- **WHEN** a run with `--apply` launches a session and `label-triage` then runs
+- **THEN** `label-triage` runs no `bd` sync command
+
 ### Requirement: Runs that open no triage phase
 
 An iteration of the loop or of a task loop, a run with `--no-handoff`, a run with `--task`, and a run without `--apply` SHALL neither clear the record of unpushed answers nor push Beads for the triage phase. When one of them pulls Beads, that is its `beads-pull` step. The pushes around dispatched work, and the pull that retries one, are those of the `host-beads-sync` capability, and leave that record as it is.

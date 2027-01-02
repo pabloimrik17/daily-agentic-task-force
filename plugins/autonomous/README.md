@@ -2272,9 +2272,9 @@ apart, and the next `status` answer says so. The record is apart from
 **A failed push** never undoes or fails the command it follows. The next command
 that writes there pushes again, each iteration that calls the host asks again
 while it has writes to push, and its report names the host and the reason. A host
-that is out and holds no open attempt is not called. A push rejected as behind
-pulls, checks for conflicts and pushes once more; the runner never resolves a
-conflict.
+that is out and holds no open attempt is not called, unless it is out only for
+having no quota: that one is still called. A push rejected as behind pulls,
+checks for conflicts and pushes once more; the runner never resolves a conflict.
 
 **What a host pulls.** Each `status` call that holds the run lock pulls once,
 within 45 s, before it reads or writes a Beads task. The answer says that Beads
@@ -5952,7 +5952,9 @@ A run has the step when all of these hold:
 
 An iteration of the loop or of a task loop follows the same rule, and
 `--no-handoff` changes nothing about it. A run without the step, or stopped by an
-earlier one, has no entry for it in its report and runs no `bd` sync command.
+earlier one, has no entry for it in its report. The only `bd` sync commands it
+can run are those of a
+[push around dispatched work](#beads-sync-around-dispatched-work).
 `--triage-questions` runs no step and pulls on its own (see
 [Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
 
