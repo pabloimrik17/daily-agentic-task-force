@@ -12,5 +12,5 @@
 
 ## 3. Docs and checks
 
-- [ ] 3.1 Update the plugin README where it describes what the Context section holds, and confirm `GLOSSARY.md` "Trusted author" still matches. Verify with `bun run lint:markdownlint`
+- [x] 3.1 Update the plugin README where it describes what the Context section holds, and confirm `GLOSSARY.md` "Trusted author" still matches. Verify with `bun run lint:markdownlint`
 - [ ] 3.2 Run `bun run lint:oxfmt`, `lint:eslint`, `lint:knip`, `typecheck`, `test` and `openspec validate keep-trusted-authors-comments --strict`; all pass

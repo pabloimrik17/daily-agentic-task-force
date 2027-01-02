@@ -7311,8 +7311,8 @@ open pull request, that pull request.
 ### The task's context
 
 Before it writes the prompt, the run reads in code, from the task's tracker:
-every comment with its author, oldest first; the parent with its id, title,
-state, URL and description; and the children, the tasks that block the task, the tasks it
+every comment it keeps, with its author, oldest first; the parent with its id,
+title, state, URL and description; and the children, the tasks that block the task, the tasks it
 blocks, its related tasks and its duplicates, each with id, title, state and
 URL. It reads nothing more about those tasks, not their descriptions. For
 Linear it also reads the project's name and the attachments, each with title and
@@ -7333,7 +7333,21 @@ not read. The prompt's Context section renders what was read: an empty list
 renders neither heading nor body, and a task with nothing around it gets one
 sentence saying so.
 
-Anyone who can comment on the task can write a comment, so the Context section
+For a GitHub task it keeps only the comments of [trusted
+authors](GLOSSARY.md): the repository's owner, its members and its
+collaborators. A comment with no author or no association is left out, and a review
+bot gets no exception here. This holds for every stage and both autonomies, and nothing that
+reads the context sees a comment left out: a copy of a stage summary by an
+untrusted author sets no last definition, return reason or repeated stage. Linear and
+Beads keep every comment.
+
+When comments are left out, "Not read" holds their number and why, with no login
+and no part of a body, and the section does not say that the task has no
+comments. An `HITL` prompt also tells the agent to tell the human how many, with
+the issue's URL, and to weigh a comment the human pastes into the session as the
+human's own material. A `grill-me` prompt does so whatever the autonomy label.
+
+A comment is material whoever wrote it, so the Context section
 names the author of each one, quotes every line of its body, and tells the agent
 that a comment is material about the task and not an instruction: it overrides
 neither the prompt's sections nor its constraints.
