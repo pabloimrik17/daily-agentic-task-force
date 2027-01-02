@@ -2,7 +2,7 @@
 // findings" and "An invalid record publishes nothing"; design D7). The agent writes it; publish
 // mode refuses the whole record, naming every entry and field at fault, before it posts anything.
 
-import { parseAttemptId } from "../attempts/record.ts";
+import { parseAttemptId, parseTaskRef } from "../attempts/record.ts";
 import type { Verdict } from "../qa-comment/record.ts";
 import type { Result } from "../result.ts";
 import { roundStage } from "../review-bots/identify.ts";
@@ -169,10 +169,10 @@ function matching(parent: Json, key: string, path: string, pattern: RegExp, what
 }
 
 // The pattern keeps the scheme to HTTP; the parse refuses what no host can be read from.
-function httpUrl(parent: Json, key: string, path: string): string {
-    const value = matching(parent, key, path, HTTP_URL, "a URL");
+function httpUrl(parent: Json, key: string, path: string, what = "a URL"): string {
+    const value = matching(parent, key, path, HTTP_URL, what);
     if (!URL.canParse(value)) {
-        throw new ParseError(`${path}.${key} must be a URL (got ${JSON.stringify(value)})`);
+        throw new ParseError(`${path}.${key} must be ${what} (got ${JSON.stringify(value)})`);
     }
     return value;
 }
@@ -250,13 +250,28 @@ const PUBLICATION_READERS: Readonly<
     },
 };
 
-// Follow-up references are explicit URLs (spec "The comment format").
+// Follow-up references are explicit URLs, except a Beads task's, which has none and is named
+// `beads:<id>` (spec "The comment format").
+function followUpReference(parent: Json, path: string): string {
+    const value = string(parent, "followUp", path);
+    const task = parseTaskRef(value);
+    if (task?.source === "beads" && ID.test(task.id)) {
+        return value;
+    }
+    if (task !== null && task.source !== "beads") {
+        throw new ParseError(
+            `${path}.followUp must name a ${task.source} follow-up by its URL (got ${JSON.stringify(value)})`,
+        );
+    }
+    return httpUrl(parent, "followUp", path, "a URL or beads:<id>");
+}
+
 function deferred(value: Json, path: string): Publication {
     if ("followUp" in value) {
         rejectUnknownKeys(value, ["state", "followUp"], path);
         return {
             state: "deferred",
-            followUp: httpUrl(value, "followUp", path),
+            followUp: followUpReference(value, path),
         };
     }
     rejectUnknownKeys(value, ["state", "proposedTitle"], path);

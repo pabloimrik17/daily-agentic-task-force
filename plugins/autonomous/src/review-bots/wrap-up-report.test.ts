@@ -413,6 +413,18 @@ describe("Threads accounted for in the report of a wrap-up", () => {
         expect(result.quiet).toBe(true);
     });
 
+    it("Deferred to a Beads task: a thread whose last reply names it is accounted for", () => {
+        const open = thread([
+            comment("greptile-apps", FIRST_LINES.greptileP1),
+            wrapUpReply(1, "f1", "deferred", "deferred to beads:agentic-task-awpo"),
+        ]);
+        const result = report({ threads: [open] });
+
+        expect(result.findings).toEqual([]);
+        expect(result.accounted.map(({ reason }) => reason)).toEqual(["answered"]);
+        expect(result.quiet).toBe(true);
+    });
+
     it("Bot contests a wrap-up reply: CodeRabbit's later comment makes the finding contested, with both comments", () => {
         const reply = wrapUpReply(1, "f1", "refuted");
         const answer = comment("coderabbitai", "The guard does not cover the retry path.");

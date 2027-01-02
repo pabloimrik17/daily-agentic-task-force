@@ -28,6 +28,9 @@ function without(entry: object, key: string): object {
     return Object.fromEntries(Object.entries(entry).filter(([name]) => name !== key));
 }
 
+const followingUp = (followUp: string): ReturnType<typeof finding> =>
+    finding({ destination: "defer", publication: { state: "deferred", followUp } });
+
 describe("The record of the findings", () => {
     it("Record of a round: five findings and one doubt, each with its round, reporters and destination", () => {
         const parsed = parseFindingsRecord(recordText(), FILE);
@@ -222,6 +225,33 @@ describe("An invalid record publishes nothing", () => {
         });
         expect(errorOf(recordText([deferred]))).toContain(
             "$.entries[f1].publication.followUp must be a URL",
+        );
+    });
+
+    it("accepts a Beads follow-up with a dotted id", () => {
+        const entry = followingUp("beads:agentic-task-k70.12");
+        const parsed = parseFindingsRecord(recordText([entry]), FILE);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(entry);
+    });
+
+    it.each(["linear:DOT-170", "github:42"])(
+        "refuses the follow-up reference %s, naming the URL form",
+        (followUp) => {
+            expect(errorOf(recordText([followingUp(followUp)]))).toContain(
+                `$.entries[f1].publication.followUp must name a ${followUp.split(":", 1)[0]} follow-up by its URL`,
+            );
+        },
+    );
+
+    it.each([
+        "agentic-task-awpo",
+        "beads:",
+        "beads:two words",
+        "beads:agentic-task-awpo\n",
+        "ftp://example.test/task/9",
+    ])("refuses the follow-up %j, naming both forms", (followUp) => {
+        expect(errorOf(recordText([followingUp(followUp)]))).toContain(
+            "$.entries[f1].publication.followUp must be a URL or beads:<id>",
         );
     });
 

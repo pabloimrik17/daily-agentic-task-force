@@ -2,10 +2,10 @@
 
 ## 1. Record and publication
 
-- [ ] 1.1 In `plugins/autonomous/src/publish/record.ts`, make `deferred` accept `beads:<id>` as design.md says, and update its comment; verify with cases in `publish/record.test.ts`: a Beads reference with a dotted id is accepted, `linear:` and `github:` are refused naming the URL form, and a bare id, `beads:`, an id with a space and a non-http URL are refused
-- [ ] 1.2 Add a case to `publish/outcome.test.ts` or `publish/publish.test.ts`: an entry deferred to `beads:<id>` replies `deferred to beads:<id>` and resolves its thread
-- [ ] 1.3 Add a case to `publish/publish.test.ts`, which covers the quiet round of `publish/quiet.ts`: the quiet round resolves a runner's or a review bot's thread whose last reply says `deferred to beads:<id>`
-- [ ] 1.4 Add a case to the tests of `review-bots/wrap-up-report.ts`: such a thread counts as answered and is not reported
+- [x] 1.1 In `plugins/autonomous/src/publish/record.ts`, make `deferred` accept `beads:<id>` as design.md says, and update its comment; verify with cases in `publish/record.test.ts`: a Beads reference with a dotted id is accepted, `linear:` and `github:` are refused naming the URL form, and a bare id, `beads:`, an id with a space and a non-http URL are refused
+- [x] 1.2 Add a case to `publish/outcome.test.ts` or `publish/publish.test.ts`: an entry deferred to `beads:<id>` replies `deferred to beads:<id>` and resolves its thread
+- [x] 1.3 Add a case to `publish/publish.test.ts`, which covers the quiet round of `publish/quiet.ts`: the quiet round resolves a runner's or a review bot's thread whose last reply says `deferred to beads:<id>`
+- [x] 1.4 Add a case to the tests of `review-bots/wrap-up-report.ts`: such a thread counts as answered and is not reported
 
 ## 2. Prompts and documentation
 
