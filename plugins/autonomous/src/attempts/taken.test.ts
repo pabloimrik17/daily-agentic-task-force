@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Source } from "../config.ts";
 import { inertDocumentMethods, inertStateMethods } from "../label-triage/test-fixtures.ts";
-import type { ReadTask, Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
+import type { Tracker, TrackerResult, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { addLabel, addTaken, removeTaken, TAKEN } from "./taken.ts";
 
 interface Script {
@@ -47,7 +47,7 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
         recolourLabel: refuse,
         ...inertDocumentMethods,
         ...inertStateMethods,
-        readTask: async (id): Promise<TrackerResult<ReadTask>> => {
+        readTask: async (id): Promise<TrackerResult<TrackerTask>> => {
             calls.push(`readTask:${id}`);
             const error = script.readError ?? (didWrite ? script.readErrorAfterWrite : undefined);
             if (error !== undefined) {
@@ -64,7 +64,6 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
                     status: "open",
                     updatedAt: "",
                     closed: false,
-                    bug: false,
                 },
             });
         },

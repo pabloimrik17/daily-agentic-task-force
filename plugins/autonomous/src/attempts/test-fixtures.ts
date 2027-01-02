@@ -2,8 +2,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { COLOURS } from "../label-contract/contract.ts";
-import type { PullRequests } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import type { SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
@@ -116,55 +114,6 @@ export function fakeWorkspace(
             invoke(calls, "release", [repository, branch], script.release),
     };
 }
-
-interface LabelledPull {
-    carries?: string[]; // the pull request's labels
-    open?: boolean; // false: the branch has no open pull request
-    failing?: Partial<Record<"find" | "changeLabels", string>>; // taken away to let it succeed
-}
-
-interface FakeLabelPort {
-    port: PullRequests;
-    failing: NonNullable<LabelledPull["failing"]>;
-    carries: () => string[];
-}
-
-// The label operations over pull request #7, which keeps what is written to it, in a repository that
-// has every label. Each call is logged to `calls` as "pr <method> <argument>".
-export const fakeLabelPort = (calls: string[], options: LabelledPull = {}): FakeLabelPort => {
-    const { open = true, failing = {} } = options;
-    let carries = options.carries ?? [];
-    const answer = async <T>(call: string, value: () => T, error?: string): Promise<Result<T>> => {
-        calls.push(`pr ${call}`);
-        return Promise.resolve(
-            error === undefined ? { ok: true, value: value() } : { ok: false, error },
-        );
-    };
-    const port: Partial<PullRequests> = {
-        find: async (branch) =>
-            answer(
-                `find ${branch}`,
-                () => (open ? { number: 7, url: "u", title: "t" } : null),
-                failing.find,
-            ),
-        pullRequestLabels: async (number) =>
-            answer(`pullRequestLabels ${number}`, () => [...carries]),
-        repositoryLabels: async () => answer("repositoryLabels", () => Object.keys(COLOURS)),
-        createLabel: async (name) => answer(`createLabel ${name}`, () => undefined),
-        changeLabels: async (number, { add, remove }) => {
-            const changed = await answer(
-                `changeLabels ${number}`,
-                () => undefined,
-                failing.changeLabels,
-            );
-            if (changed.ok) {
-                carries = [...carries.filter((label) => !remove.includes(label)), ...add];
-            }
-            return changed;
-        },
-    };
-    return { port: port as PullRequests, failing, carries: () => carries.toSorted() };
-};
 
 export const LOCK_POLL_MS = 250;
 

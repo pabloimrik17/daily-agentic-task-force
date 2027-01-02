@@ -1225,9 +1225,8 @@ async function runQaCommentMode(
     return exitCodeFor(report.outcome);
 }
 
-// No run lock, as transition mode: beside the attempt it writes only the transition record, never the
-// record; the rest are the task's stage labels and mapped state, and the labels of its pull request,
-// with any label its repository lacks.
+// No run lock, as transition mode: it writes only the task's
+// stage labels and the transition record beside the attempt record, never the record.
 async function runReturnMode(
     attempt: AttemptId,
     args: RunArgs,
@@ -1245,7 +1244,6 @@ async function runReturnMode(
         config,
         trackers: dependencies.trackers(config),
         state: resolveStateDir(dependencies.env),
-        pullRequests: dependencies.pullRequests,
         now: dependencies.now,
     };
     const report = await runReturn(attempt, returnDependencies, startedAt);

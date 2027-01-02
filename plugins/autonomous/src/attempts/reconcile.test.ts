@@ -39,13 +39,7 @@ import {
     writeRecord,
 } from "./state.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
-import {
-    fakeLabelPort,
-    fakeSessions,
-    record,
-    resolverOf,
-    tempState as temporaryState,
-} from "./test-fixtures.ts";
+import { fakeSessions, record, resolverOf, tempState as temporaryState } from "./test-fixtures.ts";
 
 const AT = NOW.toISOString();
 const SESSION = "ef3fde3ca69c4b8b";
@@ -111,7 +105,6 @@ function context(options: {
     apply?: boolean;
     config?: ConfigLoad | AutonomousConfig;
     git?: Exec;
-    pullRequests?: RunContext["io"]["pullRequests"];
 }): RunContext {
     const base = triageContext({
         trackers: options.trackers,
@@ -120,8 +113,7 @@ function context(options: {
     });
     const git = options.git ?? base.io.git;
     const sessions = () => resolverOf(options.sessions);
-    const pullRequests = options.pullRequests ?? base.io.pullRequests;
-    return { ...base, io: { ...base.io, sessions, state, git, pullRequests } };
+    return { ...base, io: { ...base.io, sessions, state, git } };
 }
 
 async function given(...records: AttemptRecord[]): Promise<void> {
@@ -1538,55 +1530,6 @@ describe("reconcile: recovery of a pending attempt", () => {
         expect(calls.filter((call) => call.includes(":addLabel:"))).toEqual([]);
         const read = await fakes.linear.readTask("DOT-109");
         expect(read.ok && read.value.labels).toEqual(["taken", "grill-me"]);
-    });
-});
-
-// Every port a run made would log here.
-const watched = (calls: string[]): RunContext["io"]["pullRequests"] => {
-    const { port } = fakeLabelPort(calls);
-    return (directory) => {
-        calls.push(`port ${directory}`);
-        return port;
-    };
-};
-
-describe("reconcile: the pull request labels", () => {
-    it("An attempt it adopts and then starts touches no pull request label", async () => {
-        await given(pending());
-        const calls: string[] = [];
-        const pullRequests = watched(calls);
-        const sessions = fakeSessions({
-            find: async () => ok([listed(SESSION)]),
-            start: async () => ok(undefined),
-        });
-        const run = async (): ReturnType<typeof reconcileStep.run> =>
-            reconcileStep.run(context({ sessions, trackers: linear([]), pullRequests }));
-
-        const adopted = await run();
-        const started = await run();
-
-        expect(adopted.data.attempts[0]).toMatchObject({ action: "adopted" });
-        expect(started.data.attempts[0]).toMatchObject({ action: "started" });
-
-        expect(calls).toEqual([]);
-    });
-
-    it("An attempt it finalises touches no pull request label", async () => {
-        await given(record());
-        await marker();
-        const calls: string[] = [];
-        const sessions = fakeSessions({
-            observe: async () => ok(seen("idle")),
-            capture: async () => ok("pane"),
-            remove: async () => ok(undefined),
-        });
-
-        const result = await reconcileStep.run(
-            context({ sessions, trackers: linear([]), pullRequests: watched(calls) }),
-        );
-
-        expect(result.data.attempts[0]).toMatchObject({ action: "finalised" });
-        expect(calls).toEqual([]);
     });
 });
 

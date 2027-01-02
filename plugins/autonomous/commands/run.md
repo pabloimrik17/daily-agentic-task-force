@@ -32,9 +32,8 @@ host, and the report names it. `--apply` lets the
 suppresses, and lets the `select` step mark ready for review a draft pull
 request it finds for a task in `external-review`, which it reports (without
 `--apply` the report only names the draft), and finish a task in `ready-to-merge`
-whose pull request a person merged: it closes the task, removes the label,
-removes the workspace and brings the labels of the merged pull request in line
-with the task (without `--apply` the report only lists the task as merged). The report also shows, for each task
+whose pull request a person merged: it closes the task, removes the label and
+removes the workspace (without `--apply` the report only lists the task as merged). The report also shows, for each task
 in `external-review` that waits for the review bots, the pull request, each
 bot's state, the checks that have not ended and the minutes left of the wait; `--bootstrap-labels` creates missing labels on every enabled
 tracker and exits instead of running the steps. `--transition` reads a task in

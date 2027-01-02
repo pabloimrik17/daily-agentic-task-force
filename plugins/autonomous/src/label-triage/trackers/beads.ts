@@ -16,7 +16,6 @@ import {
 } from "../../validate.ts";
 import { commentBodies, run, runJson } from "./cli-json.ts";
 import type {
-    ReadTask,
     StatePhase,
     Tracker,
     TrackerLabel,
@@ -50,16 +49,12 @@ function parseTasks(value: unknown, statuses: string[]): TrackerTask[] {
     return tasks.filter((item) => statuses.includes(item.status));
 }
 
-function parseTask(value: unknown): ReadTask {
+function parseTask(value: unknown): TrackerTask {
     const items = array(value, "$");
     if (items.length !== 1) {
         throw new ParseError("$ must hold exactly one element");
     }
-    const entry = object(items[0], "$[0]");
-    return {
-        ...task(entry, "$[0]"),
-        bug: optional(entry, "issue_type", "$[0]", string) === "bug",
-    };
+    return task(object(items[0], "$[0]"), "$[0]");
 }
 
 function labelEntry(entry: Json, path: string): TrackerLabel {
@@ -155,7 +150,7 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 (value) => parseTasks(value, statuses),
             ),
 
-        readTask: async (id: string): Promise<TrackerResult<ReadTask>> =>
+        readTask: async (id: string): Promise<TrackerResult<TrackerTask>> =>
             runJson(exec, `bd show ${id} --json`, ["-C", dir, "show", id, "--json"], parseTask),
 
         addLabel: async (id: string, label: string): Promise<TrackerResult<void>> =>

@@ -2,7 +2,6 @@
 // every `git` command names the directory with `-C`.
 
 import { CLI_TIMEOUT_MS, execCommand, type Exec } from "../exec.ts";
-import { LIST_LIMIT, withinListCap } from "../label-triage/trackers/github.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import {
@@ -946,63 +945,6 @@ function qaComment(gh: Exec): QaCommentMethods {
     };
 }
 
-type LabelMethods = Pick<
-    PullRequests,
-    "pullRequestLabels" | "repositoryLabels" | "createLabel" | "changeLabels"
->;
-
-const readLabelNames = (value: unknown, path: string): string[] =>
-    array(value, path).map((label, index) => {
-        const labelPath = `${path}[${index}]`;
-        return string(object(label, labelPath), "name", labelPath);
-    });
-
-const labelFlag = (flag: "--add-label" | "--remove-label", names: readonly string[]): string[] =>
-    names.length === 0 ? [] : [flag, names.join(",")];
-
-const labelMethods = (exec: Exec): LabelMethods => ({
-    async pullRequestLabels(pullNumber): Promise<Result<string[]>> {
-        const label = `gh pr view ${pullNumber}`;
-        const args = ["pr", "view", String(pullNumber), "--json", "labels"];
-        const out = await run(exec, label, args);
-        return out.ok
-            ? parseJson(label, out.value, (json) =>
-                  readLabelNames(object(json, "output").labels, "output.labels"),
-              )
-            : out;
-    },
-    async repositoryLabels(): Promise<Result<string[]>> {
-        const label = "gh label list";
-        const args = ["label", "list", "--json", "name", "--limit", LIST_LIMIT];
-        const out = await run(exec, label, args);
-        if (!out.ok) return out;
-        if (out.value.trim() === "") return { ok: true, value: [] };
-        return withinListCap(
-            label,
-            parseJson(label, out.value, (json) => readLabelNames(json, "output")),
-        );
-    },
-    // No `--force`, which recolours a label that exists, and no description.
-    createLabel: async (name, colour) =>
-        runVoid(exec, `gh label create ${name}`, [
-            "label",
-            "create",
-            name,
-            "--color",
-            colour.replace("#", ""),
-        ]),
-    async changeLabels(pullNumber, { add, remove }) {
-        const args = [
-            "pr",
-            "edit",
-            String(pullNumber),
-            ...labelFlag("--add-label", add),
-            ...labelFlag("--remove-label", remove),
-        ];
-        return runVoid(exec, `gh ${args.join(" ")}`, args);
-    },
-});
-
 export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullRequests {
     const { gh, git, hooked, wait } = execs;
     const inDirectory = ["-C", directory];
@@ -1077,6 +1019,10 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             ];
             return runVoid(gh, `gh pr edit ${pullNumber}`, args);
         },
+        async addLabels(pullNumber, labels) {
+            const args = ["pr", "edit", String(pullNumber), "--add-label", labels.join(",")];
+            return runVoid(gh, `gh ${args.join(" ")}`, args);
+        },
         async comment(pullNumber, file) {
             const args = ["pr", "comment", String(pullNumber), "--body-file", file];
             return runVoid(gh, `gh pr comment ${pullNumber}`, args);
@@ -1095,15 +1041,13 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
         ...reviewThreads(gh),
         ...externalReview(gh, wait),
         ...qaComment(gh),
-        ...labelMethods(gh),
     };
 }
 
 export const ghPullRequests: PullRequestsFactory = (directory) =>
     gitHubPullRequests(
         {
-            // gh prefers GH_REPO to its working directory, and reads an empty one as unset.
-            gh: execCommand("gh", CLI_TIMEOUT_MS, { cwd: directory, env: { GH_REPO: "" } }),
+            gh: execCommand("gh", CLI_TIMEOUT_MS, { cwd: directory }),
             git: execCommand("git"),
             hooked: hookedGit(),
         },

@@ -4,7 +4,6 @@ import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { Derivation } from "./rules.ts";
 import { inertDocumentMethods, inertStateMethods } from "./test-fixtures.ts";
 import type {
-    ReadTask,
     Tracker,
     TrackerLabel,
     TrackerResult,
@@ -16,7 +15,7 @@ import { applyDerivations, labelCheckFor, missingLabelDetail } from "./write.ts"
 interface FakeState {
     labels: string[];
     addLabelResult?: (label: string) => TrackerResult<void>;
-    readTaskResult?: () => TrackerResult<ReadTask>;
+    readTaskResult?: () => TrackerResult<TrackerTask>;
     removeLabelResult?: TrackerResult<void>;
     keepsOnRemove?: boolean; // the removal command succeeds and the label stays
 }
@@ -69,7 +68,6 @@ function fakeTracker(
                     status: "open",
                     updatedAt: "",
                     closed: false,
-                    bug: false,
                 },
             });
         },
@@ -93,7 +91,7 @@ function label(scope: string, name: string): TrackerLabel {
     return { scope, name, colour: "#000000" };
 }
 
-function task(source: Tracker["source"], id: string, labels: string[]): ReadTask {
+function task(source: Tracker["source"], id: string, labels: string[]): TrackerTask {
     return {
         source,
         id,
@@ -103,7 +101,6 @@ function task(source: Tracker["source"], id: string, labels: string[]): ReadTask
         status: "open",
         updatedAt: "",
         closed: false,
-        bug: false,
     };
 }
 

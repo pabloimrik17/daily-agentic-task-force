@@ -48,7 +48,6 @@ interface Routing extends Handling {
     tracker: Tracker;
     ref: TaskRef;
     before: string[];
-    bug: boolean;
     value: string;
     method: MergeMethod;
     config: AutonomousConfig;
@@ -100,7 +99,6 @@ async function settle(answer: Answer, ctx: AnswerContext, handling: Handling): P
         tracker,
         ref,
         before,
-        bug: read.value.bug,
         value,
         method: ctx.config.merge.method,
         config: ctx.config,
@@ -117,7 +115,7 @@ function invalidFor(from: TransitionStage, value: string): string | null {
 }
 
 function route(routing: Routing): Promise<Settlement> | Settlement {
-    const { ref, before, value, config } = routing;
+    const { before, value } = routing;
     const row = rowOf(before);
     const invalid = row === null ? null : invalidFor(row.from, value);
     if (invalid !== null) {
@@ -126,13 +124,11 @@ function route(routing: Routing): Promise<Settlement> | Settlement {
     if (row === null || !doesRowAccept(row, value)) {
         return { status: "skipped", detail: `already moved on: stage ${list(stageOf(before))}` };
     }
-    return row.asks === "merge"
-        ? answerMerge({ ...routing, aliases: config.sources[ref.source].aliases })
-        : transition({ ...routing, row });
+    return row.asks === "merge" ? answerMerge(routing) : transition({ ...routing, row });
 }
 
 async function transition(answering: Answering): Promise<Settlement> {
-    const { tracker, ref, row, before, bug, value, state, wait, tools, config } = answering;
+    const { tracker, ref, row, before, value, state, wait, tools, config } = answering;
     const awaited = await awaitedDetails(state, ref, row.from);
     if (!awaited.ok) {
         return { status: "failed", detail: awaited.error };
@@ -150,7 +146,6 @@ async function transition(answering: Answering): Promise<Settlement> {
         ref,
         row,
         before,
-        bug,
         autonomy,
         wait,
         state,

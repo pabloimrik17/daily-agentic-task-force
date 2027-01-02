@@ -4,18 +4,21 @@
 
 import { access } from "node:fs/promises";
 
-import { latestRecord } from "../attempts/latest.ts";
-import type { AttemptRecord, AttemptWorkspace, TaskRef } from "../attempts/record.ts";
+import {
+    isTaskRecord,
+    type AttemptRecord,
+    type AttemptWorkspace,
+    type TaskRef,
+} from "../attempts/record.ts";
 import { attemptDir } from "../attempts/state.ts";
-import type { SourceRules } from "../config.ts";
 import type { Exec } from "../exec.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
-import type { PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
+import type { PullRequestsFactory } from "../pull-request/port.ts";
 import type { Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { readTransitioned } from "../transition/transitioned.ts";
 import { removeCleanWorkspace } from "../workspace/clean.ts";
-import { finishMergedTask, labelMerged } from "./finish.ts";
+import { finishMergedTask } from "./finish.ts";
 import { LATER } from "./value.ts";
 
 const MINUTE_MS = 60_000;
@@ -35,12 +38,25 @@ export interface MergeWaitDeps {
     pullRequests: PullRequestsFactory;
     git: Exec;
     tracker: (source: TaskRef["source"]) => Tracker;
-    aliases: (source: TaskRef["source"]) => SourceRules["aliases"];
     wait?: Wait; // tests pass one that does not sleep
 }
 
 // Null when the task has no decision on record: it is a candidate. An error is a read that failed.
 export type MergeCheck = (task: TaskRef) => Promise<Result<MergeVerdict | null>>;
+
+// Every stage of a task shares one workspace, so the latest record of any stage names its branch.
+// The latest is by creation time: `attempt` counts per stage.
+function latestRecord(
+    records: readonly AttemptRecord[],
+    task: TaskRef,
+    stage?: AttemptRecord["stage"],
+): AttemptRecord | undefined {
+    const created = (record: AttemptRecord) => record.history[0]?.at ?? "";
+    return records
+        .filter((record) => isTaskRecord(record, task))
+        .filter((record) => stage === undefined || record.stage === stage)
+        .sort((a, b) => created(b).localeCompare(created(a)))[0];
+}
 
 // The worktree may be gone, so the repository is where the lookup runs.
 async function mergedByHand(
@@ -52,8 +68,7 @@ async function mergedByHand(
         return { ok: true, value: null };
     }
     const { repository, branch } = latest.workspace;
-    const pullRequests = dependencies.pullRequests(repository);
-    const found = await pullRequests.findAny(branch);
+    const found = await dependencies.pullRequests(repository).findAny(branch);
     if (!found.ok) {
         return {
             ok: false,
@@ -63,10 +78,9 @@ async function mergedByHand(
     if (found.value?.state !== "MERGED") {
         return { ok: true, value: null };
     }
-    const { number } = found.value;
-    const merged = `pull request #${number} is merged`;
+    const merged = `pull request #${found.value.number} is merged`;
     const finished = dependencies.apply
-        ? await finish(task, { workspace: latest.workspace, pullRequests, number }, dependencies)
+        ? await finish(task, latest.workspace, dependencies)
         : { detail: "run with --apply to finish the task" };
     return {
         ok: true,
@@ -74,17 +88,10 @@ async function mergedByHand(
     };
 }
 
-interface MergedByHand {
-    workspace: AttemptWorkspace;
-    pullRequests: PullRequests;
-    number: number;
-}
-
-// A failure leaves the task as it was: the next run finds the merged pull request again. A label
-// that fails is no such failure: the task is closed by then, and no run would find it.
+// A failure leaves the task as it was: the next run finds the merged pull request again.
 async function finish(
     task: TaskRef,
-    { workspace, pullRequests, number }: MergedByHand,
+    workspace: AttemptWorkspace,
     dependencies: MergeWaitDeps,
 ): Promise<{ detail: string; retry?: true }> {
     const done = await finishMergedTask({
@@ -92,18 +99,14 @@ async function finish(
         id: task.id,
         wait: dependencies.wait,
     });
-    const aliases = dependencies.aliases(task.source);
     if (!done.ok) {
-        const failure = `cannot finish the task: ${done.error}; the next run tries again`;
-        const warnings = done.task
-            ? await labelMerged(pullRequests, number, done.task, aliases)
-            : [];
-        return { detail: [failure, ...warnings].join("; "), retry: true };
+        return {
+            detail: `cannot finish the task: ${done.error}; the next run tries again`,
+            retry: true,
+        };
     }
     const removal = await removeWorkspace(workspace, dependencies.git);
-    const warnings = await labelMerged(pullRequests, number, done.value, aliases);
-    const finished = `the task is closed and no longer carries ready-to-merge${removal}`;
-    return { detail: [finished, ...warnings].join("; ") };
+    return { detail: `the task is closed and no longer carries ready-to-merge${removal}` };
 }
 
 // Empty when the worktree is already gone: there is nothing to remove or to keep. Any other

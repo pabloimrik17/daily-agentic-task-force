@@ -126,7 +126,7 @@ export async function runTransition(
     if (!read.ok) {
         return { ...report, reasons: [read.error] };
     }
-    const { source, id, title, labels, bug } = read.value;
+    const { source, id, title, labels } = read.value;
     const task: TransitionTask = { source, id, title, labels: [...labels] };
     const leaving = rowToLeave(task, from);
     if (!leaving.ok) {
@@ -146,7 +146,7 @@ export async function runTransition(
     if (row.asks === "merge") {
         return askMerge({ ...report, task }, ref, dependencies);
     }
-    return leaveStage({ ...report, task }, { ref, row, task, bug }, dependencies);
+    return leaveStage({ ...report, task }, { ref, row, task }, dependencies);
 }
 
 function rowToLeave(
@@ -199,7 +199,7 @@ async function refusals(
 
 async function leaveStage(
     report: TransitionReport,
-    { ref, row, task, bug }: { ref: TaskRef; row: StageRow; task: TransitionTask; bug: boolean },
+    { ref, row, task }: { ref: TaskRef; row: StageRow; task: TransitionTask },
     dependencies: TransitionDeps,
 ): Promise<TransitionReport> {
     const autonomy = stageAutonomy(ref, task.labels, row.from);
@@ -224,7 +224,6 @@ async function leaveStage(
         ref,
         row,
         before: task.labels,
-        bug,
         wait: dependencies.wait,
         state: dependencies.state,
         tools: dependencies,
