@@ -863,8 +863,9 @@ that machine, if any, did not fail. Otherwise the host takes no Beads task and
 the report gives the reason; it can still take the tasks of other sources. The
 loop's machine pushes before such a launch (see [Beads sync around dispatched
 work](#beads-sync-around-dispatched-work)). When the host not in step is the
-task's own, the task is excluded as no host; when that is because another run
-holds its run lock, it is excluded as its host is out, as for any source.
+task's own and is in with quota, the task is excluded as no host, unless an
+exclusion that comes first applies; when that is because another run holds its
+run lock, it is excluded as its host is out, as for any source.
 
 **The order.** Among the machines that can take the task, the one with the fewest
 open attempts of this loop runs it. On a tie, the loop's machine does, and
@@ -937,8 +938,8 @@ nothing and answers that it waits: `launch` is `wait` with that reason and the
 host stays in. A host that answers that a Beads task is not open there, or is in
 another stage, after the push here and the pull there, reads it differently: it
 does not take that task at that stage until the next inventory. While no other
-machine can, the task is excluded as no host, with that answer, and is not
-stuck.
+machine can, and unless an exclusion that comes first applies, the task is
+excluded as no host, with that answer, and is not stuck.
 
 A launch that failed or whose answer was lost may have started a session all the
 same. Its pointer stays open, and holds the task and a slot, until the host says
@@ -6134,7 +6135,10 @@ In order, the step:
     the task excludes it as **repository** instead. So does a host whose
     configuration leaves the task out, with the host and the reason, as in
     `studio: sources.github.repos does not list acme/shop` or
-    `studio: linear is not enabled`.
+    `studio: linear is not enabled`. Unless another run holds the run lock of the
+    task's host, a Beads task whose host is in with quota is **no host** instead
+    of **its host is out** when Beads is not [in step](#dispatch) there or that
+    host reads the task differently.
 
     When this step runs, its report tells each draft a host marked ready in that
     iteration, or in an earlier one that ended before this step, with the pull

@@ -192,7 +192,7 @@ Before it asks another host to launch a Beads task, an iteration SHALL push the 
 
 ### Requirement: A Beads task the host reads differently
 
-When a host answers to the launch of a Beads task that the task is not open there or is in another stage, that host SHALL NOT be able to take the task at that stage until the next inventory. While no other host can take it, the task SHALL be excluded as no host, with that answer as the reason, and SHALL NOT be stuck.
+When a host answers to the launch of a Beads task that the task is not open there or is in another stage, that host SHALL NOT be able to take the task at that stage until the next inventory. While no other host can take it, and unless an exclusion that comes first applies, as `host-dispatch` orders them, the task SHALL be excluded as no host, with that answer as the reason, and SHALL NOT be stuck.
 
 #### Scenario: Another database on the host
 

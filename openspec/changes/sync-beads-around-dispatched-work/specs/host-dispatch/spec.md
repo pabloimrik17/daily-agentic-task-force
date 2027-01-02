@@ -31,9 +31,28 @@ A host SHALL be able to take a task when all of these hold: it is the local host
 - **WHEN** a Beads task with no host is a candidate and `studio` answered that its Beads pull failed
 - **THEN** only the loop's machine can take it, and the reason for `studio` names Beads and the failure
 
+### Requirement: A task whose host is out is excluded
+
+A task whose host is out, did not answer, has no quota or is no longer listed SHALL be excluded as **its host is out**. Unless Beads makes it no host, so SHALL one whose host is in but could not check it, its run lock held or a read failed, or, unless the reason is the repository, left it out of its answer or checked it for another stage. The exclusion SHALL name the host and the reason, apply after blocked and split and before every check of a repository or a wait, and not make the task stuck.
+
+#### Scenario: Host unreachable
+
+- **WHEN** `linear:DOT-9`'s host is `studio` and `studio` does not answer
+- **THEN** the task is excluded as its host is out, with `studio` and `unreachable`, and another candidate can be selected in the same iteration
+
+#### Scenario: Host back
+
+- **WHEN** `studio` answers in a later iteration and nothing else excludes the task
+- **THEN** the task is a candidate, and dispatch sends it to `studio`
+
+#### Scenario: Host in that could not check the task
+
+- **WHEN** `linear:DOT-9`'s host is `studio`, which is in with quota, and another run holds the run lock of `studio` when it answers the `status` call
+- **THEN** the task is excluded as its host is out, with `studio` and the run lock held there, is not stuck, and another candidate can be selected in the same iteration
+
 ### Requirement: A task no host can take is excluded
 
-In an iteration of a loop with hosts listed, a task SHALL be excluded as **no host**, with each host's reason, when it has no host and none can take it, or its host is in with quota but refuses its scope or, for a Beads task, is not in step. This comes after every other exclusion but no free slot and scope not accepted, and SHALL NOT make the task stuck. When the task's host lacks its repository, the exclusion SHALL be repository, from that host's answer.
+In an iteration of a loop with hosts listed, a task SHALL be excluded as **no host**, with each host's reason, when it has no host and none can take it, or its host is in with quota but refuses its scope or, for a Beads task, is not in step for a reason other than a held run lock. This comes after every other exclusion but no free slot and scope not accepted, and SHALL NOT make the task stuck. When the task's host lacks its repository, the exclusion SHALL be repository, from that host's answer.
 
 #### Scenario: No work host
 
@@ -54,3 +73,19 @@ In an iteration of a loop with hosts listed, a task SHALL be excluded as **no ho
 
 - **WHEN** the host of `beads:X-12` is `studio`, which is in with quota and answered that its Beads pull failed
 - **THEN** the task is excluded as no host, with `studio` and that failure, is not stuck, and is a candidate again once `studio` answers that Beads is in step
+
+## ADDED Requirements
+
+### Requirement: A Beads task its own host cannot take
+
+Unless another run holds the run lock of its host, a Beads task whose host is in with quota SHALL be excluded as **no host**, and not as its host is out, when Beads is not in step there or that host reads the task differently, as `host-beads-sync` says. Every other exclusion but its host is out, no free slot and scope not accepted SHALL come first, repository included.
+
+#### Scenario: Run lock held on the host of a Beads task
+
+- **WHEN** the host of `beads:X-12` is `studio`, which is in with quota, and another run holds the run lock of `studio` when it answers the `status` call
+- **THEN** the task is excluded as its host is out, with the run lock held there, and not as no host
+
+#### Scenario: Read differently on the task's host
+
+- **WHEN** the host of `beads:X-12` is `studio`, which answered that `beads:X-12` is not an open task, and whose `status` answer leaves the task out
+- **THEN** the task is excluded as no host, with `studio` and that answer, and is not stuck
