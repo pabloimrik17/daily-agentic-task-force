@@ -651,6 +651,42 @@ describe("The processes that leave the push to the loop", () => {
         expect(await isUnpushed()).toBe(true);
     });
 
+    it("--host-request for the status: finalises a stage, pushes nothing and says it is unpushed", async () => {
+        const { run, state, calls, events, out, isUnpushed } = await studio({
+            stage: "implement",
+            labels: ["work", "AFK", "verify", "taken"],
+            // the status answers with the version of the copy it runs from
+            overrides: { copyDir: path.join(import.meta.dirname, "..") },
+        });
+        writeFileSync(
+            resultPath(attemptDirectory(state, ID)),
+            JSON.stringify({
+                schema: RESULT_SCHEMA,
+                attempt: ID,
+                outcome: "completed",
+                summary: "done",
+                artifacts: [],
+                finishedAt: NOW.toISOString(),
+            }),
+        );
+        const request = {
+            schema: HOST_REQUEST_SCHEMA,
+            op: "status",
+            launches: [DISPATCH.launch],
+            askAgainMinutes: 60,
+        };
+
+        expect(await run("--host-request", JSON.stringify(request))).toBe(0);
+
+        expect(calls).toContain("beads:removeLabel:X-12:taken");
+        expect(JSON.parse(out.join(""))).toMatchObject({
+            beads: { state: "in step", unpushed: true },
+            launches: [{ attempt: { id: ID, action: "finalised" } }],
+        });
+        expect(events).toEqual(["report"]);
+        expect(await isUnpushed()).toBe(true);
+    });
+
     it("--loop --apply: writes, pushes nothing and keeps the record", async () => {
         const controller = new AbortController();
         const { run, calls, events, isUnpushed } = await studio({
