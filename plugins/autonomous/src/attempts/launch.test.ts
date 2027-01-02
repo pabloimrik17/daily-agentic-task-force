@@ -68,7 +68,6 @@ import {
 } from "./state.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import {
-    fakeLabelPort,
     fakeSessions,
     fakeWorkspace,
     record,
@@ -228,7 +227,6 @@ interface Setup {
     advice?: Exec;
     tracker?: Parameters<typeof trackers>[2];
     config?: ConfigLoad;
-    pullRequests?: Partial<PullRequests>; // of the worktree; by default its branch has no pull request
 }
 
 const trackedTasks = (tasks: WorkTask[] | string) => (typeof tasks === "string" ? [] : tasks);
@@ -298,12 +296,7 @@ function setup(options: Setup = {}) {
             }),
             pullRequests: (directory) => {
                 bound.push(directory);
-                return directory === worktree
-                    ? ({
-                          find: ok(null),
-                          ...(options.pullRequests ?? readers.pullRequests),
-                      } as PullRequests)
-                    : readers.pullRequests;
+                return readers.pullRequests;
             },
             openspec: readers.openspec,
             git: readers.git,
@@ -1340,253 +1333,6 @@ describe("launch: a failure to mark the task is a warning", () => {
         expect(result.reasons[0]).toMatch(/^launched beads:X-12:test:1 as /);
         expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}`);
         expect(calls).not.toContain("beads:listLabels");
-    });
-});
-
-const BRANCH = "feature/DOT-109-stage-session-manager";
-
-const pullTask = (...labels: string[]): WorkTask =>
-    workTask("linear", "DOT-109", labels, { title: "Stage session manager" });
-
-const launchable = (): void => {
-    vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
-    vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
-};
-
-interface WithPull extends Omit<Setup, "pullRequests"> {
-    pull?: Parameters<typeof fakeLabelPort>[1];
-}
-
-type Launching = ReturnType<typeof setup> & {
-    fake: ReturnType<typeof fakeLabelPort>;
-    asked: string[]; // the calls of the worktree's port
-};
-
-const withPull = ({ pull, ...options }: WithPull = {}): Launching => {
-    const asked: string[] = [];
-    const fake = fakeLabelPort(asked, pull);
-    return { ...setup({ ...options, pullRequests: fake.port }), fake, asked };
-};
-
-describe("launch: A launch corrects the pull request labels", () => {
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
-    it("Stage changed by hand on the task: the pull request carries implement and not verify", async () => {
-        const { ctx, fake } = withPull({
-            pull: { carries: ["AFK", "verify", "by-autonomous", "dependencies"] },
-            tasks: [pullTask("personal", "AFK", "implement")],
-        });
-
-        const result = await launchStep.run(ctx);
-
-        expect(result.outcome).toBe("advance");
-        expect(result.reasons).toHaveLength(1);
-        expect(fake.carries()).toEqual(["AFK", "by-autonomous", "dependencies", "implement"]);
-    });
-
-    it("Pull request from before the labels: a selected task's pull request gets them", async () => {
-        launchable();
-        const { ctx, fake, asked } = withPull({ ...SELECTED_PATH, results: [selectResult()] });
-
-        const { data } = await launchStep.run(ctx);
-
-        expect(data).toMatchObject({ input: "selected" });
-        expect(fake.carries()).toEqual(["by-autonomous", "grill-me"]);
-        expect(asked[0]).toBe(`pr find ${BRANCH}`);
-    });
-
-    it("asks by the branch of the attempt record, not one derived from the title", async () => {
-        const branch = "feature/DOT-109-an-earlier-title";
-        await writeRecord(
-            state,
-            record({ state: "discarded", workspace: { ...record().workspace, branch } }),
-        );
-        const { ctx, asked } = withPull();
-
-        await launchStep.run(ctx);
-
-        expect(asked[0]).toBe(`pr find ${branch}`);
-    });
-
-    it("Earlier failure: the next launch brings the pull request in line", async () => {
-        const run = withPull({
-            pull: { carries: ["verify"], failing: { changeLabels: "gh pr edit 7: HTTP 503" } },
-            tasks: [pullTask("personal", "AFK", "implement")],
-        });
-        const failed = await launchStep.run(run.ctx);
-        expect(failed.reasons).toHaveLength(2);
-        expect(run.fake.carries()).toEqual(["verify"]);
-        await writeRecord(state, { ...(await readAttempt()), state: "completed" });
-        delete run.fake.failing.changeLabels;
-
-        const next = await launchStep.run(run.ctx);
-        expect(next.reasons).toHaveLength(1);
-        expect(run.fake.carries()).toEqual(["AFK", "by-autonomous", "implement"]);
-    });
-
-    it("shows an alias of the task's source as its autonomy label", async () => {
-        const base = config();
-        const linear = { ...base.sources.linear, aliases: { HITL: ["human"] } };
-        const { ctx, fake } = withPull({
-            tasks: [pullTask("personal", "human", "grill-me")],
-            config: {
-                ok: true,
-                path: "/c",
-                config: { ...base, sources: { ...base.sources, linear }, workspace: { root } },
-                defaulted: [],
-            },
-        });
-
-        await launchStep.run(ctx);
-
-        expect(fake.carries()).toEqual(["HITL", "by-autonomous", "grill-me"]);
-    });
-
-    it.each(["selected", "supplied"])(
-        "shows bug for a %s task that only its detailed read knows as a bug",
-        async (input) => {
-            launchable();
-            const id = "owner/dotfiles#12";
-            const task = workTask("github", id, ["personal", "grill-me"], {
-                repository: "owner/dotfiles",
-                bug: false,
-            });
-            const { ctx, fake } = withPull({
-                source: "github",
-                tasks: [task],
-                details: { [id]: { bug: true } },
-                ...(input === "selected"
-                    ? { ...SELECTED_PATH, results: [selectResult({ source: "github", id })] }
-                    : { args: { task: { source: "github", id }, stage: "grill-me" } }),
-            });
-
-            const { data } = await launchStep.run(ctx);
-
-            expect(data).toMatchObject({ input });
-            expect(fake.carries()).toEqual(["bug", "by-autonomous", "grill-me"]);
-        },
-    );
-
-    it.each([
-        ["brought in line", {}],
-        ["left as it was", { changeLabels: "gh pr edit 7: HTTP 503" }],
-    ])(
-        "the task's stage leads, not a ready-to-merge on its pull request, %s",
-        async (_, failing) => {
-            const { ctx, calls } = withPull({
-                pull: { carries: ["AFK", "ready-to-merge"], failing },
-                tasks: [pullTask("personal", "AFK", "implement")],
-            });
-
-            const result = await launchStep.run(ctx);
-
-            expect(result.outcome).toBe("advance");
-            expect(calls.filter((call) => call.includes(":addLabel:"))).toEqual([
-                "linear:addLabel:DOT-109:taken",
-                "linear:addLabel:DOT-109:by-autonomous",
-            ]);
-        },
-    );
-
-    it("Dry run: the pull request is neither read nor changed for its labels", async () => {
-        const { ctx, asked, bound } = withPull({ args: { apply: false } });
-
-        const result = await launchStep.run(ctx);
-
-        expect(result.outcome).toBe("advance");
-        expect(asked).toEqual([]);
-        expect(bound).not.toContain(worktree);
-        expect(result.reasons.join("\n")).not.toContain("pull request labels");
-    });
-});
-
-describe("launch: Task without an open pull request", () => {
-    // The label update asks only for the open pull request; the closed row fails if it ever falls
-    // back to findAny.
-    it.each([
-        ["First launch", undefined],
-        ["Closed pull request", "CLOSED" as const],
-    ])("%s: writes no label and gives no warning", async (_, closed) => {
-        const calls: string[] = [];
-        const fake = fakeLabelPort(calls, { open: false, carries: ["verify"] });
-        const pull = { number: 7, url: "u", title: "t" };
-        const { ctx } = setup({
-            pullRequests: {
-                ...fake.port,
-                findAny: ok(closed === undefined ? null : { ...pull, state: closed }),
-            },
-        });
-
-        const result = await launchStep.run(ctx);
-
-        expect(result.outcome).toBe("advance");
-        expect(result.reasons).toHaveLength(1);
-        expect(calls).toEqual([`pr find ${BRANCH}`]);
-        expect(fake.carries()).toEqual(["verify"]);
-    });
-});
-
-describe("launch: A label failure is only a warning", () => {
-    const FOUND = "gh pr list: HTTP 503";
-    const WARNING = `warning: pull request labels: finding the pull request of ${BRANCH}: ${FOUND}`;
-
-    it("Launch: advances, with the launch first and the warning after it", async () => {
-        const { ctx } = withPull({ pull: { failing: { find: FOUND } } });
-
-        const result = await launchStep.run(ctx);
-
-        expect(result).toMatchObject({
-            outcome: "advance",
-            data: { attempt: { state: "started" } },
-        });
-        expect(result.reasons).toEqual([expect.stringMatching(/^launched /), WARNING]);
-    });
-
-    it("keeps the launch first when the mark fails too, and gives its warning next", async () => {
-        const { ctx } = withPull({
-            pull: { failing: { find: FOUND } },
-            tracker: {
-                linear: {
-                    createsLabels: true,
-                    addLabelErrors: { "by-autonomous": "503" },
-                    labels: [{ scope: "workspace", name: "by-autonomous", colour: null }],
-                },
-            },
-        });
-
-        const { reasons } = await launchStep.run(ctx);
-
-        expect(reasons).toEqual([
-            expect.stringMatching(/^launched /),
-            "warning: by-autonomous: 503",
-            WARNING,
-        ]);
-    });
-
-    it("warns when the port of the pull requests cannot be made", async () => {
-        const run = setup();
-        const ctx = {
-            ...run.ctx,
-            io: {
-                ...run.ctx.io,
-                pullRequests: (directory: string): PullRequests => {
-                    if (directory === worktree) {
-                        throw new Error("spawn gh ENOENT");
-                    }
-                    return run.ctx.io.pullRequests(directory);
-                },
-            },
-        };
-
-        const result = await launchStep.run(ctx);
-
-        expect(result.outcome).toBe("advance");
-        expect(result.reasons).toEqual([
-            expect.stringMatching(/^launched /),
-            `warning: pull request labels: reaching the pull requests of ${BRANCH}: spawn gh ENOENT`,
-        ]);
     });
 });
 
@@ -3252,17 +2998,12 @@ describe("launch: the waits of a task loop", () => {
         const made = setup(options);
         const labels = (options.tasks as WorkTask[] | undefined)?.[0]?.labels ?? TASK.labels;
         const closing = closingTrackers(made.calls, "DOT-109", labels);
-        const read = fakePullRequests(made.calls, options.facts ?? {});
-        const labelling = fakeLabelPort([]).port;
         const ctx: RunContext = {
             ...made.ctx,
             io: {
                 ...made.ctx.io,
                 state: options.state,
-                pullRequests: (directory: string): PullRequests => ({
-                    ...labelling,
-                    ...read(directory),
-                }),
+                pullRequests: fakePullRequests(made.calls, options.facts ?? {}),
                 ...(options.closing === true && { trackers: () => closing }),
             },
         };
@@ -3298,7 +3039,7 @@ describe("launch: the waits of a task loop", () => {
             expect(sessionCalls(sessions.calls)).toEqual([]);
         });
 
-        it("Manual run: launches at once, and no wait reads the pull request", async () => {
+        it("Manual run: launches at once and reads no pull request, only the advice's default branch", async () => {
             vi.spyOn(externalReviewStage, "prerequisites").mockResolvedValue({
                 ok: true,
                 context: {},
@@ -3310,17 +3051,12 @@ describe("launch: the waits of a task loop", () => {
                 args: MANUAL,
             });
 
-            const last = await launchStep.run(ctx);
-            expect(last).toMatchObject({
+            expect(await launchStep.run(ctx)).toMatchObject({
                 outcome: "advance",
                 data: { stage: "external-review" },
             });
-            expect(last.reasons).toHaveLength(1);
-            // The advice measures the diff against the default branch; the labels then look it up.
-            expect(prCalls(calls)).toEqual([
-                "pr defaultBranch",
-                expect.stringMatching(/^pr find /),
-            ]);
+            // The advice measures the diff against the default branch; no wait reads the pull request.
+            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
         });
     });
 
@@ -3463,18 +3199,12 @@ describe("launch: the waits of a task loop", () => {
                 facts: { any: null },
             });
 
-            const last = await launchStep.run(ctx);
-            expect(last).toMatchObject({
+            expect(await launchStep.run(ctx)).toMatchObject({
                 outcome: "advance",
                 data: { stage: "ready-to-merge" },
             });
-            expect(last.reasons).toHaveLength(1);
-            // The advice measures the diff against the default branch; no merge check reads more
-            // before the labels look the pull request up.
-            expect(prCalls(calls)).toEqual([
-                "pr defaultBranch",
-                expect.stringMatching(/^pr find /),
-            ]);
+            // The advice measures the diff against the default branch; no merge check reads more.
+            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
         });
     });
 

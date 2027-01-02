@@ -11,7 +11,6 @@ import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
 import type { JudgementExec, JudgementRequest } from "./judgement.ts";
 import type {
-    ReadTask,
     Tracker,
     TrackerLabel,
     TrackerResult,
@@ -52,8 +51,8 @@ export function task(
     source: Source,
     id: string,
     labels: string[],
-    overrides: Partial<ReadTask> = {},
-): ReadTask {
+    overrides: Partial<TrackerTask> = {},
+): TrackerTask {
     return {
         source,
         id,
@@ -63,7 +62,6 @@ export function task(
         status: "open",
         updatedAt: "2026-09-20T10:00:00Z",
         closed: false,
-        bug: false,
         ...overrides,
     };
 }
@@ -134,7 +132,7 @@ function fakeTracker(
             const description = options.descriptions?.[id] ?? listed.description;
             return Promise.resolve({
                 ok: true,
-                value: { bug: false, ...listed, description, labels: labels.get(id) ?? [] },
+                value: { ...listed, description, labels: labels.get(id) ?? [] },
             });
         },
         addLabel: async (id, label) => {

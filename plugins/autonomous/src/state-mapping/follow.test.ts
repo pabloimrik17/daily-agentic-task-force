@@ -369,9 +369,9 @@ describe("Stage changes outside the mapping", () => {
 
     it("the merge closes the task and writes no mapped state", async () => {
         const { tracker, calls } = closable(["personal", "AFK", "ready-to-merge"]);
-        expect(await finishMergedTask({ tracker, id: "DOT-172" })).toMatchObject({
+        expect(await finishMergedTask({ tracker, id: "DOT-172" })).toEqual({
             ok: true,
-            value: { closed: true, labels: ["personal", "AFK"] },
+            value: undefined,
         });
         expect(calls).toContain("linear:closeTask:DOT-172");
         expect(stateCalls(calls)).toEqual([]);

@@ -8,10 +8,10 @@ import { join } from "node:path";
 import { readOpenAttempt } from "../attempts/open.ts";
 import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
+import { BUG_LABEL } from "../label-contract/contract.ts";
 import type { Result } from "../result.ts";
 import type { WorkReader, WorkTask } from "../select/types.ts";
 import { cover } from "./cover.ts";
-import { updateLabels, wantedLabels } from "./labels.ts";
 import {
     EMPTY_COMMIT_SUBJECT,
     type PullRequest,
@@ -39,7 +39,6 @@ type Checked = { ok: true; value: Ready } | { ok: false; reasons: string[] };
 
 interface Opening extends Ready {
     title: string | undefined;
-    config: AutonomousConfig;
     pullRequests: PullRequests;
     report: PullRequestReport;
     base: string;
@@ -60,6 +59,7 @@ const OPEN: readonly OpeningStep[] = [
     pushBranch,
     writeCover,
     openDraft,
+    labelBug,
 ];
 
 const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
@@ -78,7 +78,6 @@ export async function runPullRequest(
     const opening: Opening = {
         ...checked.value,
         title,
-        config: dependencies.config,
         pullRequests: dependencies.pullRequests(checked.value.record.workspace.path),
         report,
         base: "",
@@ -95,7 +94,7 @@ export async function runPullRequest(
 }
 
 function branchSteps(opening: Opening): readonly OpeningStep[] {
-    return [...(opening.found === null ? OPEN : REUSE), setLabels];
+    return opening.found === null ? OPEN : REUSE;
 }
 
 async function runSteps(steps: readonly OpeningStep[], opening: Opening): Promise<string | null> {
@@ -262,14 +261,17 @@ async function openDraft(opening: Opening): Promise<string | null> {
     return null;
 }
 
-// The last step of both paths. A failure is a warning among the reasons; the pull request stays
-// reported.
-async function setLabels(opening: Opening): Promise<string | null> {
-    const { task, config, report, pullRequests } = opening;
-    const { number } = report.pullRequest!; // both paths set it before their last step
-    const wanted = wantedLabels(task, config.sources[task.source].aliases);
-    const { labels, warnings } = await updateLabels(pullRequests, number, wanted);
-    report.labels = labels;
-    report.reasons.push(...warnings);
+// Only a pull request this run opened is labelled: a reused one is never relabelled. A failure is a
+// reason; the pull request stays open and reported.
+async function labelBug(opening: Opening): Promise<string | null> {
+    if (!opening.task.bug) {
+        return null;
+    }
+    const { number } = opening.report.pullRequest!; // OPEN runs openDraft first
+    const added = await opening.pullRequests.addLabels(number, [BUG_LABEL]);
+    if (!added.ok) {
+        return added.error;
+    }
+    opening.report.labels = [BUG_LABEL];
     return null;
 }

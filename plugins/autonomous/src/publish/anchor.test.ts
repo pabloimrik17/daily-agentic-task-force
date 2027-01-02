@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { anchorFor, hunkHolding, parseDiff, proposalPath } from "./anchor.ts";
-import { CHANGE_DIR, DIFF, REVIEWED_CHANGE } from "./test-fixtures.ts";
+import { CHANGE, CHANGE_DIR, DIFF } from "./test-fixtures.ts";
 
 const FILES = parseDiff(DIFF);
 
@@ -184,7 +184,7 @@ describe("Where a comment is anchored", () => {
     it("Whole change: anchored at file level to the change's proposal.md", () => {
         expect(anchorFor({ scope: "change" }, FILES, CHANGE_DIR)).toEqual({
             kind: "file",
-            path: `openspec/changes/${REVIEWED_CHANGE}/proposal.md`,
+            path: `openspec/changes/${CHANGE}/proposal.md`,
         });
     });
 

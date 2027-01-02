@@ -10,9 +10,9 @@ import {
 
 export const ATTEMPT = "linear:DOT-121:code-review:1";
 
-export const REVIEWED_CHANGE = "add-code-review-stage";
+export const CHANGE = "add-code-review-stage";
 
-export const CHANGE_DIR = `openspec/changes/${REVIEWED_CHANGE}`;
+export const CHANGE_DIR = `openspec/changes/${CHANGE}`;
 
 export function finding(overrides: Partial<FindingEntry> = {}): FindingEntry {
     return {
@@ -163,11 +163,11 @@ export const DIFF = [
     "     return;",
     " }",
     "\\ No newline at end of file",
-    `diff --git a/openspec/changes/${REVIEWED_CHANGE}/proposal.md b/openspec/changes/${REVIEWED_CHANGE}/proposal.md`,
+    `diff --git a/openspec/changes/${CHANGE}/proposal.md b/openspec/changes/${CHANGE}/proposal.md`,
     "new file mode 100644",
     "index 0000000..3333333",
     "--- /dev/null",
-    `+++ b/openspec/changes/${REVIEWED_CHANGE}/proposal.md`,
+    `+++ b/openspec/changes/${CHANGE}/proposal.md`,
     "@@ -0,0 +1,2 @@",
     "+## Why",
     "+",

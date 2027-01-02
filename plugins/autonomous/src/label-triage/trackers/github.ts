@@ -7,14 +7,7 @@ import type { GithubConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import { array, object, ParseError, string, type Json } from "../../validate.ts";
 import { commentBodies, run, runJson } from "./cli-json.ts";
-import type {
-    ReadTask,
-    Tracker,
-    TrackerLabel,
-    TrackerResult,
-    TrackerState,
-    TrackerTask,
-} from "./tracker.ts";
+import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
 
 const GITHUB_NO_STATES = "GitHub has no state mapping: issue states are open and closed";
 
@@ -53,23 +46,8 @@ function parseTasks(repository: string): (value: unknown) => TrackerTask[] {
     };
 }
 
-const BUG_TYPE = "Bug";
-
-// gh gives null for an issue without a type.
-export function isBugType(entry: Json): boolean {
-    const value = entry.issueType;
-    return (
-        value !== undefined &&
-        value !== null &&
-        string(object(value, "$.issueType"), "name", "$.issueType") === BUG_TYPE
-    );
-}
-
-function parseTask(repository: string): (value: unknown) => ReadTask {
-    return (value) => {
-        const entry = object(value, "$");
-        return { ...listedIssue(repository, entry, "$"), bug: isBugType(entry) };
-    };
+function parseTask(repository: string): (value: unknown) => TrackerTask {
+    return (value) => listedIssue(repository, object(value, "$"), "$");
 }
 
 function parseComments(value: unknown): string[] {
@@ -144,8 +122,6 @@ async function onIssue<T>(
 }
 
 export const LIST_FIELDS = "number,title,body,labels,updatedAt,state";
-// issueType is not in the listing: the work reader adds its own tasks' type after detail.
-const VIEW_FIELDS = `${LIST_FIELDS},issueType`;
 
 // `gh` has no unlimited listing, so every list asks for one past the cap:
 // getting that extra entry back means the listing would be incomplete.
@@ -209,7 +185,7 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
         listTasks: async (): Promise<TrackerResult<TrackerTask[]>> =>
             listIssues(exec, repos, ["--state", "open"]),
 
-        async readTask(id: string): Promise<TrackerResult<ReadTask>> {
+        async readTask(id: string): Promise<TrackerResult<TrackerTask>> {
             const parsedId = parseTaskId(id);
             if (!parsedId.ok) {
                 return { ok: false, error: `${id} is not a valid GitHub task id` };
@@ -217,8 +193,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             const { repo, number } = parsedId;
             return runJson(
                 exec,
-                `gh issue view ${number} --repo ${repo} --json ${VIEW_FIELDS}`,
-                ["issue", "view", number, "--repo", repo, "--json", VIEW_FIELDS],
+                `gh issue view ${number} --repo ${repo} --json ${LIST_FIELDS}`,
+                ["issue", "view", number, "--repo", repo, "--json", LIST_FIELDS],
                 parseTask(repo),
             );
         },

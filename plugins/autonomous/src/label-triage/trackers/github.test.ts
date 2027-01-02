@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { GithubConfig } from "../../config.ts";
 import type { Exec, ExecResult } from "../../exec.ts";
-import bugView from "../../select/readers/fixtures/github-issue-bug.json";
 import comments from "./fixtures/github-comments.json";
 import { githubTracker } from "./github.ts";
 
@@ -181,7 +180,7 @@ describe("githubTracker", () => {
                     "--repo",
                     "pabloimrik17/monolab",
                     "--json",
-                    "number,title,body,labels,updatedAt,state,issueType",
+                    "number,title,body,labels,updatedAt,state",
                 ],
             ]);
             expect(result).toEqual({
@@ -195,23 +194,8 @@ describe("githubTracker", () => {
                     status: "OPEN",
                     updatedAt: "2026-09-20T13:29:02Z",
                     closed: false,
-                    bug: false,
                 },
             });
-        });
-
-        it.each([
-            ["an issue of type Bug", true, bugView.issueType, []],
-            ["an issue of another type", false, { ...bugView.issueType, name: "Task" }, []],
-            ["an issue labelled bug with no type", false, null, ISSUE_FIXTURE.labels],
-        ])("reads %s: bug is %s", async (_label, bug, issueType, labels) => {
-            const exec = fakeExec(() => ({
-                ok: true,
-                stdout: JSON.stringify({ ...ISSUE_FIXTURE, issueType, labels }),
-            }));
-            const result = await githubTracker(exec, CONFIG).readTask("pabloimrik17/monolab#296");
-
-            expect(result).toMatchObject({ ok: true, value: { bug } });
         });
 
         it("reads an issue whose state is CLOSED as closed", async () => {

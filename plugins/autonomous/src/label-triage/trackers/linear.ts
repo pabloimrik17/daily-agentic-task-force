@@ -6,7 +6,6 @@
 
 import type { LinearConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
-import { BUG_LABEL } from "../../label-contract/contract.ts";
 import {
     array,
     isFieldTrue,
@@ -18,14 +17,7 @@ import {
     type Json,
 } from "../../validate.ts";
 import { authoredComments, run, runJson, type AuthoredComment } from "./cli-json.ts";
-import type {
-    ReadTask,
-    Tracker,
-    TrackerLabel,
-    TrackerResult,
-    TrackerState,
-    TrackerTask,
-} from "./tracker.ts";
+import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
 
 function isUnauthenticated(text: string): boolean {
     return text.includes("linear auth login") || text.includes("No API key configured");
@@ -120,7 +112,7 @@ function parseStateType(value: unknown): string {
     return string(object(issue.state, statePath), "type", statePath);
 }
 
-async function readTask(exec: Exec, id: string): Promise<TrackerResult<ReadTask>> {
+async function readTask(exec: Exec, id: string): Promise<TrackerResult<TrackerTask>> {
     const viewed = await runJson(
         exec,
         `linear issue view ${id}`,
@@ -142,8 +134,7 @@ async function readTask(exec: Exec, id: string): Promise<TrackerResult<ReadTask>
         return type;
     }
     const isClosed = isExcluded(type.value, viewed.value.status);
-    const isBug = viewed.value.labels.includes(BUG_LABEL);
-    return { ok: true, value: { ...viewed.value, closed: isClosed, bug: isBug } };
+    return { ok: true, value: { ...viewed.value, closed: isClosed } };
 }
 
 const CLOSE_QUERY =
@@ -392,7 +383,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        readTask: async (id: string): Promise<TrackerResult<ReadTask>> => readTask(exec, id),
+        readTask: async (id: string): Promise<TrackerResult<TrackerTask>> => readTask(exec, id),
 
         addLabel: async (id: string, label: string): Promise<TrackerResult<void>> =>
             run(

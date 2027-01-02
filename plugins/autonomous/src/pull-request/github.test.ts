@@ -1,17 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { expect, it, vi } from "vitest";
 import type { Exec, ExecResult } from "../exec.ts";
 import { threadMarker } from "../publish/markers.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { ghPullRequests, gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
+import { gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import checkSuitesFixture from "./fixtures/check-suites.json";
-import labelList from "./fixtures/label-list.json";
 import comments from "./fixtures/pr-view-comments.json";
-import viewLabels from "./fixtures/pr-view-labels.json";
 import qaComments from "./fixtures/pr-view-qa-comments.json";
 import ownerOrganization from "./fixtures/repo-owner-organization.json";
 import ownerUser from "./fixtures/repo-owner-user.json";
@@ -210,104 +205,17 @@ it("edits the body, and the title only when given", async () => {
     ]);
 });
 
-it("reads the names of a pull request's labels", async () => {
-    const { execs, port } = setup(JSON.stringify(viewLabels));
-    expect(await port.pullRequestLabels(7)).toEqual({ ok: true, value: ["bug"] });
-    expect(execs.gh).toHaveBeenCalledExactlyOnceWith(["pr", "view", "7", "--json", "labels"]);
-});
-
-it("reads the names of the repository's labels, asking for one past the cap", async () => {
-    const { execs, port } = setup(JSON.stringify(labelList));
-    expect(await port.repositoryLabels()).toEqual({
-        ok: true,
-        value: labelList.map(({ name }) => name),
-    });
-    expect(execs.gh).toHaveBeenCalledExactlyOnceWith([
-        "label",
-        "list",
-        "--json",
-        "name",
-        "--limit",
-        "1001",
-    ]);
-});
-
-it("refuses a listing of the repository's labels over the cap", async () => {
-    const names = Array.from({ length: 1001 }, (_, index) => ({ name: `label-${index}` }));
-    const { port } = setup(JSON.stringify(names));
-    expect(await port.repositoryLabels()).toEqual({
-        ok: false,
-        error: "gh label list: more than 1000 results; the listing would be incomplete",
-    });
-});
-
-// gh prints nothing, not `[]`, when a listing is empty, and exits 0.
-it("reads a repository without labels as an empty list", async () => {
-    const { port } = setup("");
-    expect(await port.repositoryLabels()).toEqual({ ok: true, value: [] });
-});
-
-it("creates a label with its colour alone, neither forced nor described", async () => {
+it("adds labels to a pull request with gh pr edit --add-label", async () => {
     const { execs, port } = setup();
-    expect(await port.createLabel("verify", "#d6409f")).toEqual({ ok: true, value: undefined });
-    expect(execs.gh).toHaveBeenCalledExactlyOnceWith([
-        "label",
-        "create",
-        "verify",
-        "--color",
-        "d6409f",
-    ]);
+    expect(await port.addLabels(7, ["bug"])).toEqual({ ok: true, value: undefined });
+    expect(execs.gh).toHaveBeenCalledExactlyOnceWith(["pr", "edit", "7", "--add-label", "bug"]);
 });
 
-it("adds and removes the labels of a pull request in one command", async () => {
-    const { execs, port } = setup();
-    const change = { add: ["verify", "by-autonomous"], remove: ["implement", "bug"] };
-    expect(await port.changeLabels(7, change)).toEqual({ ok: true, value: undefined });
-    expect(execs.gh).toHaveBeenCalledExactlyOnceWith([
-        "pr",
-        "edit",
-        "7",
-        "--add-label",
-        "verify,by-autonomous",
-        "--remove-label",
-        "implement,bug",
-    ]);
-});
-
-it("leaves out the flag that has no label to add or remove", async () => {
-    const { execs, port } = setup();
-    await port.changeLabels(7, { add: ["bug"], remove: [] });
-    await port.changeLabels(7, { add: [], remove: ["bug"] });
-    expect(execs.gh).toHaveBeenNthCalledWith(1, ["pr", "edit", "7", "--add-label", "bug"]);
-    expect(execs.gh).toHaveBeenNthCalledWith(2, ["pr", "edit", "7", "--remove-label", "bug"]);
-});
-
-it("names the label command that failed", async () => {
-    const port = failing("gh failed: boom");
-    expect(await port.pullRequestLabels(7)).toEqual({
+it("names the label command when adding a label fails", async () => {
+    expect(await failing("'bug' not found").addLabels(7, ["bug"])).toEqual({
         ok: false,
-        error: "gh pr view 7: gh failed: boom",
+        error: "gh pr edit 7 --add-label bug: 'bug' not found",
     });
-    expect(await port.repositoryLabels()).toEqual({
-        ok: false,
-        error: "gh label list: gh failed: boom",
-    });
-    expect(await port.createLabel("verify", "#d6409f")).toEqual({
-        ok: false,
-        error: "gh label create verify: gh failed: boom",
-    });
-    expect(await port.changeLabels(7, { add: ["verify"], remove: ["implement"] })).toEqual({
-        ok: false,
-        error: "gh pr edit 7 --add-label verify --remove-label implement: gh failed: boom",
-    });
-});
-
-it("names the label read whose output is not what was expected", async () => {
-    const { port } = setup(JSON.stringify([{ id: 1 }]));
-    expect(errorOf(await port.pullRequestLabels(7))).toContain("gh pr view 7: unparseable output");
-    expect(errorOf(await port.repositoryLabels())).toContain(
-        "gh label list: unparseable output: output[0].name must be a string",
-    );
 });
 
 it("comments from a file", async () => {
@@ -1380,26 +1288,4 @@ it("returns a failed read of the state at once, with no retry", async () => {
     expect(errorOf(await port.state(42, SETTLE))).toBe("gh api graphql state 42: gh failed: boom");
     expect(gh).toHaveBeenCalledTimes(2);
     expect(wait).toHaveBeenCalledTimes(1);
-});
-
-it("runs gh without the GH_REPO of the shell, and keeps its other variables", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "autonomous-gh-repo-"));
-    // Written to the working directory, so the log also shows that gh ran in the port's one.
-    const script = `#!/bin/sh\necho "$1 $2: repo=$GH_REPO host=$GH_HOST" >> calls.log\necho "[]"\n`;
-    writeFileSync(path.join(directory, "gh"), script, { mode: 0o755 });
-    vi.stubEnv("PATH", directory);
-    vi.stubEnv("GH_REPO", "acme/other");
-    vi.stubEnv("GH_HOST", "github.example.com");
-    try {
-        const port = ghPullRequests(directory);
-        expect(await port.find("feature/x")).toEqual({ ok: true, value: null });
-        await port.changeLabels(7, { add: ["verify"], remove: [] });
-        expect(readFileSync(path.join(directory, "calls.log"), "utf8").trim().split("\n")).toEqual([
-            "pr list: repo= host=github.example.com",
-            "pr edit: repo= host=github.example.com",
-        ]);
-    } finally {
-        vi.unstubAllEnvs();
-        rmSync(directory, { recursive: true, force: true });
-    }
 });

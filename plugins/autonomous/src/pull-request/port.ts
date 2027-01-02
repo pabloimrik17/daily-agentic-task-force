@@ -29,11 +29,6 @@ interface OpenRequest {
     bodyFile: string;
 }
 
-interface LabelChange {
-    add: readonly string[];
-    remove: readonly string[];
-}
-
 // Review threads exist only in GitHub's GraphQL API (design D8 of add-code-review-stage).
 export type DiffSide = "LEFT" | "RIGHT";
 
@@ -102,11 +97,8 @@ export interface PullRequests {
     push: (branch: string) => Promise<Result<void>>; // never forced; hooks run
     open: (request: OpenRequest) => Promise<Result<PullRequest>>; // always a draft
     edit: (number: number, change: { title?: string; bodyFile: string }) => Promise<Result<void>>;
-    pullRequestLabels: (number: number) => Promise<Result<string[]>>; // names, as the repository spells them
-    repositoryLabels: () => Promise<Result<string[]>>; // every name; more than the listing cap is an error
-    createLabel: (name: string, colour: string) => Promise<Result<void>>; // the colour as the contract writes it; never forced
-    // Fails when a label to add does not exist in the repository; gh creates none.
-    changeLabels: (number: number, change: LabelChange) => Promise<Result<void>>;
+    // Fails when a label does not exist in the repository; gh creates none.
+    addLabels: (number: number, labels: readonly string[]) => Promise<Result<void>>;
     comment: (number: number, file: string) => Promise<Result<void>>;
     comments: (number: number) => Promise<Result<string[]>>; // bodies, oldest first
     // One `gh pr comment --body-file <file> --attach <a> ...`: the comment and its files in one command.

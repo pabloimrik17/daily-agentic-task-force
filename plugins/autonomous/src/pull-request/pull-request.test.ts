@@ -6,7 +6,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { AttemptId, AttemptState } from "../attempts/record.ts";
 import { attemptDir, recordPath, writeRecord } from "../attempts/state.ts";
 import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
-import { LABELS } from "../label-contract/contract.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
@@ -57,7 +56,6 @@ interface PortScript {
     base?: string;
     found?: PullRequest | null;
     ahead?: number;
-    labels?: string[]; // what the pull request carries; in line with the task by default
     failures?: Partial<Record<Method, string>>;
 }
 
@@ -110,16 +108,7 @@ function fakePort(script: PortScript = {}): FakePort {
             act("edit", [number, change], () => {
                 keepBody(change.bodyFile);
             }),
-        pullRequestLabels: async (number) =>
-            act(
-                "pullRequestLabels",
-                [number],
-                () => script.labels ?? ["grill-me", "by-autonomous"],
-            ),
-        repositoryLabels: async () => act("repositoryLabels", [], () => [...LABELS]),
-        createLabel: async (name, colour) => act("createLabel", [name, colour], () => undefined),
-        changeLabels: async (number, change) =>
-            act("changeLabels", [number, change], () => undefined),
+        addLabels: async (number, labels) => act("addLabels", [number, labels], () => undefined),
         comment: async (number, file) => act("comment", [number, file], () => undefined),
         comments: async (number) => act("comments", [number], () => []),
         commentAttached: async (number, file, attachments) =>
@@ -217,8 +206,6 @@ async function arrange(options: Arrange = {}) {
     };
 }
 
-const READ_LABELS = "pullRequestLabels 7";
-
 const OPEN_REQUEST = (dir: string, title = TITLED) =>
     `open ${JSON.stringify({ base: "main", branch: BRANCH, title, bodyFile: join(dir, "cover.md") })}`;
 
@@ -233,7 +220,6 @@ describe("pull-request: One pull request per workspace branch", () => {
             "ahead main",
             `push ${BRANCH}`,
             OPEN_REQUEST(dir),
-            READ_LABELS,
         ]);
         expect(report.outcome).toBe("advance");
         expect(exitCodeFor(report.outcome)).toBe(0);
@@ -256,7 +242,6 @@ describe("pull-request: One pull request per workspace branch", () => {
             "defaultBranch",
             `find ${BRANCH}`,
             `edit 12 ${JSON.stringify({ bodyFile: join(dir, "cover.md") })}`,
-            "pullRequestLabels 12",
         ]);
         expect(port.bodies).toEqual([coverOf()]);
         expect(report.outcome).toBe("advance");
@@ -289,7 +274,6 @@ describe("pull-request: One pull request per workspace branch", () => {
             "ahead main",
             `push ${BRANCH}`,
             OPEN_REQUEST(dir),
-            READ_LABELS,
         ]);
         expect(second.emptyCommit).toBe(false);
         expect(second.outcome).toBe("advance");
@@ -305,13 +289,11 @@ describe("pull-request: One pull request per workspace branch", () => {
     });
 });
 
-describe("pull-request: Pull-request mode sets the pull request labels", () => {
-    const BUG_TASK = { labels: ["work", "HITL", "proposal"], bug: true };
-    const ITS_LABELS = ["HITL", "proposal", "by-autonomous", "bug"];
-    const ADD_ITS_LABELS = JSON.stringify({ add: ITS_LABELS, remove: [] });
+describe("pull-request: The pull request of a bug task carries bug", () => {
+    const ADD_BUG = 'addLabels 7 ["bug"]';
 
-    it("Opened: the draft gets the task's labels, after it is opened, and not work", async () => {
-        const { run, port, dir } = await arrange({ task: BUG_TASK, port: { labels: [] } });
+    it("Beads bug task: the draft pull request carries bug, added after it is opened", async () => {
+        const { run, port, dir } = await arrange({ task: { bug: true } });
         const report = await run();
         expect(port.calls).toEqual([
             "defaultBranch",
@@ -319,62 +301,49 @@ describe("pull-request: Pull-request mode sets the pull request labels", () => {
             "ahead main",
             `push ${BRANCH}`,
             OPEN_REQUEST(dir),
-            READ_LABELS,
-            "repositoryLabels",
-            `changeLabels 7 ${ADD_ITS_LABELS}`,
+            ADD_BUG,
         ]);
-        expect(report.labels).toEqual(ITS_LABELS);
+        expect(report.labels).toEqual(["bug"]);
         expect(report.reasons).toEqual([]);
         expect(report.outcome).toBe("advance");
     });
 
-    it("Reused: a pull request opened with no label ends with the same ones, after its edit", async () => {
+    it("a task the detail reads as a bug gets bug, though the listing said no", async () => {
+        const { run, port } = await arrange({ task: { bug: false }, detail: { bug: true } });
+        const report = await run();
+        expect(port.calls.at(-1)).toBe(ADD_BUG);
+        expect(report.labels).toEqual(["bug"]);
+    });
+
+    it("Task that is not a bug: the pull request carries no label", async () => {
+        const { run, port, dir } = await arrange({ detail: { bug: false } });
+        const report = await run();
+        expect(port.calls.at(-1)).toBe(OPEN_REQUEST(dir));
+        expect(port.calls.some((call) => call.startsWith("addLabels"))).toBe(false);
+        expect(report.labels).toEqual([]);
+    });
+
+    it("Pull request already open: it is reused and no label is added", async () => {
         const found = { number: 12, url: URL, title: TITLED };
-        const { untitled, port, dir } = await arrange({
-            task: BUG_TASK,
-            port: { found, labels: [] },
-        });
+        const { untitled, port, dir } = await arrange({ task: { bug: true }, port: { found } });
         const report = await untitled();
         expect(port.calls).toEqual([
             "defaultBranch",
             `find ${BRANCH}`,
             `edit 12 ${JSON.stringify({ bodyFile: join(dir, "cover.md") })}`,
-            "pullRequestLabels 12",
-            "repositoryLabels",
-            `changeLabels 12 ${ADD_ITS_LABELS}`,
         ]);
         expect(report.pullRequest?.action).toBe("reused");
-        expect(report.labels).toEqual(ITS_LABELS);
+        expect(report.labels).toEqual([]);
     });
 
-    it("Opened after the transition out of the grill: the stage the task has reached, not grill-me", async () => {
-        const { run } = await arrange({
-            task: { labels: ["personal", "AFK", "proposal"] },
-            port: { labels: [] },
-        });
-        const { labels } = await run();
-        expect(labels).toEqual(["AFK", "proposal", "by-autonomous"]);
-    });
-
-    it("the task is taken as the detail reads it, and the aliases are those of its source", async () => {
-        const { run, deps } = await arrange({
-            task: { labels: ["human", "proposal"], bug: false },
-            detail: { bug: true },
-            port: { labels: [] },
-        });
-        deps.config.sources.beads.aliases = { AFK: ["human"] };
-        deps.config.sources.linear.aliases = { HITL: ["human"] };
-        const { labels } = await run();
-        expect(labels).toEqual(ITS_LABELS);
-    });
-
-    it("Opening: labels that cannot be changed are a reason, the pull request is reported and the mode exits 0", async () => {
-        const error = "gh pr edit 7: exit 1: HTTP 502";
-        const { run } = await arrange({
-            task: BUG_TASK,
-            port: { labels: [], failures: { changeLabels: error } },
+    it("Label missing in the repository: the pull request is reported, with the failed command, and the mode exits 0", async () => {
+        const error = "gh pr edit 7 --add-label bug: exit 1: 'bug' not found";
+        const { run, port } = await arrange({
+            task: { bug: true },
+            port: { failures: { addLabels: error } },
         });
         const report = await run();
+        expect(port.calls.at(-1)).toBe(ADD_BUG);
         expect(report.pullRequest).toEqual({
             number: 7,
             url: URL,
@@ -382,22 +351,9 @@ describe("pull-request: Pull-request mode sets the pull request labels", () => {
             action: "opened",
         });
         expect(report.labels).toEqual([]);
-        expect(report.reasons).toEqual([
-            `warning: pull request labels: changing the labels of #7: ${error}`,
-        ]);
+        expect(report.reasons).toEqual([error]);
         expect(report.outcome).toBe("advance");
         expect(exitCodeFor(report.outcome)).toBe(0);
-    });
-
-    it("an open or an edit that failed leaves the labels alone", async () => {
-        const opening = await arrange({ port: { failures: { open: "HTTP 502" } } });
-        await opening.run();
-        expect(opening.port.calls).not.toContain(READ_LABELS);
-        const found = { number: 7, url: URL, title: TITLED };
-        const reusing = await arrange({ port: { found, failures: { edit: "HTTP 502" } } });
-        const { reasons } = await reusing.run();
-        expect(reasons).toEqual(["HTTP 502"]);
-        expect(reusing.port.calls).not.toContain(READ_LABELS);
     });
 });
 
@@ -412,7 +368,6 @@ describe("pull-request: A branch with nothing to show", () => {
             "emptyCommit chore: open the pull request of DOT-121",
             `push ${BRANCH}`,
             OPEN_REQUEST(dir),
-            READ_LABELS,
         ]);
         expect(report.emptyCommit).toBe(true);
         expect(report.outcome).toBe("advance");
@@ -456,7 +411,7 @@ describe("pull-request: A branch with nothing to show", () => {
             detail: { children: ["DOT-130", "DOT-131"] },
         });
         const report = await run();
-        expect(port.calls.slice(-2)).toEqual([OPEN_REQUEST(dir), READ_LABELS]);
+        expect(port.calls.at(-1)).toBe(OPEN_REQUEST(dir));
         expect(report.needed).toBe(true);
         expect(report.pullRequest?.action).toBe("opened");
     });
@@ -471,7 +426,7 @@ describe("pull-request: Pull request title", () => {
     it("a title that already ends with the task id is unchanged", async () => {
         const { run, port, dir } = await arrange();
         await run(TITLED);
-        expect(port.calls).toContain(OPEN_REQUEST(dir, TITLED));
+        expect(port.calls.at(-1)).toBe(OPEN_REQUEST(dir, TITLED));
     });
 
     it("No title and no pull request: nothing is committed, pushed or opened, and the reason names the title", async () => {
@@ -489,7 +444,7 @@ describe("pull-request: Pull request title", () => {
         const { run, port, dir } = await arrange({ port: { found } });
         const report = await run("fix(autonomous): read GitHub blockers");
         const title = "fix(autonomous): read GitHub blockers (DOT-121)";
-        expect(port.calls).toContain(
+        expect(port.calls.at(-1)).toBe(
             `edit 12 ${JSON.stringify({ title, bodyFile: join(dir, "cover.md") })}`,
         );
         expect(report.pullRequest).toEqual({ number: 12, url: URL, title, action: "reused" });
@@ -591,36 +546,21 @@ describe("pull-request: Pull-request report", () => {
             needed: true,
             pullRequest: { number: 12, url: URL, title: TITLED, action: "reused" },
             emptyCommit: false,
-            labels: ["grill-me", "by-autonomous"],
+            labels: [],
             reasons: [],
         });
         expect(PULL_REQUEST_SCHEMA).toBe("autonomous.pull-request.v1");
     });
 
-    it("Bug label in the report: the document lists every label the pull request ends with, added or not", async () => {
-        const task = { labels: ["AFK", "proposal"], bug: true };
-        const opened = await arrange({ task, port: { labels: [] } });
-        const found = { number: 12, url: URL, title: TITLED };
-        const reused = await arrange({ task, port: { found, labels: ["bug", "AFK", "work"] } });
-        for (const { run } of [opened, reused]) {
-            const document = JSON.parse(renderPullRequestJson(await run())) as {
-                labels: string[];
-            };
-            expect(document.labels).toEqual(["AFK", "proposal", "by-autonomous", "bug"]);
-        }
+    it("Bug label in the report: the document lists bug among the labels added", async () => {
+        const { run } = await arrange({ task: { bug: true } });
+        const document = JSON.parse(renderPullRequestJson(await run())) as { labels: string[] };
+        expect(document.labels).toEqual(["bug"]);
     });
 
-    it("Labels that could not be read: the document lists none and its reasons hold the warning", async () => {
-        const { run } = await arrange({
-            port: { failures: { pullRequestLabels: "gh pr view 7: HTTP 502" } },
-        });
-        expect(JSON.parse(renderPullRequestJson(await run()))).toMatchObject({
-            outcome: "advance",
-            labels: [],
-            reasons: [
-                "warning: pull request labels: reading the labels of #7: gh pr view 7: HTTP 502",
-            ],
-        });
+    it("the text report names the labels added", async () => {
+        const { run } = await arrange({ task: { bug: true } });
+        expect(renderPullRequestText(await run())).toContain("labels added: bug");
     });
 
     it("the text report gives the task, the branches, the pull request and the empty commit", async () => {
@@ -636,7 +576,7 @@ describe("pull-request: Pull-request report", () => {
                 `pull request: #7 opened, ${URL}`,
                 `title: "${TITLED}"`,
                 "empty commit: added",
-                "labels: grill-me, by-autonomous",
+                "labels added: none",
             ].join("\n"),
         );
     });
@@ -653,7 +593,7 @@ describe("pull-request: Pull-request report", () => {
                 "base: main",
                 "pull request: none",
                 "empty commit: none",
-                "labels: none",
+                "labels added: none",
                 "reasons:",
                 `  - ${NO_TITLE}`,
             ].join("\n"),
