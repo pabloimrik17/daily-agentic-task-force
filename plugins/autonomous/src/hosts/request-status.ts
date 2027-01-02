@@ -16,6 +16,7 @@ import {
     type Json,
 } from "../validate.ts";
 import type { HostStatus } from "./host-status.ts";
+import { beadsStatus, type BeadsStatus } from "./request-beads.ts";
 import { hostTask, type HostTask } from "./request-host-task.ts";
 import {
     field,
@@ -34,6 +35,7 @@ export interface StatusReport {
     version: string;
     scope: HostStatus["scope"];
     quota: HostStatus["quota"];
+    beads: BeadsStatus;
     // The directory names under the host's workspace root, as repository inference compares them.
     repositories: { ok: true; names: string[] } | { ok: false; reason: string };
     launches: LaunchStatus[]; // one per launch the request names
@@ -68,6 +70,7 @@ export function statusReport(root: Json, path: string, requested: readonly strin
         version: filled(root, "version", path),
         scope: field(scopeCheck)(root, "scope", path),
         quota: field(quota)(root, "quota", path),
+        beads: field(beadsStatus)(root, "beads", path),
         repositories: field(repositories)(root, "repositories", path),
         launches,
         tasks: nullable(list(hostTask))(root, "tasks", path),

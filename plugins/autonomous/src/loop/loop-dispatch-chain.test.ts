@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listRecords } from "../attempts/state.ts";
 import { ATTEMPT, pointersOf } from "../dispatch/test-fixtures.ts";
-import { answers, followed, status, waiting } from "../hosts/request-fixtures.ts";
+import { answers, followed, NOTHING_UNPUSHED, status, waiting } from "../hosts/request-fixtures.ts";
 import type { StatusRequest } from "../hosts/request.ts";
 import { main } from "../run.ts";
 import {
@@ -253,6 +253,7 @@ describe("A task whose prerequisites studio cannot read, this machine out of quo
                 answered += 1;
                 return {
                     ...answers,
+                    ...NOTHING_UNPUSHED,
                     op: "launch",
                     outcome: "waits",
                     waited: "unreadable-prerequisites",

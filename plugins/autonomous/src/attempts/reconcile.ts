@@ -17,7 +17,9 @@ import {
     type FollowedHost,
     type HeldAttempt,
 } from "../dispatch/follow.ts";
+import { ownPushText, pushFailures, type HostPush } from "../dispatch/host-push.ts";
 import { readPointers } from "../dispatch/pointers.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { Observed, SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
@@ -109,6 +111,11 @@ export interface ReconcileData {
     // The hosts that held a dispatched attempt when the run began, with what is still open there;
     // absent when none. No list of ids above holds one of theirs.
     hosts?: FollowedHost[];
+    // What became of the Beads pushes this run asked of its hosts, one for each that had writes to
+    // push, with or without an attempt; absent when none. A failed one changes nothing else here.
+    pushes?: HostPush[];
+    // What became of this machine's own Beads push, made again after one that failed; absent when none was.
+    ownPush?: PushReport;
     // The other machine that is the host of the task this run was given, and why the run launches
     // nothing there; absent in every other case.
     taskHost?: { host: string; detail: string };
@@ -839,7 +846,7 @@ export const reconcileStep: Step<ReconcileData> = {
     async run(ctx) {
         const local = await localStep.run(ctx);
         return ctx.config.ok
-            ? withTaskHost(withHosts(local, await followDispatched(ctx), ctx.args.apply), ctx)
+            ? withTaskHost(followedBy(local, await followDispatched(ctx), ctx.args.apply), ctx)
             : local;
     },
 };
@@ -870,7 +877,7 @@ async function withTaskHost(
         : result("advance", [...done.reasons, taskHost.detail], { ...done.data, taskHost });
 }
 
-const NONE_FOLLOWED: Followed = { attempts: [], hosts: [], failures: [] };
+const NONE_FOLLOWED: Followed = { attempts: [], hosts: [], failures: [], pushes: [] };
 
 // What a host could not do or did not answer is told, and never holds the step back; a pointer that
 // cannot be read or saved does.
@@ -897,6 +904,25 @@ function withHosts(
     const own = local.outcome === "advance" ? [] : local.reasons;
     return result("not-evaluable", [...own, ...unsettled, ...told], data);
 }
+
+const followedBy = (
+    local: StepResult<ReconcileData>,
+    followed: Result<Followed>,
+    shouldApply: boolean,
+): StepResult<ReconcileData> => {
+    const done = withHosts(local, followed, shouldApply);
+    const { pushes, ownPush } = followed.ok ? followed.value : NONE_FOLLOWED;
+    const own = ownPush?.outcome === "failed" ? [ownPushText(ownPush.reason)] : [];
+    return {
+        ...done,
+        reasons: [...done.reasons, ...pushFailures(pushes), ...own],
+        data: {
+            ...done.data,
+            ...(pushes.length > 0 && { pushes }),
+            ...(ownPush !== undefined && { ownPush }),
+        },
+    };
+};
 
 const UNANSWERED: Record<NonNullable<FollowedHost["unanswered"]>["kind"], string> = {
     "not-asked": "was not asked",

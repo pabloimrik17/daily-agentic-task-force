@@ -26,6 +26,8 @@ import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
 import { PRINT_TIMEOUT_MS } from "./claude-print.ts";
 import { beadsPullStep, doesPullBeads } from "./beads-pull/step.ts";
+import { notingTrackers, type Reader } from "./beads-push/noting-trackers.ts";
+import { pushLine, pushUnpushed, type UnpushedPush } from "./beads-push/push.ts";
 import { capacityStep } from "./capacity/step.ts";
 import { runClose } from "./close/close.ts";
 import {
@@ -37,12 +39,12 @@ import {
 import { loadConfig, type ConfigLoad } from "./config.ts";
 import { cliContext } from "./context/cli.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
-import { renderHosted, type Asking, type HostedReport } from "./dispatch/ask-for.ts";
+import { pushOwed, renderHosted, type Asking, type HostedReport } from "./dispatch/ask-for.ts";
 import { discardOnHost } from "./dispatch/discard.ts";
 import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
-import { askHosts, ownLabels } from "./dispatch/iteration-hosts.ts";
+import { askHosts, listedOthers, ownLabels } from "./dispatch/iteration-hosts.ts";
 import { dispatchStep, doesDispatch } from "./dispatch/step.ts";
-import { CLI_TIMEOUT_MS, execCommand, type Exec } from "./exec.ts";
+import { CLI_TIMEOUT_MS, execCommand, WATCHDOG_GRACE_MS, type Exec } from "./exec.ts";
 import {
     bootstrapLabels,
     renderBootstrapJson,
@@ -74,7 +76,11 @@ import {
 import { recordUnpushedAnswers } from "./label-triage/unpushed.ts";
 import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
-import { cliBeadsSync, type BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
+import {
+    cliBeadsSync,
+    type BeadsSync,
+    type BeadsSyncFactory,
+} from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
 import {
@@ -88,6 +94,7 @@ import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { runLoop, type LoopIo, type LoopUpdate } from "./loop/loop.ts";
 import { launchedLine } from "./loop/notices.ts";
+import { ownPush } from "./loop/own-beads-push.ts";
 import { restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { observeSteps } from "./loop/step-observer.ts";
@@ -221,8 +228,9 @@ export interface MainDeps {
     stopSignal: () => AbortSignal; // the loop's stop request
     signalLoop: (pid: number) => void; // the one SIGTERM of --stop-loop and --restart-loop; throws like process.kill
     claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
-    // The same calls with their own timeout, for the deadline of --update-check and of a run by hand
-    // that waited for the run lock; absent, `claude`, `judgement` and `selection`.
+    // The same calls with their own timeout, for the deadline of --update-check, of a run by hand
+    // that waited for the run lock and of a push that follows a command on another host; absent,
+    // `claude`, `judgement` and `selection`.
     claudeWithin?: (timeoutMs: number) => Exec;
     judgementWithin?: (timeoutMs: number) => JudgementExec;
     selectionWithin?: (timeoutMs: number) => SelectionExec;
@@ -232,26 +240,102 @@ export interface MainDeps {
     steps?: readonly Step[];
 }
 
-export async function main(argv: readonly string[], dependencies: MainDeps): Promise<number> {
-    const parsed = parseArgs(argv);
-    if (!parsed.ok) {
-        dependencies.stderr(`${parsed.error}\n${USAGE}`);
-        return USAGE_EXIT_CODE;
-    }
+// Design D5: the whole --update-check mode ends within 9 minutes of its start, inside the Bash
+// tool's 10-minute limit with a minute to spare, and starts `claude plugin update` only with 30 s
+// left. A run by hand that waited for the run lock has the same deadline (spec stage-sessions,
+// "Time limit of a run started by hand that waited").
+const DEADLINE_MS = 9 * 60_000;
+const INSTALL_MIN_MS = 30_000;
 
+const deadlineFrom = (start: Date) => new Date(start.getTime() + DEADLINE_MS);
+
+// Without --apply, --loop is one dry iteration: a run with the limits enforced.
+const isLooping = (args: RunArgs) => args.loop && args.apply;
+
+// The machine that sent a request asks for the push itself, and a loop's process does not end: in
+// both, the record stays for the loop that dispatched the work.
+const doesPushAtEnd = (args: RunArgs): boolean =>
+    args.hostRequest === undefined && !isLooping(args);
+
+// A `sync` of null is Beads not enabled, or no sync wired.
+const beadsSource = (
+    dependencies: MainDeps,
+    options?: Parameters<BeadsSyncFactory>[1],
+): { ok: true; sync: BeadsSync | null } | { ok: false; error: string } => {
+    const load = loadConfig(dependencies.env);
+    if (!load.ok) {
+        return { ok: false, error: load.error };
+    }
+    const { beads } = load.config.sources;
+    return {
+        ok: true,
+        sync: beads.enabled ? (dependencies.beadsSync?.(beads, options) ?? null) : null,
+    };
+};
+
+const pushBy = async (deadline: number, dependencies: MainDeps): Promise<UnpushedPush> => {
+    const left = (): number => deadline - dependencies.now().getTime();
+    // bd can exit 0 on its time limit, and a push cut short must not clear the record.
+    const beads = beadsSource(dependencies, { failOnLateExit: true });
+    return beads.ok
+        ? await pushUnpushed(resolveStateDir(dependencies.env), beads.sync, left, dependencies.now)
+        : { outcome: "failed", reason: beads.error };
+};
+
+const pushWritten = async (startedAt: Date, dependencies: MainDeps): Promise<UnpushedPush> => {
+    const deadline = deadlineFrom(startedAt).getTime() - WATCHDOG_GRACE_MS;
+    try {
+        return await pushBy(deadline, dependencies);
+    } catch (error) {
+        return { outcome: "failed", reason: Error.isError(error) ? error.message : String(error) };
+    }
+};
+
+// After the report, which a command stopped during the push has then already given. It changes no
+// exit code: what the command wrote stands.
+const pushAtEnd = async (
+    startedAt: Date,
+    dependencies: MainDeps,
+    reader: Reader,
+): Promise<void> => {
+    const line = pushLine(await pushWritten(startedAt, dependencies), reader);
+    if (line !== null) {
+        dependencies.stderr(line);
+    }
+};
+
+const exitCodeOf = async (args: RunArgs, dependencies: MainDeps): Promise<number> => {
     const steps = dependencies.steps ?? STEPS;
     try {
-        return await dispatch(parsed.args, steps, dependencies);
+        return await dispatch(args, steps, dependencies);
     } catch (error) {
         dependencies.stderr(
             `autonomous run failed: ${Error.isError(error) ? error.message : String(error)}`,
         );
         return USAGE_EXIT_CODE;
     }
-}
+};
 
-// Without --apply, --loop is one dry iteration: a run with the limits enforced.
-const isLooping = (args: RunArgs) => args.loop && args.apply;
+export async function main(argv: readonly string[], given: MainDeps): Promise<number> {
+    const parsed = parseArgs(argv);
+    if (!parsed.ok) {
+        given.stderr(`${parsed.error}\n${USAGE}`);
+        return USAGE_EXIT_CODE;
+    }
+
+    const startedAt = given.now();
+    const { trackers, wrote, reader } = notingTrackers(
+        given.trackers,
+        resolveStateDir(given.env),
+        given.now,
+    );
+    const dependencies = { ...given, trackers };
+    const code = await exitCodeOf(parsed.args, dependencies);
+    if (wrote() && doesPushAtEnd(parsed.args)) {
+        await pushAtEnd(startedAt, dependencies, reader());
+    }
+    return code;
+}
 
 async function dispatch(
     args: RunArgs,
@@ -409,13 +493,6 @@ const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
 
 const UPDATE_CHECK_LOCK_WAIT_MS = 8 * 60_000;
 
-// Design D5: the whole --update-check mode ends within 9 minutes of its start, inside the Bash
-// tool's 10-minute limit with a minute to spare, and starts `claude plugin update` only with 30 s
-// left. A run by hand that waited for the run lock has the same deadline (spec stage-sessions,
-// "Time limit of a run started by hand that waited").
-const DEADLINE_MS = 9 * 60_000;
-const INSTALL_MIN_MS = 30_000;
-
 // Each call gets what is left before the deadline, at most `limitMs`; none starts after it.
 function before<Request extends unknown[], Answer>(
     { deadline, now }: Pick<RunLimit, "deadline" | "now">,
@@ -468,8 +545,6 @@ function modelCalls(
         ),
     };
 }
-
-const deadlineFrom = (start: Date) => new Date(start.getTime() + DEADLINE_MS);
 
 // Spec update-check, "The update check mode": exits 0 whatever the check found. It waits for the
 // run lock, so a check asked during an iteration still runs and carries the installed copy's hold,
@@ -572,7 +647,7 @@ function tellLaunch(steps: readonly Step[], dependencies: MainDeps): readonly St
     );
 }
 
-type AskedHosts = Pick<RunContext, "hosts" | "askHost" | "ownHosts" | "keptChanges">;
+type AskedHosts = Pick<RunContext, "hosts" | "askHost" | "ownHosts" | "ownPush" | "keptChanges">;
 
 interface AsksHosts {
     ask: (load: ConfigLoad, state: string) => Promise<AskedHosts>;
@@ -707,7 +782,7 @@ async function runLoopMode(
                     observeSteps(steps, observer, dependencies.now),
                     dependencies,
                     false,
-                    hosts && asksHosts(iterationArgs, hosts, memory, running),
+                    hosts && asksHosts(iterationArgs, hosts, memory, running, dependencies),
                 ),
                 dependencies,
                 { heldAs, stop, onBusy },
@@ -729,12 +804,20 @@ async function runLoopMode(
     );
 }
 
-// With no configuration no step runs, so no host is asked.
+const ownBeads = (dependencies: MainDeps): Parameters<typeof ownPush>[1] => ({
+    source: () => beadsSource(dependencies, { failOnLateExit: true }),
+    state: resolveStateDir(dependencies.env),
+    now: dependencies.now,
+});
+
+// With no configuration no step runs, so no host is asked. With no other host listed, this machine owes
+// none of them a push.
 function asksHosts(
     args: RunArgs,
     { contract, runner, marketplace }: LoopHosts,
     memory: HostMemory,
     version: string | null,
+    dependencies: MainDeps,
 ): AsksHosts {
     const asker = { contract, runner, marketplace, version, inventory: memory.hostInventory };
     return {
@@ -742,16 +825,19 @@ function asksHosts(
             const { keptChanges, hostInventory } = memory;
             const ownHosts = ownLabels(load.ok ? load.config.hosts : [], hostInventory ?? []);
             const hosts = load.ok ? await askHosts(asker, load, args, state) : undefined;
-            return hosts === undefined
-                ? { keptChanges, ownHosts }
-                : {
-                      keptChanges,
-                      ownHosts,
-                      hosts: rememberedHosts(memory, hosts),
-                      askHost: rememberingAsk(memory, async (label, request) =>
-                          askHost(asker, label, request),
-                      ),
-                  };
+            if (hosts === undefined || !load.ok) {
+                return { keptChanges, ownHosts };
+            }
+            const hasOthers = listedOthers(load.config.hosts, ownHosts).length > 0;
+            return {
+                keptChanges,
+                ownHosts,
+                hosts: rememberedHosts(memory, hosts),
+                askHost: rememberingAsk(memory, async (label, request) =>
+                    askHost(asker, label, request),
+                ),
+                ownPush: ownPush(memory, ownBeads(dependencies), hasOthers),
+            };
         },
         async ended({ hosts, keptChanges }, results) {
             const select = results.find(({ step }) => step === selectStep.id);
@@ -983,17 +1069,7 @@ async function runTriagePushMode(args: RunArgs, dependencies: MainDeps): Promise
     const report = await runTriagePush(
         {
             state: resolveStateDir(dependencies.env),
-            beads: () => {
-                const load = loadConfig(dependencies.env);
-                if (!load.ok) {
-                    return { ok: false, error: load.error };
-                }
-                const { beads } = load.config.sources;
-                return {
-                    ok: true,
-                    sync: beads.enabled ? (dependencies.beadsSync?.(beads) ?? null) : null,
-                };
-            },
+            beads: () => beadsSource(dependencies),
             stderr: dependencies.stderr,
         },
         dependencies.now(),
@@ -1027,7 +1103,7 @@ async function runAnswers(
     const state = resolveStateDir(dependencies.env);
     const handlers = [
         ...answeringSteps(steps),
-        answeringOnHost(transitionHandler(state, tools), asking(dependencies)),
+        answeringOnHost(transitionHandler(state, tools), asking(dependencies, startedAt)),
     ];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
     await recordUnpushedAnswers(report.answers, state, dependencies.now(), dependencies.stderr);
@@ -1087,9 +1163,11 @@ async function runTransitionMode(
         pullRequests: dependencies.pullRequests,
         bots: config.review.external.bots,
     };
-    const hosted = await transitionOnHost(ref, args.from, asking(dependencies), startedAt);
+    const asked = asking(dependencies, startedAt);
+    const hosted = await transitionOnHost(ref, args.from, asked, startedAt);
     if (hosted !== null) {
-        return printHosted(hosted, args, dependencies, renderTransitionText);
+        const told = await pushOwed(hosted, asked);
+        return printHosted(told, args, dependencies, renderTransitionText);
     }
     const report = await runTransition(ref, transitionDependencies, startedAt, args.from);
     dependencies.stdout(args.json ? renderTransitionJson(report) : renderTransitionText(report));
@@ -1306,21 +1384,15 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
         dependencies.stdout(args.json ? renderDiscardJson(report) : renderDiscardText(report));
         return exitCodeFor(report.outcome);
     };
-    return withLock(
+    const asked = asking(dependencies, startedAt);
+    const done = await withLock<HostedReport<ToldDiscard>>(
         state,
         waiting(dependencies, { heldAs: "a discard" }),
         async () => {
             const { discard = "", releaseWorkspace } = args;
-            const hosted = await discardOnHost(
-                discard,
-                releaseWorkspace,
-                asking(dependencies),
-                startedAt,
-            );
+            const hosted = await discardOnHost(discard, releaseWorkspace, asked, startedAt);
             if (hosted !== null) {
-                return hosted.host === null
-                    ? print(hosted.report)
-                    : printHosted(hosted, args, dependencies, renderDiscardText);
+                return hosted;
             }
             const discardDependencies = {
                 state,
@@ -1330,32 +1402,47 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
                 now: dependencies.now,
                 pullRequests: dependencies.pullRequests,
             };
-            return print(await discardAttempt(args, discardDependencies, startedAt));
+            return {
+                host: null,
+                report: await discardAttempt(args, discardDependencies, startedAt),
+            };
         },
-        ({ error }) => print(lockedDiscard(error, startedAt)),
+        ({ error }) => ({ host: null, report: lockedDiscard(error, startedAt) }),
     );
+    return done.host === null
+        ? print(done.report)
+        : printHosted(await pushOwed(done, asked), args, dependencies, renderDiscardText);
 }
 
 // How a person's run reaches the host of a task. It has no inventory, and what finds the host's
-// runner is read only once a host is asked.
-function asking(dependencies: MainDeps): Asking {
+// runner is read only once a host is asked. The push that may follow has what is left of the
+// command's 9 minutes, and finding the runner counts in it. Only the stop of a call at its limit and
+// Rex's cleanup on the host can run past them: the minute left before the Bash tool's limit is for
+// those.
+function asking(dependencies: MainDeps, startedAt: Date): Asking {
     return {
+        left: () => deadlineFrom(startedAt).getTime() - dependencies.now().getTime(),
         state: resolveStateDir(dependencies.env),
-        ask: async (label, request) => {
+        ask: async (label, request, limitMs) => {
             const contract = dependencies.hostContract;
             if (contract === undefined) {
                 const reason = `${label}: this run cannot reach another host`;
                 return { kind: "failed", reason, started: false };
             }
             const version = await readRunningVersion(dependencies.copyDir);
+            const claude =
+                limitMs === undefined
+                    ? dependencies.claude
+                    : (dependencies.claudeWithin?.(Math.min(limitMs, CLI_TIMEOUT_MS)) ??
+                      dependencies.claude);
             const asker = {
                 contract,
                 runner: hostRunner(dependencies.env),
                 inventory: null,
-                marketplace: async () => ownMarketplace(dependencies.claude, dependencies.copyDir),
+                marketplace: async () => ownMarketplace(claude, dependencies.copyDir),
                 version: version.ok ? version.value : null,
             };
-            return askHost(asker, label, request);
+            return askHost(asker, label, request, limitMs);
         },
     };
 }

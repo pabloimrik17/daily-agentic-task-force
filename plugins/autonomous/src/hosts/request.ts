@@ -19,6 +19,12 @@ import {
     type Json,
 } from "../validate.ts";
 import {
+    pushReport,
+    unpushedWrites,
+    type PushReport,
+    type UnpushedWrites,
+} from "./request-beads.ts";
+import {
     field,
     filled,
     guarded,
@@ -39,8 +45,8 @@ import {
 import { statusReport, type StatusReport } from "./request-status.ts";
 import { selectionAnswer, selectionRequest, stageLabel, taskRef } from "./request-task.ts";
 
-export const HOST_REQUEST_SCHEMA = "autonomous.host-request.v1";
-export const HOST_ANSWER_SCHEMA = "autonomous.host-answer.v1";
+export const HOST_REQUEST_SCHEMA = "autonomous.host-request.v2";
+export const HOST_ANSWER_SCHEMA = "autonomous.host-answer.v2";
 
 interface RequestOf<Op extends string> {
     schema: typeof HOST_REQUEST_SCHEMA;
@@ -73,12 +79,15 @@ export type TransitionRequest = RequestOf<"transition"> &
 
 export type CompareRequest = RequestOf<"compare"> & SelectionRequest;
 
+export type PushRequest = RequestOf<"push">;
+
 export type HostRequest =
     | StatusRequest
     | LaunchRequest
     | DiscardRequest
     | TransitionRequest
-    | CompareRequest;
+    | CompareRequest
+    | PushRequest;
 
 type HostOperation = HostRequest["op"];
 
@@ -90,20 +99,32 @@ interface AnswerOf<Op extends HostOperation> {
 
 export type StatusAnswer = AnswerOf<"status"> & StatusReport;
 
+// With it the loop knows whether to send a `push` after an answer to an operation that may write.
+interface Writes {
+    beads: UnpushedWrites;
+}
+
+// What such an operation answers before the host adds that.
+export type BeforeWrites<A> = A extends Writes ? Omit<A, "beads"> : A;
+
 // A launch the host could not do its part of is a FailedAnswer.
-export type LaunchAnswer = AnswerOf<"launch"> & LaunchReport;
+export type LaunchAnswer = AnswerOf<"launch"> & LaunchReport & Writes;
 
 export type DiscardAnswer = AnswerOf<"discard"> &
-    ({ outcome: "reported"; session: boolean; report: DiscardReport } | { outcome: "busy" });
+    ({ outcome: "reported"; session: boolean; report: DiscardReport } | { outcome: "busy" }) &
+    Writes;
 
 export type TransitionAnswer = AnswerOf<"transition"> &
-    ({ action: "leave"; report: TransitionReport } | { action: "answer"; report: AnswersReport });
+    ({ action: "leave"; report: TransitionReport } | { action: "answer"; report: AnswersReport }) &
+    Writes;
 
 // As the model gave it: the loop checks that it chose a candidate.
 export type CompareAnswer = AnswerOf<"compare"> & { answer: SelectionAnswer };
 
+export type PushAnswer = AnswerOf<"push"> & PushReport;
+
 // The host carried out nothing, or could not do its part.
-interface FailedAnswer {
+export interface FailedAnswer {
     schema: typeof HOST_ANSWER_SCHEMA;
     op: HostOperation | null; // null when the request was malformed and named no known operation
     ok: false;
@@ -120,7 +141,13 @@ interface UnreadAnswer {
     unread: string; // the request's schema
 }
 
-type DoneAnswer = StatusAnswer | LaunchAnswer | DiscardAnswer | TransitionAnswer | CompareAnswer;
+type DoneAnswer =
+    | StatusAnswer
+    | LaunchAnswer
+    | DiscardAnswer
+    | TransitionAnswer
+    | CompareAnswer
+    | PushAnswer;
 
 export type HostAnswer = DoneAnswer | FailedAnswer | UnreadAnswer;
 
@@ -149,6 +176,7 @@ const operation = valuesOf<HostOperation>({
     discard: true,
     transition: true,
     compare: true,
+    push: true,
 });
 
 // The schema is looked at before anything else, since another version may change all the rest.
@@ -221,6 +249,10 @@ function requestOf(root: Json): HostRequest {
             only(root, ["model", "effort", "machineScope", "candidates"]);
             return { schema, op, ...selectionRequest(root, ROOT) };
         }
+        case "push": {
+            only(root, []);
+            return { schema, op };
+        }
     }
 }
 
@@ -281,21 +313,37 @@ export function failedAnswer(op: FailedAnswer["op"], reason: string): FailedAnsw
     return { schema: HOST_ANSWER_SCHEMA, op, ok: false, reason };
 }
 
+const writesOf = (root: Json): Writes => ({ beads: field(unpushedWrites)(root, "beads", ROOT) });
+
 function doneOf(root: Json, request: HostRequest): DoneAnswer {
     const done = { schema: HOST_ANSWER_SCHEMA, ok: true } as const;
     switch (request.op) {
         case "status": {
-            only(root, ["ok", "version", "scope", "quota", "repositories", "launches", "tasks"]);
+            only(root, [
+                "ok",
+                "version",
+                "scope",
+                "quota",
+                "beads",
+                "repositories",
+                "launches",
+                "tasks",
+            ]);
             return { ...done, op: request.op, ...statusReport(root, ROOT, request.launches) };
         }
         case "launch": {
-            return { ...done, op: request.op, ...launchReport(root) };
+            return { ...done, op: request.op, ...launchReport(root), ...writesOf(root) };
         }
         case "discard": {
-            return { ...done, op: request.op, ...discardedOf(root) };
+            return { ...done, op: request.op, ...discardedOf(root), ...writesOf(root) };
         }
         case "transition": {
-            return { ...done, op: request.op, ...transitionedOf(root, request.action) };
+            return {
+                ...done,
+                op: request.op,
+                ...transitionedOf(root, request.action),
+                ...writesOf(root),
+            };
         }
         case "compare": {
             only(root, ["ok", "answer"]);
@@ -305,6 +353,9 @@ function doneOf(root: Json, request: HostRequest): DoneAnswer {
                 answer: field(selectionAnswer)(root, "answer", ROOT),
             };
         }
+        case "push": {
+            return { ...done, op: request.op, ...pushReport(root) };
+        }
     }
 }
 
@@ -313,10 +364,10 @@ const discardOutcome = valuesOf<DiscardAnswer["outcome"]>({ reported: true, busy
 function discardedOf(root: Json) {
     const outcome = discardOutcome(root, "outcome", ROOT);
     if (outcome === "busy") {
-        only(root, ["ok", "outcome"]);
+        only(root, ["ok", "outcome", "beads"]);
         return { outcome };
     }
-    only(root, ["ok", "outcome", "session", "report"]);
+    only(root, ["ok", "outcome", "session", "report", "beads"]);
     return {
         outcome,
         session: isFieldTrue(root, "session", ROOT),
@@ -325,7 +376,7 @@ function discardedOf(root: Json) {
 }
 
 function transitionedOf(root: Json, asked: TransitionRequest["action"]) {
-    only(root, ["ok", "action", "report"]);
+    only(root, ["ok", "action", "report", "beads"]);
     const answered = action(root, "action", ROOT);
     if (answered !== asked) {
         throw new ParseError(`$.action is ${answered}, but the request was ${asked}`);

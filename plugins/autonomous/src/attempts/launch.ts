@@ -8,9 +8,11 @@ import { basename } from "node:path";
 import type { AdvisedStage, AutonomousConfig, Scope, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor } from "../label-triage/write.ts";
+import type { HostPush } from "../dispatch/host-push.ts";
 import { launchElsewhere } from "../dispatch/launch-elsewhere.ts";
 import { readPointers } from "../dispatch/pointers.ts";
 import { dispatchedTo, doesDispatch, ONLY_WITH_APPLY } from "../dispatch/step.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { isInTaskLoop } from "../loop/task-loops.ts";
@@ -111,6 +113,11 @@ export interface LaunchData {
     // The host dispatch chose; absent when it is this machine. That host reads the recommendation and
     // makes the advice, so both are null here.
     host?: string;
+    // What became of the Beads push asked of that host after its answer; absent when none was. A
+    // failed one leaves the launch as it is.
+    push?: HostPush;
+    // This machine's own Beads push, made before a Beads task goes there; a failed one stops the step.
+    ownPush?: PushReport;
 }
 
 // Design D3 of add-task-loop: which check stopped `launch` with `wait`, read by a task loop's end.
@@ -123,6 +130,7 @@ type LaunchWait =
     | "unreadable-prerequisites" // they could not be read
     | "taken" // the task carries taken
     | "stage-moved" // the task is no longer in the stage another machine's loop asked for
+    | "beads-pull" // another host could not pull Beads before it read the task
     | "open-attempt" // an attempt of the task holds it
     | "no-time-left"; // a run started by hand that waited for the run lock; never in a loop
 
@@ -304,11 +312,13 @@ async function launchThere(
         return stopped(late, placed);
     }
     const launched = await launchElsewhere(ctx, host, { task, stage });
-    const { outcome, reasons, attempt = null, waited } = launched;
+    const { outcome, reasons, attempt = null, waited, push, ownPush } = launched;
     return result(outcome, reasons, {
         ...placed,
         attempt,
         ...(waited !== undefined && { waited }),
+        ...(push !== undefined && { push }),
+        ...(ownPush !== undefined && { ownPush }),
     });
 }
 

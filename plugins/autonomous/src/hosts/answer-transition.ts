@@ -5,7 +5,12 @@ import { applyAnswers, unconfiguredAnswers } from "../answer-mode.ts";
 import { transitionHandler } from "../transition/answer.ts";
 import { runTransition, unconfiguredTransition } from "../transition/mode.ts";
 import type { AnsweringHost } from "./answering-host.ts";
-import { HOST_ANSWER_SCHEMA, type AnswerTo, type TransitionRequest } from "./request.ts";
+import {
+    HOST_ANSWER_SCHEMA,
+    type AnswerTo,
+    type BeforeWrites,
+    type TransitionRequest,
+} from "./request.ts";
 
 const DONE = { schema: HOST_ANSWER_SCHEMA, op: "transition", ok: true } as const;
 
@@ -13,7 +18,7 @@ const DONE = { schema: HOST_ANSWER_SCHEMA, op: "transition", ok: true } as const
 export async function answerTransition(
     request: TransitionRequest,
     { ctx, now, openspecIn }: AnsweringHost,
-): Promise<AnswerTo<TransitionRequest>> {
+): Promise<BeforeWrites<AnswerTo<TransitionRequest>>> {
     const { config: load, io } = ctx;
     if (!load.ok) {
         const failure = [load.path, load.error, ctx.now] as const;

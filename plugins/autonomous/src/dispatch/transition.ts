@@ -3,40 +3,14 @@
 
 import type { AnswerHandler } from "../answer-mode.ts";
 import type { Answer } from "../args.ts";
-import { isTaskRecord, taskKey, type TaskRef } from "../attempts/record.ts";
-import { listRecords } from "../attempts/state.ts";
+import { taskKey, type TaskRef } from "../attempts/record.ts";
 import { HOST_REQUEST_SCHEMA } from "../hosts/request.ts";
 import type { Result } from "../result.ts";
 import type { AnswerRecord } from "../runner.ts";
 import { blankTransition, parseTransitionId, type TransitionReport } from "../transition/mode.ts";
 import type { TransitionStage } from "../transition/table.ts";
-import { askFor, type Asking, type HostedReport } from "./ask-for.ts";
-import { openPointers, readPointers, taskHost } from "./pointers.ts";
-
-// null when the task is this machine's. The records are read only for a task that was dispatched.
-async function otherHost(ref: TaskRef, state: string): Promise<Result<string | null>> {
-    const read = await readPointers(state);
-    if (!read.ok) {
-        return read;
-    }
-    const pointers = read.value.filter(
-        ({ task }) => task.source === ref.source && task.id === ref.id,
-    );
-    if (pointers.length === 0) {
-        return { ok: true, value: null };
-    }
-    const [open] = openPointers(pointers);
-    if (open !== undefined) {
-        return { ok: true, value: open.host };
-    }
-    try {
-        const records = (await listRecords(state)).filter((record) => isTaskRecord(record, ref));
-        const host = taskHost(ref, records, pointers);
-        return { ok: true, value: host?.kind === "host" ? host.label : null };
-    } catch (error) {
-        return { ok: false, error: Error.isError(error) ? error.message : String(error) };
-    }
-}
+import { askFor, owedBy, pushOn, pushText, type Asking, type HostedReport } from "./ask-for.ts";
+import { otherHost } from "./pointers.ts";
 
 // The id of a question a host asked: `transition:<source>:<task>:<host>`. Task ids carry no `:`.
 const HOSTS_QUESTION = /^(?<question>[^:]+:[^:]+:[^:]+):(?<host>.+)$/;
@@ -88,10 +62,10 @@ function mayHaveMoved(host: string, ref: TaskRef, from: TransitionStage | undefi
 export async function transitionOnHost(
     ref: TaskRef,
     from: TransitionStage | undefined,
-    { state, ask }: Asking,
+    asking: Asking,
     startedAt: Date,
 ): Promise<HostedReport<TransitionReport> | null> {
-    const host = await otherHost(ref, state);
+    const host = await otherHost(ref, asking.state);
     if (!host.ok) {
         return { host: null, report: { ...blankTransition(startedAt), reasons: [host.error] } };
     }
@@ -99,7 +73,7 @@ export async function transitionOnHost(
         return null;
     }
     const label = host.value;
-    const asked = await askFor(ask, label, {
+    const asked = await askFor(asking.ask, label, {
         schema: HOST_REQUEST_SCHEMA,
         op: "transition",
         action: "leave",
@@ -115,35 +89,62 @@ export async function transitionOnHost(
         asked.answer.action === "leave"
             ? namingHost(asked.answer.report, label)
             : blankTransition(startedAt);
-    return { host: label, report };
+    return { host: label, report, ...owedBy(asked.answer) };
 }
+
+interface Answered {
+    record: AnswerRecord;
+    unpushedOn?: string; // the host that carried it out, when it has Beads writes to push
+}
+
+// Each host is asked once, after all the answers, and the records it is asked for say what became
+// of it: an answers report has no other place for that.
+const withPushes = async (
+    answered: readonly Answered[],
+    asking: Asking,
+): Promise<AnswerRecord[]> => {
+    const pushes = new Map<string, ReturnType<typeof pushOn>>();
+    return Promise.all(
+        answered.map(async ({ record, unpushedOn }) => {
+            if (unpushedOn === undefined) {
+                return record;
+            }
+            const key = unpushedOn.toLowerCase();
+            const pushing = pushes.get(key) ?? pushOn(unpushedOn, asking);
+            pushes.set(key, pushing);
+            return { ...record, detail: `${record.detail}; ${pushText(await pushing)}` };
+        }),
+    );
+};
 
 // An answer goes to the host its id names; with none, to the host the task is on now.
 export function answeringOnHost(local: AnswerHandler, asking: Asking): AnswerHandler {
     return {
         id: local.id,
         async answer(answers, ctx) {
-            const records: AnswerRecord[] = [];
+            const answered: Answered[] = [];
             for (const answer of answers) {
                 const settled = await settleOnHost(answer, asking);
-                records.push(...(settled === null ? await local.answer([answer], ctx) : [settled]));
+                if (settled === null) {
+                    const records = await local.answer([answer], ctx);
+                    answered.push(...records.map((record) => ({ record })));
+                } else {
+                    answered.push(settled);
+                }
             }
-            return records;
+            return withPushes(answered, asking);
         },
     };
 }
 
-async function settleOnHost(answer: Answer, { state, ask }: Asking): Promise<AnswerRecord | null> {
+async function settleOnHost(answer: Answer, { state, ask }: Asking): Promise<Answered | null> {
     const { question, host: named } = readId(answer.id);
     const parsed = parseTransitionId(question);
     if (!parsed.ok) {
         return null;
     }
-    const unsent = (status: "failed" | "rejected", detail: string): AnswerRecord => ({
-        id: answer.id,
-        labels: [...answer.values],
-        status,
-        detail,
+    const unsent = (status: "failed" | "rejected", detail: string): Answered => ({
+        record: { id: answer.id, labels: [...answer.values], status, detail },
     });
     if (named === null) {
         return unsent("rejected", `malformed transition id ${answer.id}: its host does not decode`);
@@ -156,11 +157,11 @@ async function settleOnHost(answer: Answer, { state, ask }: Asking): Promise<Ans
     if (host.value === null) {
         return null;
     }
-    const record = await answeredBy(host.value, { ...answer, id: question }, ask);
-    return { ...record, id: answer.id };
+    const answered = await answeredBy(host.value, { ...answer, id: question }, ask);
+    return { ...answered, record: { ...answered.record, id: answer.id } };
 }
 
-async function answeredBy(host: string, answer: Answer, ask: Asking["ask"]): Promise<AnswerRecord> {
+async function answeredBy(host: string, answer: Answer, ask: Asking["ask"]): Promise<Answered> {
     const failed = (detail: string): AnswerRecord => ({
         id: answer.id,
         labels: [...answer.values],
@@ -176,11 +177,14 @@ async function answeredBy(host: string, answer: Answer, ask: Asking["ask"]): Pro
     if (!asked.ok) {
         // Each value answers one stage's question, so a repeated answer never moves a task on.
         const warning = `${host} may have applied it all the same: the same --answer can be given again, and leaves alone a task that has moved on`;
-        return failed([...asked.reasons, ...(asked.mayHaveDone ? [warning] : [])].join("; "));
+        const reasons = [...asked.reasons, ...(asked.mayHaveDone ? [warning] : [])];
+        return { record: failed(reasons.join("; ")) };
     }
     const report = asked.answer.action === "answer" ? asked.answer.report : null;
     const record = report?.answers.find(({ id }) => id === answer.id);
-    return record === undefined
-        ? failed(`${host}: ${report?.config?.error ?? "it says nothing of this answer"}`)
-        : { ...record, detail: `${host}: ${record.detail}` };
+    const told =
+        record === undefined
+            ? failed(`${host}: ${report?.config?.error ?? "it says nothing of this answer"}`)
+            : { ...record, detail: `${host}: ${record.detail}` };
+    return { record: told, ...(asked.answer.beads.unpushed && { unpushedOn: host }) };
 }

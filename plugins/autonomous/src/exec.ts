@@ -21,7 +21,7 @@ export const CLI_TIMEOUT_MS = 120_000;
 
 // How long after its own timeout execFile gets to report the kill before the watchdog
 // settles the call without it.
-const WATCHDOG_GRACE_MS = 5000;
+export const WATCHDOG_GRACE_MS = 5000;
 
 const MAX_BUFFER = 64 * 1024 * 1024;
 

@@ -133,6 +133,26 @@ function checkedThere(
     return exclusion === null ? null : excludedThere(label, exclusion);
 }
 
+// A task that Beads keeps from its host is told with that, not with what the host could then not say
+// of it. The run lock of the host held, or a check not made by a host that only refuses the scope, is
+// told alike for every source.
+const heldThere = (
+    unit: Unit,
+    label: string,
+    tasks: AnsweredHost["tasks"],
+    refused: Refusal | undefined,
+    isKeptByBeads: boolean,
+): ExclusionVerdict | null => {
+    const verdict = answeredFor(unit, label, tasks, refused);
+    if (tasks === null || unit.task.source !== "beads" || verdict?.reason !== "host-out") {
+        return verdict;
+    }
+    if (refused?.reason === "repository") {
+        return { reason: "repository", detail: refusalText(refused) };
+    }
+    return isKeptByBeads ? null : verdict;
+};
+
 type Judged = Omit<HostChecks, "openAttempt">;
 type HolderOf = (task: TaskRef) => HostRef | null;
 
@@ -154,6 +174,12 @@ function staying(holderOf: HolderOf): Judged {
 function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
     const hostEligibility = ({ task, stage }: Unit) =>
         eligibleHosts(task, stage, holderOf(task), hosts);
+    const isReadDifferentlyOn = (host: HostRef, { task, stage }: Unit): boolean =>
+        hosts
+            .find((entry) => isSameHost(entry.host, host))
+            ?.waits.some(
+                (wait) => wait.differs && wait.stage === stage && isSameTask(wait.task, task),
+            ) ?? false;
     return {
         held(unit) {
             const holder = holderOf(unit.task);
@@ -169,8 +195,19 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
             if (holder.kind === "local") {
                 return null;
             }
-            const tasks = hosts.find(({ host }) => isSameHost(host, holder))?.tasks ?? null;
-            return { exclusion: answeredFor(unit, holder.label, tasks, refused) };
+            const entry = hosts.find(({ host }) => isSameHost(host, holder));
+            // Not read from `refused`, which gives the scope first when the host refuses both.
+            const isKeptByBeads =
+                typeof entry?.beads === "string" || isReadDifferentlyOn(holder, unit);
+            return {
+                exclusion: heldThere(
+                    unit,
+                    holder.label,
+                    entry?.tasks ?? null,
+                    refused,
+                    isKeptByBeads,
+                ),
+            };
         },
         repositorySomewhere: ({ task }) =>
             holderOf(task) === null && doesSomeHostHaveRepository(task, hosts),
@@ -184,7 +221,11 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
                 return null;
             }
             const unmet = refused.filter(({ reason }) => reason === "prerequisites");
-            return unmet.length > 0
+            // A host that reads the task differently keeps it at no host, whatever another one lacks.
+            const isReadDifferently = refused.some(
+                ({ host, reason }) => reason === "Beads" && isReadDifferentlyOn(host, unit),
+            );
+            return !isReadDifferently && unmet.length > 0
                 ? { reason: "prerequisites", detail: unmet.map(refusalText).join("; ") }
                 : { reason: "no-host", detail: refused.map(refusalText).join("; ") };
         },

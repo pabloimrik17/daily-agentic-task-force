@@ -30,6 +30,7 @@ const LIMIT_MS: Record<HostRequest["op"], number> = {
     compare: 330_000,
     discard: 180_000,
     transition: 300_000,
+    push: 300_000,
 };
 
 // From this size a request is copied to the host as a file instead of going in the command line.
@@ -56,6 +57,13 @@ export type HostReply<R extends HostRequest> =
     | ({ kind: "other-schema"; schema: string; reason: string } & NotStarted) // out until the loop's process ends
     // The runner failed, or what it printed is no answer. It may have done its work all the same.
     | ({ kind: "failed"; reason: string } & NotStarted);
+
+// `limitMs` only shortens the request's own limit.
+export type AskHost = <R extends HostRequest>(
+    label: string,
+    request: R,
+    limitMs?: number,
+) => Promise<HostReply<R>>;
 
 // Where the runner is: words for the host's shell, and the line there that sets `run` from them.
 interface Locator {
@@ -291,9 +299,11 @@ async function ask<R extends HostRequest>(
     asker: HostAsker,
     label: string,
     request: R,
+    shorterMs: number | undefined,
 ): Promise<HostReply<R>> {
     const { contract } = asker;
-    const limitMs = LIMIT_MS[request.op];
+    const ownMs = LIMIT_MS[request.op];
+    const limitMs = shorterMs === undefined ? ownMs : Math.min(ownMs, shorterMs);
     const deadline = Date.now() + limitMs;
     const located = await locator(asker, label);
     if (!located.ok) {
@@ -318,9 +328,10 @@ export async function askHost<R extends HostRequest>(
     asker: HostAsker,
     label: string,
     request: R,
+    limitMs?: number,
 ): Promise<HostReply<R>> {
     try {
-        return await ask(asker, label, request);
+        return await ask(asker, label, request, limitMs);
     } catch (error) {
         return failed(label, withDetail("the request could not be made", errorText(error)));
     }

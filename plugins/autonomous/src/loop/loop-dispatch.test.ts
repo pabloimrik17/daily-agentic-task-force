@@ -10,7 +10,7 @@ import { eligibleHosts } from "../dispatch/eligible.ts";
 import { dispatchStep, type DispatchData } from "../dispatch/step.ts";
 import { selecting } from "../dispatch/launch-fixtures.ts";
 import { ATTEMPT, dispatched, pointersOf } from "../dispatch/test-fixtures.ts";
-import { answers } from "../hosts/request-fixtures.ts";
+import { answers, NOTHING_UNPUSHED } from "../hosts/request-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { main } from "../run.ts";
 import type { RunContext, Step } from "../runner.ts";
@@ -57,6 +57,7 @@ const select: Step = {
             inventory: { state: "in" } as const,
             status: null,
             waits: [],
+            beads: null,
         };
         const others = await Promise.all(
             (ctx.hosts ?? []).map(async ({ label, inventory, status: reply, waits = [] }) => {
@@ -66,6 +67,7 @@ const select: Step = {
                     inventory: inventory ?? ({ state: "out", reason: "no longer listed" } as const),
                     status: read?.kind === "answered" ? read.answer : null,
                     waits,
+                    beads: null,
                 };
             }),
         );
@@ -271,6 +273,7 @@ describe("The loop's memory of the hosts", () => {
     it("Prerequisite missing on one host: the next iteration sends the task to another", async () => {
         const waits = {
             ...answers,
+            ...NOTHING_UNPUSHED,
             op: "launch",
             outcome: "waits",
             waited: "prerequisites",
@@ -288,7 +291,7 @@ describe("The loop's memory of the hosts", () => {
     it("Host updated before the loop restarts: a host whose schema is not read is asked for no other launch", async () => {
         const run = await loop({
             iterations: 2,
-            launching: () => ({ ...LAUNCHED, schema: "autonomous.host-answer.v2" }),
+            launching: () => ({ ...LAUNCHED, schema: "autonomous.host-answer.v1" }),
         });
         expect(run.launches).toEqual(["studio"]);
         expect(placed(run)[1]?.[0]).toBe("no host can take linear:DOT-9");

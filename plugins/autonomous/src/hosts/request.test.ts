@@ -8,6 +8,7 @@ import {
     parseHostAnswer,
     parseHostRequest,
     type HostAnswer,
+    type HostRequest,
 } from "./request.ts";
 import {
     ANSWER,
@@ -21,6 +22,7 @@ import {
     LAUNCH,
     LEAVE,
     LEFT,
+    PUSH,
     STATUS,
     status,
     TASK,
@@ -35,18 +37,18 @@ const invalid = (error: string) => ({
 describe("a schema the other side does not read", () => {
     it("Host updated before the loop restarts: an answer of another version is not malformed", () => {
         const text = JSON.stringify({
-            schema: "autonomous.host-answer.v2",
+            schema: "autonomous.host-answer.v3",
             op: "report",
             extra: 1,
         });
         expect(parseHostAnswer(text, STATUS)).toStrictEqual({
             kind: "other-schema",
-            schema: "autonomous.host-answer.v2",
+            schema: "autonomous.host-answer.v3",
         });
     });
 
     it("a request of another version is not malformed, whatever else it holds", () => {
-        const schema = "autonomous.host-request.v2";
+        const schema = "autonomous.host-request.v1";
         expect(parseHostRequest(JSON.stringify({ schema, op: "report", extra: 1 }))).toStrictEqual({
             kind: "other-schema",
             schema,
@@ -83,6 +85,7 @@ describe("a malformed request", () => {
         ["no schema", { op: "status" }, "$.schema must be a string"],
         ["an unknown operation", { ...asks, op: "report" }, "$.op must be one of"],
         ["an unknown key", { ...STATUS, extra: 1 }, "$.extra is not a recognised field"],
+        ["a push with a field", { ...PUSH, launch: "launch-1" }, "$.launch is not"],
         ["another operation's key", { ...DISCARD, stage: "qa" }, "$.stage is not a recognised"],
         ["a wrong type", { ...STATUS, askAgainMinutes: "100" }, "$.askAgainMinutes must be"],
         ["an empty identifier", { ...LAUNCH, launch: " " }, "$.launch is empty"],
@@ -130,6 +133,27 @@ describe("a malformed answer", () => {
             "$.version",
         ],
         ["an empty version", status({ version: "" }), "$.version is empty"],
+        ["no word of Beads", { ...status(), beads: undefined }, "$.beads must be an object"],
+        [
+            "an unknown key inside beads",
+            status({ beads: { state: "in step", unpushed: false, at: AT } as never }),
+            "$.beads.at is not a recognised field",
+        ],
+        [
+            "an unknown state of Beads",
+            status({ beads: { state: "behind", unpushed: false } as never }),
+            "$.beads.state must be one of",
+        ],
+        [
+            "a Beads failure with no reason",
+            status({ beads: { state: "failed", unpushed: false } as never }),
+            "$.beads.reason must be",
+        ],
+        [
+            "a reason for Beads in step",
+            status({ beads: { state: "in step", reason: "x", unpushed: false } as never }),
+            "$.beads.reason is not a recognised field",
+        ],
         ["a launch left out", status({ launches: [] }), "does not answer the launches"],
         [
             "a launch answered twice",
@@ -182,6 +206,29 @@ describe("a malformed answer", () => {
         expect(parseHostAnswer(JSON.stringify(answer), LAUNCH)).toEqual(
             invalid("$.waited must be one of"),
         );
+    });
+
+    it.each<[string, HostRequest, object]>([
+        ["launch", LAUNCH, { op: "launch", outcome: "busy" }],
+        ["discard", DISCARD, { op: "discard", outcome: "busy" }],
+        ["transition", LEAVE, LEFT],
+    ])("a %s that does not say whether there is something to push", (_, request, answer) => {
+        const read = (beads: unknown): unknown =>
+            parseHostAnswer(JSON.stringify({ ...answers, ...answer, beads }), request);
+
+        expect(read(undefined)).toEqual(invalid("$.beads must be an object"));
+        expect(read({ unpushed: true, state: "in step" })).toEqual(
+            invalid("$.beads.state is not a recognised field"),
+        );
+    });
+
+    it.each([
+        ["pushed with a reason", { outcome: "pushed", reason: "x" }, "$.reason is not"],
+        ["failed with none", { outcome: "failed" }, "$.reason must be"],
+        ["an unknown outcome", { outcome: "no remote" }, "$.outcome must be one of"],
+    ])("a push: %s", (_, report, error) => {
+        const answer = { ...answers, op: "push", ...report };
+        expect(parseHostAnswer(JSON.stringify(answer), PUSH)).toEqual(invalid(error));
     });
 
     it("a transition of the other action", () => {

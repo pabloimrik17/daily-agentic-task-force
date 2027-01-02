@@ -69,6 +69,7 @@ import {
     type DocumentScript,
 } from "./persist/test-fixtures.ts";
 import type { Exec, ExecResult } from "./exec.ts";
+import { HOST_ANSWER_SCHEMA, HOST_REQUEST_SCHEMA } from "./hosts/request.ts";
 import type { TeammatesIo } from "./stages/stage.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
@@ -1984,7 +1985,8 @@ describe("main --answer", () => {
         expect(log).toEqual(["trackers", "triage:answer triage:B-1:autonomy=HITL"]);
         expect(seen).toHaveLength(1);
         expect(seen[0]?.config).toEqual(settings);
-        expect(seen[0]?.trackers).toBe(fake);
+        expect(seen[0]?.trackers.linear).toBe(fake.linear);
+        expect(seen[0]?.trackers.beads.readTask).toBe(fake.beads.readTask);
         expect(err).toEqual([]);
         expect(out).toHaveLength(1);
     });
@@ -5520,7 +5522,7 @@ describe("main passes the Beads sync to its consumers", () => {
 
 describe("main --host-request", () => {
     const STATUS = {
-        schema: "autonomous.host-request.v1",
+        schema: HOST_REQUEST_SCHEMA,
         op: "status",
         launches: [],
         askAgainMinutes: 100,
@@ -5533,7 +5535,7 @@ describe("main --host-request", () => {
 
         expect(out).toHaveLength(1);
         expect(JSON.parse(out[0]!)).toMatchObject({
-            schema: "autonomous.host-answer.v1",
+            schema: HOST_ANSWER_SCHEMA,
             op: "status",
             ok: true,
         });
@@ -5552,7 +5554,7 @@ describe("main --host-request", () => {
     it("reads the request from a file when given its path", async () => {
         const dir = state();
         const file = join(dir, "request.json");
-        writeFileSync(file, JSON.stringify({ ...STATUS, schema: "autonomous.host-request.v2" }));
+        writeFileSync(file, JSON.stringify({ ...STATUS, schema: "autonomous.host-request.v0" }));
         const { d, out } = dependencies(undefined, { env: { AUTONOMOUS_STATE: dir } });
 
         expect(await main(["--host-request", file], d)).toBe(0);
@@ -5560,7 +5562,7 @@ describe("main --host-request", () => {
         expect(JSON.parse(out[0]!)).toMatchObject({
             op: "status",
             ok: false,
-            unread: "autonomous.host-request.v2",
+            unread: "autonomous.host-request.v0",
         });
     });
 
@@ -5582,7 +5584,7 @@ describe("main --host-request", () => {
             env: { AUTONOMOUS_CONFIG: config, AUTONOMOUS_STATE: dir },
         });
         const launch = {
-            schema: "autonomous.host-request.v1",
+            schema: HOST_REQUEST_SCHEMA,
             op: "launch",
             launch: "launch-1",
             loopMachine: "laptop",

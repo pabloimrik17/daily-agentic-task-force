@@ -378,7 +378,7 @@ describe("What a host answers to a launch", () => {
         const { ask, created } = host(options);
 
         expect(await ask()).toEqual({
-            schema: "autonomous.host-answer.v1",
+            schema: "autonomous.host-answer.v2",
             op: "launch",
             ok: false,
             reason,

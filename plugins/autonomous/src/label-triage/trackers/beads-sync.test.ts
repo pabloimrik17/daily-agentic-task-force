@@ -236,6 +236,49 @@ describe("beadsSync.pull", () => {
     });
 });
 
+describe("beadsSync with a time limit from the caller", () => {
+    it.each([
+        [5000, [5000, 5000]],
+        [600_000, [30_000, 225_000]],
+    ])(
+        "only shortens the limits of the listing and of the push, given %i ms",
+        async (given, limits) => {
+            const { sync, calls } = fake((args) => (args[1] === "remote" ? json(remotes) : ok("")));
+            await sync.remotes(given);
+            await sync.push(given);
+            expect(calls.map((call) => call.options.timeoutMs)).toEqual(limits);
+        },
+    );
+
+    it("bounds the conflict check of a pull by what is left", async () => {
+        const { sync, calls } = fake(
+            byCommand({ [PULL]: ok(""), [CONFLICTS]: json(conflictsNone) }),
+        );
+        expect(await sync.pull(60_000, () => 7000)).toEqual({ ok: true });
+        expect(calls.map((call) => call.options.timeoutMs)).toEqual([60_000, 7000]);
+    });
+
+    it("asks the push to fail on a late exit when the factory is asked to", async () => {
+        const options: SyncExecOptions[] = [];
+        const execFor: SyncExecFactory = (given) => async () => {
+            options.push(given);
+            return Promise.resolve(ok(""));
+        };
+        await beadsSync(execFor, CONFIG, { failOnLateExit: true }).push();
+        expect(options).toMatchObject([{ failOnLateExit: true }]);
+    });
+
+    it("leaves the pull unchecked, and starts no check, when nothing is left", async () => {
+        const { sync, calls } = fake(byCommand({ [PULL]: ok("") }));
+        expect(await sync.pull(60_000, () => 0)).toEqual({
+            ok: false,
+            kind: "unchecked",
+            error: "the time ran out before bd conflicts list --json; a conflict is treated as unresolved",
+        });
+        expect(calls).toHaveLength(1);
+    });
+});
+
 describe("beadsSync with a remote not named origin", () => {
     // bd 1.3.4 pulls from and pushes to `origin` unless `--remote` names another one, and with a
     // single remote named `backup` both fail with "remote 'origin' not found"; with

@@ -10,13 +10,18 @@ import {
 import { attemptOfLaunch } from "../attempts/record.ts";
 import { attemptDir, listRecords, readRecord, recordPath } from "../attempts/state.ts";
 import type { AnsweringHost } from "./answering-host.ts";
-import { HOST_ANSWER_SCHEMA, type AnswerTo, type DiscardRequest } from "./request.ts";
+import {
+    HOST_ANSWER_SCHEMA,
+    type AnswerTo,
+    type BeforeWrites,
+    type DiscardRequest,
+} from "./request.ts";
 
 // Called with the run lock held.
 export async function answerDiscard(
     request: DiscardRequest,
     host: AnsweringHost,
-): Promise<AnswerTo<DiscardRequest>> {
+): Promise<BeforeWrites<AnswerTo<DiscardRequest>>> {
     const done = await discard(request, host);
     return { schema: HOST_ANSWER_SCHEMA, op: "discard", ok: true, outcome: "reported", ...done };
 }

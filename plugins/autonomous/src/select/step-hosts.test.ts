@@ -22,7 +22,12 @@ import {
 import type { HostReply } from "../hosts/ask.ts";
 import { excluded, waiting } from "../hosts/request-fixtures.ts";
 import type { HostTask } from "../hosts/request-host-task.ts";
-import type { CompareRequest, HostRequest, StatusAnswer } from "../hosts/request.ts";
+import {
+    HOST_ANSWER_SCHEMA,
+    type CompareRequest,
+    type HostRequest,
+    type StatusAnswer,
+} from "../hosts/request.ts";
 import type { RunContext, StepOutcome, StepResult } from "../runner.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { implementStage } from "../stages/implement/stage.ts";
@@ -915,7 +920,7 @@ describe("Comparison without local quota", () => {
         asking(() => ({
             kind: "answered",
             answer: {
-                schema: "autonomous.host-answer.v1",
+                schema: HOST_ANSWER_SCHEMA,
                 op: "compare",
                 ok: true,
                 answer: pick(id),

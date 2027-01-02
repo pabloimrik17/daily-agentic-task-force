@@ -15,6 +15,7 @@ import {
     type DiscardAnswer,
     type HostRequest,
     type LaunchAnswer,
+    type PushAnswer,
     type StatusAnswer,
 } from "./request.ts";
 import type { HostExclusion } from "./request-host-task.ts";
@@ -31,6 +32,8 @@ import {
     LAUNCH,
     LEAVE,
     LEFT,
+    NOTHING_UNPUSHED,
+    PUSH,
     STATUS,
     status,
     TASK,
@@ -58,6 +61,7 @@ describe("round trip of each operation", () => {
         ["transition from any stage", { ...LEAVE, from: null }],
         ["transition's answer", ANSWER],
         ["compare", COMPARE],
+        ["push", PUSH],
     ])("request: %s", (_, request) => {
         expectRequest(request);
     });
@@ -73,6 +77,14 @@ describe("round trip of each operation", () => {
                 quota: { outcome: "not-evaluable", reason: "the data is stale" },
                 repositories: { ok: false, reason: "workspace root cannot be read" },
             },
+        ],
+        ["Beads in step with writes to push", { beads: { state: "in step", unpushed: true } }],
+        ["Beads not enabled", { beads: { state: "not enabled", unpushed: false } }],
+        ["Beads with no remote", { beads: { state: "no remote", unpushed: true } }],
+        ["Beads not checked", { beads: { state: "not checked", unpushed: true } }],
+        [
+            "a Beads pull that failed",
+            { beads: { state: "failed", reason: "the pull failed: no route", unpushed: false } },
         ],
         ["a running attempt that needs a person", { launches: [followed({})] }],
         [
@@ -222,6 +234,7 @@ describe("round trip of each operation", () => {
             "launched",
             {
                 ...answers,
+                ...NOTHING_UNPUSHED,
                 op: "launch",
                 outcome: "launched",
                 attempt: { id: ATTEMPT, state: "started", session: "session-1" },
@@ -232,6 +245,7 @@ describe("round trip of each operation", () => {
             "waits",
             {
                 ...answers,
+                ...NOTHING_UNPUSHED,
                 op: "launch",
                 outcome: "waits",
                 waited: "prerequisites",
@@ -242,13 +256,29 @@ describe("round trip of each operation", () => {
             "waits because the task's stage moved",
             {
                 ...answers,
+                ...NOTHING_UNPUSHED,
                 op: "launch",
                 outcome: "waits",
                 waited: "stage-moved",
                 reason: "linear:DOT-9 is in verify, not implement",
             },
         ],
-        ["busy", { ...answers, op: "launch", outcome: "busy" }],
+        [
+            "waits because Beads could not be pulled",
+            {
+                ...answers,
+                ...NOTHING_UNPUSHED,
+                op: "launch",
+                outcome: "waits",
+                waited: "beads-pull",
+                reason: "the pull failed: no route",
+            },
+        ],
+        ["busy", { ...answers, ...NOTHING_UNPUSHED, op: "launch", outcome: "busy" }],
+        [
+            "busy, with Beads writes to push",
+            { ...answers, beads: { unpushed: true }, op: "launch", outcome: "busy" },
+        ],
     ])("launch answer: %s", (_, answer) => {
         expectAnswer(LAUNCH, answer);
     });
@@ -260,6 +290,7 @@ describe("round trip of each operation", () => {
     ])("discard answer: %s", (_, config) => {
         const answer: DiscardAnswer = {
             ...answers,
+            ...NOTHING_UNPUSHED,
             op: "discard",
             outcome: "reported",
             session: true,
@@ -280,7 +311,7 @@ describe("round trip of each operation", () => {
     });
 
     it("discard answer: busy", () => {
-        expectAnswer(DISCARD, { ...answers, op: "discard", outcome: "busy" });
+        expectAnswer(DISCARD, { ...answers, ...NOTHING_UNPUSHED, op: "discard", outcome: "busy" });
     });
 
     it("transition answer: the report with its question", () => {
@@ -299,6 +330,7 @@ describe("round trip of each operation", () => {
     it("transition answer: the report of the answer to its question", () => {
         expectAnswer(ANSWER, {
             ...answers,
+            ...NOTHING_UNPUSHED,
             op: "transition",
             action: "answer",
             report: {
@@ -326,12 +358,21 @@ describe("round trip of each operation", () => {
         expectAnswer(COMPARE, answer);
     });
 
+    it.each<PushAnswer>([
+        { ...answers, op: "push", outcome: "pushed" },
+        { ...answers, op: "push", outcome: "nothing to push" },
+        { ...answers, op: "push", outcome: "failed", reason: "no route to the remote" },
+    ])("push answer: $outcome", (answer) => {
+        expectAnswer(PUSH, answer);
+    });
+
     it.each<[string, HostRequest]>([
         ["status", STATUS],
         ["launch", LAUNCH],
         ["discard", DISCARD],
         ["transition", LEAVE],
         ["compare", COMPARE],
+        ["push", PUSH],
     ])("failed answer: %s", (_, request) => {
         const failed = { schema: HOST_ANSWER_SCHEMA, ok: false, reason: "no config" } as const;
         expectAnswer(request, { ...failed, op: request.op });

@@ -7,6 +7,7 @@ import {
     type CompareRequest,
     type DiscardRequest,
     type LaunchRequest,
+    type PushRequest,
     type StatusAnswer,
     type StatusRequest,
     type TransitionAnswer,
@@ -80,6 +81,10 @@ export const COMPARE: CompareRequest = {
     ],
 };
 
+export const PUSH: PushRequest = { ...asks, op: "push" };
+
+export const NOTHING_UNPUSHED = { beads: { unpushed: false } } as const;
+
 export const ATTEMPT_VIEW: ReconciledAttempt = {
     id: ATTEMPT,
     manager: "rex",
@@ -99,6 +104,7 @@ export function status(changes: Partial<StatusAnswer> = {}): StatusAnswer {
         version: "3.9.0",
         scope: { ok: true, scope: "work" },
         quota: { outcome: "advance", reason: "" },
+        beads: { state: "in step", unpushed: false },
         repositories: { ok: true, names: ["repo"] },
         launches: [{ launch: "launch-1", kind: "none" }],
         tasks: [],
@@ -130,6 +136,7 @@ export const excluded = (exclusion: HostExclusion) => waiting({ kind: "excluded"
 
 export const LEFT: Extract<TransitionAnswer, { action: "leave" }> = {
     ...answers,
+    ...NOTHING_UNPUSHED,
     op: "transition",
     action: "leave",
     report: {

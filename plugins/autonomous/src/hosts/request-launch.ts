@@ -41,6 +41,7 @@ const hostWait = valuesOf<HostWait>({
     taken: true,
     "open-attempt": true,
     "stage-moved": true,
+    "beads-pull": true,
 });
 
 const launchedAttempt: ValueReader<LaunchedAttempt> = (value, path) => {
@@ -59,11 +60,12 @@ const text: ValueReader<string> = (value, path) => {
     return value;
 };
 
+// `beads`, which every outcome has, is the caller's to read.
 export function launchReport(root: Json): LaunchReport {
     const outcome = launchOutcome(root, "outcome", ROOT);
     switch (outcome) {
         case "launched": {
-            only(root, ["ok", "outcome", "attempt", "warnings"]);
+            only(root, ["ok", "outcome", "attempt", "warnings", "beads"]);
             return {
                 outcome,
                 attempt: field(launchedAttempt)(root, "attempt", ROOT),
@@ -71,7 +73,7 @@ export function launchReport(root: Json): LaunchReport {
             };
         }
         case "waits": {
-            only(root, ["ok", "outcome", "waited", "reason"]);
+            only(root, ["ok", "outcome", "waited", "reason", "beads"]);
             return {
                 outcome,
                 waited: hostWait(root, "waited", ROOT),
@@ -79,7 +81,7 @@ export function launchReport(root: Json): LaunchReport {
             };
         }
         case "busy": {
-            only(root, ["ok", "outcome"]);
+            only(root, ["ok", "outcome", "beads"]);
             return { outcome };
         }
     }

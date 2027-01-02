@@ -137,11 +137,12 @@ describe("discard", () => {
         });
 
         expect(await ask(DISCARD)).toEqual({
-            schema: "autonomous.host-answer.v1",
+            schema: "autonomous.host-answer.v2",
             op: "discard",
             ok: true,
             outcome: "reported",
             session: true,
+            beads: { unpushed: false },
             report: {
                 schema: "autonomous.discard.v1",
                 startedAt: ctx.now.toISOString(),
@@ -389,7 +390,7 @@ describe("compare", () => {
         const { ask } = host({ claude });
 
         expect(await ask(COMPARE)).toEqual({
-            schema: "autonomous.host-answer.v1",
+            schema: "autonomous.host-answer.v2",
             op: "compare",
             ok: true,
             answer,

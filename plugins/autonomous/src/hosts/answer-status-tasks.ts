@@ -28,10 +28,32 @@ type Checks = Omit<Parameters<typeof selectCandidates>[1], "details">;
 // Each task in review starts several `gh` processes at once.
 const JUDGED_AT_ONCE = 4;
 
+interface Asked {
+    askAgainMinutes: number;
+    unreadBeads: string | null; // why no Beads task may be read; null when they may
+}
+
+type Check = HostTask["check"];
+
+const unreadable = (error: string): Check => ({ kind: "unreadable", error });
+
+// Each one told, never left out, which the loop would take for nothing to tell. Whether it is still
+// open is unknown too.
+function unread(tasks: readonly AttemptTask[], error: string): HostTask[] {
+    return tasks.map(({ source, id, title }) => ({
+        task: { source, id, title },
+        scope: null,
+        stage: null,
+        check: unreadable(error),
+    }));
+}
+
+const isBeads = ({ source }: AttemptTask): boolean => source === "beads";
+
 // Called with the run lock held.
 export async function waitingTasks(
     ctx: RunContext,
-    askAgainMinutes: number,
+    { askAgainMinutes, unreadBeads }: Asked,
     repositories: Promise<Repositories>,
 ): Promise<HostTask[]> {
     const records = await listRecords(ctx.io.state);
@@ -43,8 +65,13 @@ export async function waitingTasks(
         return unread(waiting, ctx.config.error);
     }
     const { config } = ctx.config;
-    const leftOut = waiting.flatMap((task) => leftOutBy(config, task, records));
-    const read = waiting.filter((task) => whyNotRead(config, task) === null);
+    const listed = waiting.filter((task) => whyNotRead(config, task) === null);
+    const beads = listed.filter((task) => isBeads(task));
+    const read = unreadBeads === null ? listed : listed.filter((task) => !isBeads(task));
+    const leftOut = [
+        ...waiting.flatMap((task) => leftOutBy(config, task, records)),
+        ...(unreadBeads === null ? [] : unread(beads, unreadBeads)),
+    ];
     try {
         const folders = await repositories;
         const held = { waiting: read, records, askAgainMinutes, folders };
@@ -83,17 +110,6 @@ function leftOutBy(
             check: { kind: "excluded", exclusion: { reason: "repository", detail } },
         },
     ];
-}
-
-// Each one told, never left out, which the loop would take for nothing to tell. Whether it is still
-// open is unknown too.
-function unread(tasks: readonly AttemptTask[], error: string): HostTask[] {
-    return tasks.map(({ source, id, title }) => ({
-        task: { source, id, title },
-        scope: null,
-        stage: null,
-        check: unreadable(error),
-    }));
 }
 
 interface Held {
@@ -215,10 +231,6 @@ function scopeLabel(task: WorkTask): HostTask["scope"] {
     const [scope, ...rest] = task.labels.filter(isScope);
     return scope !== undefined && rest.length === 0 ? scope : null;
 }
-
-type Check = HostTask["check"];
-
-const unreadable = (error: string): Check => ({ kind: "unreadable", error });
 
 async function checkOf(
     reader: WorkReader,
