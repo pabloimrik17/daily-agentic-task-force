@@ -5,7 +5,8 @@
 // evaluation — while judging degrades: a failed judgement leaves its tasks not
 // judged and the outcome unaffected. The step never returns `wait`. The groups
 // it leaves for the human become its questions. The stage is never judged or
-// asked: it follows the autonomy decision.
+// asked: it follows the autonomy decision, except for a GitHub task whose text is
+// not trusted, which goes to the grill.
 
 import { taskKey, type TaskKey } from "../attempts/record.ts";
 import { beadsPullReason, pullBeads } from "../beads-pull/pull.ts";
@@ -33,6 +34,7 @@ import { LABEL_TRIAGE, parseQuestionId } from "./question-id.ts";
 import { questionsFor } from "./questions.ts";
 import { plural, renderLabelTriage } from "./render.ts";
 import { deriveByRule, recordsForAutonomy, type Derivation } from "./rules.ts";
+import { mergeNotJudged, settleByWriters, type NotJudgedTask } from "./text-trust.ts";
 import type { BeadsSync } from "./trackers/beads-sync.ts";
 import type { TrackerResult, Trackers, TrackerTask } from "./trackers/tracker.ts";
 import { clearUnpushed } from "./unpushed.ts";
@@ -56,7 +58,7 @@ export interface LabelTriageData {
     sources: SourceCounts[];
     records: TriageRecord[]; // one per derived group, every status
     conflicts: { source: Source; taskId: string; title: string; group: Group; labels: string[] }[];
-    notJudged: { source: Source; taskId: string; reason: string }[];
+    notJudged: NotJudgedTask[]; // one per task
     remainder: number; // tasks beyond the cap
     judgement: { model: string; effort: string; cap: number; batches: number } | null;
     failures: WriteFailure[];
@@ -125,10 +127,12 @@ export const labelTriageStep: Step<LabelTriageData> = {
                 EMPTY,
             );
         }
-        const detections = read.value;
+        // The counts and conflicts tell the labels as read, whoever wrote the text.
+        const sources = enabled.map((source) => countSource(source, read.value));
+        const conflicts = read.value.flatMap(conflictsOf);
 
-        const sources = enabled.map((source) => countSource(source, detections));
-        const conflicts = detections.flatMap(conflictsOf);
+        const settled = await settleByWriters(read.value, ctx.io.textTrust().github);
+        const { detections } = settled;
 
         const candidates = judgementCandidates(detections);
 
@@ -143,6 +147,7 @@ export const labelTriageStep: Step<LabelTriageData> = {
                 const { derived, asked } = deriveByRule(detection);
                 return [...derived, ...asked];
             }),
+            ...settled.derivations,
             ...judged.derivations,
         ]);
         const tasks = new Map(
@@ -160,7 +165,7 @@ export const labelTriageStep: Step<LabelTriageData> = {
             sources,
             records: [...applied, ...asked, ...markedRecords(detections)],
             conflicts,
-            notJudged: judged.notJudged,
+            notJudged: mergeNotJudged([...settled.notJudged, ...judged.notJudged]),
             remainder,
             judgement: {
                 model: config.judgement.model,

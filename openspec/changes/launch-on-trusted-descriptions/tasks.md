@@ -24,8 +24,8 @@
 
 ## 5. Label triage
 
-- [ ] 5.1 Read the facts for GitHub tasks with no stage label, and derive `grill-me` in code when the text is not trusted, ahead of a present autonomy, an alias and the judgement. Verify each scenario of the delta, that the model is never asked for the autonomy of such a task, and that a marked one is not listed for the human
-- [ ] 5.2 On a failed read, leave the autonomy and the stage undecided and report the task as not judged. Verify that no `proposal` is written, and that the other tasks are still triaged
+- [x] 5.1 Read the facts for GitHub tasks with no stage label, and derive `grill-me` in code when the text is not trusted, ahead of a present autonomy, an alias and the judgement. Verify each scenario of the delta, that the model is never asked for the autonomy of such a task, and that a marked one is not listed for the human
+- [x] 5.2 On a failed read, leave the autonomy and the stage undecided and report the task as not judged. Verify that no `proposal` is written, and that the other tasks are still triaged
 
 ## 6. Docs and checks
 

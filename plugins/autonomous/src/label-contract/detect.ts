@@ -21,7 +21,8 @@ export interface Evidence {
 }
 
 // `deferred` is for autonomy only, when the task has no autonomy label and its only
-// stage label is `grill-me`; the grill decides it.
+// stage label is `grill-me`; the grill decides it. Label triage also defers the autonomy of a
+// GitHub task whose text is not trusted, or whose writers it could not read.
 export type GroupState =
     | { status: "present"; labels: ContractLabel[] }
     | { status: "missing"; evidence: Evidence[] }
