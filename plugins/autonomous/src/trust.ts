@@ -108,3 +108,15 @@ export const judgeWriters = (issue: IssueWriters): TextTrust => {
         title: isTitleApproved ? TRUSTED : title,
     };
 };
+
+// Null when both are trusted.
+export const whyNotTrusted = ({ description, title }: TextTrust): string | null => {
+    if (!description.trusted && !title.trusted && description.reason === title.reason) {
+        return `neither the description nor the title is trusted: ${title.reason}`;
+    }
+    const reasons = [
+        ...(description.trusted ? [] : [`the description is not trusted: ${description.reason}`]),
+        ...(title.trusted ? [] : [`the title is not trusted: ${title.reason}`]),
+    ];
+    return reasons.length === 0 ? null : reasons.join("; ");
+};

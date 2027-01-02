@@ -51,6 +51,7 @@ import {
     temporaryDirectories,
     withOfferedCodex,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { EXTERNAL_REVIEW_KEY, type ExternalReviewContext } from "./read.ts";
 import { externalReviewStage } from "./stage.ts";
 
@@ -385,6 +386,7 @@ describe("External review prerequisites", () => {
                 EXTERNAL_REVIEW_KEY,
                 HANDOFF_SKILL,
                 PULL_REQUEST_KEY,
+                TEXT_TRUST_KEY,
                 THREADS_KEY,
             ].sort(),
         );

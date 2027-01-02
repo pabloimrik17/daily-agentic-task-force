@@ -30,6 +30,7 @@ import {
 } from "./recommendation-prompt.ts";
 import { HANDOFF_SKILL, loadSkills, SKILLS_PLUGIN } from "./skills.ts";
 import type { CatalogueRow, Teammates } from "./teammates.ts";
+import { trustedText } from "./text-trust.ts";
 import {
     notMet,
     type ReadResult,
@@ -702,6 +703,7 @@ export function openspecChecks({ stage, workflows, pullRequest }: OpenspecChecks
         ...Object.entries(workflows).map(([key, workflow]) => workflowCheck(workflow, key)),
         openspecCli,
         handoffSkill,
+        trustedText,
         taskContext,
         openPullRequest(pullRequest === "required"),
     ];

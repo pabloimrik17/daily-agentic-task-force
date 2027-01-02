@@ -51,6 +51,7 @@ import {
     repositoryAdding,
     stageEnv,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY, WORKFLOW_KEY } from "./prompt.ts";
 import { proposalStage } from "./stage.ts";
 
@@ -615,6 +616,7 @@ describe("Proposal prerequisites", () => {
             LAST_DEFINITION_KEY,
             WORKFLOW_KEY,
             PULL_REQUEST_KEY,
+            TEXT_TRUST_KEY,
         ]);
         expect(context[HANDOFF_SKILL]?.trim()).toBe(HANDOFF_BODY);
         expect(context[WORKFLOW_KEY]).toBe(SKILL);
@@ -642,6 +644,7 @@ describe("Proposal prerequisites", () => {
             HANDOFF_SKILL,
             LAST_DEFINITION_KEY,
             WORKFLOW_KEY,
+            TEXT_TRUST_KEY,
         ]);
     });
 

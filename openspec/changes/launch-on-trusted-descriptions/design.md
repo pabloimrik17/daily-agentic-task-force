@@ -53,6 +53,10 @@ Made while implementing:
 - A field that is missing from GitHub's answer is an error; only an explicit null means "never edited", "deleted" or "unknown". An editor with no edit date is an error too.
 - A deleted author's text that a named person edited last is trusted: that person is not the author, whose account GitHub no longer names.
 - A machine account that GitHub types as `User` counts as a person, as does an app that acts with a person's token: GitHub does not tell them apart.
+- The reason of a stopped launch says to edit the description, whichever text is not trusted: a rename alone never clears a description, while an edit of the description also clears a title last changed before it.
+- `select` leaves the prerequisites of a task that goes to another host to that host's launch, as it did before, so the check runs there. A host on an older version of the plugin does not have it.
+- In label triage, the autonomy of a task whose text is not trusted, or whose writers could not be read, takes the state `deferred` that an autonomy left to the grill already has. Nothing derives, judges, asks or marks from that state. The counts and conflicts of the report still come from the labels as read.
+- After a failed read a marked task keeps its mark, and its scope is still decided.
 - An account that is neither a `User` nor a `Bot` is never trusted, whatever its association.
 
 ## Risks / Trade-offs

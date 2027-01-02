@@ -6,6 +6,7 @@ import { transitionRow } from "../../transition/table.ts";
 import { CONTEXT_KEY } from "../openspec-stage.ts";
 import { notMet, type Stage, type StageEnv, type StagePrerequisites } from "../stage.ts";
 import { loadSkills } from "../skills.ts";
+import { textTrustFacts } from "../text-trust.ts";
 import { GRILL_ME_SKILLS, grillMePrompt, SKILLS_PLUGIN } from "./prompt.ts";
 
 // The task's context is read once, for the obsolescence check and the prompt, and the lagging stage
@@ -19,6 +20,10 @@ async function prerequisites(env: StageEnv): Promise<StagePrerequisites> {
     const skills = await loadSkills(home, SKILLS_PLUGIN, GRILL_ME_SKILLS);
     if (!skills.ok) {
         return notMet(skills);
+    }
+    const trust = await textTrustFacts(env);
+    if (!trust.ok) {
+        return notMet(trust);
     }
     const read = await readers.context.read(task);
     if (!read.ok) {
@@ -35,6 +40,7 @@ async function prerequisites(env: StageEnv): Promise<StagePrerequisites> {
     }
     const context = {
         ...skills.value,
+        ...trust.value,
         [CONTEXT_KEY]: JSON.stringify(read.value),
         ...obsolescence.value,
     };

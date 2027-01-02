@@ -209,6 +209,20 @@ export function provideWorkflow(
     );
 }
 
+// Every workflow a stage asks for, kept out of git: an untracked file would count as work on the
+// branch, which the checks of the grill and of proposal refuse.
+export const provideWorkflows = (repository: string): void => {
+    for (const [skill, command] of [
+        ["openspec-propose", "propose"],
+        ["openspec-apply-change", "apply"],
+        ["openspec-update-change", "update"],
+        ["openspec-verify-change", "verify"],
+    ] as const) {
+        provideWorkflow(repository, { skill, command }, "skill");
+    }
+    writeFileSync(join(repository, ".git", "info", "exclude"), ".claude/\n");
+};
+
 // The handoff skill, with `body`, where the run finds it: the plugin registry and the install
 // path it names.
 export function installHandoff(home: string, body: string): string {

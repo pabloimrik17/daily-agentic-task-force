@@ -47,6 +47,7 @@ import {
     recommendationCases,
     recommendationStep,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { TEAMMATES_REASON_KEY } from "./codex-teammates.ts";
 import {
     APPLY_WORKFLOW_KEY,
@@ -508,6 +509,7 @@ describe("Implementation prerequisites", () => {
                 UPDATE_WORKFLOW_KEY,
                 TEAMMATES_CONTEXT_KEY,
                 TEAMMATES_REASON_KEY,
+                TEXT_TRUST_KEY,
             ].sort(),
         );
         expect(contextOf(ready)[TEAMMATES_REASON_KEY]).toBe(

@@ -42,6 +42,7 @@ import {
     temporaryDirectories,
     withOfferedCodex,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { ADVERSARIAL_REVIEW_KEY, PLANNOTATOR_KEY, REVIEW_TEAM_KEY } from "./prompt.ts";
 import { codeReviewStage } from "./stage.ts";
 import { THREADS_KEY } from "./threads.ts";
@@ -270,6 +271,7 @@ describe("Code review prerequisites", () => {
                 PLANNOTATOR_KEY,
                 PULL_REQUEST_KEY,
                 REVIEW_TEAM_KEY,
+                TEXT_TRUST_KEY,
                 THREADS_KEY,
             ].sort(),
         );

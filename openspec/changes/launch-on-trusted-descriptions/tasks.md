@@ -8,9 +8,9 @@
 
 ## 2. The launch gate
 
-- [ ] 2.1 Add the check to `openspecChecks`, before the context read, and last in the `ready-to-merge` prerequisites. It fails with the reason of "The reason says what to do", and is unreadable when the read fails or the text differs from the task's. Verify with a table over every stage after `grill-me` and both autonomies, and that a merged pull request keeps its own reason in `ready-to-merge`
-- [ ] 2.2 Read the facts in the `grill-me` prerequisites: only a failed read or a changed text stops it. Verify both, and that a stranger's issue passes
-- [ ] 2.3 Verify through `select` that such a task is excluded as prerequisites and stuck with its reason, for `AFK` and `HITL`; through `launch` that `--task` waits with the same reason and writes nothing; and that a grilled issue of a stranger launches `proposal`
+- [x] 2.1 Add the check to `openspecChecks`, before the context read, and last in the `ready-to-merge` prerequisites. It fails with the reason of "The reason says what to do", and is unreadable when the read fails or the text differs from the task's. Verify with a table over every stage after `grill-me` and both autonomies, and that a merged pull request keeps its own reason in `ready-to-merge`
+- [x] 2.2 Read the facts in the `grill-me` prerequisites: only a failed read or a changed text stops it. Verify both, and that a stranger's issue passes
+- [x] 2.3 Verify through `select` that such a task is excluded as prerequisites and stuck with its reason, for `AFK` and `HITL`; through `launch` that `--task` waits with the same reason and writes nothing; and that a grilled issue of a stranger launches `proposal`
 
 ## 3. The task's text in the prompt
 

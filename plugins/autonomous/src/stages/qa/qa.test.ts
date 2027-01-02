@@ -45,6 +45,7 @@ import {
     temporaryDirectories,
     withOfferedCodex,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { QA_SKILL_KEY } from "./prompt.ts";
 import { QA_PULL_REQUEST_KEY, type QaPullRequest } from "./read.ts";
 import { qaStage } from "./stage.ts";
@@ -322,6 +323,7 @@ describe("QA prerequisites", () => {
                 PULL_REQUEST_KEY,
                 QA_PULL_REQUEST_KEY,
                 QA_SKILL_KEY,
+                TEXT_TRUST_KEY,
                 THREADS_KEY,
             ].sort(),
         );
