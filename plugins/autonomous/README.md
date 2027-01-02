@@ -21,7 +21,10 @@ steps, in this order:
 
 An iteration of the loop with hosts listed runs one more step, `dispatch`,
 between `select` and `launch`: it chooses the machine that runs the unit (see
-[Dispatch](#dispatch)).
+[Dispatch](#dispatch)). A run with `--apply` and Beads enabled runs one more,
+[`beads-pull`](#the-beads-pull-step), between `quota-gate` and `select`: it
+pulls Beads before a task is chosen or launched. A `--task` of another source
+gets none.
 
 A run stops at the first step that does not advance. The one exception is
 `label-triage`, which still runs when that step is `select`, `dispatch` or
@@ -217,7 +220,9 @@ Every CLI's output is validated by hand; there are still no runtime
 dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
 300 s, the session naming of `launch`, which allows 10 s per call, and its
-session advice, which allows 60 s. Preparing a workspace is bounded by 120 s, and
+session advice, which allows 60 s. One update of the
+[pull request labels](#the-pull-request-labels) has 60 s in all, whatever the
+calls it makes. Preparing a workspace is bounded by 120 s, and
 each request to another host by [its own limit](#requests-to-a-host). A
 call that exceeds its limit counts as failed.
 A call given no input reads end of input on stdin, so it never waits for input
@@ -268,13 +273,13 @@ fifth creates a task and hands over to `/autonomous:loop` (see
 | `--force`                           | Accepted, and does nothing: OpenUsage 0.8 prints what its app last fetched and refreshes on its own schedule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--update-check`, one `autonomous.update.v1` document; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--qa-comment`, one `autonomous.qa-comment.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document; with `--triage-push`, one `autonomous.triage-push.v1` document                                         |
 | `--apply`                           | Let steps write. Without it a run has no side effects beyond the CLIs' own caches and the run lock. Required by `--answer`, `--discard`, `--transition`, `--persist`, `--pull-request`, `--log`, `--publish`, `--qa-comment` and `--triage-push`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. It does not change [`beads-pull`](#the-beads-pull-step). For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `--answer <id>=<value>[,<value>]`   | [Answer mode](#answer-mode): apply the answer to the question `<id>` and exit, running no step. Repeat it once per question. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `--bootstrap-labels`                | Run only the label bootstrap and exit. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `--state-mapping <id>=<answer>`     | [State mapping mode](#state-mapping): save the answer to a mapping question of the bootstrap and exit, running no step. Repeat it once per answer. Requires `--apply`. Only combines with `--apply` and `--json`. A repeated `<id>` or a value without `=` is a usage error                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `--triage-questions`                | [Triage questions mode](#triage-questions-mode): pull Beads when it has a remote, read the tasks marked `triage-me` and list their questions, running no step and writing no task. Only combines with `--json` and `--task`; with `--task`, it lists only that task's questions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `--triage-push`                     | [Beads sync around the triage phase](#beads-sync-around-the-triage-phase): push the Beads database once, when the phase saved an answer to a Beads task. Needs `--apply`; only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. Also combines with `--loop`, `--restart-loop`, `--stop-loop`, `--notices` and `--triage-questions`, where it names a [task loop](#the-task-loop). See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`; with `--apply`, a Beads task still gets [`beads-pull`](#the-beads-pull-step) first. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. Also combines with `--loop`, `--restart-loop`, `--stop-loop`, `--notices` and `--triage-questions`, where it names a [task loop](#the-task-loop). See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                        |
 | `--stage <stage>`                   | The stage `launch` runs for the supplied task. Requires `--task`. Given once. Its name is checked when the arguments are parsed: a stage that is not registered is a usage error (exit 1) that names the registered stages. With `--loop` or `--restart-loop` it is a usage error too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--discard <attempt-id\|source:id>` | [Discard mode](#discard-mode): discard that attempt, or the one open attempt of that task, and exit, running no step. Requires `--apply`. Only combines with `--apply`, `--json` and `--release-workspace`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `--release-workspace`               | With `--discard`, also release the attempt's worktree. Requires `--discard`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -315,7 +320,9 @@ answer mode, discard mode, transition mode, persist mode, pull-request mode,
 log mode, publish mode, return mode and close mode require `--apply`.
 They are separate write paths that cannot be combined, and each must be typed
 explicitly: nothing adds either on its own. With `--apply`, `reconcile` and
-`launch` write attempt records, sessions, worktrees and the `taken` label.
+`launch` write attempt records, sessions, worktrees and the `taken` label, and
+`launch` also writes `by-autonomous` and the
+[pull request labels](#the-pull-request-labels).
 The one exception is the answer invocation of `/autonomous:run`, which passes
 `--apply` again; it only follows a run the user started with `--apply`. A
 script run that should write passes `--apply` explicitly, as above. The
@@ -747,7 +754,8 @@ bun plugins/autonomous/src/run.ts --loop
 An iteration ending in `advance`, `wait` or `not-evaluable` does not stop the
 loop: an exhausted quota, an unreachable tracker, full slots or a run lock still
 held after the wait all end in the next iteration after the interval. The loop
-stops only on a runner error or when its process is asked to stop.
+stops only on a runner error or when its process is asked to stop. A failed
+[Beads pull](#the-beads-pull-step) does not stop it either.
 
 An iteration never waits for an answer. When `label-triage` leaves a scope or
 autonomy group for the human, the iteration marks the task `triage-me` and
@@ -909,12 +917,12 @@ workspace root, state directory and Claude account. The loop's machine gets no
 record or worktree. It keeps only a pointer: which host, which task and stage,
 and the attempt once known.
 
-| The host answers                                                                                                                           | What follows                                                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| It launched                                                                                                                                | The loop follows the attempt from then on. A warning of that launch, such as a [`by-autonomous`](#the-by-autonomous-label) it could not add, is in the report with the host's name                                     |
-| It waits: a check about the task failed                                                                                                    | `launch` is `wait` with the host and the reason. After an unmet prerequisite, that host does not take the task at that stage until the next inventory; when no other can, the task is stuck, excluded as prerequisites |
-| It is busy: another run holds its [run lock](#the-run-lock)                                                                                | `launch` is `wait`. The host stays in                                                                                                                                                                                  |
-| It failed: its configuration, a missing repository, its workspace, its tracker access or its session manager. Or it gave no answer in time | `launch` is `not-evaluable` with the host and the reason. The host is out as `launch failed` until the next inventory                                                                                                  |
+| The host answers                                                                                                                           | What follows                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| It launched                                                                                                                                | The loop follows the attempt from then on. A warning of that launch, such as a [`by-autonomous`](#the-by-autonomous-label) or a [pull request label](#the-pull-request-labels) it could not add, is in the report with the host's name |
+| It waits: a check about the task failed                                                                                                    | `launch` is `wait` with the host and the reason. After an unmet prerequisite, that host does not take the task at that stage until the next inventory; when no other can, the task is stuck, excluded as prerequisites                 |
+| It is busy: another run holds its [run lock](#the-run-lock)                                                                                | `launch` is `wait`. The host stays in                                                                                                                                                                                                  |
+| It failed: its configuration, a missing repository, its workspace, its tracker access or its session manager. Or it gave no answer in time | `launch` is `not-evaluable` with the host and the reason. The host is out as `launch failed` until the next inventory                                                                                                                  |
 
 A launch that failed or whose answer was lost may have started a session all the
 same. Its pointer stays open, and holds the task and a slot, until the host says
@@ -1238,7 +1246,7 @@ did not run, it carries no count.
 After the summary line come the detail lines: the lines of the attempts, attempt
 by attempt, then the `triage-me` line, then the stuck tasks, then the no-loop
 line, then the hosts that stopped answering or answer again, then the attempts
-a host keeps failing to reconcile:
+a host keeps failing to reconcile, then the [Beads pull](#the-beads-pull-step):
 
 - an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
   where the last part is the stage label the task now carries, or `closed`. A line
@@ -1265,10 +1273,11 @@ a host keeps failing to reconcile:
   report. The five are the ones a person can release soonest: tasks stuck for a
   retained attempt, for prerequisites or for unreadable prerequisites first,
   then for repository prerequisites, then for repository;
-- the first iteration of a loop whose select step read the tasks names the
-  open tasks that carry `no-loop`, of every scope, after its other detail
-  lines: `⏭ no-loop <n>: <task>, <task>`, naming how many and the first five
-  in the order of the report, and ending with `…` when there are more. No later iteration of that loop records it, and a new loop
+- the first iteration of a loop whose select step read the tasks of every
+  enabled source names the open tasks that carry `no-loop`, of every scope,
+  after its other detail lines: `⏭ no-loop <n>: <task>, <task>`, naming how
+  many and the first five in the order of the report, and ending with `…` when
+  there are more. No later iteration of that loop records it, and a new loop
   records it again. With no such task, no line is recorded. The line is not
   counted in `need you`: a person chose to leave those tasks out.
 
@@ -1288,6 +1297,23 @@ the host does not answer, or reconciles nothing because another run holds its ru
 lock, neither counts as a failed one nor ends the row. A new loop process counts
 from zero. The attempt is not stuck, and `need you` does not count it.
 
+An iteration records one line about the [Beads pull](#the-beads-pull-step) when
+it starts to fail, and one when it no longer fails, with none in between:
+
+```text
+⚠ Beads: the pull failed: <error> · no Beads task is launched until a pull works
+⚠ Beads: a conflict is unresolved: <error> · no Beads task is launched until a person resolves it
+✔ Beads: the pull no longer fails · its tasks can be launched again
+```
+
+A check for conflicts that cannot be made is told as a failed pull, since it
+found no conflict. A conflict that follows another failure is told once more;
+another failure that follows a conflict is not. The line cuts the error to 160
+characters, and `loop.log` has it whole. An iteration without the `beads-pull`
+step records none of these lines and changes nothing about the next one. A new
+loop process tells a failure again, and a [task loop](#the-task-loop) records
+these lines in its own notices.
+
 A session that waits for the person produces no line. The summary line and the
 detail lines of an iteration are recorded in one write, the summary line first;
 each start or step line is recorded in its own write.
@@ -1306,7 +1332,7 @@ that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 | `▶`    | A launch                                                                                |
 | `⏸`    | Nothing to launch                                                                       |
 | `✖`    | Not evaluable                                                                           |
-| `✔`    | An attempt finalised                                                                    |
+| `✔`    | An attempt finalised, or a Beads pull working again                                     |
 | `⚠`    | Something that needs a person                                                           |
 | `■`    | The loop stopped                                                                        |
 | `↻`    | An update check the person need not act on: a restart line, or a skipped check          |
@@ -1327,6 +1353,7 @@ example, with locale `es-ES`:
 10:37 ⋯ reconcile · 4 open attempts
 10:37 ⋯ capacity
 10:37 ⋯ quota-gate
+10:37 ⋯ beads-pull
 10:37 ⋯ select
 10:37 ⋯ launch 📝 proposal beads:X-12
 10:37 ⋯ label-triage
@@ -1336,6 +1363,9 @@ example, with locale `es-ES`:
   ⏭ no-loop 2: linear:DOT-142, beads:X-3
 10:50 ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 1/1, work slots 2/2, merge slots 2/2 · next 11:00
 11:00 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 11:10
+  ⚠ Beads: the pull failed: cannot reach the remote · no Beads task is launched until a pull works
+11:10 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 11:20
+  ✔ Beads: the pull no longer fails · its tasks can be launched again
 11:12 ■ loop stopped: received SIGTERM
 ```
 
@@ -1370,7 +1400,9 @@ starts, in its own write, so the relay can show it while the step runs:
 the records that hold a task, those on other hosts included, only the task's own
 in a task loop, and no count when the records cannot be read. `launch` adds
 `<emoji> <stage> <source>:<id>` of the selected task, and `on <host>` when
-dispatch chose another host. With hosts listed, `dispatch` has its line between
+dispatch chose another host. When the iteration has the
+[`beads-pull`](#the-beads-pull-step) step, its line comes right after that of
+`quota-gate`. With hosts listed, `dispatch` has its line between
 those of `select` and `launch`. A task loop's `launch` names the task alone,
 because the stage is known only once the step reads the task. Later iterations
 record no step lines in the notices, and neither does an iteration that gets
@@ -1592,8 +1624,11 @@ task loop runs unseen. The task loop itself still runs and ends correctly, and
 session reach it.
 
 **An iteration.** It runs the steps of a run given the task (`reconcile`,
-`capacity`, `quota-gate` and `launch`) with no handoff, and launches at most one
-session, for the task's next stage. Two things differ from that run:
+`capacity`, `quota-gate`, [`beads-pull`](#the-beads-pull-step) for a Beads
+task, and `launch`) with no handoff, and launches at most one session, for the
+task's next stage. A failed pull launches nothing, neither ends the task loop
+nor makes its task stuck, and the next iteration tries again; its summary line
+reads `✖ not evaluable: beads-pull: <reason>`. Two things differ from that run:
 
 - `reconcile` takes only the attempts of its task.
 - `launch` waits for the review bots before `external-review`, asks a merge
@@ -2062,18 +2097,19 @@ and asks the questions of its handoff as it does for a run's handoff (see
 The Beads database can have a remote that other machines share. A triage phase
 keeps it in step with one pull at its start and one push at its end. The
 [triage phase](GLOSSARY.md) is the time in which the person is asked the
-questions, from reading which tasks to ask about to saving the last answer. The
-sync covers it and nothing else: an iteration of the loop or of a task loop, a
-run with `--no-handoff`, a run with `--task` and a run without `--apply` neither
-pull nor push Beads for the triage phase.
+questions, from reading which tasks to ask about to saving the last answer. Only
+a triage phase pushes Beads or deletes the record below: an iteration of the loop
+or of a task loop, a run with `--no-handoff`, a run with `--task` and a run
+without `--apply` do neither. When one of them pulls, that is its
+[`beads-pull`](#the-beads-pull-step) step.
 
-**The pull.** Before it lists the Beads tasks, the phase pulls the database and
-checks that no conflict is unresolved. It does this once per phase, never per
-round, in three places: `--triage-questions`, and so `/autonomous:loop --apply`,
-`/autonomous:loop-restart` and `/autonomous:run --triage-questions`; and the
-`label-triage` step of `/autonomous:run --apply`, when it can hand off
-questions. In such a run `select` and `launch` come first, so they read Beads
-before this pull. It runs no `bd` sync command when Beads is not enabled, or
+**The pull.** Before it lists the Beads tasks for questions, the phase has the
+database pulled and checked for unresolved conflicts, once per phase, never per
+round. A run with `--apply` that can hand off questions uses the pull of its
+[`beads-pull`](#the-beads-pull-step) step. `--triage-questions`, and so
+`/autonomous:loop --apply`, `/autonomous:loop-restart` and
+`/autonomous:run --triage-questions`, makes its own, with the 120 s limit, as it
+holds no lock. It runs no `bd` sync command when Beads is not enabled, or
 when `--task` names a task of another source. A pull brings in only what the remote
 already holds, which is why `--triage-questions` keeps running without
 `--apply`.
@@ -2110,7 +2146,8 @@ shows no warning, asks the Beads questions as usual and configures no remote.
 **Which remote.** With one remote, of any name, the sync uses it. With several
 remotes, it uses the one named `origin`. A database with several remotes and
 none named `origin` fails every pull, so the phase skips its Beads questions as
-in the first failure case below.
+in the first failure case below, and [`beads-pull`](#the-beads-pull-step) fails
+too.
 
 **Failure cases.**
 
@@ -2357,8 +2394,9 @@ A task in `grill-me`, or an `HITL` task in `proposal`, `implement`, `verify`,
 `code-review`, `qa`, `external-review` or `wrap-up`, with no attempt waiting for a receipt
 and no guard refusing it has no reasons and one question in its handoff. An
 `AFK` task in `proposal`, `implement`, `verify`, `code-review`, `qa`,
-`external-review` or `wrap-up` in the same case has no reasons and no handoff, and its
-transition is applied. A task in none of the nine stages, from a disabled
+`external-review` or `wrap-up` in the same case has no handoff, and its
+transition is applied: its only reasons are what failed after the move. A task
+in none of the nine stages, from a disabled
 source, unreadable, in `proposal`, `implement`, `verify`, `code-review`, `qa`,
 `external-review` or `wrap-up` without a single autonomy, waiting for a receipt, or in
 `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` with unfinished
@@ -2450,6 +2488,12 @@ task: linear DOT-110 → "Grill-me stage" → labels [personal, AFK, implement]
 The task's labels are those read back after the move. A failure to write
 `transition.json` after an applied transition is added to the reasons and does
 not change the outcome or `applied`.
+
+After the read-back, an applied transition brings the task's open pull request
+in line with the task's new labels (see
+[The pull request labels](#the-pull-request-labels)). A failure is a warning
+among the reasons: the task keeps its new stage, and the exit code is still 0. A
+transition that is refused or fails changes no label of the pull request.
 
 ### The transition question
 
@@ -2584,6 +2628,12 @@ guards that holds (see
 An `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up`
 answer for an `AFK` task is applied, because the human approving is enough.
 
+When a transition is applied and read back, the task's open pull request is
+brought in line with the task's new labels (see
+[The pull request labels](#the-pull-request-labels)). A failure is a warning in
+the answer's detail, and the answer stays `applied`. What a merge does to the
+labels is in [Merging](#merging).
+
 When a transition is applied and read back, and the task has an open attempt of
 the stage being left (the same lookup as for the persistence receipt),
 `transition.json` is written in that attempt's directory. An open attempt of
@@ -2656,7 +2706,7 @@ carries `personal`, `AFK` and `proposal` ends with `personal`, `AFK` and
 `external-review`; one that carries `personal`, `HITL` and `external-review`
 ends with `personal`, `HITL` and `wrap-up`; and one that carries `personal`, `HITL`
 and `wrap-up` ends with `personal`, `HITL` and `ready-to-merge`. This is the first exception to the rule that the loop never removes
-a label; the second is `taken`, and the third is `triage-me`, removed by
+a label from a task; the second is `taken`, and the third is `triage-me`, removed by
 `label-triage` and its answers.
 
 A transition cut short reports `failed` with the label sets. A read-back that
@@ -3309,6 +3359,13 @@ hold:
   This holds for every source, not only for GitHub tasks: a Linear or a Beads
   task gets its pull request through `gh` too.
 
+In a clone with several GitHub remotes, such as a fork as `origin` and an
+`upstream`, run `gh repo set-default <owner/repo>` once, with the repository
+that gets the pull requests. Without it, `gh` may choose `upstream` and say
+nothing. This mode, and every other one that writes to a pull request, ignores
+`GH_REPO`, even when it names the right repository, so that a value left in the
+shell cannot send a change to another one.
+
 ### What it does
 
 Every command runs in the attempt's worktree. The mode never marks a pull
@@ -3331,16 +3388,13 @@ or skips a hook. In this order:
    exits 3.
 4. **Open.** A **draft** pull request against the default branch, with the
    title and the cover.
-5. **Bug label.** When the task is a bug task (see
-   [The label contract](#the-label-contract)), `gh pr edit <n> --add-label bug`
-   adds `bug` to the pull request it just opened. A pull request of any other
-   task gets no label, and a pull request that is reused is never relabelled.
-   A failure to add the label is a reason in the report: the pull request stays
-   open and reported, and the exit code is unchanged. The label is added after
-   the pull request exists, not by `gh pr create`, so a repository without
-   `bug` still gets its pull request.
-6. **Cover.** The description is written again on every run, whether the pull
+5. **Cover.** The description is written again on every run, whether the pull
    request was opened or reused.
+6. **Labels.** Last, the pull request, opened or reused, is brought in line with
+   the task as its tracker holds it then (see
+   [The pull request labels](#the-pull-request-labels)). A failure is a warning
+   among the reasons: the pull request is still reported, and the exit code is
+   unchanged.
 
 ### The title
 
@@ -3391,7 +3445,7 @@ instead: that is where the cover comes from.
 Without `--json`, the report is text: the header lines (`outcome`, `attempt`),
 then `task`, `branch`, `base`, the pull request (`#<n> opened` or `reused`, its
 URL and its title, or `none`, or `not needed`), `empty commit: added` or `none`,
-`labels added: none` or the labels (`labels added: bug`),
+`labels: none` or the labels (`labels: HITL, proposal, by-autonomous, bug`),
 and a `reasons:` block when there are reasons.
 
 With `--json` it is one document identified by
@@ -3414,7 +3468,7 @@ With `--json` it is one document identified by
         "action": "opened"
     },
     "emptyCommit": true,
-    "labels": [],
+    "labels": ["HITL", "proposal", "by-autonomous"],
     "reasons": []
 }
 ```
@@ -3431,12 +3485,16 @@ With `--json` it is one document identified by
 | `needed`      | `false` only for the parent of a split with no commit ahead of the base                          |
 | `pullRequest` | `{ number, url, title, action }`, with `action` `opened` or `reused`, or `null` when none exists |
 | `emptyCommit` | Whether the mode added the empty commit                                                          |
-| `labels`      | The labels added to a pull request this run opened: `["bug"]` for a bug task, otherwise `[]`     |
-| `reasons`     | Why it stopped or opened nothing, in order                                                       |
+| `labels`      | The pull request labels the pull request ends with, whether it had them or this run added them   |
+| `reasons`     | Why it stopped or opened nothing, in order, and the warnings of the labels                       |
 | `config`      | `{ path, error }`, only when the configuration could not be loaded                               |
 
-`labels` stays `[]` when the pull request is reused. A failed addition shows
-under `reasons` as `gh pr edit <n> --add-label bug: …`, with the pull request
+`labels` holds only the [pull request labels](#the-pull-request-labels), in the
+contract's spelling. Any other label of the pull request is left out. When the
+change of the labels fails, they are read again, because it may be half made. It
+is `[]` when there is no pull request, when its labels could not be read, that
+second time included, or when the update ran out of time. A failure shows under `reasons` as
+`warning: pull request labels: <what failed>: <error>`, with the pull request
 still reported.
 
 When the configuration cannot be loaded, the error is printed on stderr and,
@@ -4300,6 +4358,11 @@ labels, and running the mode again removes `proposal`. A `transition.json` that
 cannot be written is reported as a reason; the task is still returned and the
 exit code is 0.
 
+After the last read-back, the task's open pull request is brought in line with
+the task: it shows `grill-me` and no longer `proposal` (see
+[The pull request labels](#the-pull-request-labels)). A failure is a warning
+among the reasons; the task is still returned and the exit code is 0.
+
 The report names the attempt and the task with its labels. It exits 0 when the
 task carries `grill-me` and no `proposal`, and 3 otherwise; the codes are in
 [Exit codes](#exit-codes). It combines only with `--apply` and `--json`.
@@ -4976,7 +5039,8 @@ says where the task is, and a transition replaces it (see
 `code-review`, `code-review` to `qa`, `qa` to `external-review`,
 `external-review` to `wrap-up`, `wrap-up` to `ready-to-merge`, and out of
 `ready-to-merge`, which is the merge.
-The last eight change no autonomy. The merge adds no label: it removes
+The last eight change no autonomy. The merge adds no label to the task: it
+removes
 `ready-to-merge`, and only once the task's pull request reads as merged.
 
 `taken` belongs to no group. It is never required, never missing and never
@@ -5007,11 +5071,11 @@ A task is a **bug task** when its tracker marks it as one, by its own means:
 
 Linear has no issue types, so it uses the label. Nothing else makes a task a bug
 task: a Beads task labelled `bug` with another type is not one, nor is a GitHub
-issue labelled `bug` with no issue type. Triage and selection never read the
-mark, and stage sessions advance a bug task like any other. The runner adds
-`bug` only to the pull request it opens for a bug task (see
-[Pull-request mode](#pull-request-mode)); it never adds or removes it on a task
-or changes a task's type.
+issue labelled `bug` with no issue type. Triage and selection never use the
+mark, and stage sessions advance a bug task like any other. The runner adds and
+removes `bug` only on pull requests, where it follows whether the task is a bug
+task (see [The pull request labels](#the-pull-request-labels)). It never adds or
+removes it on a task or changes a task's type.
 
 `triage-me` belongs to no group either, with the same standing: never required,
 never missing, never in conflict. It marks a task whose scope or autonomy could
@@ -5023,9 +5087,10 @@ selected (see [Marking the tasks left for the human](#marking-the-tasks-left-for
 
 `by-autonomous` belongs to no group either, with the same standing: never
 required, never missing and never in conflict. It means the runner has launched
-at least one attempt of the task, at any stage, however the attempt ended. Only
+at least one attempt of the task, at any stage, however the attempt ended. On the task, only
 a launch sets it, whether selection or a named launch chose the task (see
-[The `by-autonomous` label](#the-by-autonomous-label)). The runner never removes
+[The `by-autonomous` label](#the-by-autonomous-label)). It is also one of the
+[pull request labels](#the-pull-request-labels). The runner never removes
 it, and the next launch of the task undoes a removal by hand. Label triage
 neither derives it nor asks about it, selection ignores it, and neither the
 triage judgement's prompt nor the selection comparison's prompt shows it. A
@@ -5066,15 +5131,16 @@ label. The runner adds and removes `taken`
 only for the attempts it launches (see [The `taken` label](#the-taken-label));
 `label-triage` never does, and a `taken` you added by hand stays until you
 remove it. The runner never adds or removes `no-loop`. It adds `by-autonomous`
-at launch and never removes it.
+to a task at launch and never removes it.
 
-The loop never removes a label, with three exceptions: a transition removes the
+The loop never removes a label from a task, with three exceptions: a transition
+removes the
 stage it leaves and the autonomy labels its answer replaces, the runner
 removes `taken`, and `label-triage` and its answers remove `triage-me`. Apart
 from that, label triage and its answers only add labels. Nothing removes an
 alias or any other label outside the contract.
 
-Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
+On a task, spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 `Proposal` is not `proposal`, `Code Review` is not `code-review`, and
 `External Review` is not `external-review`, and Linear's `Bug` is not `bug`. Colours, applied where the tracker supports them:
 
@@ -5099,7 +5165,10 @@ Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 | `bug`             | `#d73a4a` |
 | `by-autonomous`   | `#7c3aed` |
 
-The loop never creates labels on its own. `--bootstrap-labels` does, `proposal`,
+The loop never creates a label for a task. The only labels it creates on its own
+are those a pull request needs (see
+[The pull request labels](#the-pull-request-labels)). `--bootstrap-labels`
+creates every contract label, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`,
 `ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug` and `by-autonomous`
 included: at workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
@@ -5135,6 +5204,82 @@ deletes one. Its JSON report keeps the schema `autonomous.bootstrap.v1`:
 `recoloured` is one more value of a label's `status`.
 Legacy names configured as `aliases` are evidence for a rule and are never
 removed.
+
+### The pull request labels
+
+A task's pull request shows these labels of its task:
+
+- its autonomy label;
+- its stage label;
+- `by-autonomous`, always;
+- `bug`, when the task is a bug task.
+
+They are for people, who can read and filter pull requests by them. Nothing
+reads them to decide anything: no stage, triage, selection or merge rule does.
+The runner reads them only to bring them in line with the task.
+
+They follow the task. Bringing a pull request in line adds the labels it lacks,
+and removes every other autonomy label, every other stage label, and `bug` when
+the task is not a bug task. One changed by hand on the pull request goes back to
+what the task says. Any other label is left alone, such as `dependencies`, or a
+`work` added by hand.
+
+The runner brings the pull request in line at these moments:
+
+| Moment                                                                                                                                           | What the pull request then shows      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| [Pull-request mode](#pull-request-mode) opened or reused it                                                                                      | The task as its tracker holds it then |
+| A [transition](#transition-mode) was applied, by transition mode or by an answer                                                                 | The task after the move               |
+| [Return mode](#return-mode) moved the task back to the grill                                                                                     | The task after the move               |
+| A [launch](#the-launch-step) started a session, at any stage, for a selected or a supplied task                                                  | The task as the launch read it        |
+| The task was finished after its [merge](#merging), by the answer or [by hand](#a-pull-request-merged-by-hand), or only its last read-back failed | The task, with no stage label         |
+
+Between them the labels may lag. Label triage changes no label of a pull request,
+and neither does `reconcile` when it completes an attempt whose launch was cut
+short: the task's next launch or stage change does. A run without `--apply` and
+the answer `later` change none either.
+
+A transition, a return and a launch look for the open pull request of the task's
+branch. With none, they write no label and give no warning. A transition takes
+the repository and the branch from the task's latest attempt record on this
+machine, of any stage, so a removed worktree does not matter. On a machine with
+no attempt record of the task it warns instead.
+
+A group shows one label or none. When the task has several labels of the
+autonomy or stage group, or none, the pull request shows none of that group.
+There is one exception: a task with no autonomy label that carries configured
+aliases of exactly one autonomy label shows that label, never the alias. A Beads
+task with `human`, an alias of `HITL`, shows `HITL`. Aliases of a stage do not
+count.
+
+A label the repository lacks is created there when a pull request needs it, with
+the colour of the table above and no description. Only the labels that pull
+request needs are created. This happens in any GitHub repository the loop works
+in, listed in `github.repos` or not. A label the repository already has is used
+as it is: an update never recolours or renames it. Letter case does not count
+here, because GitHub ignores it in label names: a repository with `afk` shows
+`afk`, and no `AFK` is created.
+
+A failure is only a warning, in the report of the run that met it:
+
+```text
+warning: pull request labels: <what failed>: <error>
+```
+
+It never stops or undoes the launch, the stage change, the merge or the opening
+of the pull request, and it never changes the outcome or the exit code. A label
+that cannot be created does not hold back the others: the rest are added, and
+those that no longer hold are removed. When the repository's labels cannot be
+listed, nothing is added, and the removals are still made. One update has 60 s in
+all; after that the run goes on with a warning. A command still running then is
+not stopped, so a late change may put an old stage back until the task's next
+launch or stage change.
+
+The task's next launch or stage change tries again. After a merge there is none,
+so a person removes a label left on the merged pull request.
+
+On Bitbucket no label is created, added or removed, and the warning gives the
+error of `gh`.
 
 ## Labelling at creation
 
@@ -5333,9 +5478,8 @@ cut during this step, prints no report and leaves the session running, and the
 
 The run's outcome is that of the first step that did not advance. When every
 earlier step advanced and this step is `not-evaluable`, the run is
-`not-evaluable` and exits with 3; the report still shows the launch. In a run
-with a handoff, `select` and `launch` read Beads before this step pulls it (see
-[Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
+`not-evaluable` and exits with 3; the report still shows the launch. This step
+pulls nothing: it uses the result of [`beads-pull`](#the-beads-pull-step).
 
 It reads the open tasks of every
 enabled source — Linear across all teams except completed, canceled and
@@ -5673,23 +5817,81 @@ hold the login
 mode with no tools, no hooks, no MCP servers and no session persistence,
 because the prompt carries issue text anyone can write.
 
+## The `beads-pull` step
+
+The Beads database can have a remote that other machines share. `beads-pull`
+pulls it once per run, after `quota-gate` and before any step reads a Beads task
+to choose or launch it, so a task that another machine took, closed or marked
+`no-loop` is read as such. A close can still be lost: `bd` merges the status by
+last write, so a status change made here later and not pushed yet wins over it,
+and the step cannot tell. No other step of a run pulls.
+
+A run has the step when all of these hold:
+
+- it has `--apply`;
+- Beads is enabled;
+- it has no `--task`, or its `--task` names a Beads task.
+
+An iteration of the loop or of a task loop follows the same rule, and
+`--no-handoff` changes nothing about it. A run without the step, or stopped by an
+earlier one, has no entry for it in its report and runs no `bd` sync command.
+`--triage-questions` runs no step and pulls on its own (see
+[Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
+
+The step lists the database's remotes, pulls and checks that no conflict is
+unresolved. A database with no remote is not pulled, gets no warning and the step
+is `advance`. It pushes nothing and never resolves a conflict. The data of the
+step has a `result`: `pulled`, `no-remote` or `failed`, the last with the `kind`,
+`pull`, `conflict` or `unchecked` (the check for conflicts could not be made),
+and the `error`.
+
+It ends within 2 minutes, while the run holds the [run lock](#the-run-lock): the
+pull itself has 55 s, and listing the remotes and checking for conflicts 30 s
+each. A pull stopped by its limit has failed.
+
+**A failure.** The pull fails when the remotes cannot be listed, when the pull
+itself fails, when a conflict is unresolved after it or when the check for
+conflicts cannot be made. The step's reason is `the pull failed: <error>` or
+`a conflict is unresolved: <error>`, the second also for a check that cannot be
+made. Nothing is retried within the run: the next run or iteration pulls again.
+
+Without `--task` the step is still `advance`, so the other sources go on, and no
+Beads task is launched:
+
+- [`select`](#the-select-step) reads, excludes and finishes no Beads task, and
+  its report has `skipped: beads: <reason>`;
+- no Beads task becomes [stuck](#stuck-tasks) because of it. `need you` leaves
+  out the stuck Beads tasks meanwhile, and one already told is not told again;
+- a Beads task in `ready-to-merge` whose pull request a person merged is finished
+  by the first run whose pull works;
+- the loop's [no-loop line](#notices) waits for a selection that reads Beads;
+- [`label-triage`](#the-label-triage-step) still triages the Beads tasks it
+  reads, and asks no question about them.
+
+With `--task beads:<id>` the step is `not-evaluable`: `launch` does not run and
+the run exits with 3. A [task loop](#the-task-loop) does not end for it.
+
+The loop tells when the pull starts to fail and when it no longer does (see
+[Notices](#notices)).
+
 ## The `select` step
 
-Fourth in the run, after `reconcile`, `capacity` and `quota-gate`, so it runs
-only when all three advanced. It chooses the next work unit: a task
-together with its next stage, which [`launch`](#the-launch-step) then takes. It
-writes nothing to any tracker, except that with `--apply` it finishes a task in
-`ready-to-merge` whose pull request was merged by hand (see
-[A pull request merged by hand](#a-pull-request-merged-by-hand)). It asks the
-human nothing and contributes no questions to the [handoff](#the-handoff).
+It comes after `reconcile`, `capacity`, `quota-gate` and, when the run has it,
+[`beads-pull`](#the-beads-pull-step), and runs only when they all advanced. It
+chooses the next work unit: a task together with its next stage, which
+[`launch`](#the-launch-step) then takes. It writes nothing to any tracker,
+except that with `--apply` it finishes a task in `ready-to-merge` whose pull
+request was merged by hand (see [A pull request merged by
+hand](#a-pull-request-merged-by-hand)). It asks the human nothing and
+contributes no questions to the [handoff](#the-handoff).
 
 Its outcomes:
 
-| Outcome         | Exit | When                                                                                                                              |
-| --------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `advance`       | 0    | A work unit was selected                                                                                                          |
-| `wait`          | 2    | No task is a candidate, or every chosen task failed its prerequisites. The reasons give the count of excluded tasks per exclusion |
-| `not-evaluable` | 3    | The machine scope or a task could not be read, the LLM failed, or its answer was rejected. It never falls back to an order        |
+| Outcome         | Exit | When                                                                                                                                                                                      |
+| --------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `advance`       | 0    | A work unit was selected                                                                                                                                                                  |
+| `wait`          | 2    | No task is a candidate, or every chosen task failed its prerequisites. The reasons give the count of excluded tasks per exclusion, then `beads skipped: <reason>` when Beads was left out |
+| `not-evaluable` | 3    | The machine scope or a task could not be read, the LLM failed, or its answer was rejected. It never falls back to an order                                                                |
 
 In order, the step:
 
@@ -5701,7 +5903,8 @@ In order, the step:
 2. Reads the open tasks of every enabled source, with the same sources,
    open states, strict validation and 120 s limit that `label-triage` uses, and
    the closed tasks that still carry `ready-to-merge`, for the
-   [merged-by-hand rule](#a-pull-request-merged-by-hand) alone. A
+   [merged-by-hand rule](#a-pull-request-merged-by-hand) alone. After a
+   failed [Beads pull](#the-beads-pull-step) it does not read Beads. A
    read that fails makes the step `not-evaluable`, naming the source and the
    command. A Linear read is incomplete when the blocker relations of an open
    task (from `linear issue query --all-teams`) reach 100, the most
@@ -6054,6 +6257,7 @@ sent to a `personal` host.
 The text report shows:
 
 - the machine scope;
+- after a failed [Beads pull](#the-beads-pull-step), `skipped: beads: <reason>`;
 - the selected work unit: source, id, title, next stage, autonomy (`none` for a
   task in `grill-me` without one), scope and the explanation;
 - the candidates compared;
@@ -6078,26 +6282,27 @@ The text report shows:
   `<source> → <id> → <title> → pid <pid>`.
 
 With `--json`, the step's data carries the same information, the wait of each
-task waiting for review bots included, with the ready
-to close tasks as `readyToClose`, `{ source, id, title }` each, and `noLoop`,
-every open task the step read that carries `no-loop`, of every scope and
-whatever its exclusion, `{ source, id, title }` each, plus the
-selection model and effort when the LLM was called, with the `host` that compared
-when it was another one. In an iteration with hosts, `acceptedScopes` holds the
-scopes it accepts and `hostEligibility` the machines that can take the selected
-task and why each other one cannot. Each task set aside
-carries its `reason`, `lower-scope-tier` or `less-advanced-stage`, and the
-data carries no exception. Every excluded task carries
-`detail`, the reason text of its exclusion (`null` when it has none), and
-`stuck`, whether it is a stuck task. A draft that another host marked ready is
-told by the `host` of a task waiting for review bots with that host's `wait`, and
-on any other task, candidates and those set aside included, by `markedReady`,
-`{ host, pullRequest }`. A task whose open attempt is on another host has
-`elsewhere: true`. A task a live task loop follows has the reason
-`task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
-that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
-could not be read, `{ source, id, reason }`, when that made the step
-`not-evaluable`, and `null` otherwise.
+task waiting for review bots included, with the ready to close tasks as
+`readyToClose`, `{ source, id, title }` each, and `noLoop`, every open task the
+step read that carries `no-loop`, of every scope and whatever its exclusion,
+`{ source, id, title }` each, and `skipped`, a `{ source, reason }` for each
+source left out (only Beads, after a failed pull), plus the selection model and
+effort when the LLM was called, with the `host` that compared when it was
+another one. In an iteration with hosts, `acceptedScopes` holds the scopes it
+accepts and `hostEligibility` the machines that can take the selected task and
+why each other one cannot. Each task set aside carries its `reason`,
+`lower-scope-tier` or `less-advanced-stage`, and the data carries no exception.
+Every excluded task carries `detail`, the reason text of its exclusion (`null`
+when it has none), and `stuck`, whether it is a stuck task. A draft that another
+host marked ready is told by the `host` of a task waiting for review bots with
+that host's `wait`, and on any other task, candidates and those set aside
+included, by `markedReady`, `{ host, pullRequest }`. A task whose open attempt
+is on another host has `elsewhere: true`. A task a live task loop follows has
+the reason `task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists
+the task loops that could not be read, and is absent when there are none.
+`unreadable` is the task whose prerequisites could not be read,
+`{ source, id, reason }`, when that made the step `not-evaluable`, and `null`
+otherwise.
 
 ## The `reconcile` step
 
@@ -6595,8 +6800,11 @@ With `--apply` it then does, in this order:
 6. Start the session: the attempt becomes `started`.
 7. Add `by-autonomous` to the task, read back to confirm (see
    [The `by-autonomous` label](#the-by-autonomous-label)).
+8. Bring the task's open pull request in line with the task as the launch read
+   it (see [The pull request labels](#the-pull-request-labels)).
 
-A failure at any point before the last makes the step `not-evaluable` and
+A failure in step 7 or 8 is a warning, and the step is still `advance`. A failure
+at any point before them makes the step `not-evaluable` and
 leaves the record in the last state reached. A workspace that cannot be prepared
 leaves no record and no `taken`. A failure to add `taken` creates no session and
 leaves the attempt `pending`. A failure to create the session after `taken` was
@@ -6784,16 +6992,18 @@ attempt.
 /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff]
 ```
 
-With `--task`, only `reconcile`, `capacity`, `quota-gate` and `launch` run; `label-triage`
-and `select` do not. The task is given to `launch`, with `input` `supplied`,
-and the stage is `--stage`, or the task's next stage when it is omitted.
-`launch` applies every precondition as usual: a supplied task without a scope
-label waits with the exclusion's reason, and a task that is not an open task of
-an enabled source waits too. A supplied task with a `retained` attempt waits
-first, before every exclusion, with `attempt <id> is retained`, as a task loop's
-stop line names it; with a running attempt it waits as excluded: `taken`. A run given a task does not wait for the review bots, does not hold back a task
-asked later and does not finish a task merged by hand; a
-[task loop](#the-task-loop) does all three, as `select` does.
+With `--task`, only `reconcile`, `capacity`, `quota-gate` and `launch` run, and
+[`beads-pull`](#the-beads-pull-step) before `launch` for a Beads task with
+`--apply`; `label-triage` and `select` do not. The task is given to `launch`,
+with `input` `supplied`, and the stage is `--stage`, or the task's next stage
+when it is omitted. `launch` applies every precondition as usual: a supplied
+task without a scope label waits with the exclusion's reason, and a task that is
+not an open task of an enabled source waits too. A supplied task with a
+`retained` attempt waits first, before every exclusion, with
+`attempt <id> is retained`, as a task loop's stop line names it; with a running
+attempt it waits as excluded: `taken`. A run given a task does not wait for the
+review bots, does not hold back a task asked later and does not finish a task
+merged by hand; a [task loop](#the-task-loop) does all three, as `select` does.
 
 A named launch ignores `no-loop`: a task supplied with `--task`, or followed by
 a task loop, is launched although it carries the label. Every other exclusion
@@ -6899,7 +7109,7 @@ runner removes it.
 
 ### The `by-autonomous` label
 
-The last step of a launch, after the session has started, adds `by-autonomous`
+After the session has started, a launch adds `by-autonomous`
 to the task and reads it back, waiting out the tracker's lag (see
 [Read-backs and tracker lag](#read-backs-and-tracker-lag)). It does so at every
 stage, for a selected and a supplied task alike. When the task, as the launch
@@ -6922,7 +7132,11 @@ bootstrap creates nothing (see [The label contract](#the-label-contract)). Beads
 never gets this hint. If the tracker's labels cannot be read either, the warning
 gives the error of the write alone. The task's next launch tries again.
 
-The loop's [notices](#notices) do not show the warning. The iteration's full
+The launch then sets the [pull request labels](#the-pull-request-labels),
+`by-autonomous` among them even when the task could not take it. A warning of
+theirs is one more reason, after the launch line.
+
+The loop's [notices](#notices) show neither warning. The iteration's full
 report in `loop.log` does (see [Files](#files)).
 
 A launch cut short and finished by `reconcile` does not mark the task:
@@ -9813,17 +10027,23 @@ makes the answer `failed` with its reason; no later step runs:
 5. The record of the transition is written in the open attempt, and the
    [logbook entry](#the-logbook-entry-of-a-merge) is published. Neither changes
    the status of the answer.
+6. Once the answer is recorded, the merged pull request is brought in line with the task, with no stage label
+   (see [The pull request labels](#the-pull-request-labels)). A failure is a
+   warning in the answer, which stays `applied`. No later run tries it again, so
+   a person removes a label left there. This step also runs when the
+   read-back of the task in step 4 fails, or never shows the task closed and
+   without the label; the answer is still `failed`.
 
 The task is closed before the label is removed: a failed close leaves an open
 task that still carries `ready-to-merge`, and a failed removal leaves a closed
 task that still carries it, which the
 [merged-by-hand rule](#a-pull-request-merged-by-hand) of the next run finishes. Linear's close sets the first
 state of type `completed` of the task's team, Beads closes the issue and GitHub
-closes it as completed. The merge adds no label.
+closes it as completed. The merge adds no label to the task.
 
 **A merge cut short is finished.** When the pull request already reads as merged
 and the task still carries `ready-to-merge`, the same answer skips the merge,
-runs steps 4 and 5 and is `applied` when they succeed. So a merge whose close
+runs steps 4 to 6 and is `applied` when step 4 succeeds. So a merge whose close
 failed is finished by answering again, and nothing is merged twice. A
 `merge@<head>` answer is `failed` when a guard failed since the question, the
 head moved or GitHub refused the merge, and in all three the task keeps
@@ -9882,6 +10102,18 @@ task. A failure is reported with its reason and tried again by the next run. To
 that end `select` also reads the closed tasks that still carry `ready-to-merge`,
 so a finish whose label removal failed after the close is tried again; only this
 rule looks at such a task, which is otherwise left out and never launched.
+
+Once the task is finished, the merged pull request is brought in line with it,
+with no stage label (see [The pull request labels](#the-pull-request-labels)). A
+failure is a warning beside the merged task in the report. The task is done, so
+no later run tries again, and a person removes a label left there. Without
+`--apply` no label changes.
+
+The pull request is also brought in line when only the read-back of the task
+fails, or never shows the task closed and without the label. The report gives
+the failure and any label warning, and the workspace is not removed. It says
+the next run tries again, but a run finds the task only while it still
+carries `ready-to-merge`.
 
 For a task on [another host](#dispatch), the only run on this machine that does
 this is an iteration of the loop with `--apply`, through that host. When that
@@ -9992,7 +10224,8 @@ task by name.
 ### Upgrading to the bug label
 
 The release is a minor one, with no update hold: nothing the loop does changes,
-and nothing changes until a bug task's pull request is opened. `bug` is a new
+and nothing changes until a bug task's pull request gets its labels. `bug` is a
+new
 label of the contract. In this order:
 
 1. On Linear, rename the workspace label `Bug` to `bug` by hand. Until then the
@@ -10001,8 +10234,9 @@ label of the contract. In this order:
 2. Run `/autonomous:run --bootstrap-labels`. It recolours the renamed label to
    `#d73a4a` and creates `bug` with that colour on each configured GitHub
    repository that lacks it. Beads needs no bootstrap. A repository outside
-   `github.repos` is never bootstrapped, so its bug pull requests stay
-   unlabelled and the report names the failed command.
+   `github.repos` is never bootstrapped: the runner creates `bug` there when a
+   pull request first needs it (see
+   [The pull request labels](#the-pull-request-labels)).
 
 A configuration that declares aliases for `bug` is rejected. So is one that
 lists `bug` as an alias value of another label, which loaded before this
@@ -10038,6 +10272,29 @@ changes, and there is no new configuration key or label. After updating the
 plugin, run `/reload-plugins` to have the command in a session that is already
 open. To roll back, revert the release: the tasks it created stay ordinary tasks,
 and `/autonomous:loop --apply --task <source>:<id>` still follows them.
+
+### Upgrading to the pull request labels
+
+The release is a minor one, with no new configuration key and nothing to run,
+unless you relied on `GH_REPO` (below). A pull request now shows its task's
+autonomy, stage, `by-autonomous` and `bug` labels (see
+[The pull request labels](#the-pull-request-labels)). Each open pull request
+catches up at its task's next launch or stage change.
+
+The labels a pull request needs are created in its repository, so contract
+labels appear in repositories the bootstrap does not cover. An account that may
+push but not create labels gets a warning until a person creates them. In the
+[pull-request report](#the-pull-request-report), `labels` now lists the labels the
+pull request ends with, no longer those the run added, and the text line reads
+`labels:`.
+
+The modes that write to a pull request no longer follow a `GH_REPO` set in the
+shell. If you used it to choose among several GitHub remotes, run
+`gh repo set-default <owner/repo>` once in that clone instead (see
+[What pull-request mode requires](#what-pull-request-mode-requires)).
+
+To roll back, revert the release. The labels left on pull requests and in
+repositories are harmless and can be deleted by hand.
 
 ## The adversarial review
 

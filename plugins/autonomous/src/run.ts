@@ -25,6 +25,7 @@ import { reconcileStep } from "./attempts/reconcile.ts";
 import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
 import { PRINT_TIMEOUT_MS } from "./claude-print.ts";
+import { beadsPullStep, doesPullBeads } from "./beads-pull/step.ts";
 import { capacityStep } from "./capacity/step.ts";
 import { runClose } from "./close/close.ts";
 import {
@@ -173,6 +174,7 @@ const STEPS: readonly Step[] = [
     reconcileStep,
     capacityStep,
     quotaGateStep,
+    beadsPullStep,
     selectStep,
     dispatchStep,
     launchStep,
@@ -185,6 +187,7 @@ const SUPPLIED_TASK_STEPS: ReadonlySet<string> = new Set([
     "reconcile",
     "capacity",
     "quota-gate",
+    "beads-pull",
     "launch",
 ]);
 
@@ -194,8 +197,7 @@ export interface MainDeps {
     quota: QuotaSource;
     login: Exec;
     trackers: TrackerFactory;
-    // The Beads database sync of the triage phase; absent, nothing is pulled or pushed.
-    beadsSync?: BeadsSyncFactory;
+    beadsSync?: BeadsSyncFactory; // absent, nothing is pulled or pushed
     judgement: JudgementExec;
     chezmoi: Exec;
     work: WorkReaderFactory;
@@ -865,10 +867,11 @@ function restartChecks(
 }
 
 function stepsFor(steps: readonly Step[], ctx: RunContext): readonly Step[] {
+    const kept = doesPullBeads(ctx) ? steps : steps.filter((step) => step.id !== beadsPullStep.id);
     if (ctx.args.task !== undefined) {
-        return steps.filter((s) => SUPPLIED_TASK_STEPS.has(s.id));
+        return kept.filter((s) => SUPPLIED_TASK_STEPS.has(s.id));
     }
-    return doesDispatch(ctx) ? steps : steps.filter((s) => s.id !== dispatchStep.id);
+    return doesDispatch(ctx) ? kept : kept.filter((s) => s.id !== dispatchStep.id);
 }
 
 function context(
@@ -1225,8 +1228,9 @@ async function runQaCommentMode(
     return exitCodeFor(report.outcome);
 }
 
-// No run lock, as transition mode: it writes only the task's
-// stage labels and the transition record beside the attempt record, never the record.
+// No run lock, as transition mode: beside the attempt it writes only the transition record, never the
+// record; the rest are the task's stage labels and mapped state, and the labels of its pull request,
+// with any label its repository lacks.
 async function runReturnMode(
     attempt: AttemptId,
     args: RunArgs,
@@ -1244,6 +1248,7 @@ async function runReturnMode(
         config,
         trackers: dependencies.trackers(config),
         state: resolveStateDir(dependencies.env),
+        pullRequests: dependencies.pullRequests,
         now: dependencies.now,
     };
     const report = await runReturn(attempt, returnDependencies, startedAt);

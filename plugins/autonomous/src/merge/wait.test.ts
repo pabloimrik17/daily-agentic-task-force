@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { listRecords } from "../attempts/state.ts";
 import type { Exec } from "../exec.ts";
+import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
+import type { PullRequestsFactory } from "../pull-request/port.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
+import type { Wait } from "../read-back.ts";
 import { linearWorkReader } from "../select/readers/linear.ts";
 import {
     closingTrackers,
@@ -14,6 +17,7 @@ import {
     readyToMergeState,
     type PullRequestFacts,
 } from "../select/test-fixtures.ts";
+import { fakeLabels } from "../transition/test-fixtures.ts";
 import { mergeCheck, type MergeVerdict } from "./wait.ts";
 
 const TASK = { source: "linear", id: "DOT-7" } as const;
@@ -43,6 +47,8 @@ interface Setup {
     path?: string;
     records?: boolean; // false: the state holds no attempt of the task
     labels?: string[];
+    tracker?: Partial<Tracker>; // methods that replace the fake's
+    wait?: Wait; // one that does not sleep, for a read-back that does not settle
 }
 
 // The check over a state directory holding the task's ready-to-merge attempt, and the calls made.
@@ -59,6 +65,7 @@ async function setup(options: Setup = {}) {
         TASK.id,
         options.labels ?? ["personal", "ready-to-merge"],
     );
+    const pullRequests = vi.fn(fakePullRequests(calls, options.facts ?? { any: MERGED }));
     const check = mergeCheck({
         state,
         records,
@@ -66,27 +73,29 @@ async function setup(options: Setup = {}) {
         askAgainIterations: 10,
         intervalMinutes: options.interval ?? 10,
         apply: options.apply ?? false,
-        pullRequests: fakePullRequests(calls, options.facts ?? { any: MERGED }),
+        pullRequests,
         git:
             options.git ??
             (async (args) => {
                 calls.push(`git ${args.join(" ")}`);
                 return Promise.resolve({ ok: true, stdout: "" });
             }),
-        tracker: () => trackers.linear,
+        aliases: () => undefined,
+        tracker: () => ({ ...trackers.linear, ...options.tracker }),
+        wait: options.wait,
     });
-    return { check, calls };
+    return { check, calls, pullRequests };
 }
 
 async function verdictOf(
     options: Setup = {},
-): Promise<{ verdict: MergeVerdict | null; calls: string[] }> {
-    const { check, calls } = await setup(options);
+): Promise<{ verdict: MergeVerdict | null; calls: string[]; pullRequests: PullRequestsFactory }> {
+    const { check, calls, pullRequests } = await setup(options);
     const checked = await check(TASK);
     if (!checked.ok) {
         throw new Error(checked.error);
     }
-    return { verdict: checked.value, calls };
+    return { verdict: checked.value, calls, pullRequests };
 }
 
 const detailOf = (verdict: MergeVerdict | null) =>
@@ -128,6 +137,7 @@ describe("mergeCheck: a task asked later waits", () => {
             apply: false,
             pullRequests: fakePullRequests([], { any: null }),
             git: async () => Promise.reject(new Error("no git expected")),
+            aliases: () => undefined,
             tracker: () => closingTrackers([], TASK.id, []).linear,
         });
 
@@ -191,6 +201,7 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
             apply: false,
             pullRequests: fakePullRequests(calls, { any: MERGED }),
             git: async () => Promise.reject(new Error("no git expected")),
+            aliases: () => undefined,
             tracker: () => closingTrackers([], TASK.id, []).linear,
         });
 
@@ -226,6 +237,7 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
                 gitCalls.push(args.join(" "));
                 return Promise.reject(new Error("no git expected"));
             },
+            aliases: () => undefined,
             tracker: () => ({
                 ...failing.linear,
                 closeTask: async () =>
@@ -294,6 +306,127 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
     });
 });
 
+describe("mergeCheck: a merged pull request keeps no stage label", () => {
+    const carries = ["AFK", "ready-to-merge"];
+    const labels = ["personal", "AFK", "ready-to-merge"];
+
+    it("Merged by hand: no stage label, and the task's autonomy label and by-autonomous", async () => {
+        const shows = fakeLabels({ carries });
+        const { verdict, pullRequests } = await verdictOf({
+            apply: true,
+            labels,
+            facts: { any: MERGED, labels: shows },
+        });
+
+        // The repository, not the worktree: that one is removed before the labels are set.
+        expect(pullRequests).toHaveBeenCalledExactlyOnceWith("/w/dotfiles");
+        expect(detailOf(verdict)).not.toContain("warning");
+        expect(shows.carries).toEqual(["AFK", "by-autonomous"]);
+        expect(shows.calls.at(-1)).toBe("changeLabels 12 +[by-autonomous] -[ready-to-merge]");
+    });
+
+    it("Dry run: the pull request's labels are neither read nor changed", async () => {
+        const shows = fakeLabels({ carries });
+        await verdictOf({ labels, facts: { any: MERGED, labels: shows } });
+
+        expect(shows.calls).toEqual([]);
+    });
+
+    it("Merge: a removal that fails joins the detail, with no retry, and the task stays finished", async () => {
+        const failures = { changeLabels: "gh pr edit: HTTP 502" };
+        const shows = fakeLabels({ carries, failures });
+        const { verdict, calls } = await verdictOf({
+            apply: true,
+            labels,
+            facts: { any: MERGED, labels: shows },
+        });
+
+        expect(verdict).toEqual({
+            kind: "merged",
+            detail: "pull request #12 is merged; the task is closed and no longer carries ready-to-merge; warning: pull request labels: changing the labels of #12: gh pr edit: HTTP 502",
+        });
+        expect(calls).toContain("linear:closeTask:DOT-7");
+    });
+
+    it("a task that could not be finished leaves the labels as they are", async () => {
+        const shows = fakeLabels({ carries });
+        const { check } = await setup({
+            apply: true,
+            labels,
+            facts: { any: MERGED, labels: shows },
+            tracker: {
+                closeTask: async (): Promise<TrackerResult<void>> =>
+                    Promise.resolve({ ok: false, error: "linear: offline" }),
+            },
+        });
+
+        expect(await check(TASK)).toMatchObject({ ok: true, value: { retry: true } });
+        expect(shows.calls).toEqual([]);
+    });
+
+    it("the read-back fails once the task lost its label: retry, and the pull request still loses its stage label", async () => {
+        const shows = fakeLabels({ carries });
+        const closing: string[] = [];
+        const { linear } = closingTrackers(closing, TASK.id, labels);
+        const readTask: Tracker["readTask"] = async (id) =>
+            closing.includes("linear:removeLabel:DOT-7:ready-to-merge")
+                ? Promise.resolve({ ok: false, error: "linear: offline" })
+                : linear.readTask(id);
+        const { verdict } = await verdictOf({
+            apply: true,
+            facts: { any: MERGED, labels: shows },
+            tracker: { ...linear, readTask },
+        });
+
+        expect(verdict).toEqual({
+            kind: "merged",
+            detail: "pull request #12 is merged; cannot finish the task: reading DOT-7 back: linear: offline; the next run tries again",
+            retry: true,
+        });
+        expect(shows.carries).toEqual(["AFK", "by-autonomous"]);
+    });
+
+    it("the read-back never shows the removal: retry, and the pull request still loses its stage label", async () => {
+        const shows = fakeLabels({ carries });
+        const { linear } = closingTrackers([], TASK.id, labels);
+        const readTask: Tracker["readTask"] = async (id) => {
+            const read = await linear.readTask(id);
+            return read.ok ? { ok: true, value: { ...read.value, labels } } : read;
+        };
+        const { check } = await setup({
+            apply: true,
+            facts: { any: MERGED, labels: shows },
+            tracker: { ...linear, readTask },
+            wait: async () => Promise.resolve(),
+        });
+
+        expect(await check(TASK)).toMatchObject({
+            ok: true,
+            value: {
+                detail: expect.stringContaining("expected closed without ready-to-merge") as string,
+                retry: true,
+            },
+        });
+        expect(shows.carries).toEqual(["AFK", "by-autonomous"]);
+    });
+
+    it("the task's own label cannot be removed: retry, and the pull request's labels are not touched", async () => {
+        const shows = fakeLabels({ carries });
+        const { verdict } = await verdictOf({
+            apply: true,
+            labels,
+            facts: { any: MERGED, labels: shows },
+            tracker: {
+                removeLabel: async (): Promise<TrackerResult<void>> =>
+                    Promise.resolve({ ok: false, error: "linear: offline" }),
+            },
+        });
+
+        expect(verdict).toMatchObject({ retry: true });
+        expect(shows.calls).toEqual([]);
+    });
+});
+
 // The task as linear lists it on the next run: closed (state type completed), still labelled.
 function listingOf(labels: readonly string[]) {
     return [
@@ -331,6 +464,7 @@ describe("a label removal that fails after the close", () => {
             apply: true,
             pullRequests: fakePullRequests(calls, { any: MERGED }),
             git: async () => Promise.reject(new Error("no git expected")),
+            aliases: () => undefined,
             tracker: () => tracker,
         });
 

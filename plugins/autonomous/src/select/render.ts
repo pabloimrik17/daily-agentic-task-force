@@ -49,6 +49,9 @@ export function byReason(excluded: readonly Excluded[]): { name: string; tasks: 
     })).filter((group) => group.tasks.length > 0);
 }
 
+// A skipped source's reason can quote an error of several lines.
+const onOneLine = (text: string): string => text.replaceAll(/\s*\n\s*/g, " ");
+
 export function renderSelect(result: StepResult<SelectData>): string {
     const {
         machineScope,
@@ -59,12 +62,16 @@ export function renderSelect(result: StepResult<SelectData>): string {
         readyToClose,
         comparison,
         taskLoopsUnreadable = [],
+        skipped,
     } = result.data;
     const lines = [`[${result.step}] ${result.outcome} (${result.tier})`];
 
     if (machineScope !== null) {
         lines.push(`  machine scope  ${machineScope}`);
     }
+    lines.push(
+        ...skipped.map(({ source, reason }) => `  skipped: ${source}: ${onOneLine(reason)}`),
+    );
     if (selected !== null) {
         lines.push(...renderSelected(selected));
     }
@@ -84,7 +91,7 @@ export function renderSelect(result: StepResult<SelectData>): string {
         const where = host === undefined ? "" : ` on ${host}`;
         lines.push(`  comparison: ${model} (${effort})${where}`);
     }
-    lines.push("  reasons:", ...result.reasons.map((r) => `    - ${r}`));
+    lines.push("  reasons:", ...result.reasons.map((r) => `    - ${onOneLine(r)}`));
     return lines.join("\n");
 }
 

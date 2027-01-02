@@ -12,6 +12,7 @@ interface ExecOptions {
     keepOutputOnExit?: boolean;
     cwd?: string; // for a CLI that reads its repository from the working directory (gh)
     env?: Record<string, string>; // set over the inherited environment, for a CLI that reads a setting from it
+    failOnLateExit?: boolean; // a child that traps the time limit's signal and exits 0 has timed out
 }
 
 export type Exec = (args: string[], input?: string) => Promise<ExecResult>;
@@ -23,6 +24,11 @@ export const CLI_TIMEOUT_MS = 120_000;
 const WATCHDOG_GRACE_MS = 5000;
 
 const MAX_BUFFER = 64 * 1024 * 1024;
+
+const timedOut = (command: string, timeoutMs: number): ExecResult => ({
+    ok: false,
+    error: `${command} timed out after ${timeoutMs / 1000} s`,
+});
 
 export function toExecResult(
     command: string,
@@ -38,7 +44,7 @@ export function toExecResult(
     // Only the timeout sets `killed` (a maxBuffer overflow kills the child too, but its error
     // carries its own code and message); the timeout's message is just "Command failed".
     if (error.killed === true) {
-        return { ok: false, error: `${command} timed out after ${timeoutMs / 1000} s` };
+        return timedOut(command, timeoutMs);
     }
     if (error.code === "ENOENT") {
         return { ok: false, error: `${command} CLI not found on PATH` };
@@ -85,7 +91,13 @@ export function execCommand(
                 },
                 (error, stdout, stderr) => {
                     clearTimeout(watchdog);
-                    resolve(toExecResult(command, timeoutMs, error, stdout, stderr, options));
+                    // With no error, only the time limit has signalled the child by now.
+                    const isLate = options.failOnLateExit === true && !error && child.killed;
+                    resolve(
+                        isLate
+                            ? timedOut(command, timeoutMs)
+                            : toExecResult(command, timeoutMs, error, stdout, stderr, options),
+                    );
                 },
             );
             // A child that exits before draining its input raises EPIPE here; the execFile

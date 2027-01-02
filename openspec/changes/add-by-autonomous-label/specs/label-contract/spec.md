@@ -82,7 +82,7 @@ The configuration SHALL NOT declare aliases for `by-autonomous`, nor use it as a
 
 ### Requirement: One spelling per label
 
-Each label SHALL have exactly one spelling, used verbatim on every tracker: `work`, `personal`, `AFK`, `HITL`, `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`, `ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug`, `by-autonomous`. Matching SHALL be exact and case-sensitive; a label that differs only in case or spacing (for example `Grill Me`) is not the contract label.
+Each label SHALL have exactly one spelling, used verbatim on every tracker: `work`, `personal`, `AFK`, `HITL`, `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`, `ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug`, `by-autonomous`. On a task, matching SHALL be exact and case-sensitive; a label that differs only in case or spacing (for example `Grill Me`) is not the contract label. On a pull request, `pull-request-labels` says how names compare.
 
 #### Scenario: Near-miss spelling
 

@@ -10,9 +10,12 @@ import type { AutonomousConfig, ConfigLoad, Source } from "../config.ts";
 import type { AttemptRecord, TaskRef } from "../attempts/record.ts";
 import { attemptDir, writeRecord } from "../attempts/state.ts";
 import { record as attemptRecord, tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import type { BeadsPullFailure } from "../beads-pull/result.ts";
+import { beadsPull } from "../beads-pull/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
+import { fakeLabels, labelOperations, type FakeLabels } from "../transition/test-fixtures.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import type {
     CheckRun,
@@ -197,6 +200,7 @@ export interface PullRequestFacts {
     threads?: ReviewThread[];
     reviews?: Review[];
     mergeState?: string; // the merge state GitHub reports; CLEAN when absent
+    labels?: FakeLabels; // the pull request's labels, and its repository's
     failing?: Partial<Record<"threads" | "reviews" | "state" | "checkRuns", string>>; // reads that fail with it
 }
 
@@ -275,6 +279,7 @@ export function fakePullRequests(
         reviews: async (number) =>
             answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
         defaultBranch: async () => answer("pr defaultBranch", { ok: true, value: "main" }),
+        ...labelOperations(facts.labels ?? fakeLabels()),
     };
     return () => port as PullRequests;
 }
@@ -348,27 +353,34 @@ export async function readyToMergeState(
     return state;
 }
 
-// Trackers whose linear task really closes and loses its label, as a tracker does, logging each
-// write as `linear:<method>:<id>`.
-export function closingTrackers(calls: string[], id: string, labels: string[]): Trackers {
+export const failedPull = (kind: BeadsPullFailure["kind"] = "pull"): StepResult =>
+    beadsPull({ result: "failed", kind, error: "bd dolt pull: timed out" });
+
+// Its task really closes and loses its label; each write is logged as `<source>:<method>:<id>`.
+export function closingTrackers(
+    calls: string[],
+    id: string,
+    labels: string[],
+    source: Source = "linear",
+): Trackers {
     const state = { closed: false, labels: [...labels] };
-    const base = trackers(calls, { linear: [task("linear", id, labels)] });
+    const base = trackers(calls, { [source]: [task(source, id, labels)] });
     return {
         ...base,
-        linear: {
-            ...base.linear,
+        [source]: {
+            ...base[source],
             readTask: async () =>
                 Promise.resolve({
                     ok: true,
-                    value: task("linear", id, state.labels, { closed: state.closed }),
+                    value: task(source, id, state.labels, { closed: state.closed }),
                 }),
             closeTask: async () => {
-                calls.push(`linear:closeTask:${id}`);
+                calls.push(`${source}:closeTask:${id}`);
                 state.closed = true;
                 return Promise.resolve({ ok: true, value: undefined });
             },
-            removeLabel: async (_id, label) => {
-                calls.push(`linear:removeLabel:${id}:${label}`);
+            removeLabel: async (_id: string, label: string) => {
+                calls.push(`${source}:removeLabel:${id}:${label}`);
                 state.labels = state.labels.filter((name) => name !== label);
                 return Promise.resolve({ ok: true, value: undefined });
             },

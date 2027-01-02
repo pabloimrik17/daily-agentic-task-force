@@ -1,6 +1,5 @@
-// Beads database sync (spec triage-sync): `bd dolt pull` and `bd dolt push` around the triage
-// phase, with the checks that make a pull or a push safe to act on. The port is three primitives;
-// when each runs, and in which order, is the caller's (design D1 to D3, D7, D8).
+// Three Beads sync primitives, with the checks that make a pull or a push safe to act on. When
+// each runs, and in which order, is the caller's.
 //
 // Every call runs with the Beads directory as its working directory and no `-C` (design D2).
 
@@ -30,17 +29,16 @@ const REJECTED = /updates were rejected/i;
 // bd 1.3.4 exits 0 when a push finds no remote, saying so on stdout (design A6).
 const NO_REMOTE = /no remote is configured/i;
 
-// bd 1.3.4 aborts a pull that collides on the same field of an issue with exit 1 and "merge
-// conflicts in issues require operator resolution"; the conflict list is then empty, because the
-// working set was restored. When an earlier merge left a conflict in the working set, it refuses
-// the pull before merging anything, with exit 1 and "the table(s) issues are in conflict".
+// bd 1.3.4 settles some two-sided edits itself, the last write winning. A collision it declines
+// aborts the pull with "merge conflicts in issues require operator resolution" and restores the
+// working set, so the conflict list is empty. A conflict left by an earlier merge refuses the pull
+// with "the table(s) issues are in conflict".
 const MERGE_CONFLICT = /merge conflict|in conflict/i;
 
 export type PullResult =
     | { ok: true }
-    // `pull`: the pull itself failed. `conflict`: it left a conflict unresolved, or the check
-    // for one could not say there is none.
-    | { ok: false; kind: "pull" | "conflict"; error: string };
+    // `unchecked`: the pull worked, but the check could not rule out a conflict.
+    | { ok: false; kind: "pull" | "conflict" | "unchecked"; error: string };
 
 export type PushResult =
     // `noRemote`: bd exited 0 without pushing, because the database has no remote.
@@ -57,7 +55,11 @@ export interface BeadsSync {
     push: () => Promise<PushResult>;
 }
 
-export type BeadsSyncFactory = (config: BeadsConfig) => BeadsSync;
+// `failOnLateExit` covers the three calls of a pull; a push does not take it.
+export type BeadsSyncFactory = (
+    config: BeadsConfig,
+    options?: Pick<SyncExecOptions, "failOnLateExit">,
+) => BeadsSync;
 
 export interface SyncExecOptions {
     timeoutMs: number;
@@ -65,11 +67,16 @@ export interface SyncExecOptions {
     env?: Record<string, string>;
     // The push's rejection may be on stdout: its Exec must hand the output over on a non-zero exit.
     keepOutputOnExit?: boolean;
+    failOnLateExit?: boolean;
 }
 
 export type SyncExecFactory = (options: SyncExecOptions) => Exec;
 
-export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsSync {
+export function beadsSync(
+    execFor: SyncExecFactory,
+    config: BeadsConfig,
+    { failOnLateExit }: Pick<SyncExecOptions, "failOnLateExit"> = {},
+): BeadsSync {
     const cwd = config.directory;
     // An inherited BEADS_DIR would redirect bd away from cwd's database; bd treats an empty one as unset.
     const env = { BEADS_DIR: "" };
@@ -82,12 +89,12 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
         async remotes(): Promise<TrackerResult<boolean>> {
             remoteArgs = [];
             const command = "bd dolt remote list --json";
-            const result = await execFor({ timeoutMs: REMOTE_LIST_TIMEOUT_MS, cwd, env })([
-                "dolt",
-                "remote",
-                "list",
-                "--json",
-            ]);
+            const result = await execFor({
+                timeoutMs: REMOTE_LIST_TIMEOUT_MS,
+                cwd,
+                env,
+                failOnLateExit,
+            })(["dolt", "remote", "list", "--json"]);
             if (!result.ok) {
                 return { ok: false, error: `${command}: ${result.error}` };
             }
@@ -106,11 +113,13 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
         },
 
         async pull(timeoutMs = CLI_TIMEOUT_MS): Promise<PullResult> {
-            const pulled = await execFor({ timeoutMs, cwd, env, keepOutputOnExit: true })([
-                "dolt",
-                "pull",
-                ...remoteArgs,
-            ]);
+            const pulled = await execFor({
+                timeoutMs,
+                cwd,
+                env,
+                keepOutputOnExit: true,
+                failOnLateExit,
+            })(["dolt", "pull", ...remoteArgs]);
             if (!pulled.ok) {
                 const said = `${pulled.error}\n${pulled.exit?.stdout ?? ""}`;
                 return {
@@ -119,7 +128,9 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
                     error: `bd dolt pull: ${pulled.error}`,
                 };
             }
-            return unresolvedConflict(execFor({ timeoutMs: CONFLICTS_TIMEOUT_MS, cwd, env }));
+            return unresolvedConflict(
+                execFor({ timeoutMs: CONFLICTS_TIMEOUT_MS, cwd, env, failOnLateExit }),
+            );
         },
 
         async push(): Promise<PushResult> {
@@ -149,39 +160,46 @@ function nameOf(remote: unknown): string | undefined {
     return typeof name === "string" ? name : undefined;
 }
 
-// A count above 0, a failed check and output that does not parse all count as a conflict:
-// the pull is not safe to build on until the check says there is none.
+// The pull is not safe to build on until the check says there is no conflict.
 async function unresolvedConflict(exec: Exec): Promise<PullResult> {
     const command = "bd conflicts list --json";
-    const unresolved = (error: string): PullResult => ({ ok: false, kind: "conflict", error });
+    const unchecked = (error: string): PullResult => ({ ok: false, kind: "unchecked", error });
     const result = await exec(["conflicts", "list", "--json"]);
     if (!result.ok) {
-        return unresolved(`${command}: ${result.error}; a conflict is treated as unresolved`);
+        return unchecked(`${command}: ${result.error}; a conflict is treated as unresolved`);
     }
     const parsed = parseJson(command, result.stdout);
     if (!parsed.ok) {
-        return unresolved(`${parsed.error}; a conflict is treated as unresolved`);
+        return unchecked(`${parsed.error}; a conflict is treated as unresolved`);
     }
     let conflicts: number;
     try {
         conflicts = number(object(parsed.value, "$"), "conflicts", "$");
     } catch (error) {
-        return unresolved(`${parseError(command, error)}; a conflict is treated as unresolved`);
+        return unchecked(`${parseError(command, error)}; a conflict is treated as unresolved`);
     }
     return conflicts > 0
-        ? unresolved(`a conflict is unresolved after the pull: ${conflicts} in ${command}`)
+        ? {
+              ok: false,
+              kind: "conflict",
+              error: `a conflict is unresolved after the pull: ${conflicts} in ${command}`,
+          }
         : { ok: true };
 }
 
 // A spawn in a working directory that does not exist fails as a missing binary would, so a
 // failed call in a missing Beads directory names the directory instead.
-export const cliBeadsSync: BeadsSyncFactory = (config) =>
-    beadsSync(({ timeoutMs, ...options }) => {
-        const exec = execCommand("bd", timeoutMs, options);
-        return async (args, input) => {
-            const result = await exec(args, input);
-            return result.ok || existsSync(options.cwd)
-                ? result
-                : { ok: false, error: `the Beads directory ${options.cwd} does not exist` };
-        };
-    }, config);
+export const cliBeadsSync: BeadsSyncFactory = (config, syncOptions) =>
+    beadsSync(
+        ({ timeoutMs, ...options }) => {
+            const exec = execCommand("bd", timeoutMs, options);
+            return async (args, input) => {
+                const result = await exec(args, input);
+                return result.ok || existsSync(options.cwd)
+                    ? result
+                    : { ok: false, error: `the Beads directory ${options.cwd} does not exist` };
+            };
+        },
+        config,
+        syncOptions,
+    );
