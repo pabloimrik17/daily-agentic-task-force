@@ -8,6 +8,8 @@ slot, so the loop waits until that attempt is finalised or discarded.
 
 [ADR 0015](0015-named-launches-occupy-no-slot.md) replaces this in part: an
 attempt of a named launch, given its task with `--task`, occupies no slot.
+[ADR 0023](0023-blocked-and-retained-attempts-release-their-slot.md) replaces
+another part: a blocked or retained attempt occupies no slot.
 
 ## Considered Options
 
