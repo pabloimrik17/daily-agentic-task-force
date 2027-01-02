@@ -29,6 +29,6 @@
 
 ## 6. Docs and checks
 
-- [ ] 6.1 Update the plugin README: what makes a description and a title trusted, which launches stop and how to clear them, what the prompts leave out or quote, and the triage rule. It must also say that editing a stranger's issue approves all of it, that the edit must change the text, that another account of the owner's needs collaborator access, and that turning on Asks, Slack or issue sync in Linear reopens the decision not to filter there. Link ADR 0022 if pabloimrik17/daily-agentic-task-force#247 is merged. Verify with `bun run lint:markdownlint`
+- [x] 6.1 Update the plugin README: what makes a description and a title trusted, which launches stop and how to clear them, what the prompts leave out or quote, and the triage rule. It must also say that editing a stranger's issue approves all of it, that the edit must change the text, that another account of the owner's needs collaborator access, and that turning on Asks, Slack or issue sync in Linear reopens the decision not to filter there. Link ADR 0022 if pabloimrik17/daily-agentic-task-force#247 is merged. Verify with `bun run lint:markdownlint`
 - [x] 6.2 Run the query of 1.2 once, read-only, against a real public issue that was edited and renamed, and compare its shape with the fixtures and its title and body with what `gh issue list` prints for the same issue, one with `\r\n` line endings
 - [ ] 6.3 Run `bun run lint:oxfmt`, `lint:eslint`, `lint:knip`, `lint:fallow`, `typecheck`, `test` and `openspec validate launch-on-trusted-descriptions --strict`; all pass
