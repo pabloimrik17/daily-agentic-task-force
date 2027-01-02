@@ -5,6 +5,7 @@
 import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import type { BranchPlan } from "./branch.ts";
+import { otherSpellings } from "./letter-case.ts";
 
 const DONE: Result<void> = { ok: true, value: undefined };
 
@@ -83,12 +84,40 @@ async function mergeInWorktree(
     return reached.ok ? reached : merged;
 }
 
+type FastForward = Extract<BranchPlan, { action: "fast-forward" }>;
+
+// `git fetch` compares with the commit that Git lists for the name it is given, and forces a branch
+// that exists but is not listed under that name. So it is given the spelling that Git lists. Git looks
+// for a worktree by the exact name, so a dry run first asks for the task's spelling and for every one
+// that Git lists. With `+` it asks only that: an old packed commit of theirs may have diverged, and the
+// move compares the newest one.
+async function forwardUnheld(
+    git: Exec,
+    repository: string,
+    branch: string,
+    plan: FastForward,
+): Promise<Result<void>> {
+    let others: string[];
+    try {
+        others = await otherSpellings(git, repository, branch, plan);
+    } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+    const to = (name: string) => `${plan.commit}:refs/heads/${name}`;
+    const fetch = ["-C", repository, "fetch", "--no-prune", "--no-recurse-submodules"];
+    const ask = [...fetch, "--dry-run", ".", ...[branch, ...others].map((name) => `+${to(name)}`)];
+    // Git does not compare the commits when `fetch.showForcedUpdates` is false.
+    const move = [...fetch, "--show-forced-updates", ".", to(others[0] ?? branch)];
+    return run(git, others.length === 0 ? [move] : [ask, move]);
+}
+
 async function fastForward(
     git: Exec,
     repository: string,
     branch: string,
-    { commit, worktree }: Extract<BranchPlan, { action: "fast-forward" }>,
+    plan: FastForward,
 ): Promise<Result<void>> {
+    const { commit, worktree } = plan;
     if (worktree !== null) {
         // The merge would move whatever branch is checked out there now.
         const held = await checkWorktree(git, worktree, branch, null);
@@ -99,9 +128,7 @@ async function fastForward(
     }
     const moved =
         worktree === null
-            ? await run(git, [
-                  ["-C", repository, "fetch", "--no-prune", ".", `${commit}:refs/heads/${branch}`],
-              ])
+            ? await forwardUnheld(git, repository, branch, plan)
             : await mergeInWorktree(git, worktree, branch, commit);
     if (moved.ok) {
         return moved;

@@ -222,6 +222,21 @@ describe("Preparation ends at the expected commit", () => {
         },
     );
 
+    it("Branch that diverged after the reading, with fetch.showForcedUpdates false: nothing moves", async () => {
+        const clones = behind();
+        gitSync(["-C", clones.here, "config", "fetch.showForcedUpdates", "false"]);
+        const plan = await planOf(clones);
+        const path = worktreeOf(clones);
+        commitFiles(path, ["src/later.ts"]);
+        gitSync(["-C", clones.here, "worktree", "remove", path]);
+        const added = tipOf(clones.here, BRANCH);
+
+        const { prepared } = preparing(clones, plan);
+
+        expect(errorOf(await prepared)).toContain(`${BRANCH}, now at ${added}, to `);
+        expect(tipOf(clones.here, BRANCH)).toBe(added);
+    });
+
     it("Uncommitted change made after the reading: fails, and the modification is kept", async () => {
         const clones = setUp();
         takeBranch(clones, BRANCH);
