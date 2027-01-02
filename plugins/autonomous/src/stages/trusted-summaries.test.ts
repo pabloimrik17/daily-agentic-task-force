@@ -19,7 +19,7 @@ import { CONTEXT_KEY } from "./openspec-stage.ts";
 import { stageEnv, startedAttempt } from "./test-fixtures.ts";
 
 // The run's account posts the summaries, so a trusted one is the repository's owner.
-async function readWith(attempt: AttemptId, association: string): Promise<TaskContext> {
+const readWith = async (attempt: AttemptId, association: string): Promise<TaskContext> => {
     const printed = {
         createdAt: "2026-11-01T00:00:00Z",
         comments: [
@@ -35,7 +35,7 @@ async function readWith(attempt: AttemptId, association: string): Promise<TaskCo
         closedByPullRequestsReferences: [],
     };
     return valueOf(await githubContext(execPrinting(printed)).read(githubTask));
-}
+};
 
 describe.each([
     ["NONE", false],

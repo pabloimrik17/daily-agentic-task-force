@@ -70,14 +70,14 @@ function login(comment: Json, path: string): string | null {
 }
 
 // A review bot is trusted on a pull request, not on an issue.
-function isTrusted(value: unknown, index: number): boolean {
+const isTrusted = (value: unknown, index: number): boolean => {
     const path = `$.comments[${index}]`;
     const entry = object(value, path);
     const author = login(entry, path);
     if (author === null) return false;
     const association = nullableString(entry, "authorAssociation", path);
     return isTrustedAuthor({ login: author, association }, () => false);
-}
+};
 
 function comments(root: Json): { kept: AuthoredComment[]; left: number } {
     const all = array(root.comments, "$.comments");
@@ -87,11 +87,10 @@ function comments(root: Json): { kept: AuthoredComment[]; left: number } {
     return { kept, left: all.length - trusted.length };
 }
 
-function leftOutNote(count: number): string {
-    return count === 1
+const leftOutNote = (count: number): string =>
+    count === 1
         ? "github: 1 comment by an author who is not the repository's owner, a member or a collaborator was left out"
         : `github: ${count} comments by authors who are not the repository's owner, members or collaborators were left out`;
-}
 
 function parseContext(repository: string, issue: string): (value: unknown) => TaskContext {
     return (value) => {

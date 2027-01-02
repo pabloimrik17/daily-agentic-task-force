@@ -14,14 +14,16 @@ function execIssueThenBody(issue: unknown, body: unknown) {
         .mockResolvedValue({ ok: true, stdout: JSON.stringify(body) });
 }
 
-function written(login: string, association?: string, createdAt = "2026-01-01T00:00:00Z"): object {
-    return {
-        author: { login },
-        authorAssociation: association,
-        body: `Body of ${login}.`,
-        createdAt,
-    };
-}
+const written = (
+    login: string,
+    association?: string,
+    createdAt = "2026-01-01T00:00:00Z",
+): object => ({
+    author: { login },
+    authorAssociation: association,
+    body: `Body of ${login}.`,
+    createdAt,
+});
 
 describe("githubContext", () => {
     it("GitHub task: holds its sub-issues and comments in order, no blockers, and the note that dependencies were not read", async () => {

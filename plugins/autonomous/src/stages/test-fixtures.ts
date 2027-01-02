@@ -574,21 +574,19 @@ const leftOutNote = (count: number): string =>
         : `github: ${count} comments by authors who are not the repository's owner, members or collaborators were left out`;
 
 // What the GitHub reader gives for an issue with `comments` comments left out.
-function leftOutContext(comments: number): TaskContext {
-    return {
-        ...emptyContext(),
-        leftOut: comments === 0 ? null : { comments, url: LEFT_OUT_URL },
-        notes: [
-            "github: dependencies were not read",
-            ...(comments === 0 ? [] : [leftOutNote(comments)]),
-        ],
-    };
-}
+const leftOutContext = (comments: number): TaskContext => ({
+    ...emptyContext(),
+    leftOut: comments === 0 ? null : { comments, url: LEFT_OUT_URL },
+    notes: [
+        "github: dependencies were not read",
+        ...(comments === 0 ? [] : [leftOutNote(comments)]),
+    ],
+});
 
 // The line about comments left out, in the Context section of a stage with an autonomy.
-export function describeLeftOutLine(
+export const describeLeftOutLine = (
     prompt: (autonomy: AutonomyLabel, context: TaskContext) => string,
-): void {
+): void => {
     describe("comments left out of the Context section", () => {
         it.each([
             [1, "1 comment was left out"],
@@ -625,4 +623,4 @@ export function describeLeftOutLine(
             expect(text).not.toContain(LEFT_OUT_URL);
         });
     });
-}
+};
