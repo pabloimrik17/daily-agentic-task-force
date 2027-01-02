@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.15.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.14.0...autonomous--v3.15.0) (2027-01-02)
+
+
+### Features
+
+* **autonomous:** create a task from a prompt and start its task loop (DOT-289) ([#251](https://github.com/pabloimrik17/daily-agentic-task-force/issues/251)) ([3eeacd2](https://github.com/pabloimrik17/daily-agentic-task-force/commit/3eeacd2860a050ea41d84d7bc152fe30546e141f))
+* **autonomous:** keep a task's labels on its pull request (DOT-291) ([#256](https://github.com/pabloimrik17/daily-agentic-task-force/issues/256)) ([1f0a593](https://github.com/pabloimrik17/daily-agentic-task-force/commit/1f0a593a321778bb56188038dabbba7be076bd72))
+* **autonomous:** keep a task's labels on its pull request (DOT-291) ([#269](https://github.com/pabloimrik17/daily-agentic-task-force/issues/269)) ([b6f41af](https://github.com/pabloimrik17/daily-agentic-task-force/commit/b6f41afde42176cecf40ab0d42dbf8d2656fca6f))
+* **autonomous:** pull Beads before a task is chosen or launched (agentic-task-5k9t5) ([#238](https://github.com/pabloimrik17/daily-agentic-task-force/issues/238)) ([13a079c](https://github.com/pabloimrik17/daily-agentic-task-force/commit/13a079c80e11a3e832f4a652fd6212ecb63d0740))
+
 ## [3.14.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.13.0...autonomous--v3.14.0) (2026-12-30)
 
 
