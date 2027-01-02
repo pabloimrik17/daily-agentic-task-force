@@ -146,7 +146,10 @@ const host = (options: Machine = {}): Host => {
             options.onPull?.(beads);
             return Promise.resolve(options.pull ?? { ok: true });
         },
-        push: async () => Promise.reject(new Error("a status or a launch never pushes")),
+        push: async (limit) => {
+            log("push", limit);
+            return Promise.reject(new Error("a status or a launch never pushes"));
+        },
     };
     const beadsSync = vi.fn<BeadsSyncFactory>((): BeadsSync => sync);
     const tracked = trackers(
@@ -250,12 +253,12 @@ const keep = async (...records: AttemptRecord[]): Promise<void> => {
         await writeRecord(machine.state, each);
     }
 };
-const finish = (): void => {
+const finish = (id: AttemptId = BEAD_ATTEMPT): void => {
     writeFileSync(
-        resultPath(attemptDirectory(machine.state, BEAD_ATTEMPT)),
+        resultPath(attemptDirectory(machine.state, id)),
         JSON.stringify({
             schema: "autonomous.result.v1",
-            attempt: BEAD_ATTEMPT,
+            attempt: id,
             outcome: "completed",
             summary: "done",
             artifacts: [],
@@ -453,6 +456,37 @@ describe("The status answer", () => {
         ).toMatchObject({
             state: "completed",
         });
+    });
+
+    it("Stage finalised on the host: says so once for two attempts, and leaves the push to the loop", async () => {
+        const second: AttemptId = "beads:X-13:implement:1";
+        await keep(
+            attempt(),
+            attempt({
+                id: second,
+                task: { ...BEAD, id: "X-13", title: "A bead" },
+                dispatch: { launch: "launch-2", loopMachine: "laptop" },
+            }),
+        );
+        finish();
+        finish(second);
+        const taken = bead("verify", "taken");
+        const { ask, calls } = host({ beads: [taken, { ...taken, id: "X-13" }] });
+
+        expect(await ask({ ...STATUS, launches: ["launch-1", "launch-2"] })).toMatchObject({
+            beads: { state: "in step", unpushed: true },
+            launches: [
+                { attempt: { id: BEAD_ATTEMPT, action: "finalised" } },
+                { attempt: { id: second, action: "finalised" } },
+            ],
+        });
+        expect(calls).toEqual(
+            expect.arrayContaining([
+                "beads:removeLabel:X-12:taken",
+                "beads:removeLabel:X-13:taken",
+            ]),
+        );
+        expect(calls).not.toContain("push");
     });
 
     it("says that there is something to push when the record cannot be read", async () => {

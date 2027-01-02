@@ -4,7 +4,15 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { attemptId, type Dispatch } from "./attempts/record.ts";
-import { readRecord, receiptPath, recordPath, writeRecord } from "./attempts/state.ts";
+import { RESULT_SCHEMA } from "./attempts/result.ts";
+import {
+    attemptDir as attemptDirectory,
+    readRecord,
+    receiptPath,
+    recordPath,
+    resultPath,
+    writeRecord,
+} from "./attempts/state.ts";
 import {
     fakeSessions,
     fakeWorkspace,
@@ -18,7 +26,18 @@ import { config, task, trackers } from "./label-triage/test-fixtures.ts";
 import type { BeadsSyncFactory, PushResult } from "./label-triage/trackers/beads-sync.ts";
 import type { ReadTask, Tracker, TrackerResult } from "./label-triage/trackers/tracker.ts";
 import { startAttempt } from "./persist/test-fixtures.ts";
-import { NOW } from "./quota-gate/test-fixtures.ts";
+import { openUsageSource } from "./quota-gate/openusage.ts";
+import {
+    ANA,
+    fakeExec,
+    fakeLogin,
+    NOW,
+    provider,
+    session,
+    limits as usageLimits,
+    weekly,
+} from "./quota-gate/test-fixtures.ts";
+import type { RunReport } from "./report.ts";
 import { main, type MainDeps as MainDependencies } from "./run.ts";
 import type { Step, StepResult } from "./runner.ts";
 import type { StageId } from "./stages/stage.ts";
@@ -340,6 +359,44 @@ describe("The push at the end of a command", () => {
         expect(await run("--apply", "--persist", "linear:DOT-9:implement:1")).toBe(0);
 
         expect(events).toEqual(["report"]);
+        expect(await isUnpushed()).toBe(false);
+    });
+
+    it("Dispatched stage finalised by a named run: follows its report, which pulls no Beads", async () => {
+        const claude = provider({ session: session(20), weekly: weekly(30) });
+        const { run, state, events, out, err, isUnpushed } = await studio({
+            stage: "implement",
+            labels: ["work", "AFK", "verify", "taken"],
+            overrides: {
+                quota: openUsageSource(fakeExec(usageLimits({ claude }))),
+                login: fakeLogin(ANA),
+            },
+        });
+        writeFileSync(
+            resultPath(attemptDirectory(state, ID)),
+            JSON.stringify({
+                schema: RESULT_SCHEMA,
+                attempt: ID,
+                outcome: "completed",
+                summary: "done",
+                artifacts: [],
+                finishedAt: NOW.toISOString(),
+            }),
+        );
+
+        await run("--apply", "--json", "--task", "linear:DOT-120");
+
+        const { steps } = JSON.parse(out.join("")) as RunReport;
+        expect(steps[0]?.data).toMatchObject({ attempts: [{ id: ID, action: "finalised" }] });
+        // The quota gate advanced, so only the task's source keeps the pull out.
+        expect(steps.map(({ step }) => step)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "launch",
+        ]);
+        expect(events).toEqual(["report", "push", "line"]);
+        expect(err).toEqual([PUSHED]);
         expect(await isUnpushed()).toBe(false);
     });
 

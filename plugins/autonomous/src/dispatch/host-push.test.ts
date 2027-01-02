@@ -102,6 +102,29 @@ describe("The push after a status answer", () => {
         expect(data).not.toHaveProperty("hosts");
     });
 
+    it("Stage finalised on the host: asks for one push after two attempts of Beads tasks", async () => {
+        const ids = ["beads:X-12:implement:1", "beads:X-13:implement:1"] as const;
+        for (const [index, attempt] of ids.entries()) {
+            await dispatched(machine.state, {
+                launch: `launch-${index + 1}`,
+                task: { source: "beads", id: `X-${index + 12}`, title: "Dispatch" },
+                attempt,
+            });
+        }
+        const launches = ids.map((id, index) => ({
+            ...followed({ id, state: "completed", action: "finalised", stageNow: "verify" }),
+            launch: `launch-${index + 1}`,
+        }));
+        const { reasons, data, asked } = await reconcileWith(
+            { launches, beads: UNPUSHED },
+            { outcome: "pushed" },
+        );
+
+        expect(reasons).toContain("2 finalised");
+        expect(asked).toEqual(["status", "push"]);
+        expect(data.pushes).toEqual([{ host: "studio", outcome: "pushed" }]);
+    });
+
     it("a failed push is told and changes neither the outcome nor the attempts", async () => {
         const pointer = await dispatched(machine.state);
         const launches = [followed({ state: "completed", action: "finalised" })];

@@ -15,6 +15,8 @@ import { answers, followed, NOTHING_UNPUSHED, status, waiting } from "../hosts/r
 import type { HostRequest } from "../hosts/request.ts";
 import type { BeadsSync, PushResult } from "../label-triage/trackers/beads-sync.ts";
 import { task, trackers } from "../label-triage/test-fixtures.ts";
+import { hasUnpushed, setUnpushed } from "../label-triage/unpushed.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { main } from "../run.ts";
 import {
@@ -270,6 +272,62 @@ describe("The loop's machine pushes before a Beads launch elsewhere", () => {
             [`  ⚠ ${CANNOT} · Beads tasks stay on it`],
             ["  ⌂ this machine pushes Beads again"],
         ]);
+    });
+
+    it("Push rejected before a launch on another host: the launch step pulls once and pushes again", async () => {
+        let pushes = 0;
+        const { events, reports } = await loop({
+            here: { "X-20": at("implement") },
+            spent: isAlwaysSpent,
+            pushing: () => {
+                pushes += 1;
+                return pushes === 1
+                    ? { ok: false, behind: true, error: "the remote is ahead" }
+                    : { ok: true };
+            },
+            answering: ({ op }) => (op === "launch" ? launchedOn("X-20", "implement") : undefined),
+        });
+
+        const again = ["pull", "push"];
+        expect(events).toEqual(["studio status", "pull", "push", ...again, "studio launch"]);
+        expect(stepOf(reports[0], "launch").outcome).toBe("advance");
+        expect(reports[0]?.steps.filter(({ step }) => step === "beads-pull")).toHaveLength(1);
+    });
+
+    it("Push before a launch on another host: the record of unpushed triage answers stays", async () => {
+        await setUnpushed(machine.state, NOW);
+        const { events } = await loop({
+            here: { "X-20": at("implement") },
+            spent: isAlwaysSpent,
+            answering: ({ op }) => (op === "launch" ? launchedOn("X-20", "implement") : undefined),
+        });
+
+        expect(events).toEqual(["studio status", "pull", "push", "studio launch"]);
+        expect(await hasUnpushed(machine.state)).toBe(true);
+    });
+
+    it("Push repeated before the quota gate: an iteration that waits there pushes again and pulls nothing", async () => {
+        const reason = "5-hour window at 97%";
+        let asked = 0;
+        const { events, reports } = await loop({
+            here: { "X-20": at("implement") },
+            iterations: 2,
+            spent: isAlwaysSpent,
+            pushing: () => REFUSED,
+            answering: ({ op }) => {
+                asked += op === "status" ? 1 : 0;
+                return op === "status" && asked === 2
+                    ? status({ launches: [], quota: { outcome: "wait", reason } })
+                    : undefined;
+            },
+        });
+
+        expect(events).toEqual(["studio status", "pull", "push", "studio status", "push"]);
+        expect(stepOf(reports[1], "quota-gate")).toMatchObject({
+            outcome: "wait",
+            reasons: expect.arrayContaining([`studio: ${reason}`]) as string[],
+        });
+        expect(reports[1]?.steps.map(({ step }) => step)).not.toContain("beads-pull");
     });
 
     it("Launch on the loop's machine: no push is made", async () => {
