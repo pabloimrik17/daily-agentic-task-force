@@ -258,6 +258,16 @@ describe("beadsSync with a time limit from the caller", () => {
         expect(calls.map((call) => call.options.timeoutMs)).toEqual([60_000, 7000]);
     });
 
+    it("asks the push to fail on a late exit when the factory is asked to", async () => {
+        const options: SyncExecOptions[] = [];
+        const execFor: SyncExecFactory = (given) => async () => {
+            options.push(given);
+            return Promise.resolve(ok(""));
+        };
+        await beadsSync(execFor, CONFIG, { failOnLateExit: true }).push();
+        expect(options).toMatchObject([{ failOnLateExit: true }]);
+    });
+
     it("leaves the pull unchecked, and starts no check, when nothing is left", async () => {
         const { sync, calls } = fake(byCommand({ [PULL]: ok("") }));
         expect(await sync.pull(60_000, () => 0)).toEqual({

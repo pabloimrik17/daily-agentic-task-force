@@ -65,7 +65,7 @@ export interface BeadsSync {
     push: (timeoutMs?: number) => Promise<PushResult>;
 }
 
-// `failOnLateExit` covers the three calls of a pull; a push does not take it.
+// `failOnLateExit` covers the push and the three calls of a pull.
 export type BeadsSyncFactory = (
     config: BeadsConfig,
     options?: Pick<SyncExecOptions, "failOnLateExit">,
@@ -155,6 +155,7 @@ export function beadsSync(
                 cwd,
                 env: { ...env, BEADS_FSCK_TIMEOUT: FSCK_TIMEOUT },
                 keepOutputOnExit: true,
+                failOnLateExit,
             });
             const result = await exec(["dolt", "push", "--no-adopt", ...remoteArgs]);
             if (result.ok) {

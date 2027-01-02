@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { config, trackers, triageContext } from "../label-triage/test-fixtures.ts";
-import { cliBeadsSync } from "../label-triage/trackers/beads-sync.ts";
+import { cliBeadsSync, type PushResult } from "../label-triage/trackers/beads-sync.ts";
 import type { StepResult } from "../runner.ts";
 import type { BeadsPullData } from "./result.ts";
 import { beadsPullStep } from "./step.ts";
@@ -108,5 +108,27 @@ describe("beads-pull with a bd that exits 0 after its time limit", () => {
         const { result } = await run();
 
         expect(result.data).toEqual({ result: "pulled" });
+    });
+});
+
+describe("a push with a bd that exits 0 after its time limit", () => {
+    const push = async (options?: { failOnLateExit: boolean }): Promise<PushResult> => {
+        bdThatIsLate(() => true);
+        const beads = { ...config().sources.beads, directory: tmpdir() };
+        const pushed = cliBeadsSync(beads, options).push(1000);
+        await vi.advanceTimersByTimeAsync(1000 + EXIT_AFTER_SIGNAL_MS);
+        return pushed;
+    };
+
+    it("counts the push as failed when asked to fail on a late exit", async () => {
+        expect(await push({ failOnLateExit: true })).toEqual({
+            ok: false,
+            behind: false,
+            error: "bd dolt push --no-adopt: bd timed out after 1 s",
+        });
+    });
+
+    it("takes the exit status when not asked to", async () => {
+        expect(await push()).toEqual({ ok: true });
     });
 });
