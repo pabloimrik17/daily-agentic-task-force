@@ -1487,8 +1487,8 @@ else `~/.local/state/autonomous`):
 | `loop.notices`        | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
 | `loop.args.json`      | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
 | `loop.stuck`          | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck ones of an accepted scope are told; emptied when a loop starts                                                                                                                                                          |
-| `beads-unpushed.json` | On a host, the token of its last [Beads write to push](#beads-sync-around-dispatched-work); marked while the write may be running; it stays after the push                                                                                                                                                                                                                                                         |
-| `beads-pushed.json`   | On a host, the token its last push carried, unless its mark still counted; the host has writes to push while the two tokens differ                                                                                                                                                                                                                                                                                 |
+| `beads-unpushed.json` | The token of this machine's last [Beads write to push](#beads-sync-around-dispatched-work), on a host or on the loop's machine; marked while the write may be running; it stays after the push                                                                                                                                                                                                                     |
+| `beads-pushed.json`   | The token this machine's last push carried, unless its mark still counted; there are writes to push while the two tokens differ                                                                                                                                                                                                                                                                                    |
 
 ### Stopping it
 
@@ -2232,7 +2232,8 @@ happens.
 
 **What a host pushes.** Each command that writes to a Beads task with an attempt
 that a loop dispatched to that host is followed by one push, however many writes
-it made. A command that writes to no such task pushes nothing.
+it made. A command that writes neither to such a task nor to one that another host
+holds pushes nothing.
 
 A command run on the host (persist, transition, answers, return, close, discard
 or a person's run) prints its report, unchanged, then pushes; the push ends
@@ -2262,16 +2263,17 @@ does not change the exit code.
 
 **The record.** A host writes `beads-unpushed.json` in its state directory
 before it writes to such a task and again after it, each time with a new token.
-A push that succeeds, or finds that the database has no remote, writes the token
-it started with to `beads-pushed.json`. The host has writes to push while the
+So does the loop's machine when it writes to a task that another host holds. A
+push that succeeds, or finds that the database has no remote, writes the token
+it started with to `beads-pushed.json`. The machine has writes to push while the
 two tokens differ, so a write made during a push still counts. The record made
 before a write is marked as being written. A push that starts from a marked
 record may not carry that write, so it leaves the tokens apart and tells its
 result as usual. The mark stops counting after 125 s, the longest a write can
 take, or when its date is in the future, so a command killed during a write
 causes no endless pushes. The record is never removed. A command stopped before
-or during its push leaves the tokens apart, and the next `status` answer says
-so. The record is apart from `triage-unpushed.json`.
+or during its push leaves the tokens apart, and the next `status` answer of a
+host says so. The record is apart from `triage-unpushed.json`.
 
 **A failed push** never undoes or fails the command it follows. The next command
 that writes there pushes again, each iteration that calls the host asks again
@@ -2291,9 +2293,23 @@ nothing when that fails.
 **The loop's machine.** It pushes its database once before each launch of a
 Beads task on another host. A launch on its own machine pushes nothing. After a
 failed push nothing is launched in that iteration, and each later one also
-pushes before it chooses a task, until a push works. So an iteration whose
-repeat works and that then launches a Beads task elsewhere pushes twice.
-Meanwhile no other host is [in step](#dispatch).
+pushes before it chooses a task, until a push works. Meanwhile no other host is
+[in step](#dispatch).
+
+It also pushes what it writes to a Beads task that another host holds, such as a
+label of the label triage: one with a launch still open there, or whose latest
+session was there. While the record tells of such writes and another host is
+listed, an iteration pushes before it chooses a task, also after a restart of the
+loop. That push runs beside the `status` calls, so the host may read the change
+one iteration later. A run started by hand pushes at its end, as a command on a
+host does; its line about a failure says that the task's host, not the loop, does
+not see the change yet. When a pointer cannot be read, any Beads task counts as
+held; when an attempt record of this machine cannot be read, so does one whose
+launches elsewhere have all ended. A new task that no host holds causes no push
+until the one before its launch elsewhere.
+
+An iteration that pushes before it chooses a task and then launches a Beads task
+elsewhere pushes twice. Each push that works clears the record.
 
 **Time.** A push takes about 33 s on a large database, and the pull of a
 `status` call 2 to 3 s. An iteration that sends a Beads task to another host

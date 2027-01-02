@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RESULT_SCHEMA } from "../attempts/result.ts";
 import { attemptDir as attemptDirectory, receiptPath, resultPath } from "../attempts/state.ts";
 import { fakeSessions, resolverOf } from "../attempts/test-fixtures.ts";
+import { noteUnpushed, readUnpushed } from "../beads-push/record.ts";
+import { updatePointer } from "../dispatch/pointers.ts";
 import { dispatched, pushAnswer } from "../dispatch/test-fixtures.ts";
 import { answers, followed, NOTHING_UNPUSHED, status, waiting } from "../hosts/request-fixtures.ts";
 import type { HostRequest } from "../hosts/request.ts";
@@ -330,11 +332,159 @@ describe("The loop's machine pushes before a Beads launch elsewhere", () => {
         expect(reports[1]?.steps.map(({ step }) => step)).not.toContain("beads-pull");
     });
 
+    // The two copies start in step, and only the loop's own label triage writes. Studio answers from
+    // the remote, which it pulls in each status call: `select` there leaves out a task that carries
+    // triage-me or lacks a group.
+    it.each([
+        {
+            write: "the removal of triage-me",
+            scope: "personal" as const,
+            before: [...at("verify"), "triage-me"],
+            reason: "unmarked 1 task triage-me",
+            isTold: (labels: string[]): boolean => !labels.includes("triage-me"),
+        },
+        {
+            write: "the scope it derived",
+            scope: "work" as const,
+            before: ["nazaries", "AFK", "verify"],
+            reason: "applied 1 label",
+            isTold: (labels: string[]): boolean => labels.includes("work"),
+        },
+    ])(
+        "Labels written by the label triage to a task held by studio: $write reaches studio, and the task goes on there",
+        async ({ scope, before, reason, isTold }) => {
+            const held = { source: "beads", id: "X-12", title: "Dispatch" } as const;
+            const { launch } = await dispatched(machine.state, {
+                task: held,
+                attempt: "beads:X-12:implement:1",
+                state: "completed",
+            });
+            await updatePointer(machine.state, launch, { open: false });
+            const { requests, reports, events } = await loop({
+                here: { "X-12": before },
+                iterations: 4,
+                answering: ({ op }, { remote }) => {
+                    if (op === "launch") {
+                        return launchedOn("X-12", "verify");
+                    }
+                    const told = waiting({ kind: "clear" }, { task: held, scope, stage: "verify" });
+                    const tasks = isTold(remote["X-12"] ?? []) ? [told] : [];
+                    return op === "status" ? status({ launches: [], tasks }) : undefined;
+                },
+            });
+
+            expect(stepOf(reports[0], "label-triage").reasons).toContain(reason);
+            const sent = requests.map(({ request }) => request).find(({ op }) => op === "launch");
+            const seen = { events, last: excludedIn(reports.at(-1)) };
+            expect(sent, JSON.stringify(seen)).toMatchObject({
+                task: { id: "X-12" },
+                stage: "verify",
+            });
+        },
+    );
+
     it("Launch on the loop's machine: no push is made", async () => {
         const { events, created } = await loop({ here: { "X-20": at("implement") } });
 
         expect(created).toEqual(["beads:X-20:implement:1"]);
         expect(events).toEqual(["studio status", "pull"]);
+    });
+});
+
+const heldByStudio = async (isOpen = false): Promise<void> => {
+    const { launch } = await dispatched(machine.state, {
+        task: { source: "beads", id: "X-12", title: "Dispatch" },
+        attempt: "beads:X-12:implement:1",
+        state: "completed",
+    });
+    if (!isOpen) {
+        await updatePointer(machine.state, launch, { open: false });
+    }
+};
+
+describe("The loop's machine pushes what it wrote to a task another host holds", () => {
+    const MARKED = { "X-12": [...at("verify"), "triage-me"] };
+    const quiet = ["studio status", "pull"];
+    const pushing = ["studio status", "push", "pull"];
+
+    it("once, in the iteration after the write", async () => {
+        await heldByStudio();
+        const { events, remote } = await loop({ here: MARKED, iterations: 4 });
+
+        expect(events).toEqual([...quiet, ...pushing, ...quiet, ...quiet]);
+        expect(remote["X-12"]).toEqual(at("verify"));
+    });
+
+    it("Loop restarted before the push: the first iteration of the new one makes it", async () => {
+        await heldByStudio();
+        const { events, here, remote } = await loop({ here: MARKED });
+        expect(events).toEqual(quiet);
+
+        const restarted = await loop({ here, remote, iterations: 2 });
+
+        expect(restarted.events).toEqual([...pushing, ...quiet]);
+        expect(await readUnpushed(machine.state)).toBeNull();
+    });
+
+    it("and once more before a Beads launch there in the same iteration", async () => {
+        await noteUnpushed(machine.state, NOW);
+        const { events } = await loop({
+            here: { "X-20": at("implement") },
+            spent: isAlwaysSpent,
+            answering: ({ op }) => (op === "launch" ? launchedOn("X-20", "implement") : undefined),
+        });
+
+        expect(events).toEqual([...pushing, "push", "studio launch"]);
+        expect(await readUnpushed(machine.state)).toBeNull();
+    });
+
+    it("in each iteration while that fails, told once, and no more once it worked", async () => {
+        await heldByStudio();
+        const { events, details, reports } = await loop({
+            here: MARKED,
+            iterations: 5,
+            pushing: (iteration) => (iteration < 4 ? REFUSED : { ok: true }),
+        });
+
+        expect(events).toEqual([...quiet, ...pushing, ...pushing, ...pushing, ...quiet]);
+        expect(
+            reports.map((report) => stepOf(report, "reconcile").reasons.includes(CANNOT)),
+        ).toEqual([false, true, true, false, false]);
+        expect(details).toEqual([
+            [],
+            [`  ⚠ ${CANNOT} · Beads tasks stay on it`],
+            [],
+            ["  ⌂ this machine pushes Beads again"],
+            [],
+        ]);
+    });
+
+    it("not for a task that no other host holds: the push before its launch carries the write", async () => {
+        const { events, here } = await loop({
+            here: { "X-30": ["nazaries", "AFK", "verify"] },
+            iterations: 2,
+            answering: ({ op }) => (op === "launch" ? launchedOn("X-30", "verify") : undefined),
+        });
+
+        expect(here["X-30"]).toContain("work");
+        expect(events).toEqual([...quiet, ...quiet, "push", "studio launch"]);
+        expect(existsSync(path.join(machine.state, "beads-unpushed.json"))).toBe(false);
+    });
+
+    it.each([
+        ["holds an attempt", true, quiet],
+        ["holds none", false, ["pull"]],
+    ])("not with no host listed, when the one it dispatched to %s", async (_, isOpen, each) => {
+        await heldByStudio(isOpen);
+        const { events } = await loop({
+            hosts: [],
+            here: MARKED,
+            iterations: 2,
+            answering: () => ({ kind: "unreachable", reason: "studio: no Rex server" }),
+        });
+
+        expect(events).toEqual([...each, ...each]);
+        expect(await readUnpushed(machine.state)).not.toBeNull();
     });
 });
 

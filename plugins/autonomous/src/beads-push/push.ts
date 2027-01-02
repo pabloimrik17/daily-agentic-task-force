@@ -1,9 +1,10 @@
-// The push of what a host wrote to Beads, and the line a command run there ends with.
+// The push of what this machine wrote to Beads, and the line a command that wrote ends with.
 
-import { pushBeads } from "../label-triage/trackers/beads-push.ts";
+import { pushBeads, type BeadsPushData } from "../label-triage/trackers/beads-push.ts";
 import type { BeadsSync } from "../label-triage/trackers/beads-sync.ts";
 import { oneLine } from "../update/install.ts";
-import { clearUnpushedIf, readUnpushedNote } from "./record.ts";
+import type { Reader } from "./noting-trackers.ts";
+import { clearUnpushedIf, readUnpushedNote, type UnpushedNote } from "./record.ts";
 
 export type UnpushedPush =
     | { outcome: "nothing to push" }
@@ -23,9 +24,35 @@ const clearFailure = async (state: string, token: string): Promise<string | unde
     }
 };
 
-// The note is read before the push, so a write made during it keeps its record, and so does one that
-// may have been running when it started. A `sync` of null stands for Beads not enabled, or no sync
-// wired.
+// `note` is read before the push, so a write made during it keeps its record, and so does one that may
+// have been running when it started.
+const pushAndClear = async (
+    state: string,
+    note: UnpushedNote | null,
+    sync: BeadsSync,
+    left: () => number,
+): Promise<{ pushed: BeadsPushData; uncleared?: string }> => {
+    const pushed = await pushBeads(sync, { left });
+    if (note === null || note.isWriting || pushed.result === "failed") {
+        return { pushed };
+    }
+    const uncleared = await clearFailure(state, note.token);
+    return { pushed, ...(uncleared !== undefined && { uncleared }) };
+};
+
+// Made whether or not the record tells of a write, and clears it like any other. It rejects when the
+// record cannot be read.
+export const pushAnyway = async (
+    state: string,
+    sync: BeadsSync,
+    left: () => number,
+    now: () => Date,
+): Promise<BeadsPushData> => {
+    const { pushed } = await pushAndClear(state, await readUnpushedNote(state, now), sync, left);
+    return pushed;
+};
+
+// A `sync` of null stands for Beads not enabled, or no sync wired.
 const pushRecorded = async (
     state: string,
     sync: BeadsSync | null,
@@ -39,11 +66,10 @@ const pushRecorded = async (
     if (sync === null) {
         return { outcome: "failed", reason: "Beads is not enabled on this machine" };
     }
-    const pushed = await pushBeads(sync, { left });
+    const { pushed, uncleared } = await pushAndClear(state, note, sync, left);
     if (pushed.result === "failed") {
         return { outcome: "failed", reason: pushed.error };
     }
-    const uncleared = note.isWriting ? undefined : await clearFailure(state, note.token);
     return pushed.result === "no-remote"
         ? { outcome: "nothing to push" }
         : {
@@ -66,14 +92,14 @@ export const pushUnpushed = async (
     }
 };
 
-// Null when there is nothing to tell.
-export const pushLine = (push: UnpushedPush): string | null => {
+// Null when there is nothing to tell. `reader`: who reads the writes on another machine.
+export const pushLine = (push: UnpushedPush, reader: Reader = "the loop"): string | null => {
     if (push.outcome === "nothing to push") {
         return null;
     }
     if (push.outcome === "failed") {
         return oneLine(
-            `Beads: the push failed: ${push.reason} · the loop does not see this change yet; the next command or iteration pushes again`,
+            `Beads: the push failed: ${push.reason} · ${reader} does not see this change yet; the next command or iteration pushes again`,
         );
     }
     return push.uncleared === undefined

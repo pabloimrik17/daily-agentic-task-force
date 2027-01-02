@@ -84,7 +84,7 @@ const readPushed = async (state: string): Promise<unknown> => {
     return parsed(text)?.token;
 };
 
-interface UnpushedNote {
+export interface UnpushedNote {
     token: string;
     isWriting: boolean; // the write may still be running, so a push may not carry it
 }

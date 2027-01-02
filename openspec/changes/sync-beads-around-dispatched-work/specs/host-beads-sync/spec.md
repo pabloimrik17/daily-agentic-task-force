@@ -8,7 +8,7 @@ Keeps the Beads database of the loop's machine and those of the hosts it dispatc
 
 ### Requirement: One push after a command that wrote on a host
 
-Each command that writes to a Beads task with a dispatched attempt on the host it runs on SHALL be followed by one push of that host's Beads database, whatever the number of writes. A command that writes to no such task SHALL cause no push. When the database has no remote, or another push already carried the writes, there SHALL be no push.
+Each command that writes to a Beads task with a dispatched attempt on the host it runs on SHALL be followed by one push of that host's Beads database, whatever the number of writes. A command that writes neither to such a task nor to one that another host holds SHALL cause no push. When the database has no remote, or another push already carried the writes, there SHALL be no push.
 
 #### Scenario: Several labels in one command
 
@@ -75,7 +75,7 @@ The `status`, `launch`, `discard` and `transition` requests SHALL NOT push. When
 
 ### Requirement: The record of what a host has to push
 
-A host SHALL record that it has Beads writes to push before the first of them, and have writes to push until a push made after the last of them succeeds or finds that the database has no remote. The record SHALL be apart from the one of unpushed triage answers, and neither SHALL set or clear the other.
+A host, and the loop's machine for its writes to a Beads task that another host holds, SHALL record that it has Beads writes to push before the first of them, and have writes to push until a push made after the last of them succeeds or finds that the database has no remote. The record SHALL be apart from the one of unpushed triage answers, and neither SHALL set or clear the other.
 
 #### Scenario: Killed between the write and the push
 
@@ -189,6 +189,35 @@ Before it asks another host to launch a Beads task, an iteration SHALL push the 
 
 - **WHEN** dispatch leaves `beads:X-20` on the loop's machine
 - **THEN** no push is made
+
+### Requirement: The loop's machine pushes what it writes to a task held elsewhere
+
+Another host holds a Beads task while a launch of this machine's loop is open there or it is the task's host. While the loop's machine has writes to such a task to push and another host is listed, each iteration SHALL push its Beads database before the choice of a task. A run started by hand that made such a write SHALL push at its end, as a command on a host does. The push before a Beads launch elsewhere SHALL carry those writes too.
+
+#### Scenario: Mark removed by the label triage
+
+- **WHEN** `label-triage` removes `triage-me` from `beads:X-12`, whose host is `studio`
+- **THEN** the next iteration pushes once before it chooses a task, the ones after it make no push for that write, and `studio` offers the task again once its `status` call reads it without the mark
+
+#### Scenario: Loop restarted before the push
+
+- **WHEN** the loop ends after `label-triage` wrote to `beads:X-12`, whose host is `studio`, and is started again
+- **THEN** its first iteration pushes
+
+#### Scenario: Run started by hand
+
+- **WHEN** a person runs `/autonomous:run --apply` on the loop's machine and its `label-triage` writes to `beads:X-12`, whose host is `studio`
+- **THEN** the report is printed, the database is pushed, and a line says so, or that the push failed, why, and that the task's host does not see the change yet
+
+#### Scenario: Task with no host
+
+- **WHEN** `label-triage` completes the labels of `beads:X-20`, which has no attempt
+- **THEN** no push is made for it until the one before its launch on another host
+
+#### Scenario: No host listed any more
+
+- **WHEN** the loop's machine has such writes to push and `hosts` is now empty
+- **THEN** no iteration pushes, and the writes are still to push
 
 ### Requirement: A Beads task the host reads differently
 

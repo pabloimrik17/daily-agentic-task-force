@@ -1,5 +1,6 @@
-// Every mode gets its trackers through this wrapper, so a write to a Beads task that another
-// machine's loop dispatched here is recorded as unpushed whichever mode makes it.
+// Every mode gets its trackers through this wrapper, so a write to a Beads task that another machine
+// reads is recorded as unpushed whichever mode makes it: a task that another machine's loop dispatched
+// here, or one that this machine's loop dispatched to a host that holds it.
 
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
@@ -7,6 +8,7 @@ import path from "node:path";
 
 import { ATTEMPT_NUMBER } from "../attempts/record.ts";
 import { dispatchPath, readRecord, recordPath } from "../attempts/state.ts";
+import { otherHost } from "../dispatch/pointers.ts";
 import type {
     Tracker,
     TrackerFactory,
@@ -19,9 +21,13 @@ import { noteUnpushed, noteWriting } from "./record.ts";
 type Write = () => Promise<TrackerResult<void>>;
 type Noting = (id: string, write: Write) => Promise<TrackerResult<void>>;
 
+// Who reads the writes on the other machine: the loop that dispatched the task here, or its host.
+export type Reader = "the loop" | "the task's host";
+
 export interface NotingTrackers {
     trackers: TrackerFactory;
     wrote: () => boolean; // whether this process wrote to such a task
+    reader: () => Reader; // of the last such write
 }
 
 const attemptsIn = async (directory: string): Promise<string[]> => {
@@ -61,12 +67,27 @@ const isDispatched = async (state: string, id: string): Promise<boolean> => {
     return dispatched.includes(true);
 };
 
-const hasNotedDispatched = async (state: string, id: string, now: () => Date): Promise<boolean> => {
-    const isNoted = await isDispatched(state, id);
-    if (isNoted) {
+// Pointers that cannot be read count as a host that holds the task, and so do the attempt records, which
+// are all read for a task with a pointer: at worst one push carries nothing.
+const isHeldElsewhere = async (state: string, id: string): Promise<boolean> => {
+    const host = await otherHost({ source: "beads", id }, state);
+    return !host.ok || host.value !== null;
+};
+
+const readerOf = async (state: string, id: string): Promise<Reader | null> => {
+    if (await isDispatched(state, id)) {
+        return "the loop";
+    }
+    return (await isHeldElsewhere(state, id)) ? "the task's host" : null;
+};
+
+// The reader of the write that is noted; null when none waits for it.
+const notedFor = async (state: string, id: string, now: () => Date): Promise<Reader | null> => {
+    const reader = await readerOf(state, id);
+    if (reader !== null) {
         await noteWriting(state, now());
     }
-    return isNoted;
+    return reader;
 };
 
 // The mark of the first note keeps a push from clearing it. This note has no mark, so the next push
@@ -98,10 +119,11 @@ export const notingTrackers = (
     now: () => Date,
 ): NotingTrackers => {
     let hasWritten = false;
+    let lastReader: Reader = "the loop";
     const noting: Noting = async (id, write) => {
-        let isNoted: boolean;
+        let reader: Reader | null;
         try {
-            isNoted = await hasNotedDispatched(state, id, now);
+            reader = await notedFor(state, id, now);
         } catch (error) {
             const why = Error.isError(error) ? error.message : String(error);
             return {
@@ -109,11 +131,12 @@ export const notingTrackers = (
                 error: `not written: the record of what to push to Beads could not be made: ${why}`,
             };
         }
-        if (!isNoted) {
+        if (reader === null) {
             return write();
         }
         // Whatever the write answers: one that failed may still have reached the database.
         hasWritten = true;
+        lastReader = reader;
         try {
             return await write();
         } finally {
@@ -126,5 +149,6 @@ export const notingTrackers = (
             return { ...made, beads: notingWrites(made.beads, noting) };
         },
         wrote: () => hasWritten,
+        reader: () => lastReader,
     };
 };

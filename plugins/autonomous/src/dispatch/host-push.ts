@@ -11,7 +11,9 @@ export type HostPush = { host: string } & PushReport;
 // The push of this machine's own database, which the hosts read a Beads task from.
 export interface OwnPush {
     push: () => Promise<PushReport>;
-    again?: Promise<PushReport>; // made at once because the last one failed; it never rejects
+    // Made at once because the last one failed or the record tells of writes to push; undefined inside
+    // when neither holds, absent when no other host is listed. It never rejects.
+    again?: Promise<PushReport | undefined>;
     failure: () => string | null; // why the last one failed, as of now; null when it did not
 }
 

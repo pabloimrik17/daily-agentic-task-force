@@ -3,40 +3,14 @@
 
 import type { AnswerHandler } from "../answer-mode.ts";
 import type { Answer } from "../args.ts";
-import { isTaskRecord, taskKey, type TaskRef } from "../attempts/record.ts";
-import { listRecords } from "../attempts/state.ts";
+import { taskKey, type TaskRef } from "../attempts/record.ts";
 import { HOST_REQUEST_SCHEMA } from "../hosts/request.ts";
 import type { Result } from "../result.ts";
 import type { AnswerRecord } from "../runner.ts";
 import { blankTransition, parseTransitionId, type TransitionReport } from "../transition/mode.ts";
 import type { TransitionStage } from "../transition/table.ts";
 import { askFor, owedBy, pushOn, pushText, type Asking, type HostedReport } from "./ask-for.ts";
-import { openPointers, readPointers, taskHost } from "./pointers.ts";
-
-// null when the task is this machine's. The records are read only for a task that was dispatched.
-async function otherHost(ref: TaskRef, state: string): Promise<Result<string | null>> {
-    const read = await readPointers(state);
-    if (!read.ok) {
-        return read;
-    }
-    const pointers = read.value.filter(
-        ({ task }) => task.source === ref.source && task.id === ref.id,
-    );
-    if (pointers.length === 0) {
-        return { ok: true, value: null };
-    }
-    const [open] = openPointers(pointers);
-    if (open !== undefined) {
-        return { ok: true, value: open.host };
-    }
-    try {
-        const records = (await listRecords(state)).filter((record) => isTaskRecord(record, ref));
-        const host = taskHost(ref, records, pointers);
-        return { ok: true, value: host?.kind === "host" ? host.label : null };
-    } catch (error) {
-        return { ok: false, error: Error.isError(error) ? error.message : String(error) };
-    }
-}
+import { otherHost } from "./pointers.ts";
 
 // The id of a question a host asked: `transition:<source>:<task>:<host>`. Task ids carry no `:`.
 const HOSTS_QUESTION = /^(?<question>[^:]+:[^:]+:[^:]+):(?<host>.+)$/;

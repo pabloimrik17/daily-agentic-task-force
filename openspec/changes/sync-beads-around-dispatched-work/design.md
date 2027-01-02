@@ -57,7 +57,7 @@ In an iteration the call is chained to each host's own `status` promise, so the 
 
 ### D2. What counts as a write
 
-The Beads tracker is wrapped once, where the trackers are made. Before `addLabel`, `removeLabel`, `closeTask`, `cancelTask`, `updateDescription`, `addComment` or `writeState`, the wrapper checks whether the task has an attempt with a `dispatch` here. If so, it writes the record of D3. No mode has to remember to push, and modes added later are covered.
+The Beads tracker is wrapped once, where the trackers are made. Before `addLabel`, `removeLabel`, `closeTask`, `cancelTask`, `updateDescription`, `addComment` or `writeState`, the wrapper checks whether another machine reads the task: it has an attempt with a `dispatch` here, or another host holds it, with a launch of this machine's loop still open there or as the task's host. If so, it writes the record of D3. When the pointers, or the attempt records of this machine that tell whether a later session was here, cannot be read, the task counts as held: at worst one push carries nothing. No mode has to remember to push, and modes added later are covered.
 
 `dispatch.json` is written before the attempt's record, and the record before `taken`, so the first write of a launch is already seen as dispatched. `--transition <source>:<task>` takes no attempt id, and the check by task covers it.
 
@@ -67,7 +67,7 @@ An attempt launched by hand on that machine has no `dispatch`, so nothing change
 
 ### D3. The record: `beads-unpushed.json`
 
-One file in the host's state directory, written atomically, with a schema and a random token that changes with each write to Beads. A push reads the token first and, when it succeeds, writes that token to a second file, `beads-pushed.json`. `noRemote` also writes it. The host has writes to push while the two tokens differ, so a write made during the push still counts. The record is never removed.
+One file in the state directory of the machine that writes, a host or the loop's machine, written atomically, with a schema and a random token that changes with each write to Beads. A push reads the token first and, when it succeeds, writes that token to a second file, `beads-pushed.json`. `noRemote` also writes it. The machine has writes to push while the two tokens differ, so a write made during the push still counts. The record is never removed.
 
 A reader reads `beads-pushed.json` first and the record second, so it never misses a write noted between the two reads. A `beads-pushed.json` that is missing or cannot be read counts as no push.
 
@@ -114,6 +114,8 @@ beads: { state: "in step" | "not enabled" | "no remote" | "failed" | "not checke
 
 After a failed push the loop's memory (`HostMemory`) keeps the reason, and `eligible.ts` refuses Beads tasks to every other host. Without this, the most advanced Beads task would be selected in each iteration and nothing would launch. Each later iteration pushes again beside the hosts' `status` calls and forgets the failure once one succeeds. `reconcile` waits for that push, as for the hosts' pushes, so it has ended before the `beads-pull` step starts. It does not wait for an inventory, which never comes with the update checks off.
 
+While another host is listed, an iteration also pushes there when the record of D3 tells of writes to push. The push before a launch never comes for a task that its host leaves out of its answer because of labels that only this machine changed. Every push that works clears the record, the one before a launch included.
+
 For the same reason, a host that answers `not-open` or `stage-moved` for a Beads task, after a push here and a pull there, is remembered beside the unmet prerequisites: that task, at that stage, not on that host, until the next inventory. The exclusion is `no host`, not `prerequisites`, so the task is not told as stuck. The two databases then differ for a cause that another iteration does not change.
 
 *Alternative:* only the host pulls, and a task it does not have is set aside until somebody pushes. No wait, but `label-triage` writes labels that nobody pushes, so new tasks would usually be set aside. The person chose the push.
@@ -137,6 +139,7 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 - **Rules of [#238](https://github.com/pabloimrik17/daily-agentic-task-force/pull/238) said the opposite of D7**: no iteration pushes Beads, no step but `beads-pull` pulls, and some runs, or a run after its launch, run no `bd` sync command. They keep their meaning, with the pushes around dispatched work and the pull that retries one as the exception. The requirements "The Beads pull step", "Runs that do not pull Beads", "The triage of a run uses the run's pull" and "Runs that open no triage phase" say so. The person approved these corrections on 2027-01-02.
 - **The record of D3 is written again after the write to Beads**, not only before it. The record made before the write is marked, and the one made after it has no mark, so the next push that succeeds can clear it without waiting for the mark to expire.
 - **The record of D3 is never removed; a push writes the token it carried to `beads-pushed.json`.** D3 first had the push remove the record when its token was still the same. While it was cleared the record was missing for a moment, so a process killed then lost a write not yet pushed. The person approved the change on 2027-01-02.
+- **The loop's machine also pushes what it writes to a Beads task that another host holds.** `label-triage` can write to such a task, and D7 pushed only before a launch, so its host never read the change and left the task out of its answer for good. The wrapper of D2 now notes that write too, the next iteration pushes it, and a run started by hand pushes it at its end. The person approved this on 2027-01-02.
 - **The QA on two real hosts (task 6.2) is done in the QA stage**, after the verification and the code review, as the person decided on 2027-01-02. The implementation covers the sync with two real databases on one machine (task 6.1).
 - **A push also counts a late exit as a timeout.** `bd` can trap the signal of its time limit and exit 0, which would read as pushed and clear the record. The pulls already had this guard; the triage push keeps today's behaviour.
 - **A host that is out and holds no open attempt is not asked to push again**, unless it is out only for having no quota: that one is still called. A `push` only follows an answer of the same host, and the main spec of `host-requests` makes no call to such a host. The failure stays in the loop's memory until an inventory brings the host in. Its tasks wait for it in any case. "A failed push is told and repeated" now says each iteration whose `status` call the host answers. The person approved this on 2027-01-02.

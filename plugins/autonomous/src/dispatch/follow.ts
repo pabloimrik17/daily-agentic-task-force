@@ -54,7 +54,7 @@ export interface Followed {
     hosts: FollowedHost[]; // the ones that held an open attempt when the run began
     failures: string[]; // of pointers that could not be saved
     pushes: HostPush[]; // of the hosts asked that had Beads writes to push
-    ownPush?: PushReport; // of this machine, made again after one that failed
+    ownPush?: PushReport; // of this machine, when the iteration began with one to make
 }
 
 type FollowedPart = Omit<Followed, "pushes" | "ownPush">;

@@ -155,7 +155,8 @@ task that is complete.
    one, a blank line included.
    A `skipped:` line, which says why a source's questions were left out, is
    relayed like any other line. So is a `Beads:` line on stderr, which follows
-   the report on a host and says whether its writes were pushed; it changes no
+   the report on a host, or on the loop's machine after a write to a task that
+   another host holds, and says whether its writes were pushed; it changes no
    exit code. A command stopped after it printed its report is not run again:
    its writes stand, and the next command or iteration pushes them.
    With `--transition`, 0 means a handoff was emitted or an `AFK` task was

@@ -26,7 +26,7 @@ import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
 import { PRINT_TIMEOUT_MS } from "./claude-print.ts";
 import { beadsPullStep, doesPullBeads } from "./beads-pull/step.ts";
-import { notingTrackers } from "./beads-push/noting-trackers.ts";
+import { notingTrackers, type Reader } from "./beads-push/noting-trackers.ts";
 import { pushLine, pushUnpushed, type UnpushedPush } from "./beads-push/push.ts";
 import { capacityStep } from "./capacity/step.ts";
 import { runClose } from "./close/close.ts";
@@ -292,8 +292,12 @@ const pushWritten = async (startedAt: Date, dependencies: MainDeps): Promise<Unp
 
 // After the report, which a command stopped during the push has then already given. It changes no
 // exit code: what the command wrote stands.
-const pushAtEnd = async (startedAt: Date, dependencies: MainDeps): Promise<void> => {
-    const line = pushLine(await pushWritten(startedAt, dependencies));
+const pushAtEnd = async (
+    startedAt: Date,
+    dependencies: MainDeps,
+    reader: Reader,
+): Promise<void> => {
+    const line = pushLine(await pushWritten(startedAt, dependencies), reader);
     if (line !== null) {
         dependencies.stderr(line);
     }
@@ -319,7 +323,7 @@ export async function main(argv: readonly string[], given: MainDeps): Promise<nu
     }
 
     const startedAt = given.now();
-    const { trackers, wrote } = notingTrackers(
+    const { trackers, wrote, reader } = notingTrackers(
         given.trackers,
         resolveStateDir(given.env),
         given.now,
@@ -327,7 +331,7 @@ export async function main(argv: readonly string[], given: MainDeps): Promise<nu
     const dependencies = { ...given, trackers };
     const code = await exitCodeOf(parsed.args, dependencies);
     if (wrote() && doesPushAtEnd(parsed.args)) {
-        await pushAtEnd(startedAt, dependencies);
+        await pushAtEnd(startedAt, dependencies, reader());
     }
     return code;
 }
@@ -801,6 +805,7 @@ async function runLoopMode(
 
 const ownBeads = (dependencies: MainDeps): Parameters<typeof ownPush>[1] => ({
     source: () => beadsSource(dependencies, { failOnLateExit: true }),
+    state: resolveStateDir(dependencies.env),
     now: dependencies.now,
 });
 

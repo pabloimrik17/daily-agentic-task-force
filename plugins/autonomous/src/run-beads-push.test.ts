@@ -21,6 +21,7 @@ import {
 } from "./attempts/test-fixtures.ts";
 import { noteWriting, readUnpushed } from "./beads-push/record.ts";
 import type { Source } from "./config.ts";
+import { dispatched as dispatchedElsewhere } from "./dispatch/test-fixtures.ts";
 import { HOST_REQUEST_SCHEMA } from "./hosts/request.ts";
 import { config, task, trackers } from "./label-triage/test-fixtures.ts";
 import type { BeadsSyncFactory, PushResult } from "./label-triage/trackers/beads-sync.ts";
@@ -590,6 +591,45 @@ describe("The push at the end of a command", () => {
         expect(events).toEqual(["report", "push", "line"]);
         expect(await isUnpushed()).toBe(false);
         expect(existsSync(path.join(state, "triage-unpushed.json"))).toBe(true);
+    });
+});
+
+const heldOnStudio = async (options: Partial<Studio> = {}): Promise<Host> => {
+    const host = await studio({
+        ...commandOf("a person's pipeline run").on,
+        isDispatched: false,
+        ...options,
+    });
+    await dispatchedElsewhere(host.state, {
+        task: { source: "beads", id: "X-12", title: "Dispatch" },
+        attempt: ID,
+    });
+    return host;
+};
+
+describe("A run started by hand on the loop's machine", () => {
+    it("that writes to a task held by another host pushes once at its end and says so", async () => {
+        const { run, events, err, isUnpushed } = await heldOnStudio();
+
+        expect(await run("--apply")).toBe(0);
+
+        expect(events).toEqual(["report", "push", "line"]);
+        expect(err).toEqual([PUSHED]);
+        expect(await isUnpushed()).toBe(false);
+    });
+
+    it("keeps the record when that push fails, and says that the host does not see the change", async () => {
+        const { run, err, isUnpushed } = await heldOnStudio({
+            push: async () =>
+                Promise.resolve({ ok: false, behind: false, error: "authentication failed" }),
+        });
+
+        expect(await run("--apply")).toBe(0);
+
+        expect(err).toEqual([
+            "Beads: the push failed: authentication failed · the task's host does not see this change yet; the next command or iteration pushes again",
+        ]);
+        expect(await isUnpushed()).toBe(true);
     });
 });
 

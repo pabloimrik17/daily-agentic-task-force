@@ -19,6 +19,8 @@ import {
     tempState as temporaryState,
 } from "../attempts/test-fixtures.ts";
 import type { Source } from "../config.ts";
+import { updatePointer } from "../dispatch/pointers.ts";
+import { dispatched } from "../dispatch/test-fixtures.ts";
 import { fakeBeadsSync } from "../label-triage/sync-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { Tracker, TrackerResult, Trackers } from "../label-triage/trackers/tracker.ts";
@@ -64,7 +66,7 @@ const attempt = async (
     return attemptDirectory(state, id);
 };
 
-interface Noting extends Pick<NotingTrackers, "wrote"> {
+interface Noting extends Pick<NotingTrackers, "wrote" | "reader"> {
     factory: NotingTrackers["trackers"];
     calls: string[];
     wrapped: Trackers;
@@ -77,12 +79,16 @@ const noting = (beads: Partial<Tracker> = {}): Noting => {
         linear: [task("linear", "DOT-9", [])],
     });
     const inner = { ...made, beads: { ...made.beads, ...beads } };
-    const { trackers: factory, wrote } = notingTrackers(
+    const {
+        trackers: factory,
+        wrote,
+        reader,
+    } = notingTrackers(
         () => inner,
         state,
         () => WRITTEN_AT,
     );
-    return { factory, wrote, calls, wrapped: factory(config()) };
+    return { factory, wrote, reader, calls, wrapped: factory(config()) };
 };
 
 type Write = (tracker: Tracker) => Promise<TrackerResult<void>>;
@@ -270,6 +276,87 @@ describe("A write to a Beads task that a loop dispatched here", () => {
         factory(config());
 
         expect(wrote()).toBe(true);
+    });
+});
+
+const HELD = {
+    task: { source: "beads", id: "X-12", title: "A task" },
+    attempt: "beads:X-12:implement:1",
+} as const;
+
+// The pointer of `dispatched` is of 11:00 on 2026-09-23.
+const sessionHere = async (at: string): Promise<string> =>
+    attempt({ state: "completed", history: [{ state: "started", at }] });
+
+const doesNote = async (id = "X-12"): Promise<boolean> => {
+    const { wrapped, wrote } = noting();
+    expect(await wrapped.beads.addLabel(id, "verify")).toMatchObject({ ok: true });
+    expect(existsSync(file)).toBe(wrote());
+    return wrote();
+};
+
+describe("A write to a Beads task that this machine's loop dispatched elsewhere", () => {
+    it("is noted while its host holds the task, and read there", async () => {
+        const { launch } = await dispatched(state, { ...HELD, state: "completed" });
+        await updatePointer(state, launch, { open: false });
+        const { wrapped, wrote, reader, calls } = noting();
+
+        await wrapped.beads.removeLabel("X-12", "triage-me");
+
+        expect(calls).toEqual(["beads:removeLabel:X-12:triage-me"]);
+        expect(await readUnpushed(state)).toEqual(expect.any(String));
+        expect(wrote()).toBe(true);
+        expect(reader()).toBe("the task's host");
+    });
+
+    it("is noted while the launch there is not settled", async () => {
+        await dispatched(state, { ...HELD, attempt: null });
+
+        expect(await doesNote()).toBe(true);
+    });
+
+    it("is not noted when that launch gave the host no session", async () => {
+        const { launch } = await dispatched(state, { ...HELD, attempt: null });
+        await updatePointer(state, launch, { open: false });
+
+        expect(await doesNote()).toBe(false);
+    });
+
+    it.each([
+        [
+            "is not noted when a later session of the task was here",
+            "2026-09-24T11:00:00.000Z",
+            false,
+        ],
+        ["is noted when the session here came before", "2026-09-22T11:00:00.000Z", true],
+    ])("%s", async (_, at, expected) => {
+        const { launch } = await dispatched(state, { ...HELD, state: "completed" });
+        await updatePointer(state, launch, { open: false });
+        await sessionHere(at);
+
+        expect(await doesNote()).toBe(expected);
+    });
+
+    it("is not noted for another Beads task", async () => {
+        await dispatched(state, HELD);
+
+        expect(await doesNote("X-13")).toBe(false);
+    });
+
+    it("is made and noted when a pointer cannot be read, which may be the one of the task", async () => {
+        await dispatched(state, HELD);
+        writeFileSync(path.join(state, "dispatched", "launch-1.json"), "{");
+
+        expect(await doesNote("X-13")).toBe(true);
+    });
+
+    it("is read by the loop that dispatched the task here, when one did", async () => {
+        await attempt({ dispatch: DISPATCH });
+        const { wrapped, reader } = noting();
+
+        await wrapped.beads.addLabel("X-12", "verify");
+
+        expect(reader()).toBe("the loop");
     });
 });
 
