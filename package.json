@@ -32,7 +32,7 @@
         "@commitlint/types": "21.2.3",
         "@eslint/js": "10.0.1",
         "@types/bun": "1.4.5",
-        "@vitest/eslint-plugin": "1.6.28",
+        "@vitest/eslint-plugin": "1.6.30",
         "eslint": "10.17.0",
         "eslint-config-prettier": "10.2.0",
         "eslint-plugin-perfectionist": "5.14.0",
