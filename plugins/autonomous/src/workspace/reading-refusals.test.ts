@@ -1,5 +1,5 @@
 // Refusals of the reading of a task's branch that depend on the file system, on a submodule or on a
-// worktree that is gone in the middle of an operation (spec task-branch).
+// worktree that is gone in the middle of an operation or has no `.git` file (spec task-branch).
 
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -290,6 +290,31 @@ describe("An ignored file whose name differs only in case", () => {
         });
 
         expect(asked).toContainEqual(expect.stringMatching(/^:\(.*icase.*\)Notes\.md$/));
+    });
+});
+
+describe("A worktree whose directory has no .git file", () => {
+    it("the reason offers a repair in place only to one that was not moved and has its files", async () => {
+        const clones = setUp();
+        const worktree = await held(clones);
+        rmSync(join(worktree, ".git"));
+
+        expect(await reading(clones)).toEqual({
+            ok: false,
+            reason: `the directory of the worktree ${worktree} of ${BRANCH} has no .git file; in ${clones.here}, if it was not moved and still has its files, run \`git worktree repair\`, if you moved it, run \`git worktree repair <new path>\`, or, to give it up, which loses what was staged and its submodules' unpushed commits, move that directory away, or remove it and lose its uncommitted files too, then run \`git worktree prune\``,
+        });
+    });
+
+    it("a locked one: the reason also says to unlock it before the prune", async () => {
+        const clones = setUp();
+        const worktree = await held(clones);
+        gitSync(["-C", clones.here, "worktree", "lock", worktree]);
+        rmSync(join(worktree, ".git"));
+
+        expect(await reading(clones)).toEqual({
+            ok: false,
+            reason: `the worktree ${worktree} of ${BRANCH} is locked and its directory has no .git file; bring it back, or in ${clones.here}, if it was not moved and still has its files, run \`git worktree repair\`, if you moved it, run \`git worktree repair <new path>\`, or, to give it up, which loses what was staged and its submodules' unpushed commits, move that directory away, or remove it and lose its uncommitted files too, then run \`git worktree unlock ${worktree}\` and \`git worktree prune\``,
+        });
     });
 });
 

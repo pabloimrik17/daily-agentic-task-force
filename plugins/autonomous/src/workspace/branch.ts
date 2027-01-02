@@ -152,18 +152,23 @@ export function missingBranch(branch: string): BranchRefusal {
 }
 
 // A worktree moved by hand looks like a deleted one, and a prune would lose its index. A directory
-// left without `.git` would be in the way of the new worktree after the prune.
+// left without `.git` would be in the way of the new worktree after the prune. `git worktree repair`
+// takes it for the worktree whatever is in it, so one that lost its files would show them as deleted.
+// With the path of that directory, the command repairs it too, but exits 1.
 function goneReason(branch: string, { path, locked }: Holder, repository: string): string {
     const left = existsSync(path);
     const lost = left ? "has no .git file" : "is gone";
     const problem = locked
         ? `the worktree ${path} of ${branch} is locked and its directory ${lost}; bring it back, or`
         : `the directory of the worktree ${path} of ${branch} ${lost};`;
+    const inPlace = left
+        ? "if it was not moved and still has its files, run `git worktree repair`, "
+        : "";
     const otherwise = left
-        ? "if you did not, move or remove that directory, then"
+        ? "to give it up, which loses what was staged and its submodules' unpushed commits, move that directory away, or remove it and lose its uncommitted files too, then"
         : "if it was deleted,";
     const unlock = locked ? `\`git worktree unlock ${shellWord(path)}\` and ` : "";
-    return `${problem} in ${repository}, if you moved it, run \`git worktree repair <new path>\`, or, ${otherwise} run ${unlock}\`git worktree prune\``;
+    return `${problem} in ${repository}, ${inPlace}if you moved it, run \`git worktree repair <new path>\`, or, ${otherwise} run ${unlock}\`git worktree prune\``;
 }
 
 function deletedBranchReason(branch: string, { path, locked }: Holder): string {

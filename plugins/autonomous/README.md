@@ -5811,11 +5811,14 @@ A person releases a stuck task by removing what excludes it:
       ``the directory of the worktree <path> of <branch> is gone; in <repository>, if you moved it, run `git worktree repair <new path>`, or, if it was deleted, run `git worktree prune` ``,
       or, when the worktree is locked,
       ``the worktree <path> of <branch> is locked and its directory is gone; bring it back, or in <repository>, if you moved it, run `git worktree repair <new path>`, or, if it was deleted, run `git worktree unlock <path>` and `git worktree prune` ``.
-      A prune of a moved worktree loses what was staged there. When the directory
-      is still there without its `.git` file, the reason says `has no .git file`
-      instead of `is gone`, and
-      `if you did not, move or remove that directory, then` instead of
-      `if it was deleted,`.
+      A prune of a moved worktree loses what was staged there.
+    - Its worktree's directory is still there without its `.git` file:
+      ``the directory of the worktree <path> of <branch> has no .git file; in <repository>, if it was not moved and still has its files, run `git worktree repair`, if you moved it, run `git worktree repair <new path>`, or, to give it up, which loses what was staged and its submodules' unpushed commits, move that directory away, or remove it and lose its uncommitted files too, then run `git worktree prune` ``.
+      When the worktree is locked, the reason starts with
+      `the worktree <path> of <branch> is locked and its directory has no .git file; bring it back, or in <repository>,`
+      and has `` `git worktree unlock <path>` and `` before the prune.
+      The repair without a path keeps every file, and what was staged. In a
+      directory that has lost its files, it would show them all as deleted.
     - It is in the repository's main worktree, whose Git directory is elsewhere
       (`git clone --separate-git-dir`), so wt would open the wrong directory:
       ``the main worktree of <repository> is on <branch>, and wt cannot find its directory, because the setting core.worktree does not give it; run `git config core.worktree "$PWD"` in the top directory of that worktree``.
