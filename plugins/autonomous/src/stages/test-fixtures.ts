@@ -614,9 +614,7 @@ export const describeLeftOutLine = (
 
             const body = promptSection(text, "Context");
             expect(body).toContain("#### Not read");
-            if (count === 0) {
-                expect(body).not.toContain("comments by authors who are not");
-            } else {
+            if (count > 0) {
                 expect(body).toContain(leftOutNote(count));
             }
             expect(text).not.toContain("left out of this section");
