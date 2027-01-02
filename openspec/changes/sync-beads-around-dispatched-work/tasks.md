@@ -32,9 +32,9 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Add a test with two real `bd` databases and a local directory as their remote, skipped when `bd` is not installed: a task labelled on one side is launched on the other, finalised there and read back with its new stage and without `taken`. Verify that it passes, and that with no host listed the `bd dolt` calls are the ones made before this change ("No hosts, no change").
+- [x] 6.1 Add a test with two real `bd` databases and a local directory as their remote, skipped when `bd` is not installed: a task labelled on one side is launched on the other, finalised there and read back with its new stage and without `taken`. Verify that it passes, and that with no host listed the `bd dolt` calls are the ones made before this change ("No hosts, no change").
 - [ ] 6.2 In the QA stage, not in the implementation (the person's decision of 2027-01-02): QA on two real hosts that share a Beads remote, with the person, both running this branch through `AUTONOMOUS_HOST_RUNNER`: a Beads task just created on the loop's machine is dispatched, its stage ends on the host, and the next one is launched there; a push made to fail and then to work; a push rejected as behind; `--discard` and `--transition` from the loop's machine. Record the evidence under the change's `evidence/`, the time of each push included, with placeholder host labels and no machine detail.
-- [ ] 6.3 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate sync-beads-around-dispatched-work --strict`. Verify that all pass.
+- [x] 6.3 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate sync-beads-around-dispatched-work --strict`. Verify that all pass.
 
 ## Workflow follow-up
 
