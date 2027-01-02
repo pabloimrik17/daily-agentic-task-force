@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DiscardReport } from "../attempts/discard.ts";
 import { acquireLock } from "../attempts/lock.ts";
@@ -15,6 +15,7 @@ import {
     resolverOf,
     tempState as temporaryState,
 } from "../attempts/test-fixtures.ts";
+import type { Exec } from "../exec.ts";
 import { answerHostRequest } from "../hosts/answer.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import type { PushReport } from "../hosts/request-beads.ts";
@@ -59,6 +60,7 @@ function machine(
     reply: (request: HostRequest) => HostRunResult | Promise<HostRunResult> = () => NO_CONNECTION,
     labels: string[] = ["work", "HITL", "implement"],
     clock?: ReturnType<typeof lockClock>,
+    overrides: Partial<MainDependencies> = {},
 ) {
     const asked: { label: string; request: HostRequest }[] = [];
     const limits: number[] = [];
@@ -113,6 +115,7 @@ function machine(
         hostContract,
         steps: [],
         ...(clock !== undefined && { now: clock.now, wait: clock.wait }),
+        ...overrides,
     } as unknown as MainDependencies;
     return {
         run: async (...argv: string[]) => main(argv, dependencies),
@@ -751,6 +754,141 @@ describe("The time a person's command leaves for the push", () => {
         expect(out[0]).toContain(
             "Beads push: not sent: this command has no time left, and the loop's next iteration asks for it",
         );
+    });
+});
+
+const sleep = async (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+        setTimeout(resolve, ms);
+    });
+
+describe("The time a person's command leaves for the push, with no runner known", () => {
+    const LIMIT_MS = 9 * 60_000;
+    const CLAUDE_MS = 120_000; // the shared limit of a `claude` call
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: NOW });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    // `claude plugin list` answers at once until the host has carried out the command, and then
+    // runs to its limit. When the report was printed, in milliseconds from the command's start.
+    const printedAfter = async (
+        argv: string[],
+        answer: object,
+        hostMs: number,
+    ): Promise<number> => {
+        let isSlow = false;
+        let sleeping = 0;
+        let printedAt: number | undefined;
+        const listing =
+            (limitMs: number): Exec =>
+            async () => {
+                if (!isSlow) {
+                    const own = { id: "autonomous@market", version: "3.9.0", scope: "user" };
+                    return { ok: true, stdout: JSON.stringify([{ ...own, installPath: state }]) };
+                }
+                sleeping += 1;
+                await sleep(Math.min(limitMs, CLAUDE_MS));
+                sleeping -= 1;
+                return { ok: false, error: "claude timed out" };
+            };
+        const reply = unpushed(answer, TIMED_OUT);
+        const { run, asked } = machine(
+            (request) => {
+                if (request.op !== "push") {
+                    vi.setSystemTime(Date.now() + hostMs);
+                    isSlow = true;
+                }
+                return reply(request);
+            },
+            undefined,
+            undefined,
+            {
+                now: () => new Date(),
+                env: {
+                    AUTONOMOUS_CONFIG: join(state, "config.json"),
+                    AUTONOMOUS_STATE: state,
+                    HOME: join(state, "home"),
+                },
+                claude: listing(CLAUDE_MS),
+                claudeWithin: listing,
+                stdout: () => {
+                    printedAt ??= Date.now() - NOW.getTime();
+                },
+            },
+        );
+        const ended = { isOver: false };
+        const runToEnd = async (): Promise<number> => {
+            try {
+                return await run(...argv);
+            } finally {
+                ended.isOver = true;
+            }
+        };
+        const running = runToEnd();
+        while (!ended.isOver) {
+            // The command's file calls are real, and run between the steps of the fake clock.
+            await new Promise((resolve) => {
+                setImmediate(resolve);
+            });
+            await vi.advanceTimersByTimeAsync(sleeping > 0 ? 1000 : 0);
+        }
+        expect(await running).toBe(0);
+        expect(asked[0]?.request.op).not.toBe("push");
+        return printedAt ?? NaN;
+    };
+
+    // Up to 5 minutes for this machine's run lock and 3 for the host come before the push.
+    it("a discard prints its report within its 9 minutes when finding the runner is slow", async () => {
+        await dispatched();
+        const printedAt = await printedAfter(DISCARD, discarded(), 480_000);
+        expect(printedAt).toBeLessThanOrEqual(LIMIT_MS);
+    });
+});
+
+describe("The limit of finding the runner for the push", () => {
+    it.each([
+        ["the one of any claude call with more time left", 60, 120_000],
+        ["what is left of the 9 minutes with less", 480, 60_000],
+    ])("is %s, and the command's own request keeps its own", async (_, seconds, limitMs) => {
+        await dispatched();
+        const clock = lockClock(NOW);
+        const reply = unpushed(discarded());
+        const lookups: (number | "unbounded")[] = [];
+        const listing =
+            (limit: number | "unbounded"): Exec =>
+            async () => {
+                lookups.push(limit);
+                const own = { id: "autonomous@market", version: "3.9.0", scope: "user" };
+                const stdout = JSON.stringify([{ ...own, installPath: state }]);
+                return Promise.resolve({ ok: true, stdout });
+            };
+        const { run, asked } = machine(
+            (request) => {
+                clock.passTo(seconds * 1000);
+                return reply(request);
+            },
+            undefined,
+            clock,
+            {
+                env: {
+                    AUTONOMOUS_CONFIG: join(state, "config.json"),
+                    AUTONOMOUS_STATE: state,
+                    HOME: join(state, "home"),
+                },
+                claude: listing("unbounded"),
+                claudeWithin: listing,
+            },
+        );
+
+        expect(await run(...DISCARD)).toBe(0);
+
+        expect(asked.map(({ request }) => request.op)).toEqual(["discard", "push"]);
+        expect(lookups).toEqual(["unbounded", limitMs]);
     });
 });
 

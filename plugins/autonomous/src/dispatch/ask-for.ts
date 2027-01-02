@@ -55,7 +55,7 @@ const NO_TIME_LEFT: ToldPush = {
     reason: "this command has no time left, and the loop's next iteration asks for it",
 };
 
-// The push takes at most what is left of the command's time, so that the report is still printed.
+// The push is given at most what is left of the command's time, so that the report is still printed.
 export const pushOn = async (host: string, { ask, left }: Asking): Promise<ToldPush> => {
     const limitMs = left?.();
     return limitMs !== undefined && limitMs <= 0 ? NO_TIME_LEFT : askPush(ask, host, limitMs);

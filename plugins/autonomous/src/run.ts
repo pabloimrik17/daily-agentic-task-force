@@ -228,8 +228,9 @@ export interface MainDeps {
     stopSignal: () => AbortSignal; // the loop's stop request
     signalLoop: (pid: number) => void; // the one SIGTERM of --stop-loop and --restart-loop; throws like process.kill
     claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
-    // The same calls with their own timeout, for the deadline of --update-check and of a run by hand
-    // that waited for the run lock; absent, `claude`, `judgement` and `selection`.
+    // The same calls with their own timeout, for the deadline of --update-check, of a run by hand
+    // that waited for the run lock and of a push that follows a command on another host; absent,
+    // `claude`, `judgement` and `selection`.
     claudeWithin?: (timeoutMs: number) => Exec;
     judgementWithin?: (timeoutMs: number) => JudgementExec;
     selectionWithin?: (timeoutMs: number) => SelectionExec;
@@ -1414,8 +1415,10 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
 }
 
 // How a person's run reaches the host of a task. It has no inventory, and what finds the host's
-// runner is read only once a host is asked. The push that may follow ends within the command's
-// 9 minutes.
+// runner is read only once a host is asked. The push that may follow has what is left of the
+// command's 9 minutes, and finding the runner counts in it. Only the stop of a call at its limit and
+// Rex's cleanup on the host can run past them: the minute left before the Bash tool's limit is for
+// those.
 function asking(dependencies: MainDeps, startedAt: Date): Asking {
     return {
         left: () => deadlineFrom(startedAt).getTime() - dependencies.now().getTime(),
@@ -1427,11 +1430,16 @@ function asking(dependencies: MainDeps, startedAt: Date): Asking {
                 return { kind: "failed", reason, started: false };
             }
             const version = await readRunningVersion(dependencies.copyDir);
+            const claude =
+                limitMs === undefined
+                    ? dependencies.claude
+                    : (dependencies.claudeWithin?.(Math.min(limitMs, CLI_TIMEOUT_MS)) ??
+                      dependencies.claude);
             const asker = {
                 contract,
                 runner: hostRunner(dependencies.env),
                 inventory: null,
-                marketplace: async () => ownMarketplace(dependencies.claude, dependencies.copyDir),
+                marketplace: async () => ownMarketplace(claude, dependencies.copyDir),
                 version: version.ok ? version.value : null,
             };
             return askHost(asker, label, request, limitMs);
