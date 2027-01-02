@@ -118,6 +118,29 @@ describe("The push of what a host wrote", () => {
     });
 });
 
+describe("The push whose record cannot be cleared", () => {
+    beforeEach(() => {
+        mkdirSync(path.join(state, "beads-pushed.json"));
+    });
+
+    it("still counts as pushed, says why, and keeps the record", async () => {
+        expect(await pushUnpushed(state, fakeBeadsSync(calls), left)).toEqual({
+            outcome: "pushed",
+            retried: false,
+            uncleared: expect.stringMatching(/^E[A-Z]+: /) as string,
+        });
+        expect(calls).toEqual(["beads-sync:remotes", "beads-sync:push"]);
+        expect(await isUnpushed()).toBe(true);
+    });
+
+    it("has nothing to push to without a remote, and keeps the record", async () => {
+        const sync = fakeBeadsSync(calls, { remotes: { ok: true, value: false } });
+
+        expect(await pushUnpushed(state, sync, left)).toEqual({ outcome: "nothing to push" });
+        expect(await isUnpushed()).toBe(true);
+    });
+});
+
 describe("The push that starts while a write may be running", () => {
     beforeEach(async () => {
         await noteWriting(state, WRITTEN_AT);
