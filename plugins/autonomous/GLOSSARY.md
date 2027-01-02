@@ -475,6 +475,13 @@ A session of the session manager whose id is recorded in an attempt. The runner
 acts only on managed sessions; a session made by hand is never touched, even
 when it shares a workspace path with an attempt.
 
+**Silent agent**:
+An agent that runs in a managed session and for which the session manager holds
+no reported status. Silence does not say whether it works, waits for a person or
+has finished; an agent that has just started is silent too, until its first
+report, and so is one whose terminal was reset, until its next report.
+_Avoid_: idle agent, unresponsive agent, agent without records
+
 **Session advice**:
 The choice, made when a stage's session is launched, of the model and the
 effort that session runs with for its task, with where the choice came from

@@ -296,7 +296,7 @@
       "count": 1
     },
     "unicorn/prefer-single-call": {
-      "count": 2
+      "count": 1
     }
   },
   "plugins/autonomous/src/attempts/reconcile-task-loops.test.ts": {
@@ -978,7 +978,7 @@
       "count": 2
     },
     "unicorn/no-unnecessary-parameters": {
-      "count": 2
+      "count": 1
     }
   },
   "plugins/autonomous/src/hosts/answer-status.ts": {

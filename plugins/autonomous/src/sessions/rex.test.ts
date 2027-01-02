@@ -158,12 +158,27 @@ function record(state: string, extra: Record<string, unknown> = {}): Record<stri
     };
 }
 
-// The three block methods `observe` calls, answered from one table.
-function block(replies: { process: unknown; status: unknown; resume?: unknown }) {
+// What a block whose program set no title answers.
+const UNTITLED = { title: "" };
+
+const OWNER = { pid: 28_403, name: "2.1.337" };
+
+const titled = (title: string, owner: unknown = OWNER): { title: string; owner: unknown } => ({
+    title,
+    owner,
+});
+
+const methods = (exec: { calls: string[][] }): unknown[] => exec.calls.map((args) => args.at(-1));
+
+// The four block methods `observe` calls, answered from one table.
+function block(replies: { process: unknown; status: unknown; title?: unknown; resume?: unknown }) {
     return fakeExec((args) => {
         const method = args.at(-1);
         if (method === "process") {
             return json(replies.process);
+        }
+        if (method === "title") {
+            return json(replies.title ?? UNTITLED);
         }
         return json(method === "program_status" ? replies.status : (replies.resume ?? NONE));
     });
@@ -580,7 +595,152 @@ describe("rexManager", () => {
 
             expect(await rexManager(exec, AGENT).observe(BLOCK)).toEqual({
                 ok: true,
-                value: { ...open, status: "no status", busy: true, agentSessionId: null },
+                value: {
+                    ...open,
+                    status: "no status",
+                    busy: true,
+                    agentSessionId: null,
+                    silent: "unknown",
+                },
+            });
+        });
+
+        describe("a silent agent", () => {
+            const silent = { ...open, status: "no status" };
+            const unknown = { ok: true, value: { ...silent, busy: true, silent: "unknown" } };
+
+            it("is not busy when its title starts with ✳", async () => {
+                const exec = block({
+                    process: RUNNING,
+                    status: NONE,
+                    title: titled("✳ Claude Code"),
+                    resume: RESUME,
+                });
+
+                expect(await rexManager(exec, AGENT).observe(BLOCK)).toStrictEqual({
+                    ok: true,
+                    value: { ...silent, silent: "not-working" },
+                });
+            });
+
+            it.each(["◐ Claude Code", "◑ Claude Code"])(
+                "is busy, its state known, when its title is %s",
+                async (title) => {
+                    const exec = block({
+                        process: RUNNING,
+                        status: NONE,
+                        title: titled(title),
+                        resume: RESUME,
+                    });
+
+                    expect(await rexManager(exec, AGENT).observe(BLOCK)).toStrictEqual({
+                        ok: true,
+                        value: { ...silent, busy: true },
+                    });
+                },
+            );
+
+            it.each([
+                ["a title with no symbol", titled("Claude Code")],
+                ["a symbol that is not the first character", titled("Claude ✳")],
+                ["an empty title", titled("")],
+                ["no owner", { title: "✳ Claude Code" }],
+                ["a null owner", titled("✳ Claude Code", null)],
+                ["an owner with another pid", titled("✳ zsh", { pid: 63_963, name: "2.1.337" })],
+                [
+                    "an owner with the same pid and another name",
+                    titled("✳ Claude Code", { pid: 28_403, name: "2.1.358" }),
+                ],
+                ["a working title of another owner", titled("◐ x", { pid: 63_963, name: "zsh" })],
+                ["an owner with no name", titled("✳ Claude Code", { pid: 28_403 })],
+                ["a malformed owner", titled("✳ Claude Code", "2.1.337")],
+                ["a malformed answer", { title: 1 }],
+            ])("is busy and unknown with %s", async (_case, title) => {
+                const exec = block({ process: RUNNING, status: NONE, title, resume: RESUME });
+
+                expect(await rexManager(exec, AGENT).observe(BLOCK)).toStrictEqual(unknown);
+            });
+
+            it("is busy and unknown, not an error, when the title call fails", async () => {
+                const replies = block({ process: RUNNING, status: NONE, resume: RESUME });
+                const exec: Exec = async (args) =>
+                    args.at(-1) === "title"
+                        ? { ok: false, error: "rex timed out after 120 s" }
+                        : replies(args);
+
+                expect(await rexManager(exec, AGENT).observe(BLOCK)).toStrictEqual(unknown);
+            });
+
+            it("has its title read once, before the resume records", async () => {
+                const exec = block({ process: RUNNING, status: NONE, title: titled("Claude") });
+                await rexManager(exec, AGENT).observe(BLOCK);
+
+                expect(exec.calls).toEqual([
+                    [...GLOBAL, "block", "call", "-s", BLOCK, "-b", BLOCK, "process"],
+                    [...GLOBAL, "block", "call", "-s", BLOCK, "-b", BLOCK, "program_status"],
+                    [...GLOBAL, "block", "call", "-s", BLOCK, "-b", BLOCK, "title"],
+                    [
+                        ...GLOBAL,
+                        "block",
+                        "call",
+                        "-s",
+                        BLOCK,
+                        "-b",
+                        BLOCK,
+                        "program_resume_records",
+                    ],
+                ]);
+            });
+
+            it("is gone when the terminal closes before its title is read", async () => {
+                const exec = fakeExec((args) => {
+                    const method = args.at(-1);
+                    if (method === "process") {
+                        return json(RUNNING);
+                    }
+                    return method === "program_status" ? json(NONE) : notFound(BLOCK);
+                });
+
+                expect(await rexManager(exec, AGENT).observe(BLOCK)).toMatchObject({
+                    ok: true,
+                    value: { state: "gone", busy: false },
+                });
+                expect(methods(exec)).toEqual([
+                    "process",
+                    "program_status",
+                    "title",
+                    "program_resume_records",
+                ]);
+            });
+
+            it.each([
+                ["an agent that reported a status", RUNNING, status(record("working"))],
+                ["an agent that exited", EXITED, NONE],
+                ["a plain shell", PLAIN_SHELL, NONE],
+            ])("is not %s, whose title is not read", async (_case, process, reported) => {
+                const exec = block({
+                    process,
+                    status: reported,
+                    title: titled("✳ Claude Code"),
+                });
+                const seen = await rexManager(exec, AGENT).observe(BLOCK);
+
+                expect(seen).toMatchObject({ ok: true });
+                expect(seen).not.toHaveProperty("value.silent");
+                expect(methods(exec)).not.toContain("title");
+            });
+
+            it("is busy and unknown when it is Codex, whose title is not read", async () => {
+                const exec = block({
+                    process: { ...RUNNING, child: CODEX, foreground: CODEX },
+                    status: NONE,
+                    title: titled("✳ codex", { pid: 70_783, name: "codex" }),
+                });
+
+                expect(
+                    await rexManager(exec, { tool: "codex", binary: null }).observe(BLOCK),
+                ).toStrictEqual({ ...unknown, value: { ...unknown.value, agentSessionId: null } });
+                expect(methods(exec)).not.toContain("title");
             });
         });
 

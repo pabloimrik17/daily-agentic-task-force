@@ -64,6 +64,10 @@ const TRUST: Readonly<Record<SessionTool, readonly string[]>> = {
     codex: [],
 };
 
+// The first character of Claude Code's title, recorded with 2.1.358 when it reports no status.
+const NOT_WORKING = "✳";
+const WORKING = ["◐", "◑"] as const;
+
 const GONE: Observed = {
     state: "gone",
     status: "not found",
@@ -97,9 +101,15 @@ interface StatusRecord {
     owner: number | null; // the pid of the foreground process when the report arrived
 }
 
+interface Title {
+    text: string; // empty when none is set
+    owner: { pid: number; name: string } | null; // the process that set it, when Rex can tell
+}
+
 interface Readings {
     program: Process;
     records: StatusRecord[];
+    silent: Observed["silent"];
     agentSessionId: string | null;
 }
 
@@ -330,6 +340,18 @@ function parseStatus(value: unknown): StatusRecord[] {
     }));
 }
 
+const parseTitle = (value: unknown): Title => {
+    const root = object(value, "$");
+    return {
+        text: string(root, "title", "$"),
+        owner: nullable(root, "owner", "$", (parent, key, path) => {
+            const at = `${path}.${key}`;
+            const entry = object(parent[key], at);
+            return { pid: number(entry, "pid", at), name: string(entry, "name", at) };
+        }),
+    };
+};
+
 // Claude Code's conversation id is the argument after `--resume` in the chosen record.
 function parseResume(value: unknown): string | null {
     const chosen = records(value).find(
@@ -357,46 +379,6 @@ async function blockCall<T>(
     );
 }
 
-// Every reading even once the agent exited: its resume record outlives it, and reconcile and
-// discard save the conversation id from the observation.
-async function read(exec: Exec, id: string): Promise<Result<Readings>> {
-    const program = await blockCall(exec, id, "process", parseProcess);
-    if (!program.ok) {
-        return program;
-    }
-    const status = await blockCall(exec, id, "program_status", parseStatus);
-    if (!status.ok) {
-        return status;
-    }
-    const current = await recheck(exec, id, program.value, status.value);
-    if (!current.ok) {
-        return current;
-    }
-    const resume = await blockCall(exec, id, "program_resume_records", parseResume);
-    if (!resume.ok) {
-        return resume;
-    }
-    return {
-        ok: true,
-        value: { program: current.value, records: status.value, agentSessionId: resume.value },
-    };
-}
-
-// A record owned by another process than the foreground one may come from an agent that
-// resumed after `process` was read, as Rex restores a terminal: the foreground is read again.
-async function recheck(
-    exec: Exec,
-    id: string,
-    program: Process,
-    found: StatusRecord[],
-): Promise<Result<Process>> {
-    const pid = program.foreground?.pid;
-    const isStale = found.some((record) => record.owner !== null && record.owner !== pid);
-    return isStale
-        ? blockCall(exec, id, "process", parseProcess)
-        : Promise.resolve({ ok: true, value: program });
-}
-
 // The foreground program is the agent's when it is named after the configured tool or binary,
 // or when it reported the status records: Claude Code's process is named after its version,
 // and after a restart Rex resumes it without the wrapper. `foreground`, never `child`: after a
@@ -416,7 +398,88 @@ function doesRunAgent(
     );
 }
 
-function observed(agent: Agent, { program, records: found, agentSessionId }: Readings): Observed {
+// A pid is reused, so the owner's name has to match too.
+const isSetBy = ({ owner }: Title, foreground: Foreground | null): boolean =>
+    owner !== null &&
+    owner.pid === foreground?.pid &&
+    foreground.names.includes(basename(owner.name));
+
+// The state of an agent that reported no status, from the symbol Claude Code puts first in its
+// title. A failed call is no error: unknown, and so busy, is a safe answer, and a closed
+// terminal fails the next call too.
+const readSilent = async (
+    exec: Exec,
+    agent: Agent,
+    id: string,
+    program: Process,
+    found: StatusRecord[],
+): Promise<Observed["silent"]> => {
+    if (found.length > 0 || !doesRunAgent(agent, program, found)) {
+        return undefined;
+    }
+    if (agent.tool !== "claude") {
+        return "unknown";
+    }
+    const title = await blockCall(exec, id, "title", parseTitle);
+    if (!title.ok || !isSetBy(title.value, program.foreground)) {
+        return "unknown";
+    }
+    if (title.value.text.startsWith(NOT_WORKING)) {
+        return "not-working";
+    }
+    return WORKING.some((symbol) => title.value.text.startsWith(symbol)) ? undefined : "unknown";
+};
+
+// The resume records even once the agent exited: they outlive it, and reconcile and discard
+// save the conversation id from the observation.
+async function read(exec: Exec, agent: Agent, id: string): Promise<Result<Readings>> {
+    const program = await blockCall(exec, id, "process", parseProcess);
+    if (!program.ok) {
+        return program;
+    }
+    const status = await blockCall(exec, id, "program_status", parseStatus);
+    if (!status.ok) {
+        return status;
+    }
+    const current = await recheck(exec, id, program.value, status.value);
+    if (!current.ok) {
+        return current;
+    }
+    const silent = await readSilent(exec, agent, id, current.value, status.value);
+    const resume = await blockCall(exec, id, "program_resume_records", parseResume);
+    if (!resume.ok) {
+        return resume;
+    }
+    return {
+        ok: true,
+        value: {
+            program: current.value,
+            records: status.value,
+            silent,
+            agentSessionId: resume.value,
+        },
+    };
+}
+
+// A record owned by another process than the foreground one may come from an agent that
+// resumed after `process` was read, as Rex restores a terminal: the foreground is read again.
+async function recheck(
+    exec: Exec,
+    id: string,
+    program: Process,
+    found: StatusRecord[],
+): Promise<Result<Process>> {
+    const pid = program.foreground?.pid;
+    const isStale = found.some((record) => record.owner !== null && record.owner !== pid);
+    return isStale
+        ? blockCall(exec, id, "process", parseProcess)
+        : Promise.resolve({ ok: true, value: program });
+}
+
+function observed(
+    agent: Agent,
+    { program, records: found, silent, agentSessionId }: Readings,
+): Observed {
     const status = found.find((record) => record.root)?.state ?? "no status";
     if (!doesRunAgent(agent, program, found)) {
         return { state: "exited", status, busy: false, needsHuman: false, agentSessionId };
@@ -424,14 +487,18 @@ function observed(agent: Agent, { program, records: found, agentSessionId }: Rea
     return {
         state: "open",
         status,
-        busy: found.length === 0 || found.some((record) => record.state === "working"),
+        busy:
+            found.length === 0
+                ? silent !== "not-working"
+                : found.some((record) => record.state === "working"),
         needsHuman: found.some((record) => record.state === "blocked"),
         agentSessionId,
+        ...(silent !== undefined && { silent }),
     };
 }
 
 async function observe(exec: Exec, agent: Agent, id: string): Promise<Result<Observed>> {
-    const readings = await read(exec, id);
+    const readings = await read(exec, agent, id);
     if (isGone(readings)) {
         return { ok: true, value: GONE };
     }
