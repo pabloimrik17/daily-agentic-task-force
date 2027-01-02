@@ -15,7 +15,7 @@ import type { Source } from "./config.ts";
 import { HOST_REQUEST_SCHEMA } from "./hosts/request.ts";
 import { config, task, trackers } from "./label-triage/test-fixtures.ts";
 import type { BeadsSyncFactory, PushResult } from "./label-triage/trackers/beads-sync.ts";
-import type { Tracker, TrackerResult, TrackerTask } from "./label-triage/trackers/tracker.ts";
+import type { ReadTask, Tracker, TrackerResult } from "./label-triage/trackers/tracker.ts";
 import { startAttempt } from "./persist/test-fixtures.ts";
 import { NOW } from "./quota-gate/test-fixtures.ts";
 import { main, type MainDeps as MainDependencies } from "./run.ts";
@@ -47,7 +47,7 @@ const keeping = (tracker: Tracker): Tracker => {
     };
     return {
         ...tracker,
-        readTask: async (id): Promise<TrackerResult<TrackerTask>> => {
+        readTask: async (id): Promise<TrackerResult<ReadTask>> => {
             const read = await tracker.readTask(id);
             return read.ok
                 ? {
