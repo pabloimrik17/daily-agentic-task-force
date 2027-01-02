@@ -67,6 +67,43 @@ describe("The push of this machine's Beads database", () => {
         expect(works.failure()).toBeNull();
     });
 
+    it("gives each call of a push rejected as behind what is left of 280 s", async () => {
+        let elapsed = 0;
+        const limits: [string, number | undefined][] = [];
+        const take = (call: string, limit: number | undefined): void => {
+            limits.push([call, limit]);
+            elapsed += 100_000;
+        };
+        const sync: BeadsSync = {
+            remotes: async (limit) => {
+                take("remotes", limit);
+                return Promise.resolve(ONE_REMOTE);
+            },
+            pull: async (limit) => {
+                take("pull", limit);
+                return Promise.resolve({ ok: true });
+            },
+            push: async (limit) => {
+                take("push", limit);
+                return Promise.resolve({ ok: false, behind: true, error: "rejected" });
+            },
+        };
+        const beads: OwnBeads = {
+            source: () => ({ ok: true, sync }),
+            state,
+            now: () => new Date(NOW.getTime() + elapsed),
+        };
+
+        expect(await ownPush(hostMemory(), beads, false).push()).toMatchObject({
+            outcome: "failed",
+        });
+        expect(limits).toEqual([
+            ["remotes", 280_000],
+            ["push", 180_000],
+            ["pull", 60_000],
+        ]);
+    });
+
     it.each<[string, Omit<OwnBeads, "state">, string]>([
         [
             "a database with no remote",
