@@ -770,7 +770,7 @@ describe("Code review follow-up tasks", () => {
         );
         const written = section(prompt(), "The record");
         expect(written).toContain(
-            "`deferred` with, for a created follow-up task, its URL, or `beads:<id>` for a task created in Beads; or with its proposed title while it is only proposed;",
+            "`deferred` with the proposed title or, once the follow-up task is created, with its URL, or `beads:<id>` for a task created in Beads;",
         );
         expect(written).toContain(
             '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',

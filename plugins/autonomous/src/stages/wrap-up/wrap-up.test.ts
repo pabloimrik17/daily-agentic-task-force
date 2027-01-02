@@ -529,7 +529,7 @@ describe("An HITL wrap-up asks the human in the session", () => {
         );
         const written = section(prompt(HITL), "The record");
         expect(written).toContain(
-            "`deferred` with, for a created follow-up task, its URL, or `beads:<id>` for a task created in Beads; or with its proposed title;",
+            "`deferred` with the proposed title or, once the follow-up task is created, with its URL, or `beads:<id>` for a task created in Beads;",
         );
         expect(written).toContain(
             '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',
