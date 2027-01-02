@@ -74,7 +74,8 @@ const isTrusted = (value: unknown, index: number): boolean => {
     const path = `$.comments[${index}]`;
     const entry = object(value, path);
     const author = login(entry, path);
-    if (author === null) return false;
+    // gh prints a comment with no author as an empty login, not as a null author.
+    if (author === null || author === "") return false;
     const association = nullableString(entry, "authorAssociation", path);
     return isTrustedAuthor({ login: author, association }, () => false);
 };

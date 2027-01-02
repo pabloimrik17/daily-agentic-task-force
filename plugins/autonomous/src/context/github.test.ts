@@ -81,6 +81,7 @@ describe("githubContext", () => {
         ["a FIRST_TIME_CONTRIBUTOR", written("zed", "FIRST_TIME_CONTRIBUTOR")],
         ["a NONE", written("zed", "NONE")],
         ["no author, even as OWNER", { ...written("zed", "OWNER"), author: null }],
+        ["an empty login, even as OWNER", { ...written("zed", "OWNER"), author: { login: "" } }],
         ["no association", written("zed")],
         ["a review bot, as gh prints its login", written("coderabbitai", "NONE")],
     ])("leaves out a comment with %s, and counts it", async (_name, dropped) => {
