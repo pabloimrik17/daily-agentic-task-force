@@ -108,6 +108,7 @@ import type {
 import { fakeChezmoi, fakeReader, fakeSelection, workTask } from "./select/test-fixtures.ts";
 import type { SelectData } from "./select/types.ts";
 import { fakeLabels, labelOperations } from "./transition/test-fixtures.ts";
+import { fakeTextTrust } from "./trust-fixtures.ts";
 import { ACCEPTED_FILE } from "./update/holds.ts";
 import {
     applyAnswers,
@@ -231,6 +232,7 @@ function dependencies(
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
+        textTrust: fakeTextTrust,
         openspec: async () => Promise.resolve({ ok: false, error: "unused" }),
         openspecIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
         git: async () => Promise.resolve({ ok: false, error: "unused" }),

@@ -15,6 +15,7 @@ export function emptyContext(): TaskContext {
         attachments: [],
         pullRequests: [],
         notes: [],
+        areTitlesQuoted: false,
     };
 }
 

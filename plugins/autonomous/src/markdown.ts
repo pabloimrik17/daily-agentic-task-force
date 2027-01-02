@@ -30,3 +30,16 @@ export function findOutsideFences(
     const fenced = fencedLines(lines);
     return lines.findIndex((line, index) => fenced[index] !== true && isMatch(line));
 }
+
+const LINE_END = /\r\n|\r|\n/;
+
+/** Every line quoted, so nothing `text` holds can pass for a heading of the prompt. */
+export const quoteLines = (text: string): string =>
+    text
+        .split(LINE_END)
+        .map((line) => `> ${line}`.trimEnd())
+        .join("\n");
+
+/** On one line and in quotation marks, with the ones inside escaped. */
+export const quoteOnOneLine = (text: string): string =>
+    JSON.stringify(text.replaceAll(/\s+/g, " ").trim());

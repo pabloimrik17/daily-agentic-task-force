@@ -27,6 +27,7 @@ import type { MainDeps as MainDependencies } from "../run.ts";
 import type { Step } from "../runner.ts";
 import { fakeChezmoi, locatedReader, type SelectWorkspace } from "../select/test-fixtures.ts";
 import type { WorkTask } from "../select/types.ts";
+import { fakeTextTrust } from "../trust-fixtures.ts";
 
 export const RUNNER = "/opt/autonomous/src/run.ts";
 
@@ -149,6 +150,7 @@ export function loopEdges(machine: SelectWorkspace, copyDir: string, edges: Edge
         // Built before the mocked prerequisites, which read nothing.
         pullRequests: () => ({}) as ReturnType<MainDependencies["pullRequests"]>,
         context: () => ({}) as ReturnType<MainDependencies["context"]>,
+        textTrust: fakeTextTrust,
         openspec: refused,
         openspecIn: () => refused,
         git: refused,

@@ -37,6 +37,7 @@ import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.
 import type { SelectData, WorkTask } from "../../select/types.ts";
 import { LAST_DEFINITION_KEY, type LastDefinition } from "../../obsolescence/definition.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
+import { fakeTextTrust } from "../../trust-fixtures.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
 import {
@@ -49,7 +50,9 @@ import {
     recommendationStep,
     repositoryAdding,
     stageEnv,
+    TRUSTED_FACTS,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY, WORKFLOW_KEY } from "./prompt.ts";
 import { proposalStage } from "./stage.ts";
 
@@ -89,6 +92,7 @@ const EMPTY: TaskContext = {
     attachments: [],
     pullRequests: [],
     notes: [],
+    areTitlesQuoted: false,
 };
 
 const FULL: TaskContext = {
@@ -231,6 +235,7 @@ function readers(calls: string[], reads: Reads = {}): StageEnv["readers"] {
     };
     return {
         context,
+        textTrust: fakeTextTrust().linear,
         pullRequests: { find, ...lagReaders(calls, reads) } as PullRequests,
         openspec,
         git: reads.git ?? quietGit(calls),
@@ -316,6 +321,7 @@ function input(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(DIR),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(context),
             [WORKFLOW_KEY]: workflow,
             [LAST_DEFINITION_KEY]: JSON.stringify(definition),
@@ -613,6 +619,7 @@ describe("Proposal prerequisites", () => {
             LAST_DEFINITION_KEY,
             WORKFLOW_KEY,
             PULL_REQUEST_KEY,
+            TEXT_TRUST_KEY,
         ]);
         expect(context[HANDOFF_SKILL]?.trim()).toBe(HANDOFF_BODY);
         expect(context[WORKFLOW_KEY]).toBe(SKILL);
@@ -640,6 +647,7 @@ describe("Proposal prerequisites", () => {
             HANDOFF_SKILL,
             LAST_DEFINITION_KEY,
             WORKFLOW_KEY,
+            TEXT_TRUST_KEY,
         ]);
     });
 

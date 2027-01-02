@@ -59,6 +59,7 @@ import {
     selectedLaunch,
     stageEnv,
     startedAttempt,
+    TRUSTED_FACTS,
 } from "./test-fixtures.ts";
 import { testStage } from "./test.ts";
 import { verifyStage } from "./verify/stage.ts";
@@ -222,6 +223,7 @@ const READY_TO_MERGE: ReadyToMergeContext = {
 };
 
 const EVERY_CONTEXT: StageContext = {
+    ...TRUSTED_FACTS,
     ...Object.fromEntries(GRILL_ME_SKILLS.map((skill) => [skill, `The ${skill} skill.`])),
     [LAST_DEFINITION_KEY]: JSON.stringify(LAST_DEFINITION),
     [CONTEXT_KEY]: JSON.stringify({ ...emptyContext(), createdAt: LAST_DEFINITION.at }),

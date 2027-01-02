@@ -35,8 +35,8 @@ import {
     type CloseRequest,
 } from "./close/report.ts";
 import { loadConfig, type ConfigLoad } from "./config.ts";
-import { cliContext } from "./context/cli.ts";
-import type { ContextReaderFactory } from "./context/types.ts";
+import { cliContext, cliTextTrust } from "./context/cli.ts";
+import type { ContextReaderFactory, TextTrustReaderFactory } from "./context/types.ts";
 import { renderHosted, type Asking, type HostedReport } from "./dispatch/ask-for.ts";
 import { discardOnHost } from "./dispatch/discard.ts";
 import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
@@ -208,6 +208,7 @@ export interface MainDeps {
     advice: Exec; // claude, bounded to the advice time limit
     pullRequests: PullRequestsFactory;
     context: ContextReaderFactory;
+    textTrust: TextTrustReaderFactory;
     openspec: Exec;
     // `openspec` finds its root from its working directory and has no flag to name another.
     openspecIn: (directory: string) => Exec;
@@ -901,6 +902,7 @@ function context(
             naming: dependencies.naming,
             advice: dependencies.advice,
             context: dependencies.context,
+            textTrust: dependencies.textTrust,
             pullRequests: dependencies.pullRequests,
             openspec: dependencies.openspec,
             git: dependencies.git,
@@ -1431,6 +1433,7 @@ if (import.meta.main) {
         advice: adviceExec(),
         pullRequests: ghPullRequests,
         context: cliContext,
+        textTrust: cliTextTrust,
         openspec: execCommand("openspec"),
         openspecIn: (directory) => execCommand("openspec", CLI_TIMEOUT_MS, { cwd: directory }),
         git: execCommand("git"),

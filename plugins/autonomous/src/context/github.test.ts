@@ -1,18 +1,31 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import type { Exec } from "../exec.ts";
 import parentFixture from "./fixtures/github-issue-parent.json";
 import subtask from "./fixtures/github-issue-subtask.json";
-import parentBody from "./fixtures/github-issue-parent-body.json";
 import { githubContext } from "./github.ts";
+import {
+    BOT,
+    edited,
+    issueAnswer,
+    issueNode,
+    MAINTAINER,
+    opened,
+    renamed,
+    type IssueNode,
+} from "./issue-text-fixtures.ts";
 import { execFailing, execPrinting, githubTask, valueOf } from "./test-fixtures.ts";
+import type { TaskContext } from "./types.ts";
 
-// The first call reads the issue; the second, when it has a parent, reads that parent's body.
-function execIssueThenBody(issue: unknown, body: unknown) {
-    return vi
+// The first call reads the issue; the second, when it has a parent, reads that parent's text and
+// who wrote it.
+const execIssueThenParent = (issue: unknown, parent: IssueNode): Mock<Exec> =>
+    vi
         .fn<Exec>()
         .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(issue) })
-        .mockResolvedValue({ ok: true, stdout: JSON.stringify(body) });
-}
+        .mockResolvedValue({ ok: true, stdout: JSON.stringify(issueAnswer(parent)) });
+
+const BODY = "Synthetic parent description.";
+const TRUSTED_PARENT = issueNode({ ...opened, body: BODY });
 
 describe("githubContext", () => {
     it("GitHub task: holds its sub-issues and comments in order, no blockers, and the note that dependencies were not read", async () => {
@@ -58,7 +71,7 @@ describe("githubContext", () => {
     });
 
     it("GitHub task: holds the linked pull requests and the parent with its description", async () => {
-        const exec = execIssueThenBody(subtask, parentBody);
+        const exec = execIssueThenParent(subtask, TRUSTED_PARENT);
         const result = await githubContext(exec).read(githubTask);
         expect(valueOf(result)).toMatchObject({
             parent: {
@@ -73,15 +86,11 @@ describe("githubContext", () => {
             ],
             notes: ["github: dependencies were not read"],
         });
-        expect(exec).toHaveBeenLastCalledWith([
-            "issue",
-            "view",
-            "9",
-            "--repo",
-            "demo/one",
-            "--json",
-            "body",
-        ]);
+        expect(exec).toHaveBeenCalledTimes(2);
+        expect(exec.mock.calls[1]?.[0].slice(0, 2)).toEqual(["api", "graphql"]);
+        expect(exec.mock.calls[1]?.[0]).toEqual(
+            expect.arrayContaining(["owner=demo", "name=one", "number=9"]),
+        );
     });
 
     it("Task with no relations: holds none and only the dependencies note", async () => {
@@ -112,13 +121,15 @@ describe("githubContext", () => {
         const result = await githubContext(exec).read(githubTask);
         expect(result).toEqual({
             ok: false,
-            error: "gh issue view 9 --repo demo/one --json body: gh failed: boom",
+            error: "gh api graphql (issue demo/one#9): gh failed: boom",
         });
     });
 
     it("a missing field yields an empty list and a note", async () => {
         const { closedByPullRequestsReferences: _prs, ...printed } = subtask;
-        const result = await githubContext(execIssueThenBody(printed, parentBody)).read(githubTask);
+        const result = await githubContext(execIssueThenParent(printed, TRUSTED_PARENT)).read(
+            githubTask,
+        );
         expect(valueOf(result).pullRequests).toEqual([]);
         expect(valueOf(result).notes).toContain("github: linked pull requests were not read");
     });
@@ -141,5 +152,87 @@ describe("githubContext", () => {
         };
         const result = await githubContext(execPrinting(printed)).read(githubTask);
         expect(result.ok && result.value.children.map(({ id }) => id)).toEqual(["demo/two#3"]);
+    });
+});
+
+describe("githubContext: the parent's description", () => {
+    const NOT_READ = "github: dependencies were not read";
+    const LEFT_OUT = "SENTINEL";
+    const GRILLED = `## Definition\r\n\r\nThe goal.\r\n\r\n---\r\n\r\n## Original description\r\n\r\n${LEFT_OUT}`;
+
+    const readWith = async (fields: Partial<IssueNode>): Promise<TaskContext> =>
+        valueOf(
+            await githubContext(execIssueThenParent(subtask, issueNode(fields))).read(githubTask),
+        );
+
+    it.each<[string, Partial<IssueNode>, string]>([
+        [
+            "a stranger's",
+            { body: LEFT_OUT },
+            "its author wrote it last and is not the repository's owner, a member or a collaborator",
+        ],
+        [
+            "one a bot edited last",
+            { ...opened, ...edited(BOT), body: LEFT_OUT },
+            "a bot edited it last",
+        ],
+        [
+            "a grilled one a bot edited last",
+            { ...edited(BOT), body: GRILLED },
+            "a bot edited it last",
+        ],
+    ])("%s: left out, with the reason in one note", async (_name, fields, reason) => {
+        const read = await readWith(fields);
+
+        expect(read.parent).toMatchObject({
+            id: "demo/one#9",
+            title: "Synthetic parent",
+            state: "OPEN",
+            description: null,
+        });
+        expect(read.notes).toEqual([
+            NOT_READ,
+            `github: the description of the parent demo/one#9 was left out, not trusted: ${reason}`,
+        ]);
+        expect(JSON.stringify(read)).not.toContain(LEFT_OUT);
+    });
+
+    it("a stranger's, grilled: keeps the definition, and a note says the original was left out", async () => {
+        const read = await readWith({ ...edited(MAINTAINER), body: GRILLED });
+
+        expect(read.parent?.description).toBe("## Definition\r\n\r\nThe goal.");
+        expect(read.notes).toEqual([
+            NOT_READ,
+            "github: the original description of the parent demo/one#9 was left out: the issue's author is not a person whom GitHub names as the repository's owner, a member or a collaborator",
+        ]);
+        expect(JSON.stringify(read)).not.toContain(LEFT_OUT);
+    });
+
+    it.each<[string, Partial<IssueNode>]>([
+        ["a trusted author's, grilled", { ...opened, body: GRILLED }],
+        ["a stranger's that someone else edited", { ...edited(MAINTAINER), body: BODY }],
+        [
+            "a trusted author's under a title a bot changed",
+            { ...opened, ...renamed(BOT), body: BODY },
+        ],
+    ])("%s: whole, with no note", async (_name, fields) => {
+        const read = await readWith(fields);
+
+        expect(read.parent?.description).toBe(fields.body);
+        expect(read.notes).toEqual([NOT_READ]);
+    });
+
+    it("an empty one is none, with no note", async () => {
+        const read = await readWith({ body: "" });
+
+        expect(read.parent?.description).toBeNull();
+        expect(read.notes).toEqual([NOT_READ]);
+    });
+
+    it("the titles are to be quoted, with or without a parent", async () => {
+        expect(await readWith(opened)).toMatchObject({ areTitlesQuoted: true });
+        expect(
+            valueOf(await githubContext(execPrinting(parentFixture)).read(githubTask)),
+        ).toMatchObject({ parent: null, areTitlesQuoted: true });
     });
 });

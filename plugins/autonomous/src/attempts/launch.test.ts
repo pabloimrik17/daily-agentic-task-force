@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import type { RunArgs } from "../args.ts";
 import type { CapacityData } from "../capacity/step.ts";
-import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
 import {
     shippedAdvice,
@@ -36,7 +35,7 @@ import type { SelectData, SelectedUnit, StageName, WorkTask } from "../select/ty
 import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
 import type { PullRequests } from "../pull-request/port.ts";
-import type { StageId, StagePrerequisites } from "../stages/stage.ts";
+import type { StageEnv, StageId, StagePrerequisites } from "../stages/stage.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { implementStage } from "../stages/implement/stage.ts";
@@ -45,6 +44,7 @@ import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { testStage } from "../stages/test.ts";
 import { verifyStage } from "../stages/verify/stage.ts";
+import { fakeTextTrust } from "../trust-fixtures.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
@@ -272,13 +272,14 @@ function setup(options: Setup = {}) {
             source: "linear",
             read: async () => Promise.resolve({ ok: false, error: "unused" }),
         },
+        textTrust: fakeTextTrust().linear,
         // The advice reads the default branch from `verify` on; unread, the diff is unknown.
         pullRequests: {
             defaultBranch: fail("no default branch here"),
         } as Partial<PullRequests> as PullRequests,
         openspec: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
         git: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
-    } satisfies { context: ContextReader; pullRequests: PullRequests; openspec: Exec; git: Exec };
+    } satisfies StageEnv["readers"];
     const bound: string[] = [];
     const ctx: RunContext = {
         ...base,
@@ -296,6 +297,11 @@ function setup(options: Setup = {}) {
                 beads: readers.context,
                 github: readers.context,
                 linear: readers.context,
+            }),
+            textTrust: () => ({
+                beads: readers.textTrust,
+                github: readers.textTrust,
+                linear: readers.textTrust,
             }),
             pullRequests: (directory) => {
                 bound.push(directory);

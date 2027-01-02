@@ -1,6 +1,7 @@
 // Spec ready-to-merge-stage, "Ready to merge prerequisites" and "What the prerequisites read
 // reaches the question"; design D2 and D12. The merge guards, then the change the branch holds:
-// what the merge question is composed from, never the agent's text.
+// what the merge question is composed from, never the agent's text. Who wrote the task's text comes
+// last, so a pull request merged by hand keeps its own reason.
 
 import { mergeGuards, type MergeGuards, type MergeReading } from "../../merge/guards.ts";
 import { readBranchChange, type BranchChange } from "../openspec-change.ts";
@@ -11,6 +12,7 @@ import {
     type StageEnv,
     type StagePrerequisites,
 } from "../stage.ts";
+import { trustedText } from "../text-trust.ts";
 
 export const READY_TO_MERGE_KEY = "readyToMerge";
 
@@ -60,8 +62,12 @@ export async function readyToMergePrerequisites(env: StageEnv): Promise<StagePre
     if (!change.ok) {
         return notMet(change);
     }
+    const trust = await trustedText(env);
+    if (!trust.ok) {
+        return notMet(trust);
+    }
     const value: ReadyToMergeContext = { pullRequest: guards.reading, change: change.value };
-    return { ok: true, context: { [READY_TO_MERGE_KEY]: JSON.stringify(value) } };
+    return { ok: true, context: { [READY_TO_MERGE_KEY]: JSON.stringify(value), ...trust.value } };
 }
 
 export function readyToMergeOf(context: StageContext): ReadyToMergeContext {

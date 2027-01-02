@@ -89,6 +89,9 @@ async function machine({ version = "3.8.0", ...ports }: Machine = {}) {
         context: () => {
             throw new Error("a context was read");
         },
+        textTrust: () => {
+            throw new Error("who wrote a text was read");
+        },
         openspec: unused,
         openspecIn: () => unused,
         git: unused,

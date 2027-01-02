@@ -12,6 +12,7 @@ import { attemptDir, writeRecord } from "../attempts/state.ts";
 import { record as attemptRecord, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { BeadsPullFailure } from "../beads-pull/result.ts";
 import { beadsPull } from "../beads-pull/test-fixtures.ts";
+import type { TextTrustReaderFactory } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
@@ -299,11 +300,13 @@ export function selectContext(options: {
     state?: string; // wins over the workspace's
     git?: Exec;
     trackers?: Trackers;
+    textTrust?: TextTrustReaderFactory;
 }): RunContext {
     const base = triageContext({
         trackers: options.trackers ?? trackers(options.calls, {}),
         ...configOf(options.config, options.workspace),
         ...(options.args !== undefined && { args: options.args }),
+        ...(options.textTrust !== undefined && { textTrust: options.textTrust }),
     });
     return {
         ...base,

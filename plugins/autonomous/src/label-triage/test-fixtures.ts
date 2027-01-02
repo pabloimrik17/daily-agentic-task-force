@@ -7,8 +7,10 @@ import {
     type ConfigLoad,
     type Source,
 } from "../config.ts";
+import type { TextTrustReaderFactory } from "../context/types.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
+import { fakeTextTrust } from "../trust-fixtures.ts";
 import type { JudgementExec, JudgementRequest } from "./judgement.ts";
 import type {
     ReadTask,
@@ -214,6 +216,7 @@ export function triageContext(options: {
     trackers: Trackers;
     judgement?: JudgementExec;
     args?: Partial<RunArgs>;
+    textTrust?: TextTrustReaderFactory;
 }): RunContext {
     const given = options.config ?? config();
     const load: ConfigLoad =
@@ -253,6 +256,7 @@ export function triageContext(options: {
             context: () => {
                 throw new Error("the triage never reads context");
             },
+            textTrust: options.textTrust ?? fakeTextTrust,
             pullRequests: () => {
                 throw new Error("the triage never opens pull requests");
             },

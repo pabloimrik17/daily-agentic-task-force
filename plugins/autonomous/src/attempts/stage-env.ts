@@ -32,6 +32,7 @@ export function stageEnv(
         branch: branchOf(records, task),
         readers: {
             context: io.context(config)[task.source],
+            textTrust: io.textTrust()[task.source],
             pullRequests: io.pullRequests(repository),
             openspec: io.openspec,
             git: io.git,

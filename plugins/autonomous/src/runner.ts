@@ -1,6 +1,6 @@
 import type { Answer, RunArgs } from "./args.ts";
 import type { AutonomousConfig, ConfigLoad } from "./config.ts";
-import type { ContextReaderFactory } from "./context/types.ts";
+import type { ContextReaderFactory, TextTrustReaderFactory } from "./context/types.ts";
 import type { Asking } from "./dispatch/ask-for.ts";
 import type { IterationHost } from "./dispatch/iteration-hosts.ts";
 import type { HostChange } from "./select/host-changes.ts";
@@ -78,6 +78,7 @@ export interface RunContext {
         naming: Exec; // claude, bounded to the naming time limit
         advice: Exec; // claude, bounded to the advice time limit
         context: ContextReaderFactory;
+        textTrust: TextTrustReaderFactory;
         pullRequests: PullRequestsFactory;
         openspec: Exec;
         git: Exec; // run with `-C <directory>`

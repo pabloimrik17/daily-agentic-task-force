@@ -40,8 +40,10 @@ import {
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    TRUSTED_FACTS,
     withOfferedCodex,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { ADVERSARIAL_REVIEW_KEY, PLANNOTATOR_KEY, REVIEW_TEAM_KEY } from "./prompt.ts";
 import { codeReviewStage } from "./stage.ts";
 import { THREADS_KEY } from "./threads.ts";
@@ -162,6 +164,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(options.context ?? emptyContext()),
             [CHANGE_KEY]: CHANGE,
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
@@ -270,6 +273,7 @@ describe("Code review prerequisites", () => {
                 PLANNOTATOR_KEY,
                 PULL_REQUEST_KEY,
                 REVIEW_TEAM_KEY,
+                TEXT_TRUST_KEY,
                 THREADS_KEY,
             ].sort(),
         );

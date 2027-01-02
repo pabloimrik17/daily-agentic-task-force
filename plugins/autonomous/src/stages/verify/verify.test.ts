@@ -37,9 +37,11 @@ import {
     promptSection as section,
     selectedLaunch,
     temporaryDirectories,
+    TRUSTED_FACTS,
     withOfferedCodex,
     type WorkflowForm,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { ADVERSARIAL_REVIEW_KEY, UPDATE_WORKFLOW_KEY, VERIFY_WORKFLOW_KEY } from "./prompt.ts";
 import { verifyStage } from "./stage.ts";
 
@@ -195,6 +197,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(options.context ?? emptyContext()),
             [VERIFY_WORKFLOW_KEY]: verify,
             [UPDATE_WORKFLOW_KEY]: UPDATE_SKILL,
@@ -293,6 +296,7 @@ describe("Verification prerequisites", () => {
                 CONTEXT_KEY,
                 HANDOFF_SKILL,
                 PULL_REQUEST_KEY,
+                TEXT_TRUST_KEY,
                 UPDATE_WORKFLOW_KEY,
                 VERIFY_WORKFLOW_KEY,
             ].sort(),

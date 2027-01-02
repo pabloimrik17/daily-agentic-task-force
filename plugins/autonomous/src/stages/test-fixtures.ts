@@ -27,10 +27,13 @@ import type { RunContext } from "../runner.ts";
 import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts";
 import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
+import { fakeTextTrust } from "../trust-fixtures.ts";
+import { TRUSTED_TEXT } from "../trust.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
 import { STAGES } from "./registry.ts";
-import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
+import type { Stage, StageContext, StageEnv, StageId, StagePromptInput } from "./stage.ts";
 import { TEAMMATES_CONTEXT_KEY, type Teammates } from "./teammates.ts";
+import { TEXT_TRUST_KEY } from "./text-trust.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -100,6 +103,7 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
                         value: { ...emptyContext(), createdAt: "2026-11-20T00:00:00Z" },
                     }),
             },
+            textTrust: fakeTextTrust().linear,
             pullRequests: new Proxy({} as StageEnv["readers"]["pullRequests"], {
                 get: () => unused,
             }),
@@ -207,6 +211,20 @@ export function provideWorkflow(
     );
 }
 
+// Every workflow a stage asks for, kept out of git: an untracked file would count as work on the
+// branch, which the checks of the grill and of proposal refuse.
+export const provideWorkflows = (repository: string): void => {
+    for (const [skill, command] of [
+        ["openspec-propose", "propose"],
+        ["openspec-apply-change", "apply"],
+        ["openspec-update-change", "update"],
+        ["openspec-verify-change", "verify"],
+    ] as const) {
+        provideWorkflow(repository, { skill, command }, "skill");
+    }
+    writeFileSync(join(repository, ".git", "info", "exclude"), ".claude/\n");
+};
+
 // The handoff skill, with `body`, where the run finds it: the plugin registry and the install
 // path it names.
 export function installHandoff(home: string, body: string): string {
@@ -305,6 +323,7 @@ export function loggingReaders(
     };
     return {
         context,
+        textTrust: fakeTextTrust().linear,
         pullRequests: pullRequests as PullRequests,
         openspec: async (args) => {
             calls.push(`openspec ${args.join(" ")}`);
@@ -404,6 +423,11 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
                 github: readers.context,
                 linear: readers.context,
             }),
+            textTrust: () => ({
+                beads: readers.textTrust,
+                github: readers.textTrust,
+                linear: readers.textTrust,
+            }),
             pullRequests: () => readers.pullRequests,
             openspec: readers.openspec,
             git: readers.git,
@@ -412,6 +436,9 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
         },
     };
 }
+
+// What the prerequisites of every stage but `test` read of a task whose text is trusted.
+export const TRUSTED_FACTS: StageContext = { [TEXT_TRUST_KEY]: JSON.stringify(TRUSTED_TEXT) };
 
 // The text of one numbered prompt section, up to the next one or the result marker.
 export function promptSection(text: string, title: string): string {

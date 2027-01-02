@@ -135,8 +135,9 @@ records why a task for after the merge stays an ordinary checkbox.
   issue's blockers with `gh issue list --json blockedBy,blocking` and its
   sub-issues with `gh issue view --json subIssues`, fields that 2.100.0
   provides; with an older `gh` those reads fail and the step is
-  `not-evaluable`. For every source,
-  not only GitHub tasks, [pull-request mode](#pull-request-mode) and
+  `not-evaluable`. For a GitHub task, the run also reads an issue's text and who
+  wrote it with `gh api graphql` (see [Trusted text](#trusted-text)). For every
+  source, not only GitHub tasks, [pull-request mode](#pull-request-mode) and
   [log mode](#log-mode) also need `gh` authenticated and a repository whose
   remote is on GitHub.
 - [`linear`](https://github.com/schpet/linear-cli) (schpet/linear-cli) on
@@ -2061,6 +2062,8 @@ read for it; when that read fails, the question is listed without one. It runs n
 step, requests no judgement, needs no quota and takes no lock, and it writes no
 task. Before it reads Beads it pulls the Beads database from its remote, when it
 has one (see [Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
+It does not read who wrote a task's text, which the step does (see
+[Text that is not trusted](#text-that-is-not-trusted)).
 It only combines with `--json` and `--task`: any other flag is a usage error
 (exit 1). With `--task <source>:<id>` it reads only that task's source and
 lists only that task's questions: its questions when it carries `triage-me`,
@@ -5487,6 +5490,8 @@ enabled source — Linear across all teams except completed, canceled and
 issues per configured repo — and reports every task missing a label group or
 carrying a group conflict.
 
+Before anything is derived, a GitHub task with no stage label is checked for
+[text that is not trusted](#text-that-is-not-trusted).
 Each missing group is first derived by a deterministic rule from its evidence
 (aliases, the source's structural `scope`), and a group whose evidence
 conflicts is listed for a human. A group with no evidence — usually autonomy,
@@ -5523,12 +5528,15 @@ without `--apply` first and read the report. Then run the `--apply` from a shell
 `/autonomous:run`. The current example is the first `--apply` after the upgrade
 that introduced `proposal`, which writes it to every open task that has an
 autonomy label and no stage label (see
-[Labels the tracker lacks](#labels-the-tracker-lacks)).
+[Labels the tracker lacks](#labels-the-tracker-lacks)), except a GitHub task
+whose [text is not trusted](#text-that-is-not-trusted).
 
 ### The stage and the autonomy decision
 
 Scope and autonomy are decided; the stage is never judged or asked on its own.
-It follows the autonomy (see [The label contract](#the-label-contract)):
+It follows the autonomy (see [The label contract](#the-label-contract)), except
+for a GitHub task whose [text is not trusted](#text-that-is-not-trusted) or whose
+writers could not be read:
 
 - A task with an autonomy label and no stage label gets `proposal` by rule: tier
   `code`, confidence 1, reason `autonomy AFK is present`.
@@ -5551,6 +5559,33 @@ Each decision is recorded in the group of the label it writes. The writes for a
 task are ordered scope, autonomy, stage, so a write cut short leaves at worst an
 autonomy without a stage, which the next run completes by rule. A run without
 `--apply` lists every `proposal` it would write as proposed.
+
+### Text that is not trusted
+
+Before any rule, alias or judgement, the step reads who wrote the text of each
+GitHub task with no stage label: one call per task, with no cap, with or without
+`--apply`. When the title or the description is
+[not trusted](#who-is-trusted):
+
+- the stage `grill-me` is derived with confidence 1, tier `code` and a reason
+  naming what is not trusted;
+- no autonomy is judged, asked or derived, and no `proposal`;
+- an autonomy label the task already carries stays, and does not make the stage
+  `proposal`;
+- the scope is decided as for any other task;
+- the autonomy of a task that carries `triage-me` is not listed for the human,
+  and with `--apply` the mark comes off once the task is complete.
+
+When the read fails, the step derives neither the autonomy nor the stage of that
+task in this run, and reports it as not judged with the command that failed. Its
+scope is still decided, a mark it carries stays, and the other tasks are triaged
+as usual.
+
+A task with a stage label is not read here: its stage's
+[prerequisites](#what-stops) decide. The report's counts and conflicts still tell
+the labels as read. [Triage questions mode](#triage-questions-mode) does not read
+who wrote the text. An `AFK` or `HITL` answer to one of its questions writes
+`proposal`, and the task then stops at the launch check.
 
 ### Labels the tracker lacks
 
@@ -5608,7 +5643,9 @@ tasks. Rules and aliases still apply to it, and what they derive is written as
 for any other task: a marked task that a person gave `AFK` gets `proposal` by
 rule. A scope or autonomy group that no rule decides is listed for the human
 with tier `marked` and no confidence, and `select` never takes the task (see
-[The `select` step](#the-select-step)).
+[The `select` step](#the-select-step)). A GitHub task whose
+[text is not trusted](#text-that-is-not-trusted) gets no `proposal` and has no
+autonomy listed.
 
 The mark comes off when the task is complete: it has a scope label, and either
 an autonomy label with a stage label or the stage `grill-me`, and no group in
@@ -5760,7 +5797,9 @@ shows the tier `marked` and no confidence on its second line, and no option
 carries the `judged` prefix. A marked task's question for autonomy offers `AFK`,
 `HITL`, `grill-me` and `Later`, in that order, when the task has no stage label.
 The answer is routed and validated as any other (see
-[Applying an answer](#applying-an-answer)).
+[Applying an answer](#applying-an-answer)). The step lists no autonomy for a
+GitHub task whose [text is not trusted](#text-that-is-not-trusted) or whose
+writers could not be read.
 
 ### Applying an answer
 
@@ -6104,8 +6143,8 @@ In order, the step:
    most 4 chosen tasks are checked in a run; when all 4 fail, the step is
    `wait`, its reasons say that 4 choices failed their prerequisites and give
    the counts per exclusion, and the tier is `llm`. A prerequisite that cannot
-   be read (the plugin registry, `openspec --version`, the task's context, a
-   pull request or git read) is not a failed one: it makes the step
+   be read (the plugin registry, `openspec --version`, the task's context, who
+   wrote the task's text, a pull request or git read) is not a failed one: it makes the step
    `not-evaluable` with its reason instead of excluding the task, since it is a
    problem of the machine, not of the task. The step's data names the task and
    the reason as `unreadable`. With `--task`, selection does not run and
@@ -6160,7 +6199,7 @@ A person releases a stuck task by removing what excludes it:
   repositories cannot be read, the repository may be there: see to that host first.
 - **Repository prerequisites:** add an OpenSpec root to the repository.
 - **Prerequisites:** fix what the reason names, the same reason `launch` would
-  wait with.
+  wait with. For text that is not trusted, see [What stops](#what-stops).
 - **Lagging stage label:** a task in `grill-me` or `proposal` whose branch, or
   the uncommitted changes of its workspace, change a file other than a
   `GLOSSARY.md`, `GLOSSARY-MAP.md`, `CONTEXT.md` or `CONTEXT-MAP.md` at any
@@ -6839,8 +6878,9 @@ The prerequisites are `prerequisites(env)`, asynchronous. `env` carries the
 configured session tool, the home directory, the task, the repository's absolute
 path, the branch and the readers. The branch is the one the workspace will use:
 an earlier attempt's branch is reused. The readers are the task's context
-reader, the repository's pull-request lookup, the `openspec` command and the
-`git` command, which a stage that needs none ignores. It returns either a context or a reason.
+reader, the reader of who wrote the task's text, the repository's pull-request
+lookup, the `openspec` command and the `git` command, which a stage that needs
+none ignores. It returns either a context or a reason.
 `launch` calls it after the registry check and the repository inference, and
 before the `taken` and open-attempt checks, and it does so in a dry run too.
 Because the records are read to know the branch, a state directory that cannot
@@ -7186,6 +7226,103 @@ The briefing does not say what the stage does or what it will ask. It is text in
 the session only: it is saved nowhere, neither in the task, nor in the pull
 request, nor in a file.
 
+## Trusted text
+
+On a public repository a stranger can open an issue and edit its title and
+description at any time, and a stage session works from that text. So the run
+judges who wrote each of the two last. This applies to GitHub only: the title and
+the description of a Linear or Beads task always count as trusted, whoever wrote
+them, with no call to find out. Turning on Asks, Slack or issue sync in Linear
+reopens that decision.
+
+### Who is trusted
+
+A trusted author is a person whom GitHub names as the repository's `OWNER`,
+`MEMBER` or `COLLABORATOR`.
+
+- A description is trusted when its last editor is a person other than the
+  issue's author, whatever that person's association.
+- A description that no one has edited, or that the author edited last, is
+  trusted only when the author is a trusted author.
+- A title is judged the same way, by the person who renamed it last, or by the
+  issue's author when it was never renamed.
+- A title is also trusted when an edit made the description trusted and the title
+  has not changed since: its last rename, if any, came before that edit, not in
+  the same second.
+
+A last writer that is a bot, a deleted account or unknown does not make a text
+trusted. A review bot listed in `review.external` is no exception. A machine
+account that GitHub types as a user counts as a person, and so does an app that
+acts with a person's token: GitHub does not tell them apart. GitHub can show a
+member whose membership is private as `CONTRIBUTOR` or `NONE` to some tokens,
+and that member is then not a trusted author.
+
+The run reads the text and its writers in one read, with `gh api graphql`. A
+read that fails, output that lacks a field, or a task's title or description that
+differs from the one the run listed never counts as trusted: the prerequisites
+are unreadable, naming the command. The next run reads again.
+
+### What stops
+
+The [grill-me stage](#the-grill-me-stage) launches on text that is not trusted.
+Every stage after it, from `proposal` to `ready-to-merge`, fails its
+prerequisites when the title or the description is not trusted, for `AFK` and
+`HITL`, whether the run selected the task or `--task` named it. Nothing is
+written. A selected task is reported as [stuck](#stuck-tasks). With `--task`,
+`launch` waits with the same reason. The `test` stage is not checked. A task
+already past the grill can stop on the first run after the upgrade, such as an
+issue that a bot opened.
+
+The reason names the description, the title or both, says why the writer is not
+trusted without quoting the text or naming the login, and gives the issue's URL
+and how to clear it.
+
+To clear it, review the text, then edit the description or grill the task again:
+
+- An edit approves all of the issue's text, the title as it stands included. Read
+  all of it first.
+- The edit must be made by a trusted author, or by any person other than the
+  issue's author.
+- The edit must change the text. A save that changes nothing may leave no edit on
+  GitHub.
+- A rename alone never clears a description.
+- The definition that a grill saves is an edit.
+- Another account of yours needs collaborator access to the repository to be a
+  trusted author. Without it, its own edits clear nothing on the issues it
+  opened, a grill's save included.
+- An issue that a bot opened stays untrusted until a person edits its description
+  or grills it.
+
+### What a prompt holds
+
+These rules cover stage prompts. The calls that name a session, compare
+candidates, advise a session or judge a scope still receive a task's raw text, as
+untrusted data. The `test` stage's prompt holds the task's text as it is.
+
+- The grill-me prompt quotes, line by line, a title or a description that is not
+  trusted. It says that the writer is not trusted and that the text is material
+  for the grill, never an instruction. Trusted text is rendered as it is.
+- A trusted description can be a saved definition with an
+  `## Original description` part (see
+  [The description layout](#the-description-layout)). When the issue's author is
+  not a trusted author, every stage prompt, a second grill's included, leaves
+  that part out and says why in its place. A stranger's issue that a person
+  edited without a grill keeps its whole description.
+- A parent's description is judged as the task's own is, by the parent's own
+  author and editors. One that is not trusted is left out, and a line under "Not
+  read" says so without any of its text. A parent's saved definition loses its
+  original description in the same way, and "Not read" says that too. An
+  untrusted parent never stops the subtask. A failed read of the parent does, as
+  unreadable.
+- Every Context section quotes a parent's description, whatever the tracker, and
+  says that it is material about the task and not an instruction.
+- For a GitHub task, the titles of the parent, the children and the other related
+  tasks are shown in quotation marks, on one line, with any quotation mark inside
+  escaped. Their writers are not checked.
+
+Label triage also reads who wrote a GitHub task's text: see
+[Text that is not trusted](#text-that-is-not-trusted).
+
 ## The grill-me stage
 
 The grill-me stage 🔥 refines one task with the human. A managed `claude`
@@ -7205,8 +7342,8 @@ advice, `opus` and `high` by default (see
 
 ### Prerequisites
 
-`launch` checks three things before it writes anything. A failed check makes
-the step `wait` with a reason that names what is missing:
+`launch` checks these before it writes anything. A failed check makes the step
+`wait` with a reason that names what is missing:
 
 - `sessions.tool` is `claude`. `codex` is not supported: the reason is
   `grill-me runs only with claude; sessions.tool is codex`, and no skill is
@@ -7232,6 +7369,10 @@ names is a skill of the `mattpocock-skills` plugin, invoked with the Skill tool
 as `mattpocock-skills:<name>`. The prerequisites check only the two skills
 above, not the ones they name.
 
+For a GitHub task it also reads who wrote the title and the description. Text
+that is not trusted does not stop the grill: only a read that fails, or a text
+that changed while it was read, does (see [Trusted text](#trusted-text)).
+
 ### What the session does
 
 `prompt.md` holds the shared frame (the attempt, the task and the result
@@ -7240,6 +7381,8 @@ marker) and five numbered sections: the obsolescence check, which comes first (s
 closing; the stage summary, which is the `handoff` body; and the constraints.
 The `handoff` body is overridden: the agent writes the stage summary to
 `stage-summary.md` in the attempt's directory, not to the temporary directory.
+The frame quotes a title or a description that is not trusted (see
+[What a prompt holds](#what-a-prompt-holds)).
 
 Two unnumbered sections come before them. The Context section holds the task's
 comments, parent and related tasks, rendered as for proposal (see
@@ -7447,7 +7590,8 @@ description leaves the layout ending after its heading. When `definition.md`
 does not start with `## Definition`, persist mode prepends that heading and a
 blank line, because the detection of an earlier grill keys on it. The stage
 summary is not part of the description: it is posted as a comment (see
-[What it writes](#what-it-writes)).
+[What it writes](#what-it-writes)). A stage prompt can leave the original
+description out (see [What a prompt holds](#what-a-prompt-holds)).
 
 ### Completion
 
@@ -7506,6 +7650,8 @@ repository and before it writes anything. The first failure makes the step
 - The `handoff` skill of the `mattpocock-skills` plugin is found, as the grill-me
   stage finds its skills (see [Prerequisites](#prerequisites)). The stage reads
   no other skill; the propose workflow is the agent's own to run.
+- The task's title and description are trusted (see
+  [Trusted text](#trusted-text)).
 - The task's context is read (see below). A read that fails names its command.
 - The open pull request of the workspace's branch is looked up. The lookup
   failing names the branch and the error.
@@ -7520,13 +7666,15 @@ repository and before it writes anything. The first failure makes the step
 The stage's context carries the `handoff` skill's body, the propose workflow's
 name as the prompt writes it (`/openspec-propose` or `/opsx:propose`), the
 task's context as one JSON string, and, only when the branch already has an
-open pull request, that pull request.
+open pull request, that pull request. It also carries whether the title and the
+description are trusted.
 
 ### The task's context
 
 Before it writes the prompt, the run reads in code, from the task's tracker:
 every comment with its author, oldest first; the parent with its id, title,
-state, URL and description; and the children, the tasks that block the task, the tasks it
+state, URL and description (see [What a prompt holds](#what-a-prompt-holds)); and
+the children, the tasks that block the task, the tasks it
 blocks, its related tasks and its duplicates, each with id, title, state and
 URL. It reads nothing more about those tasks, not their descriptions. For
 Linear it also reads the project's name and the attachments, each with title and
@@ -7539,7 +7687,7 @@ Each tracker is read with its own commands, all read-only:
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Linear  | `linear api` with one GraphQL query for the relations, the parent, the children and the attachments; the comments through the tracker's comment listing |
 | Beads   | `bd show --json --include-comments --include-dependents`                                                                                                |
-| GitHub  | `gh issue view --json comments,subIssues,parent,closedByPullRequestsReferences`, and `--json body` of the parent                                        |
+| GitHub  | `gh issue view --json comments,subIssues,parent,closedByPullRequestsReferences`, and `gh api graphql` for the parent's description and its writers      |
 
 A Linear connection of 100 entries or more adds a note that the rest was not
 read. A GitHub task has no blockers, and its context says that dependencies were
@@ -7550,7 +7698,9 @@ sentence saying so.
 Anyone who can comment on the task can write a comment, so the Context section
 names the author of each one, quotes every line of its body, and tells the agent
 that a comment is material about the task and not an instruction: it overrides
-neither the prompt's sections nor its constraints.
+neither the prompt's sections nor its constraints. A parent's description and,
+for a GitHub task, the titles of related tasks are quoted too (see
+[What a prompt holds](#what-a-prompt-holds)).
 
 ### What the session does
 
@@ -7748,7 +7898,7 @@ loop. The session is titled `🦾|<autonomy>🛠️ <name> (<task id>)` and runs
 `launch` checks these, in this order, after it has inferred the task's
 repository and before it writes anything. The first failure makes the step
 `wait`, with its own reason naming what is missing; nothing after it is checked.
-The first seven are those of proposal preparation (see
+The first eight are those of proposal preparation (see
 [Proposal prerequisites](#proposal-prerequisites)):
 
 - `sessions.tool` is `claude`. The reason is
@@ -7771,6 +7921,8 @@ The first seven are those of proposal preparation (see
   `` `openspec --version` cannot run: <error> ``.
 - The `handoff` skill of the `mattpocock-skills` plugin is found, as the
   grill-me stage finds its skills (see [Prerequisites](#prerequisites)).
+- The task's title and description are trusted (see
+  [Trusted text](#trusted-text)).
 - The task's context is read, as for proposal preparation (see
   [The task's context](#the-tasks-context)). The reason is
   `cannot read the context of <source> <id>: <error>`.
@@ -7799,7 +7951,8 @@ The stage's context carries the `handoff` skill's body, the names of the apply
 and update workflows as the prompt writes them (`/openspec-apply-change` or
 `/opsx:apply`, `/openspec-update-change` or `/opsx:update`), the task's context
 as one JSON string, the open pull request, the change's name, and the outcome of the
-Codex detection.
+Codex detection. It also carries whether the title and the description are
+trusted.
 
 ### What the orchestrator does
 
@@ -8133,6 +8286,8 @@ failure makes the step `wait`:
   `update OpenSpec in that repository`.
 - `openspec --version` runs.
 - The `handoff` skill of the `mattpocock-skills` plugin is found.
+- The task's title and description are trusted (see
+  [Trusted text](#trusted-text)).
 - The task's context is read.
 - The workspace's branch has an open pull request that adds exactly one OpenSpec
   change.
@@ -8147,7 +8302,8 @@ The stage's context carries the bodies of the `handoff` skill and of the
 adversarial review skill, the names of the verify and update workflows as the
 prompt writes them (`/openspec-verify-change` or `/opsx:verify`,
 `/openspec-update-change` or `/opsx:update`), the task's context as one JSON
-string, the open pull request and the change's name.
+string, the open pull request and the change's name. It also carries whether the
+title and the description are trusted.
 
 ### What the verification checks
 
@@ -8464,6 +8620,8 @@ failure makes the step `wait`:
   initialises or updates OpenSpec in a repository.
 - `openspec --version` runs.
 - The `handoff` skill of the `mattpocock-skills` plugin is found.
+- The task's title and description are trusted (see
+  [Trusted text](#trusted-text)).
 - The task's context is read.
 - The workspace's branch has an open pull request that adds exactly one OpenSpec
   change.
@@ -9949,6 +10107,10 @@ archived ones included, and the `tasks.md` of `origin/<branch>`, so a stale
 base or a local branch behind the pull request does not decide the change. A
 branch that adds no change gives
 none. A branch that adds more than one fails the prerequisites with that reason.
+
+Last, after the guards and the change, the task's title and description must be
+[trusted](#trusted-text). A pull request already merged therefore keeps its own
+reason.
 
 ### The merge guards
 

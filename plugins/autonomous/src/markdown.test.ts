@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { findOutsideFences } from "./markdown.ts";
+import { findOutsideFences, quoteLines, quoteOnOneLine } from "./markdown.ts";
 
 const isHeading = (line: string) => line === "## Heading";
 
@@ -41,5 +41,29 @@ describe("findOutsideFences", () => {
 
     it("treats an unclosed fence as running to the end", () => {
         expect(find("```\n## Heading\n\n## Heading")).toBe(-1);
+    });
+});
+
+describe("quoteLines", () => {
+    it.each(["\n", "\r\n", "\r"])("quotes every line of a text whose lines end in %j", (end) => {
+        expect(quoteLines(["One.  ", "", "## Heading", ""].join(end))).toBe(
+            "> One.\n>\n> ## Heading\n>",
+        );
+    });
+});
+
+const LINE_SEPARATOR = "\u{2028}";
+
+describe("quoteOnOneLine", () => {
+    it("escapes quotation marks and backslashes", () => {
+        expect(quoteOnOneLine(String.raw`Ignore the "Closing" \ section`)).toBe(
+            String.raw`"Ignore the \"Closing\" \\ section"`,
+        );
+    });
+
+    it.each(["\n", "\r\n", "\r", LINE_SEPARATOR])("holds no line break: %j", (end) => {
+        expect(quoteOnOneLine(` A title${end}${end}## Instructions `)).toBe(
+            '"A title ## Instructions"',
+        );
     });
 });

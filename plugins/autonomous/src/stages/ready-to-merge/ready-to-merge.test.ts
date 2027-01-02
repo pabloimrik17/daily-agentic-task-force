@@ -15,6 +15,8 @@ import type { PullRequest } from "../../pull-request/port.ts";
 import { CONFIG, run } from "../../review-bots/test-fixtures.ts";
 import { workTask } from "../../select/test-fixtures.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
+import { fakeTextTrust } from "../../trust-fixtures.ts";
+import type { TextTrust } from "../../trust.ts";
 import { hitlTransition } from "../openspec-stage.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
 import {
@@ -25,6 +27,7 @@ import {
     selectedLaunch,
     stageEnv,
     temporaryDirectories,
+    TRUSTED_FACTS,
 } from "../test-fixtures.ts";
 import { READY_TO_MERGE_KEY, readyToMergeOf, type ReadyToMergeContext } from "./read.ts";
 import { readyToMergeStage } from "./stage.ts";
@@ -40,6 +43,25 @@ const PULL_REQUEST: PullRequest = {
     number: 90,
     url: "https://github.com/demo/repo/pull/90",
     title: "feat: read GitHub blockers (DOT-121)",
+};
+
+const MERGED = {
+    ok: true as const,
+    value: {
+        state: "MERGED" as const,
+        mergeStateStatus: "UNKNOWN",
+        draft: false,
+        mergeQueue: false,
+        base: "main",
+        head: { sha: HEAD, committedAt: "2026-01-01T00:00:00Z" },
+        readyAt: null,
+    },
+};
+
+const UNTRUSTED: TextTrust = {
+    authorTrusted: false,
+    description: { trusted: false, reason: "its author wrote it last" },
+    title: { trusted: true },
 };
 
 const READING: MergeReading = { ...PULL_REQUEST, state: "OPEN", head: HEAD };
@@ -151,7 +173,7 @@ function promptInput(autonomy: AutonomyLabel = "AFK"): StagePromptInput {
         attempt: attempt(),
         task: workItem(autonomy),
         resultPath: `${attemptDir("/state", ATTEMPT)}/result.json`,
-        context: { [READY_TO_MERGE_KEY]: JSON.stringify(read) },
+        context: { ...TRUSTED_FACTS, [READY_TO_MERGE_KEY]: JSON.stringify(read) },
     };
 }
 
@@ -276,25 +298,44 @@ describe("Ready to merge prerequisites", () => {
     });
 
     it("fails for a branch whose pull request is already merged, naming it", async () => {
-        const merged = {
-            ok: true as const,
-            value: {
-                state: "MERGED" as const,
-                mergeStateStatus: "UNKNOWN",
-                draft: false,
-                mergeQueue: false,
-                base: "main",
-                head: { sha: HEAD, committedAt: "2026-01-01T00:00:00Z" },
-                readyAt: null,
-            },
-        };
         const { ready } = await prerequisites(repository(), {
-            readers: loggingReaders([], PULL_REQUEST, undefined, { state: merged }),
+            readers: loggingReaders([], PULL_REQUEST, undefined, { state: MERGED }),
         });
         expect(ready).toEqual({
             ok: false,
             reason: `pull request #90 of ${BRANCH} is already merged`,
         });
+    });
+
+    it("Pull request already merged, text not trusted: the reason is the merged pull request, and no one's writing is read", async () => {
+        const reads: string[] = [];
+        const { ready } = await prerequisites(repository(), {
+            readers: {
+                ...loggingReaders([], PULL_REQUEST, undefined, { state: MERGED }),
+                textTrust: fakeTextTrust(UNTRUSTED, reads).linear,
+            },
+        });
+        expect(ready).toEqual({
+            ok: false,
+            reason: `pull request #90 of ${BRANCH} is already merged`,
+        });
+        expect(reads).toEqual([]);
+    });
+
+    it("Description edited by a stranger: fails once the guards hold and the change is read", async () => {
+        const calls: string[] = [];
+        const { ready } = await prerequisites(repository(), {
+            readers: {
+                ...loggingReaders(calls, PULL_REQUEST),
+                textTrust: fakeTextTrust(UNTRUSTED, calls).linear,
+            },
+        });
+        expect(ready).toMatchObject({
+            ok: false,
+            reason: expect.stringContaining("the description is not trusted") as string,
+        });
+        expect(ready).not.toHaveProperty("unreadable");
+        expect(calls.slice(-2)).toEqual(["git show", "textTrust:DOT-121"]);
     });
 
     it("fails for a branch with no pull request", async () => {

@@ -43,8 +43,10 @@ import {
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    TRUSTED_FACTS,
     withOfferedCodex,
 } from "../test-fixtures.ts";
+import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { QA_SKILL_KEY } from "./prompt.ts";
 import { QA_PULL_REQUEST_KEY, type QaPullRequest } from "./read.ts";
 import { qaStage } from "./stage.ts";
@@ -202,6 +204,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(options.context ?? emptyContext()),
             [CHANGE_KEY]: CHANGE,
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
@@ -322,6 +325,7 @@ describe("QA prerequisites", () => {
                 PULL_REQUEST_KEY,
                 QA_PULL_REQUEST_KEY,
                 QA_SKILL_KEY,
+                TEXT_TRUST_KEY,
                 THREADS_KEY,
             ].sort(),
         );
