@@ -41,6 +41,39 @@ A hidden marker of the runner on a pull request SHALL count only in a comment wh
 - **WHEN** a wrap-up reads, with the `gh` account whose association is `CONTRIBUTOR`, an open finding thread a code review posted with that account
 - **THEN** the report holds its finding, and does not count the thread among those left out
 
+### Requirement: A user account named like a review bot is not that bot
+
+A review bot whose configured `login` ends in `[bot]` SHALL be only the account GitHub gives as a bot of that login. A user account with the same login but for `[bot]`, or an author whose account type GitHub does not give, SHALL NOT be read as that bot. A `login` configured without `[bot]` SHALL match either account. This SHALL hold for threads, reviews and the comments of a human round.
+
+#### Scenario: User account with a bot's name
+
+- **WHEN** Greptile is configured as `greptile-apps[bot]`, and the user account `greptile-apps`, whose association is `NONE`, starts a thread and leaves a review
+- **THEN** the reports of an external review and of a wrap-up hold no finding and no text of either, and count the thread among those left out, with its link
+
+#### Scenario: The bot itself
+
+- **WHEN** the bot `greptile-apps[bot]` starts a thread
+- **THEN** the report holds it as a finding of the reviewer `greptile`
+
+#### Scenario: Request for changes of the user account
+
+- **WHEN** a quiet round finds that the user account `greptile-apps` requested changes
+- **THEN** publish mode does not dismiss that review
+
+#### Scenario: Login configured without the suffix
+
+- **WHEN** a review bot is configured with the `login` `greptile-apps`
+- **THEN** the comments of the bot and of the user account of that name are both read as the bot's
+
+### Requirement: A marker where no account type is known
+
+Where the runner looks for its hidden marker in a read that gives no account type, an author with a configured review bot's login, with or without `[bot]`, SHALL be taken for the bot, so the marker does not count.
+
+#### Scenario: Marker in a read with no account type
+
+- **WHEN** a conversation comment by `greptile-apps`, read with no account type, repeats the logbook marker of an attempt
+- **THEN** the marker does not count, and the attempt's entry is published
+
 ### Requirement: Untrusted authors never reach an external review report as text
 
 No comment of an author who is not trusted SHALL reach an external review's report as text, unless its hidden marker counts. An unresolved thread such an author started SHALL be no finding, and SHALL be counted and listed by its link only, also when a wrap-up adopted it. Such an author's comment in another thread SHALL be left out of the finding, counted with its link, and SHALL NOT count as the thread's last comment.

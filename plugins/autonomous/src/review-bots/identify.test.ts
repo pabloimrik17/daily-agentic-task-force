@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { renderMarker } from "../publish/markers.ts";
 import { posted } from "../publish/test-fixtures.ts";
-import { bareLogin, botOf, botPredicate, externalReviewReply, roundReply } from "./identify.ts";
+import { isMarkerAuthor } from "../trust.ts";
+import {
+    bareLogin,
+    botNamePredicate,
+    botOf,
+    botPredicate,
+    externalReviewReply,
+    roundReply,
+} from "./identify.ts";
 import { CONFIG } from "./test-fixtures.ts";
 
 const isBot = botPredicate(CONFIG.bots);
@@ -13,10 +21,38 @@ describe("identify", () => {
         expect(bareLogin("coderabbitai")).toBe("coderabbitai");
     });
 
-    it("finds a configured bot from either form of its login, and no bot for a person", () => {
-        expect(botOf("greptile-apps", CONFIG.bots)?.id).toBe("greptile");
+    it("finds a configured bot by its login, and no bot for a person", () => {
         expect(botOf("greptile-apps[bot]", CONFIG.bots)?.id).toBe("greptile");
         expect(botOf("someone", CONFIG.bots)).toBeNull();
+    });
+
+    // The port gives a user account and an author of unknown type the same bare login.
+    it("finds no bot for a user account of its name, nor for an author of unknown type", () => {
+        expect(botOf("greptile-apps", CONFIG.bots)).toBeNull();
+        expect(isBot("greptile-apps")).toBe(false);
+    });
+
+    it("finds a bot configured without `[bot]` from either form of its login", () => {
+        const bots = CONFIG.bots.map((bot) => ({ ...bot, login: bareLogin(bot.login) }));
+        expect(botOf("greptile-apps", bots)?.id).toBe("greptile");
+        expect(botOf("greptile-apps[bot]", bots)?.id).toBe("greptile");
+        expect(botOf("someone", bots)).toBeNull();
+    });
+
+    it("takes either form of a configured bot's login for the bot where no type is known", () => {
+        const isBotName = botNamePredicate(CONFIG.bots);
+        expect(isBotName("greptile-apps")).toBe(true);
+        expect(isBotName("greptile-apps[bot]")).toBe(true);
+        expect(isBotName("someone")).toBe(false);
+    });
+
+    it("counts a marker of a user account of a bot's name only where the type is known", () => {
+        const member = { association: "MEMBER", isOwn: false };
+        const bot = { ...member, login: "greptile-apps[bot]" };
+        const bare = { ...member, login: "greptile-apps" };
+        expect(isMarkerAuthor(bot, isBot)).toBe(false);
+        expect(isMarkerAuthor(bare, isBot)).toBe(true);
+        expect(isMarkerAuthor(bare, botNamePredicate(CONFIG.bots))).toBe(false);
     });
 
     it("reads an external review's resolution marker, and no other stage's", () => {
@@ -65,7 +101,7 @@ describe("identify", () => {
             }),
         );
         const stranger = { ...reply, association: "NONE" };
-        for (const comment of [stranger, { ...reply, author: "coderabbitai" }]) {
+        for (const comment of [stranger, { ...reply, author: "coderabbitai[bot]" }]) {
             expect(roundReply(comment, isBot)).toBeNull();
             expect(externalReviewReply(comment, isBot)).toBeNull();
         }

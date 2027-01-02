@@ -474,7 +474,7 @@ describe("Untrusted authors in the threads a code review lists", () => {
 
     it("None: mentions no comment left out, and takes a review bot's thread for no stranger's", async () => {
         const byBot = startedByStranger("PRRT_4");
-        const comments = byBot.comments.map((item) => ({ ...item, author: "coderabbitai" }));
+        const comments = byBot.comments.map((item) => ({ ...item, author: "coderabbitai[bot]" }));
         const text = await promptWith([
             thread("PRRT_3", finding(own, "f1")),
             { ...byBot, comments },
@@ -1191,14 +1191,14 @@ describe("The human round takes trusted comments only", () => {
         expect(text).toContain(`-F number=${PULL_REQUEST.number} `);
     });
 
-    it("Review bot comments during the round: neither a finding nor counted as left out, by login with or without [bot]", () => {
+    it("Review bot comments during the round: neither a finding nor counted as left out, by the configured logins", () => {
         const text = rounds();
 
         expect(text).toContain(
             "are trusted too, but their comments are not the human's: external review reads them, so make none a finding and count none as left out.",
         );
         expect(text).toContain(
-            '.author.login // "" | rtrimstr("[bot]")) as $value | ["coderabbitai","greptile-apps","pullfrog"]',
+            '| ["coderabbitai[bot]","greptile-apps[bot]","pullfrog[bot]"] | any(.[]; . == $name or . == $login);',
         );
         expect(text).toContain(
             'select((bot or staged or .body == "" or .publishedAt == null) | not)',
@@ -1210,7 +1210,7 @@ describe("The human round takes trusted comments only", () => {
 
         expect(text).toContain("No review bot is configured here.");
         expect(text).not.toContain("are trusted too");
-        expect(text).toContain('rtrimstr("[bot]")) as $value | [] | any(');
+        expect(text).toContain("as $name | [] | any(");
     });
 
     it("Stranger comments during the round: tells the human the count and the links, none of the text", () => {

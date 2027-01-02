@@ -18,7 +18,7 @@ import {
     threadsWithoutReply,
     type Decided,
 } from "./decisions.ts";
-import { bareLogin, botOf, botPredicate, roundReply, type RoundStage } from "./identify.ts";
+import { botOf, botPredicate, roundReply, type RoundStage } from "./identify.ts";
 import {
     bodiesOf,
     failedCheck,
@@ -117,7 +117,7 @@ interface Context {
     bots: readonly ReviewBot[];
     isBot: IsBot;
     waiting: ReadonlySet<string>;
-    requesting: ReadonlySet<string>; // the bare logins of the persons whose request stands
+    requesting: ReadonlySet<string>; // the logins of the persons whose request stands
 }
 
 interface Sorted {
@@ -227,8 +227,7 @@ function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Cont
 // its part and the person reviews again. Selection reads the same report (select/person-review.ts).
 function isAnsweredFor({ starter, statement, later }: Subject, ctx: Context): boolean {
     return starter.kind === "human"
-        ? ctx.requesting.has(bareLogin(statement.author)) &&
-              isAnswered(later, ctx.isBot, ["wrap-up"])
+        ? ctx.requesting.has(statement.author) && isAnswered(later, ctx.isBot, ["wrap-up"])
         : isAnswered(later, ctx.isBot);
 }
 
@@ -343,13 +342,13 @@ function botRequests(input: ReportInput): ReviewBody[] {
 }
 
 // Each author's latest review that decides, as GitHub's latestOpinionatedReviews reads them.
-function latestReviews(reviews: readonly Review[]): Review[] {
+const latestReviews = (reviews: readonly Review[]): Review[] => {
     const latest = new Map<string, Review>();
     for (const review of reviews.filter(({ state }) => !UNDECIDED.has(state))) {
-        latest.set(bareLogin(review.author), review);
+        latest.set(review.author, review);
     }
     return [...latest.values()];
-}
+};
 
 // Only a person's later approval lifts a request for changes; a dismissal leaves it DISMISSED.
 export function personRequests(reviews: readonly Review[], isBot: IsBot): PersonRequest[] {
@@ -363,7 +362,7 @@ export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
     const isBot = botPredicate(input.bots);
     const waiting = new Set(threadsWithoutReply(input.threads, isBot).map(({ id }) => id));
     const persons = personRequests(input.reviews, isBot);
-    const requesting = new Set(persons.map(({ author }) => bareLogin(author)));
+    const requesting = new Set(persons.map(({ author }) => author));
     const sorted: Sorted = { findings: [], accounted: [], decisions: [], waiting: [], leftOut: [] };
     for (const thread of input.threads) {
         sortThread(thread, { bots: input.bots, isBot, waiting, requesting }, sorted);

@@ -24,7 +24,7 @@ import type {
 } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { botOf } from "../review-bots/identify.ts";
+import { botNamePredicate } from "../review-bots/identify.ts";
 import { stageFor } from "../stages/registry.ts";
 import { readTransitioned } from "../transition/transitioned.ts";
 import { checkBody } from "./body.ts";
@@ -173,7 +173,7 @@ async function logLocked(logging: Logging): Promise<string | null> {
 
 const isLogged = ({ deps, record }: Logging, comments: readonly PullRequestComment[]): boolean => {
     const { bots } = deps.config.review.external;
-    return hasEntry(comments, record.id, (login) => botOf(login, bots) !== null);
+    return hasEntry(comments, record.id, botNamePredicate(bots));
 };
 
 async function log(logging: Logging): Promise<string | null> {

@@ -23,7 +23,7 @@ import type {
 } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { botOf } from "../review-bots/identify.ts";
+import { botNamePredicate } from "../review-bots/identify.ts";
 import { stageFor } from "../stages/registry.ts";
 import type { StageId } from "../stages/stage.ts";
 import { destinationOf, qaAttachments, qaCommentBody, type QaAttachment } from "./format.ts";
@@ -210,7 +210,7 @@ async function publish(publishing: Publishing): Promise<string[]> {
 // The marker of a comment, when it counts.
 const markerOf = ({ deps }: Publishing, comment: PullRequestComment): QaMarker | null => {
     const { bots } = deps.config.review.external;
-    return parseQaMarker(comment, (login) => botOf(login, bots) !== null);
+    return parseQaMarker(comment, botNamePredicate(bots));
 };
 
 // The comment whose marker names the attempt, the one of the current record first. A QA comment

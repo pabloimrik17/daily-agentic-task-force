@@ -11,6 +11,7 @@
                         {
                             "id": "PRR_demo1",
                             "author": {
+                                "__typename": "Bot",
                                 "login": "pullfrog"
                             },
                             "authorAssociation": "CONTRIBUTOR",
@@ -24,6 +25,7 @@
                         {
                             "id": "PRR_demo2",
                             "author": {
+                                "__typename": "Bot",
                                 "login": "greptile-apps"
                             },
                             "authorAssociation": "CONTRIBUTOR",
@@ -37,6 +39,7 @@
                         {
                             "id": "PRR_demo3",
                             "author": {
+                                "__typename": "Bot",
                                 "login": "coderabbitai"
                             },
                             "authorAssociation": "NONE",

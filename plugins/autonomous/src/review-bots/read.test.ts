@@ -48,7 +48,7 @@ const NOW = minutesAfter(COMMITTED_AT, 40);
 describe("readExternalReview", () => {
     it("reads the state, then the head commit's check runs, the threads and the reviews, and returns all of it", async () => {
         const calls: string[] = [];
-        const open = thread([comment("coderabbitai", "Major: a bug")]);
+        const open = thread([comment("coderabbitai[bot]", "Major: a bug")]);
         const port = fakePullRequests(
             {
                 threads: async () => Promise.resolve({ ok: true, value: [open] }),

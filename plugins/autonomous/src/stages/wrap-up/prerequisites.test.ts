@@ -220,7 +220,7 @@ describe("What the prerequisites read reaches the prompt", () => {
             ...passedOn,
             comments: passedOn.comments.map((first) => ({ ...first, association: "OWNER" })),
         };
-        const greptile = thread([comment("greptile-apps", FIRST_LINES.greptileP1)]);
+        const greptile = thread([comment("greptile-apps[bot]", FIRST_LINES.greptileP1)]);
         const failed = run("test", { conclusion: "failure", title: "2 tests failed" });
 
         const { ready } = await prerequisites({

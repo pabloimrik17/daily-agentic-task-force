@@ -300,8 +300,7 @@ function textOf(id: AttemptId, entries: readonly RecordEntry[], isQuiet = false)
     return `${JSON.stringify(record, null, 2)}\n`;
 }
 
-// The shipped review bots, without mentions; GraphQL names their thread comments' authors
-// without the `[bot]` suffix.
+// The shipped review bots, without mentions.
 const BOTS: readonly ReviewBot[] = [
     { id: "coderabbit", login: "coderabbitai[bot]", check: "CodeRabbit", mention: null },
     { id: "greptile", login: "greptile-apps[bot]", check: "Greptile Review", mention: null },
@@ -397,8 +396,8 @@ const publish = async (harness: Harness, id: AttemptId = ATTEMPT) =>
 
 const EXTERNAL = "linear:DOT-121:external-review:1" as AttemptId;
 const QUIET = "linear:DOT-121:external-review:2" as AttemptId;
-const GREPTILE = "greptile-apps";
-const CODERABBIT = "coderabbitai";
+const GREPTILE = "greptile-apps[bot]";
+const CODERABBIT = "coderabbitai[bot]";
 
 // A review bot's thread: its first comment, and any given in `by`, are the bot's.
 function botThread(
@@ -1410,7 +1409,7 @@ describe("runPublish: a reply may mention its review bot", () => {
             threads: [
                 botThread(
                     "P1",
-                    "pullfrog",
+                    "pullfrog[bot]",
                     [
                         "The loop never stops.",
                         `@pullfrog\n\n${replyOf(EXTERNAL, entry)}`,
@@ -1544,7 +1543,7 @@ describe("runPublish: the quiet round resolves the answered threads", () => {
         });
         const twice = botThread(
             "P1",
-            "pullfrog",
+            "pullfrog[bot]",
             [
                 "The loop never stops.",
                 replyOf(EXTERNAL, refuted),
@@ -1617,6 +1616,20 @@ describe("runPublish: the quiet round dismisses a review bot's request for chang
         const harness = await quietRound(port);
         expect((await publish(harness, QUIET)).outcome).toBe("advance");
         expect(port.calls.filter((call) => call.startsWith("dismiss"))).toEqual([]);
+    });
+
+    it("User account of CodeRabbit's name: its request is not dismissed, and its open thread keeps none of CodeRabbit's", async () => {
+        const port = fakePort({
+            threads: [answeredThread(), botThread("U1", "coderabbitai", ["Bound it."])],
+            reviews: [
+                changesRequested("R8", "coderabbitai"),
+                changesRequested("R9", "coderabbitai[bot]"),
+            ],
+        });
+        const harness = await quietRound(port);
+        const report = await publish(harness, QUIET);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["resolve C1", "dismiss R9"]);
     });
 
     it("run twice, posts no second reply, resolution or dismissal, and never marks ready", async () => {
@@ -1778,7 +1791,10 @@ describe("runPublish: a wrap-up rounds as an external review does", () => {
         const refuted = refutedBy("pullfrog", { id: "p1", thread: "P1" });
         const port = fakePort({
             threads: [
-                botThread("P1", "pullfrog", ["The loop never stops.", replyOf(EXTERNAL, refuted)]),
+                botThread("P1", "pullfrog[bot]", [
+                    "The loop never stops.",
+                    replyOf(EXTERNAL, refuted),
+                ]),
             ],
         });
         const harness = await setup({ id: WRAP_UP, port, entries: [refuted], bots });
@@ -1821,7 +1837,7 @@ describe("runPublish: a failed replayed scenario is a finding of the wrap-up", (
 });
 
 const SECOND_WRAP_UP = "linear:DOT-121:wrap-up:2" as AttemptId;
-const PULLFROG = "pullfrog";
+const PULLFROG = "pullfrog[bot]";
 const PULLFROG_THREAD = () => botThread("P1", PULLFROG, ["The loop never stops."]);
 
 const decisionMarkerOf = (body: string) =>
@@ -1855,7 +1871,7 @@ const DECISION_WORDS = ["fix", "defer", "dismiss"];
 describe("runPublish: a decision is put to the person in a decision thread", () => {
     it("Decision in a review bot's thread: one reply lists the three words, names dismiss as recommended, holds no @pullfrog and carries a decision marker, and the thread stays open", async () => {
         const bots = BOTS.map((bot) =>
-            bot.id === PULLFROG ? { ...bot, mention: "@pullfrog" } : bot,
+            bot.id === "pullfrog" ? { ...bot, mention: "@pullfrog" } : bot,
         );
         const port = fakePort({ threads: [PULLFROG_THREAD()] });
         const entries = [decided({ thread: "P1" })];

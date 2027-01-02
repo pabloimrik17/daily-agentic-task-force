@@ -173,7 +173,7 @@ function botFinding(id: string, reporter = "coderabbit", body = "Bound the retry
         location: "`src/a.ts`, line 12, new side",
         thread: { id, url: `${PULL_REQUEST.url}#discussion_${id}` },
         statement: {
-            author: "coderabbitai",
+            author: "coderabbitai[bot]",
             url: `${PULL_REQUEST.url}#discussion_${id}`,
             createdAt: "2026-11-28T10:00:00Z",
             body,
@@ -418,11 +418,11 @@ describe("External review prerequisites", () => {
 describe("What the prerequisites read reaches the prompt", () => {
     it("Round with new findings: lists two CodeRabbit findings and a ci one, each with reporter, severity, location and URL, as round 2 of 3", async () => {
         const first = botThread(
-            "coderabbitai",
+            "coderabbitai[bot]",
             `${FIRST_LINES.coderabbitMajor}\n\nBound the retry.`,
         );
         const second = botThread(
-            "coderabbitai",
+            "coderabbitai[bot]",
             `${FIRST_LINES.coderabbitMinor}\n\nName the loop.`,
             {
                 subjectType: "FILE",
@@ -432,7 +432,7 @@ describe("What the prerequisites read reaches the prompt", () => {
         );
         const fixed = thread(
             [
-                comment("greptile-apps", FIRST_LINES.greptileP1),
+                comment("greptile-apps[bot]", FIRST_LINES.greptileP1),
                 comment("demo-user", fixedReply(1), BEFORE_HEAD),
             ],
             { resolved: true },
@@ -481,7 +481,7 @@ describe("What the prerequisites read reaches the prompt", () => {
         const { ready } = await prerequisites({
             threads: {
                 ok: true,
-                value: [botThread("coderabbitai", "Bound the retry."), alone, published],
+                value: [botThread("coderabbitai[bot]", "Bound the retry."), alone, published],
             },
         });
 

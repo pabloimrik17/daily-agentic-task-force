@@ -12,7 +12,7 @@ import { hasEntry } from "../logbook/marker.ts";
 import { renderDiscardEntry } from "../logbook/header.ts";
 import type { PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { botOf } from "../review-bots/identify.ts";
+import { botNamePredicate } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import type { SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
 import { stageFor } from "../stages/registry.ts";
@@ -386,7 +386,7 @@ async function publishEntry({ record, deps }: Discarding, dir: string): Promise<
     }
     const { number } = found.value;
     const comments = await pullRequests.commentRecords(number);
-    const isBot = (login: string): boolean => botOf(login, deps.bots) !== null;
+    const isBot = botNamePredicate(deps.bots);
     if (!comments.ok || hasEntry(comments.value, record.id, isBot)) {
         return comments.ok ? done : comments;
     }

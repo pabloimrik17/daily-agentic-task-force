@@ -53,7 +53,7 @@ describe("A settled pull request", () => {
     it("Round that only answered: a last reply 4 minutes ago, with an answer wait of 10, is not settled", () => {
         const repliedAt = minutesAfter(COMMITTED_AT, 36).toISOString();
         const answered = thread([
-            comment("coderabbitai", "Major: a bug"),
+            comment("coderabbitai[bot]", "Major: a bug"),
             comment("someone", externalReply(1, "f1", "none"), repliedAt),
         ]);
         expect(settled(ALL_PASSED, LATER, [answered])).toEqual({
@@ -67,7 +67,7 @@ describe("A settled pull request", () => {
     it("Wrap-up round that only answered: a last wrap-up reply 4 minutes ago, with an answer wait of 10, is not settled", () => {
         const reply = wrapUpReply(1, "f1", "refuted");
         const answered = thread([
-            comment("coderabbitai", "Major: a bug"),
+            comment("coderabbitai[bot]", "Major: a bug"),
             { ...reply, createdAt: minutesAfter(COMMITTED_AT, 36).toISOString() },
         ]);
         expect(settled(ALL_PASSED, LATER, [answered])).toEqual({
@@ -87,7 +87,9 @@ describe("A settled pull request", () => {
     ])("%s", (_name, association, isOwn) => {
         const at = minutesAfter(COMMITTED_AT, 36).toISOString();
         const reply = comment("mallory", externalReply(1, "f1", "none"), at, association);
-        const threads = [thread([comment("coderabbitai", "Major: a bug"), { ...reply, isOwn }])];
+        const threads = [
+            thread([comment("coderabbitai[bot]", "Major: a bug"), { ...reply, isOwn }]),
+        ];
         expect(settled(ALL_PASSED, LATER, threads).settled).toBe(!isOwn);
     });
 
@@ -98,7 +100,7 @@ describe("A settled pull request", () => {
                 : item,
         );
         const old = thread([
-            comment("coderabbitai", "Major: a bug"),
+            comment("coderabbitai[bot]", "Major: a bug"),
             comment(
                 "someone",
                 externalReply(1, "f1", "none"),

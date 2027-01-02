@@ -39,7 +39,7 @@ const GREPTILE: ReviewBot = {
     check: "Greptile Review",
     mention: "@greptileai",
 };
-const BOT = { author: "greptile-apps", association: "NONE" };
+const BOT = { author: "greptile-apps[bot]", association: "NONE" };
 const STRANGER = { author: "mallory", association: "NONE" };
 const RUNNER = { author: "me", association: "OWNER" };
 const PERSON = { author: "reviewer", association: "MEMBER" };

@@ -75,6 +75,17 @@ Step 1 of the human rounds tells the agent to ask GitHub for the comments with `
 
 Every caller of `comments()` looks for a logbook marker, so it needs the author. One read remains, with `author`, `association` and `isOwn`.
 
+### D9. A review bot is told by its account type, not by its name alone
+
+GraphQL names the bot `greptile-apps[bot]` and the user account `greptile-apps` the same, and both exist. The port reads `__typename` for the authors of threads and reviews and gives a bot its REST name, with `[bot]`, as the configuration does. Two questions are then asked, and they fail in opposite directions:
+
+- **May this author's text be read as the bot's?** `botOf` and `botPredicate` say so only for the configured login itself, so a user account and an author of unknown type are not the bot. A login configured without `[bot]` matches either account, as before: the owner named it so.
+- **Is this a bot, so that its marker does not count?** `gh pr view --json comments` gives a bare login and no type, so the readers of `commentRecords()` use `botNamePredicate`, which takes any account of that name for the bot.
+
+The commands of the human round and of the earlier QA comments ask for `__typename` too, and apply the first rule in jq. The reports now show a bot's name with `[bot]`.
+
+*Rejected:* one predicate for both questions. The strict one would count a marker a real bot repeats in a conversation comment, and the broad one is the gap itself.
+
 ## Assumptions
 
 Decided without a human, since the task is `AFK`:
@@ -93,6 +104,7 @@ Decided while implementing:
 - Passed-on threads and threads accounted for carry the links of their left-out comments too, and a resolved thread a stranger started is in no list, as in wrap-up.
 - In a human round a review's own text is a comment, and the comments left out are those of that round's time window. When the human only says that a stranger is right, the agent asks them to state the finding, so that its words are theirs.
 - The prompts give the agent `gh api graphql` commands that choose by author before printing (`stages/comment-reads.ts`), for the human rounds and for the QA comments of earlier attempts. The tests hold the commands' text; running them stays a manual check.
+- **A user account with a review bot's bare name is a stranger in wrap-up too** (a deviation: the definition says that wrap-up changes only for copied markers). Wrap-up shares the rule of D9 with external review, and a second rule for it would keep reading that account's text as the bot's.
 - In a quiet round, a stranger's thread that an earlier release answered is resolved only when its finding was fixed, as a person's.
 
 ## Risks / Trade-offs

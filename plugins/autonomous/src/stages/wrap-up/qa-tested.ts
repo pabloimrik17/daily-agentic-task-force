@@ -4,7 +4,7 @@
 import { parseAttemptId } from "../../attempts/record.ts";
 import type { PullRequestComment } from "../../pull-request/port.ts";
 import { parseQaMarker } from "../../qa-comment/marker.ts";
-import { botOf } from "../../review-bots/identify.ts";
+import { botNamePredicate } from "../../review-bots/identify.ts";
 import type { ReviewBot } from "../../review-bots/types.ts";
 import type { ReadResult, StageEnv } from "../stage.ts";
 
@@ -85,7 +85,7 @@ export async function readQaTested(
     if (!comments.ok) {
         return unreadable(`cannot read the comments of pull request #${number}: ${comments.error}`);
     }
-    const isBot = (login: string): boolean => botOf(login, bots) !== null;
+    const isBot = botNamePredicate(bots);
     const last = lastQaComment(comments.value, QA_STAGES, isBot);
     if (last === null) {
         return { ok: true, value: null };

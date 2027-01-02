@@ -122,7 +122,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
 
     it.each([
         ["CodeRabbit", reply("NONE", "coderabbitai[bot]")],
-        ["CodeRabbit with an owner's association", reply("OWNER", "coderabbitai")],
+        ["CodeRabbit with an owner's association", reply("OWNER", "coderabbitai[bot]")],
         ["a contributor", reply("CONTRIBUTOR", "mallory")],
         ["a stranger", reply("NONE", "mallory")],
         ["an author with no association", reply(null, "mallory")],
@@ -339,7 +339,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
         it("a review bot's request for changes, its threads answered, does not keep the task a candidate", async () => {
             const { result } = await evaluate({
                 threads: [answeredThread()],
-                reviews: [requested(), requested("coderabbitai", "NONE")],
+                reviews: [requested(), requested("coderabbitai[bot]", "NONE")],
             });
 
             expect(result).toMatchObject(waitingFor("octocat"));

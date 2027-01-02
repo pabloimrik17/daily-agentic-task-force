@@ -21,7 +21,7 @@ import { renderHeader } from "../logbook/header.ts";
 import { hasEntry, LOGGED_SCHEMA } from "../logbook/marker.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { botOf } from "../review-bots/identify.ts";
+import { botNamePredicate } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 
@@ -99,7 +99,7 @@ async function post(entry: MergeEntry, record: AttemptRecord | null): Promise<Re
     const { pullRequests, number, bots } = entry;
     if (record !== null) {
         const comments = await pullRequests.commentRecords(number);
-        const isBot = (login: string): boolean => botOf(login, bots) !== null;
+        const isBot = botNamePredicate(bots);
         if (!comments.ok || hasEntry(comments.value, record.id, isBot)) {
             return comments.ok ? { ok: true, value: undefined } : comments;
         }

@@ -119,7 +119,7 @@ function finding(id: string, reporters: string[], author: string, body: string):
 }
 
 const PASSED_ON = finding("PRRT_cr", ["code-review"], "octocat", "Bound the retry loop.");
-const GREPTILE = finding("PRRT_gr", ["greptile"], "greptile-apps", "P1 The token leaks.");
+const GREPTILE = finding("PRRT_gr", ["greptile"], "greptile-apps[bot]", "P1 The token leaks.");
 
 const OPEN: Partial<WrapUpReport> = {
     findings: [PASSED_ON],
@@ -794,7 +794,12 @@ describe("The archive", () => {
 
 describe("The archive push is reviewed like any other", () => {
     it("New thread after the archive: the next attempt is a round whose report holds that thread", () => {
-        const bot = finding("PRRT_cr2", ["coderabbit"], "coderabbitai", "Typo in the archive.");
+        const bot = finding(
+            "PRRT_cr2",
+            ["coderabbit"],
+            "coderabbitai[bot]",
+            "Typo in the archive.",
+        );
         const text = prompt({ attempt: 2, change: ARCHIVED, report: { findings: [bot] } });
 
         expect(section(text, "The report")).toContain("This is round 1 of 3 of wrap-up");

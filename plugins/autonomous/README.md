@@ -9667,7 +9667,9 @@ the external review's (see [The reported findings](#the-reported-findings)):
 
 **Trusted authors.** A comment's author is trusted when GitHub gives their
 association with the repository as `OWNER`, `MEMBER` or `COLLABORATOR`, or when
-they are a configured review bot. A comment whose
+they are a configured review bot. A bot configured with `[bot]` in its `login`, as
+the shipped ones are, is that bot alone: a user account of the same name without
+`[bot]` is not it. A comment whose
 [hidden marker](#the-hidden-markers) counts is read as a trusted author's. An
 unmarked comment of the runner's account without collaborator access is not.
 Thread reads carry each comment's and each review's association. No comment of an

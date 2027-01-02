@@ -2,7 +2,6 @@
 // author before it prints any text, so a stranger's never enters the session (design D6; spec
 // qa-stage, "Earlier QA comments are told by their author too").
 
-import { bareLogin } from "../review-bots/identify.ts";
 import { TRUSTED_ASSOCIATIONS } from "../trust.ts";
 
 const codes = (values: readonly string[]): string =>
@@ -12,18 +11,19 @@ export const TRUSTED_NAMES = `${codes(TRUSTED_ASSOCIATIONS.slice(0, -1))} or ${c
 
 export const botNames = codes;
 
-const FIELDS = "url publishedAt authorAssociation viewerDidAuthor author { login } body";
+const FIELDS = "url publishedAt authorAssociation viewerDidAuthor author { __typename login } body";
 
-// GraphQL names a bot without the `[bot]` suffix the configuration may give it. An empty list stays
-// a valid program, as `IN()` would not.
+// An empty list stays a valid program, as `IN()` would not.
 const among = (field: string, values: readonly string[]): string =>
     `${field} as $value | ${JSON.stringify(values)} | any(.[]; . == $value)`;
 
+// The rule of `botOf` (review-bots/identify.ts): GraphQL names a bot without its `[bot]`, as it names a
+// user account of the same login, and only the type tells them apart.
+const BOT_NAMES =
+    '(.author.login // "") as $login | (if .author.__typename == "Bot" then $login + "[bot]" else $login end) as $name';
+
 const authorDefs = (bots: readonly string[]): string[] => [
-    `def bot: ${among(
-        '(.author.login // "" | rtrimstr("[bot]"))',
-        bots.map((login) => bareLogin(login)),
-    )};`,
+    `def bot: ${BOT_NAMES} | ${JSON.stringify(bots)} | any(.[]; . == $name or . == $login);`,
     `def trusted: ${among(".authorAssociation", TRUSTED_ASSOCIATIONS)};`,
 ];
 

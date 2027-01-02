@@ -10,6 +10,7 @@ Anyone can comment on a pull request of a public repository. Wrap-up leaves out 
 - Code review and QA list no text of an untrusted author, and give the count and the links of what they left out.
 - The human rounds of an `HITL` code review take only trusted authors' comments and tell the human how many were left out, with their links. One the human adopts is the human's own finding.
 - A hidden marker counts only in a comment by an `OWNER`, `MEMBER` or `COLLABORATOR`, or by the `gh` account the runner itself is using, and never in a review bot's. This holds for finding, doubt, resolution, review, decision, QA and logbook markers, wherever the runner reads one on a pull request.
+- A user account whose login is a review bot's without `[bot]` is no longer taken for that bot, in wrap-up either: its text is a stranger's. A bot configured without `[bot]` matches as before.
 - Publish mode refuses a code review, QA or external review record that links an entry to an untrusted author's thread, as it already refuses a wrap-up's that takes one as a finding alone.
 
 Not part of this change: tracker comments (agentic-task-v748), descriptions and titles (agentic-task-v748.1.1), asking about a stranger's thread before wrap-up, and a filter in code for the human rounds.
@@ -22,7 +23,7 @@ None.
 
 ### Modified Capabilities
 
-- `review-bots`: whose hidden markers count; the external review's report leaves untrusted authors out, as the wrap-up's does, and can still be quiet.
+- `review-bots`: whose hidden markers count; which account is a configured review bot; the external review's report leaves untrusted authors out, as the wrap-up's does, and can still be quiet.
 - `finding-threads`: the author counts beside the marker; an untrusted comment holds no answered thread open in an external review either; no stage before wrap-up links an entry to an untrusted author's thread.
 - `code-review-stage`: the threads listed at launch and the human round leave untrusted authors out, with the count and the links.
 - `qa-stage`: the threads listed at launch do the same, and a new attempt reads only the QA comments whose marker counts.

@@ -41,7 +41,7 @@ export interface ThreadComment {
     id: string; // GraphQL node id
     body: string;
     url: string;
-    author: string; // login; empty when the account is gone
+    author: string; // login as REST names it, a bot's with `[bot]`; empty when the account is gone
     association?: string; // GitHub's authorAssociation; absent means untrusted (src/trust.ts)
     isOwn: boolean; // GitHub's viewerDidAuthor: written by the account `gh` reads with
     createdAt: string; // ISO 8601
@@ -79,7 +79,7 @@ export interface PostedReview {
 export interface PullRequestComment {
     url: string;
     body: string;
-    author: string; // login; empty when the account is gone
+    author: string; // login, a bot's without `[bot]`: gh gives no type; empty when the account is gone
     association?: string; // as on a ThreadComment
     isOwn: boolean; // as on a ThreadComment
 }
@@ -182,7 +182,7 @@ export interface CheckSuite {
 
 export interface Review {
     id: string; // the GraphQL node id, which is what `dismiss` takes (not the REST number)
-    author: string; // login as the API gives it; compare with a review bot's through review-bots/identify.ts
+    author: string; // as on a ThreadComment; compare with a review bot's through review-bots/identify.ts
     association?: string; // the reviewer's authorAssociation; absent means untrusted (src/trust.ts)
     state: string; // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING
     commit: string | null; // the commit it was left on

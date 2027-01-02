@@ -3135,7 +3135,7 @@ describe("main --publish", () => {
         expect(JSON.parse(out[0] ?? "{}")).toMatchObject({ outcome: "advance" });
     });
 
-    // A CodeRabbit thread, its first comment the bot's as GraphQL names it.
+    // A CodeRabbit thread, its first comment the bot's.
     const botThread: ReviewThread = {
         id: "B1",
         path: "src/retry.ts",
@@ -3150,7 +3150,7 @@ describe("main --publish", () => {
                 id: "B1-c0",
                 body: "The loop never stops.",
                 url: `${PR_URL}#B1`,
-                author: "coderabbitai",
+                author: "coderabbitai[bot]",
                 isOwn: false,
                 createdAt: "",
             },

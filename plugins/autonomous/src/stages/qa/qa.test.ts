@@ -500,7 +500,7 @@ describe("Untrusted authors in the threads a QA lists", () => {
 
     it("None: mentions no comment left out, and takes a review bot's thread for no stranger's", async () => {
         const byBot = startedByStranger("PRRT_4");
-        const comments = byBot.comments.map((item) => ({ ...item, author: "coderabbitai" }));
+        const comments = byBot.comments.map((item) => ({ ...item, author: "coderabbitai[bot]" }));
         const text = await promptWith([
             thread("PRRT_3", finding(own, "f1")),
             { ...byBot, comments },

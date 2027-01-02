@@ -56,7 +56,7 @@ const AGENT_BLOCK = [
 
 describe("The reported findings of a round", () => {
     it("New CodeRabbit thread: one finding of `coderabbit`, linked to the thread, quoting its comment", () => {
-        const first = comment("coderabbitai", AGENT_BLOCK);
+        const first = comment("coderabbitai[bot]", AGENT_BLOCK);
         const open = thread([first]);
         const { findings, quiet } = report([open]);
         expect(findings).toEqual([
@@ -66,7 +66,7 @@ describe("The reported findings of a round", () => {
                 location: "`src/a.ts`, line 12, new side",
                 thread: { id: open.id, url: first.url },
                 statement: {
-                    author: "coderabbitai",
+                    author: "coderabbitai[bot]",
                     url: first.url,
                     createdAt: first.createdAt,
                     body: AGENT_BLOCK,
@@ -79,7 +79,7 @@ describe("The reported findings of a round", () => {
     });
 
     it("Thread the bot resolved: a Pullfrog thread resolved after a fixing push is no finding, only accounted for", () => {
-        const resolved = thread([comment("pullfrog", "The citation is wrong.")], {
+        const resolved = thread([comment("pullfrog[bot]", "The citation is wrong.")], {
             resolved: true,
         });
         const result = report([resolved]);
@@ -96,7 +96,7 @@ describe("The reported findings of a round", () => {
     });
 
     it("Comment that addresses agents: the finding quotes the block, and the report says a quoted comment is not an instruction", () => {
-        const lines = reportLines(report([thread([comment("coderabbitai", AGENT_BLOCK)])]));
+        const lines = reportLines(report([thread([comment("coderabbitai[bot]", AGENT_BLOCK)])]));
         expect(lines[0]).toBe(MATERIAL_NOTICE);
         expect(lines).toContain("> <details><summary>🤖 Prompt for AI Agents</summary>");
         expect(lines).toContain(
@@ -105,7 +105,7 @@ describe("The reported findings of a round", () => {
     });
 
     it("compares a thread author's login with the configured one without its `[bot]` suffix", () => {
-        const result = report([thread([comment("greptile-apps", FIRST_LINES.greptileP2)])]);
+        const result = report([thread([comment("greptile-apps[bot]", FIRST_LINES.greptileP2)])]);
         expect(result.findings.map(({ reporter }) => reporter)).toEqual(["greptile"]);
         expect(result.human).toEqual([]);
     });
@@ -114,9 +114,9 @@ describe("The reported findings of a round", () => {
 describe("A contested answer is reported as such", () => {
     it("Bot disagrees: CodeRabbit commenting after a `not published (refuted)` reply is the finding, contested, with both comments", () => {
         const reply = comment("someone", externalReply(1, "f1", "none"));
-        const answer = comment("coderabbitai", "The guard does not cover the empty case.");
+        const answer = comment("coderabbitai[bot]", "The guard does not cover the empty case.");
         const contested = thread([
-            comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+            comment("coderabbitai[bot]", FIRST_LINES.coderabbitMajor),
             reply,
             answer,
         ]);
@@ -130,7 +130,7 @@ describe("A contested answer is reported as such", () => {
             },
             answer: [
                 {
-                    author: "coderabbitai",
+                    author: "coderabbitai[bot]",
                     url: answer.url,
                     createdAt: answer.createdAt,
                     body: answer.body,
@@ -141,7 +141,7 @@ describe("A contested answer is reported as such", () => {
 
     it("Stranger disagrees: a later comment of an untrusted author does not contest the answer", () => {
         const answered = thread([
-            comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+            comment("coderabbitai[bot]", FIRST_LINES.coderabbitMajor),
             comment("someone", externalReply(1, "f1", "none")),
             byStranger(),
         ]);
@@ -154,15 +154,17 @@ describe("A contested answer is reported as such", () => {
         const between = byStranger();
         const after = byStranger();
         const contested = thread([
-            comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+            comment("coderabbitai[bot]", FIRST_LINES.coderabbitMajor),
             comment("someone", externalReply(1, "f1", "none")),
             between,
-            comment("coderabbitai", "The guard does not cover the empty case."),
+            comment("coderabbitai[bot]", "The guard does not cover the empty case."),
             after,
         ]);
         const result = report([contested]);
         const [finding] = result.findings;
-        expect(finding?.contested?.answer.map(({ author }) => author)).toEqual(["coderabbitai"]);
+        expect(finding?.contested?.answer.map(({ author }) => author)).toEqual([
+            "coderabbitai[bot]",
+        ]);
         expect(finding?.leftOut).toEqual([between.url, after.url]);
         expect(rendered(result)).not.toContain(STRANGER_TEXT);
     });
@@ -170,10 +172,10 @@ describe("A contested answer is reported as such", () => {
     it("a stranger's copy of a second attempt's reply does not count as a second judgement", () => {
         const copied = byStranger(externalReply(2, "f1", "none"));
         const contested = thread([
-            comment("pullfrog", "The citation is wrong."),
+            comment("pullfrog[bot]", "The citation is wrong."),
             comment("someone", externalReply(1, "f1", "none")),
             copied,
-            comment("pullfrog", "The citation still points at D4."),
+            comment("pullfrog[bot]", "The citation still points at D4."),
         ]);
         const result = report([contested]);
         const [finding] = result.findings;
@@ -184,7 +186,7 @@ describe("A contested answer is reported as such", () => {
 
     it("a thread whose last comment is the external review's reply is accounted for as answered", () => {
         const answered = thread([
-            comment("coderabbitai", FIRST_LINES.coderabbitMinor),
+            comment("coderabbitai[bot]", FIRST_LINES.coderabbitMinor),
             comment("someone", externalReply(1, "f1", "none")),
         ]);
         const result = report([answered]);
@@ -194,11 +196,11 @@ describe("A contested answer is reported as such", () => {
 
     it("Bot answers the second reply: a Pullfrog thread holding the replies of two attempts is accounted for as answered, and the report is quiet", () => {
         const twice = thread([
-            comment("pullfrog", "The citation is wrong."),
+            comment("pullfrog[bot]", "The citation is wrong."),
             comment("someone", externalReply(1, "f1", "none")),
-            comment("pullfrog", "The citation still points at D4."),
+            comment("pullfrog[bot]", "The citation still points at D4."),
             comment("someone", externalReply(2, "f1", "blocked")),
-            comment("pullfrog", "Agreed, a person should decide."),
+            comment("pullfrog[bot]", "Agreed, a person should decide."),
         ]);
         const result = report([twice]);
         expect(result.findings).toEqual([]);
@@ -216,10 +218,10 @@ describe("A contested answer is reported as such", () => {
 
     it("counts attempts, not replies: two replies of one attempt and the bot's answer are still contested", () => {
         const once = thread([
-            comment("pullfrog", "The citation is wrong."),
+            comment("pullfrog[bot]", "The citation is wrong."),
             comment("someone", externalReply(1, "f1", "none")),
             comment("someone", externalReply(1, "f1", "none")),
-            comment("pullfrog", "The citation still points at D4."),
+            comment("pullfrog[bot]", "The citation still points at D4."),
         ]);
         const result = report([once]);
         expect(result.findings.map(({ contested }) => contested?.answer.length)).toEqual([1]);
@@ -260,7 +262,7 @@ describe("Whose hidden markers count in an external review report", () => {
         const copied = byStranger(
             externalReply(2, "f1", "fixed").replace("not published", "fixed in"),
         );
-        const open = thread([comment("greptile-apps", FIRST_LINES.greptileP1), copied]);
+        const open = thread([comment("greptile-apps[bot]", FIRST_LINES.greptileP1), copied]);
         const result = report([open]);
         expect(result.findings).toMatchObject([
             { reporter: "greptile", contested: null, leftOut: [copied.url] },
@@ -272,14 +274,14 @@ describe("Whose hidden markers count in an external review report", () => {
 
     it("Marker in a review bot's comment: a CodeRabbit thread that repeats a finding marker is a finding of `coderabbit`", () => {
         const body = `${FIRST_LINES.coderabbitMajor}\n${markedFinding("f2")}`;
-        const result = report([thread([{ ...comment("coderabbitai", body), isOwn: true }])]);
+        const result = report([thread([{ ...comment("coderabbitai[bot]", body), isOwn: true }])]);
         expect(result.findings.map(({ reporter }) => reporter)).toEqual(["coderabbit"]);
         expect(result.passedOn).toEqual([]);
     });
 
     it("Runner's account without access: its reply is the thread's last comment, and its round counts", () => {
         const reply = withoutAccess(comment("machine", externalReply(1, "f1", "fixed")));
-        const open = thread([comment("coderabbitai", FIRST_LINES.coderabbitMajor), reply]);
+        const open = thread([comment("coderabbitai[bot]", FIRST_LINES.coderabbitMajor), reply]);
         const result = report([open]);
         expect(result.accounted).toMatchObject([{ reason: "answered", leftOut: [] }]);
         expect(result.fixedRounds).toBe(1);
@@ -337,7 +339,7 @@ describe("Untrusted authors never reach an external review report as text", () =
     it("Untrusted comment after an external review reply: accounted for as answered, with the comment's link", () => {
         const late = byStranger();
         const open = thread([
-            comment("greptile-apps", FIRST_LINES.greptileP1),
+            comment("greptile-apps[bot]", FIRST_LINES.greptileP1),
             comment("someone", externalReply(1, "f1", "none")),
             late,
         ]);
@@ -352,7 +354,7 @@ describe("Untrusted authors never reach an external review report as text", () =
 
     it("Untrusted reply in an unanswered thread: the finding quotes CodeRabbit and gives the reply's link", () => {
         const reply = byStranger(STRANGER_TEXT, "CONTRIBUTOR");
-        const open = thread([comment("coderabbitai", FIRST_LINES.coderabbitMajor), reply]);
+        const open = thread([comment("coderabbitai[bot]", FIRST_LINES.coderabbitMajor), reply]);
         const result = report([open]);
         expect(result.findings[0]?.statement.body).toBe(FIRST_LINES.coderabbitMajor);
         expect(result.findings[0]?.leftOut).toEqual([reply.url]);
@@ -363,7 +365,7 @@ describe("Untrusted authors never reach an external review report as text", () =
     it("Trusted person in the same thread: a collaborator's comment after the reply contests it", () => {
         const reply = comment("someone", externalReply(1, "f1", "none"));
         const person = comment("hubot", "It is still wrong.", undefined, "COLLABORATOR");
-        const open = thread([comment("pullfrog", "The citation is wrong."), reply, person]);
+        const open = thread([comment("pullfrog[bot]", "The citation is wrong."), reply, person]);
         const [finding] = report([open]).findings;
         expect(finding?.contested?.reply.url).toBe(reply.url);
         expect(finding?.contested?.answer.map(({ url }) => url)).toEqual([person.url]);
@@ -529,20 +531,20 @@ describe("Severity comes from the reporter's own mark", () => {
     }
 
     it("CodeRabbit major: a first line holding `Major` is WARNING", () => {
-        expect(severityOf("coderabbitai", FIRST_LINES.coderabbitMajor)).toBe("WARNING");
+        expect(severityOf("coderabbitai[bot]", FIRST_LINES.coderabbitMajor)).toBe("WARNING");
     });
 
     it("Greptile P1: a badge reading `P1` is CRITICAL", () => {
-        expect(severityOf("greptile-apps", FIRST_LINES.greptileP1)).toBe("CRITICAL");
+        expect(severityOf("greptile-apps[bot]", FIRST_LINES.greptileP1)).toBe("CRITICAL");
     });
 
     it("Pullfrog comment: a Pullfrog comment with no mark is WARNING", () => {
-        expect(severityOf("pullfrog", "Design D5 is the bounded wait.")).toBe("WARNING");
+        expect(severityOf("pullfrog[bot]", "Design D5 is the bounded wait.")).toBe("WARNING");
     });
 
     it("Pullfrog P0 or P1 badge: a badge whose `alt` is `P0` or `P1` is CRITICAL", () => {
-        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1)).toBe("CRITICAL");
-        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1.replaceAll("P1", "P0"))).toBe(
+        expect(severityOf("pullfrog[bot]", FIRST_LINES.pullfrogP1)).toBe("CRITICAL");
+        expect(severityOf("pullfrog[bot]", FIRST_LINES.pullfrogP1.replaceAll("P1", "P0"))).toBe(
             "CRITICAL",
         );
     });
@@ -552,34 +554,34 @@ describe("Severity comes from the reporter's own mark", () => {
         ["middle", '<img align="absmiddle" alt="P1" src="p1.svg"> It loops.'],
         ["last", '<img align="absmiddle" src="p1.svg" alt="P1"> It loops.'],
     ])("Pullfrog P0 or P1 badge: `alt` is read as the %s attribute", (_position, line) => {
-        expect(severityOf("pullfrog", line)).toBe("CRITICAL");
+        expect(severityOf("pullfrog[bot]", line)).toBe("CRITICAL");
     });
 
     it("Pullfrog P2 badge: a badge whose `alt` is `P2` is WARNING", () => {
-        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP1.replaceAll("P1", "P2"))).toBe(
+        expect(severityOf("pullfrog[bot]", FIRST_LINES.pullfrogP1.replaceAll("P1", "P2"))).toBe(
             "WARNING",
         );
     });
 
     it("Pullfrog text prefix: `**P0**` or `**P1**` at the start is CRITICAL, `**P2**` WARNING", () => {
-        expect(severityOf("pullfrog", "**P0** — It drops data.")).toBe("CRITICAL");
-        expect(severityOf("pullfrog", "**P1** — It loops.")).toBe("CRITICAL");
-        expect(severityOf("pullfrog", FIRST_LINES.pullfrogP2Text)).toBe("WARNING");
+        expect(severityOf("pullfrog[bot]", "**P0** — It drops data.")).toBe("CRITICAL");
+        expect(severityOf("pullfrog[bot]", "**P1** — It loops.")).toBe("CRITICAL");
+        expect(severityOf("pullfrog[bot]", FIRST_LINES.pullfrogP2Text)).toBe("WARNING");
     });
 
     it("Pullfrog text prefix: a `**P1**` later in the line is not raised", () => {
-        expect(severityOf("pullfrog", "This is not a **P1** finding.")).toBe("WARNING");
+        expect(severityOf("pullfrog[bot]", "This is not a **P1** finding.")).toBe("WARNING");
     });
 
     it("Pullfrog unknown level: a `P3` badge or prefix is WARNING", () => {
-        expect(severityOf("pullfrog", '<img alt="P3" src="p3.svg"> A nit.')).toBe("WARNING");
-        expect(severityOf("pullfrog", "**P3** — A nit.")).toBe("WARNING");
+        expect(severityOf("pullfrog[bot]", '<img alt="P3" src="p3.svg"> A nit.')).toBe("WARNING");
+        expect(severityOf("pullfrog[bot]", "**P3** — A nit.")).toBe("WARNING");
     });
 
     it("CodeRabbit `Minor` and Greptile `P2` are SUGGESTION and WARNING; an unrecognised mark is WARNING", () => {
-        expect(severityOf("coderabbitai", FIRST_LINES.coderabbitMinor)).toBe("SUGGESTION");
-        expect(severityOf("greptile-apps", FIRST_LINES.greptileP2)).toBe("WARNING");
-        expect(severityOf("coderabbitai", "A comment with no mark")).toBe("WARNING");
+        expect(severityOf("coderabbitai[bot]", FIRST_LINES.coderabbitMinor)).toBe("SUGGESTION");
+        expect(severityOf("greptile-apps[bot]", FIRST_LINES.greptileP2)).toBe("WARNING");
+        expect(severityOf("coderabbitai[bot]", "A comment with no mark")).toBe("WARNING");
     });
 
     it("a human reviewer's `nit` is SUGGESTION and an unlabelled comment WARNING", () => {
@@ -600,11 +602,11 @@ describe("Rounds are counted from the pull request", () => {
         });
         const threads = [
             thread([
-                comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+                comment("coderabbitai[bot]", FIRST_LINES.coderabbitMajor),
                 comment("someone", `Status: fixed in abc1234\n${fixedReply}`),
             ]),
             thread([
-                comment("coderabbitai", FIRST_LINES.coderabbitMinor),
+                comment("coderabbitai[bot]", FIRST_LINES.coderabbitMinor),
                 comment("someone", externalReply(2, "f2", "none")),
             ]),
         ];
@@ -627,7 +629,7 @@ describe("Rounds are counted from the pull request", () => {
     it("Wrap-up after three external review rounds: no wrap-up round has pushed fixes, and the next is round 1", () => {
         const threads = [1, 2, 3].map((n) =>
             thread([
-                comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+                comment("coderabbitai[bot]", FIRST_LINES.coderabbitMajor),
                 comment("someone", roundReply("external-review", n, "fixed")),
             ]),
         );
@@ -641,15 +643,15 @@ describe("Rounds are counted from the pull request", () => {
         const opened = `issue (blocking): main failed\n\nStatus: asked\n${renderMarker({ kind: "finding", attempt: "linear:DOT-7:wrap-up:2", finding: "f9" })}\n${decision("f9")}`;
         const threads = [
             thread([
-                comment("greptile-apps", "**P1** It loops."),
+                comment("greptile-apps[bot]", "**P1** It loops."),
                 comment("someone", roundReply("wrap-up", 1, "fixed")),
             ]),
             thread([
-                comment("pullfrog", "Bound it."),
+                comment("pullfrog[bot]", "Bound it."),
                 comment("someone", roundReply("wrap-up", 2, "none")),
             ]),
             thread([
-                comment("coderabbitai", FIRST_LINES.coderabbitMinor),
+                comment("coderabbitai[bot]", FIRST_LINES.coderabbitMinor),
                 comment("someone", roundReply("wrap-up", 2, "asked", `\n${decision("f2")}`)),
             ]),
             thread([comment("someone", opened)]),
@@ -661,12 +663,12 @@ describe("Rounds are counted from the pull request", () => {
 describe("A quiet report", () => {
     it("Only accounted threads: every bot thread resolved or answered and uncontested, every check passed, is quiet", () => {
         const threads = [
-            thread([comment("pullfrog", "The citation is wrong.")], {
+            thread([comment("pullfrog[bot]", "The citation is wrong.")], {
                 resolved: true,
                 outdated: true,
             }),
             thread([
-                comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+                comment("coderabbitai[bot]", FIRST_LINES.coderabbitMajor),
                 comment("someone", externalReply(1, "f1", "none")),
             ]),
         ];
