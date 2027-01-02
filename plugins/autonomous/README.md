@@ -5193,13 +5193,13 @@ what the task says. Any other label is left alone, such as `dependencies`, or a
 
 The runner brings the pull request in line at these moments:
 
-| Moment                                                                                                        | What the pull request then shows       |
-| ------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| [Pull-request mode](#pull-request-mode) opened or reused it                                                   | The task as its tracker holds it then  |
-| A [transition](#transition-mode) was applied, by transition mode or by an answer                              | The task after the move                |
-| [Return mode](#return-mode) moved the task back to the grill                                                  | The task after the move                |
-| A [launch](#the-launch-step) started a session, at any stage, for a selected or a supplied task               | The task as the launch read it         |
-| The task was finished after its [merge](#merging), by the answer or [by hand](#a-pull-request-merged-by-hand) | The finished task, with no stage label |
+| Moment                                                                                                                                           | What the pull request then shows      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| [Pull-request mode](#pull-request-mode) opened or reused it                                                                                      | The task as its tracker holds it then |
+| A [transition](#transition-mode) was applied, by transition mode or by an answer                                                                 | The task after the move               |
+| [Return mode](#return-mode) moved the task back to the grill                                                                                     | The task after the move               |
+| A [launch](#the-launch-step) started a session, at any stage, for a selected or a supplied task                                                  | The task as the launch read it        |
+| The task was finished after its [merge](#merging), by the answer or [by hand](#a-pull-request-merged-by-hand), or only its last read-back failed | The task, with no stage label         |
 
 Between them the labels may lag. Label triage changes no label of a pull request,
 and neither does `reconcile` when it completes an attempt whose launch was cut
@@ -10013,6 +10013,12 @@ with no stage label (see [The pull request labels](#the-pull-request-labels)). A
 failure is a warning beside the merged task in the report. The task is done, so
 no later run tries again, and a person removes a label left there. Without
 `--apply` no label changes.
+
+The pull request is also brought in line when only the read-back of the task
+fails, or never shows the task closed and without the label. The report gives
+the failure and any label warning, and the workspace is not removed. It says
+the next run tries again, but a run finds the task only while it still
+carries `ready-to-merge`.
 
 For a task on [another host](#dispatch), the only run on this machine that does
 this is an iteration of the loop with `--apply`, through that host. When that

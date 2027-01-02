@@ -58,9 +58,9 @@ No moment reads the tracker again. A fresh read right after a write could lag be
 | Transition, by the mode or an answer | the labels the read-back confirmed | the read made before the writes |
 | Return | the labels the read-back confirmed | the read of the preconditions |
 | Launch | the detailed task the launch read | the same |
-| Merge, by the answer or by hand | the read-back of `finishMergedTask`, without its stage labels | the same |
+| Merge, by the answer or by hand | the read-back of `finishMergedTask`, or, when only that fails, the read before the removal; without stage labels | the same |
 
-`Tracker.readTask` therefore also returns `bug`, by the rule of ADR 0017: Beads' `issue_type`, which `bd show` prints; GitHub's `issueType`, added to the fields of `gh issue view`; Linear's label. The listings stay as they are, so the type of a read task is a listed task plus `bug`, and no listed GitHub task claims to know it. `finishMergedTask` returns the task it read back instead of nothing. Asking the work readers was rejected: they list every open task, and a merged task is closed.
+`Tracker.readTask` therefore also returns `bug`, by the rule of ADR 0017: Beads' `issue_type`, which `bd show` prints; GitHub's `issueType`, added to the fields of `gh issue view`; Linear's label. The listings stay as they are, so the type of a read task is a listed task plus `bug`, and no listed GitHub task claims to know it. `finishMergedTask` returns the task it read back instead of nothing. When only the read-back fails, the failure carries the task as read before the removal. Asking the work readers was rejected: they list every open task, and a merged task is closed.
 
 ### D4. Four port operations replace `addLabels`
 
@@ -91,8 +91,8 @@ An open pull request only: with none, nothing is said. This covers the closing o
 
 - **Transition and return:** after the read-back and the mapped state, before the `transition.json` record. The warning goes among the notes, which already reach the report's reasons and an answer's detail.
 - **Launch:** after `markTask`. The warning is one more reason after the launch line, so the task loop's first reason stays, and a host's answer already carries every later reason to the loop.
-- **Merge answer:** after the answer is recorded, as a note.
-- **Merge by hand:** after the task is finished. The warning joins the detail of the merged exclusion, without `retry`: the task is done, and trying it again would not find it, since it is closed without `ready-to-merge`. After a merge there is no later moment, so a label left there stays until a person removes it.
+- **Merge answer:** after the answer is recorded, as a note. When only the read-back of the task fails, it still runs, and the warning follows the failure.
+- **Merge by hand:** after the task is finished. The warning joins the detail of the merged exclusion, without `retry`: the task is done, and trying it again would not find it, since it is closed without `ready-to-merge`. After a merge there is no later moment, so a label left there stays until a person removes it. When only the read-back of the task fails, it still runs: the warning joins the failure, which keeps `retry`, and the workspace is not removed.
 - **Pull-request mode:** the last step of both paths, in place of `labelBug`.
 
 Label triage also writes stage labels, on tasks with none. It is not one of the moments: it moves no task from one stage to another, and the task's next launch covers it.
@@ -154,7 +154,7 @@ Decided without a person, while implementing:
 - Task 9.2 writes to an outside service, but only to this task's own draft pull request and through the mode the task delivers, so it was run without a person.
 - The missing attempt record reads `warning: pull request labels: finding the pull request: no attempt record of the task on this machine`. Attempts that cannot be read, or a port that cannot be made, warn in the same form; a launch words the second as `reaching the pull requests of <branch>`.
 - When the 60 s pass, the warning names the step that was running, the warnings already gathered are kept, and no further command starts.
-- The merge answer sets the labels after its logbook entry, and the merge by hand after it removes the workspace.
+- For a finished task, the merge answer sets the labels after its logbook entry, and the merge by hand after it removes the workspace.
 - A merged pull request loses every stage label, not only `ready-to-merge`, even when the task still carries another one.
 - The test that nothing else reads the labels of a pull request searches the source text, so an indirect access could escape it.
 - In the pull-request report, `labels` is empty when the update ran out of time, and when the change failed and the read after it failed too.
