@@ -16,6 +16,7 @@ import {
 import type { AutonomousConfig } from "../config.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import { isAutonomyLabel, type AutonomyLabel } from "../label-contract/contract.ts";
+import { readBase } from "../pull-request/base.ts";
 import type { PullRequest, PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
@@ -196,7 +197,7 @@ async function buildHeader(logging: Logging): Promise<string | null> {
     if (!autonomy.ok) {
         return autonomy.error;
     }
-    const commits = await readCommits(logging.port, start);
+    const commits = await readCommits(logging, start);
     if (!commits.ok) {
         return commits.error;
     }
@@ -231,12 +232,25 @@ async function readAutonomy({
 }
 
 // Commits since the start are an approximation.
-async function readCommits(port: PullRequests, start: string | null): Promise<Result<string[]>> {
+async function readCommits(
+    { port, pullRequest, record }: Logging,
+    start: string | null,
+): Promise<Result<string[]>> {
     if (start === null) {
         return { ok: true, value: [] };
     }
-    const base = await port.defaultBranch();
-    return base.ok ? port.commitsSince(base.value, start) : base;
+    const { branch } = record.workspace;
+    const base = await readBase(port, branch);
+    if (!base.ok) {
+        return base;
+    }
+    // Closed or merged since it was found: the base read is then not the one it targets.
+    return base.value.pullRequest?.number === pullRequest.number
+        ? port.commitsSince(base.value.name, start)
+        : {
+              ok: false,
+              error: `pull request #${pullRequest.number} is no longer the open pull request for branch ${branch}`,
+          };
 }
 
 // A malformed transition.json costs the header its answer, not the entry.

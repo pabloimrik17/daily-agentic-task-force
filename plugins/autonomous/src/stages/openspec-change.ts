@@ -2,11 +2,12 @@
 // file list from `gh` is capped, and git sees the same diff without the cap.
 
 import type { Exec } from "../exec.ts";
+import { fetchBranches } from "../pull-request/base.ts";
 import type { ReadResult } from "./stage.ts";
 
 export interface ChangeLookup {
     directory: string; // where git runs, passed as `git -C <directory>`
-    base: string; // the repository's default branch, compared as `origin/<base>`
+    base: string; // the branch's base branch, already fetched, compared as `origin/<base>`
     ref: string; // the branch tip to inspect: a branch name or `HEAD`
 }
 
@@ -237,21 +238,17 @@ async function changeOf(
 
 // The files the branch `ref` adds under `openspec/changes/` since its merge base with
 // `origin/<base>`, archived ones included: an archive moves a change, so the change of an archived
-// branch shows only there. A repository with no OpenSpec root adds none. Both are fetched first and
-// the branch is read as `origin/<ref>`, the pull request's head, so neither a stale default branch
-// nor a local branch behind the pull request decides the change.
+// branch shows only there. A repository with no OpenSpec root adds none. The branch is fetched and
+// read as `origin/<ref>`, the pull request's head, so a local branch behind the pull request does not
+// decide the change; the caller fetched the base with `fetchedBase`, so a stale one does not either.
 export async function readBranchChange(
     git: Exec,
     lookup: ChangeLookup,
 ): Promise<ReadResult<BranchChange | null>> {
     const { directory, base, ref } = lookup;
-    const fetched = await git(["-C", directory, "fetch", "origin", base, ref]);
+    const fetched = await fetchBranches(git, directory, [ref]);
     if (!fetched.ok) {
-        return {
-            ok: false,
-            error: `fetching ${base} and ${ref} from origin: ${fetched.error}`,
-            unreadable: true,
-        };
+        return { ...fetched, unreadable: true };
     }
     const head = { ...lookup, ref: `origin/${ref}` };
     const range = `origin/${base}...${head.ref}`;

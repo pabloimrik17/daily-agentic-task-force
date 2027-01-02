@@ -340,7 +340,7 @@ The report of a wrap-up round SHALL also hold: one finding of the reviewer `ci` 
 - **WHEN** the check `main` failed on the head commit, which holds the archive of the change
 - **THEN** the report holds one finding of the reviewer `ci` naming `main`
 
-#### Scenario: Conflict with the default branch
+#### Scenario: Conflict with the base branch
 
 - **WHEN** GitHub reports the merge state `DIRTY`
 - **THEN** the report says the pull request conflicts with the default branch

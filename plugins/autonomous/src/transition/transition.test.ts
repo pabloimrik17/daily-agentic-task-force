@@ -44,7 +44,7 @@ import {
     CHANGE,
     FINDINGS,
     NO_TOOLS,
-    PULL_REQUEST,
+    PULL_REQUEST_NUMBER,
     QA_RECORD,
     QA_SKIP_RECORD,
     qaScenario,
@@ -3046,6 +3046,9 @@ async function reviewing(
 
 const REF = { source: "linear", id: "DOT-110" } as const;
 
+// The guards on a stage's work read the pull request only for the base branch.
+const BASE_READS = [`pr find ${BRANCH}`, `pr state ${PULL_REQUEST_NUMBER}`];
+
 describe("transition mode: code-review", () => {
     it("AFK task in code-review: qa replaces code-review, the pull request is still a draft, applied, no handoff and exit 0", async () => {
         const calls: string[] = [];
@@ -3069,7 +3072,7 @@ describe("transition mode: code-review", () => {
             "linear:removeLabel:DOT-110:code-review",
         ]);
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual(["personal", "AFK", "qa"]);
-        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([]);
+        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual(BASE_READS);
     });
 
     it("HITL task in code-review: the approval question, nothing written and exit 0", async () => {
@@ -3114,7 +3117,7 @@ describe("transition mode: code-review", () => {
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(report.task?.labels).toEqual(["personal", "AFK", "qa"]);
         expect(exitCodeFor(report.outcome)).toBe(0);
-        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 
     it("HITL task in code-review with a running check: the approval question, exit 0", async () => {
@@ -3632,7 +3635,7 @@ describe("transition mode: qa", () => {
             "linear:addLabel:DOT-110:external-review",
             "linear:removeLabel:DOT-110:qa",
         ]);
-        expect(prCalls).toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 
     it("HITL task in qa: the approval question, nothing written and exit 0", async () => {
@@ -3664,7 +3667,7 @@ describe("transition mode: qa", () => {
         ]);
         expect(exitCodeFor(report.outcome)).toBe(0);
         expect(calls).toEqual(["linear:readTask:DOT-110"]);
-        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 
     it("From names qa: a task already in external-review is refused with its labels and nothing is written", async () => {
@@ -3894,7 +3897,7 @@ describe("transition receipt: The transition waits for the persistence and publi
         });
         expect(exitCodeFor(report.outcome)).toBe(3);
         expect(calls).toEqual(["linear:readTask:DOT-110"]);
-        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 
     it("QA never published: nothing is written, the report names the attempt and the missing publish receipt, exit 3", async () => {
@@ -3962,7 +3965,7 @@ describe("transition guards: Leaving qa needs the work finished and a current QA
         });
         expect(exitCodeFor(report.outcome)).toBe(3);
         expect(writes(calls)).toEqual([]);
-        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 
     it("QA comment out of date: the answer external-review is rejected, naming the attempt, and the task keeps qa", async () => {
@@ -4094,7 +4097,7 @@ describe("transition guards: Leaving qa needs no failed scenario", () => {
         });
         expect(exitCodeFor(report.outcome)).toBe(3);
         expect(writes(calls)).toEqual([]);
-        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 
     it("Flaky scenario: an AFK task whose qa.json holds the flaky scenario s4 leaves qa, exit 0", async () => {
@@ -4463,7 +4466,7 @@ describe("transition: The transition into external-review marks the pull request
         );
 
         expect(record?.status).toBe("applied");
-        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([]);
+        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual(BASE_READS);
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual(["personal", "HITL", "qa"]);
     });
 
@@ -4480,10 +4483,11 @@ describe("transition: The transition into external-review marks the pull request
 
         expect(record?.status).toBe("applied");
         expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([
+            ...BASE_READS,
             `pr find ${BRANCH}`,
-            `pr state ${PULL_REQUEST}`,
+            `pr state ${PULL_REQUEST_NUMBER}`,
             "pr checkRuns 0ddba11",
-            `pr ready ${PULL_REQUEST}`,
+            `pr ready ${PULL_REQUEST_NUMBER}`,
         ]);
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
             "personal",
@@ -4512,7 +4516,7 @@ describe("transition: The transition into external-review marks the pull request
             outcome: "not-evaluable",
             applied: false,
             reasons: [
-                `marking pull request #${PULL_REQUEST} ready for review: gh pr ready: HTTP 502`,
+                `marking pull request #${PULL_REQUEST_NUMBER} ready for review: gh pr ready: HTTP 502`,
             ],
         });
         expect(exitCodeFor(report.outcome)).toBe(3);
@@ -4532,7 +4536,7 @@ describe("transition: The transition into external-review marks the pull request
         );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
-        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 
     // The QA's own guards need its workspace, so only the apply step can meet a task with none.
@@ -4577,7 +4581,7 @@ describe("transition: The transition into external-review marks the pull request
         expect(writes(calls)).toEqual([]);
     });
 
-    it("a leaving transition that is not into external-review reads no pull request", async () => {
+    it("a leaving transition that is not into external-review reads the pull request for its base branch alone", async () => {
         const prCalls: string[] = [];
         const given = linear([], ["personal", "AFK", "verify"]);
         const { state } = await guarded("linear", "DOT-110");
@@ -4589,7 +4593,7 @@ describe("transition: The transition into external-review marks the pull request
         );
 
         expect(report.applied).toBe(true);
-        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual([]);
+        expect(prCalls.filter((call) => call.startsWith("pr "))).toEqual(BASE_READS);
     });
 
     describe("Entering external-review needs no failed check", () => {
@@ -4612,7 +4616,7 @@ describe("transition: The transition into external-review marks the pull request
                 reasons: ["the check main concluded failure on 0ddba11"],
             });
             expect(exitCodeFor(report.outcome)).toBe(3);
-            expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+            expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
             expect(writes(calls)).toEqual([]);
         });
 
@@ -4659,7 +4663,7 @@ describe("code-review-stage: The code review leaves the pull request a draft", (
         );
 
         expect(report.handoff?.questions).toHaveLength(1);
-        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 
     it("Code review complete: on the machine holding the workspace, the task carries qa and its pull request is still a draft", async () => {
@@ -4675,7 +4679,7 @@ describe("code-review-stage: The code review leaves the pull request a draft", (
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(report.task?.labels).toEqual(["personal", "AFK", "qa"]);
-        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST_NUMBER}`);
     });
 });
 

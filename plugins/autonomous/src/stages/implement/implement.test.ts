@@ -32,6 +32,7 @@ import type { ContextReader, TaskContext } from "../../context/types.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
 import type { PullRequest, PullRequests } from "../../pull-request/port.ts";
 import { limits } from "../../quota-gate/test-fixtures.ts";
+import { prState } from "../../review-bots/test-fixtures.ts";
 import type { RunContext } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
 import { ADVICE_EFFORTS, ADVICE_MODELS } from "../../sessions/advice.ts";
@@ -206,6 +207,10 @@ function readers(
         find: async (branch) => {
             calls.push(`find:${branch}`);
             return Promise.resolve({ ok: true, value: pullRequest });
+        },
+        state: async (number) => {
+            calls.push(`state:${number}`);
+            return Promise.resolve({ ok: true, value: prState() });
         },
         defaultBranch: async () => {
             calls.push("defaultBranch");
@@ -515,7 +520,9 @@ describe("Implementation prerequisites", () => {
             "openspec --version",
             "context:DOT-121",
             `find:${BRANCH}`,
-            "defaultBranch",
+            `find:${BRANCH}`,
+            "state:90",
+            "git fetch",
             "git merge-base",
             "git diff",
         ]);
@@ -687,13 +694,13 @@ describe("The change to implement", () => {
         );
     });
 
-    it("fails naming the repository when its default branch cannot be read", async () => {
+    it("fails naming the branch when its base branch cannot be read", async () => {
         const repository = repositoryAdding(temporary("repo"), changeFiles(CHANGE));
         provide(repository, { apply: "skill", update: "skill" });
         const read = readers([]);
         const pullRequests = {
             ...read.pullRequests,
-            defaultBranch: async () =>
+            state: async () =>
                 Promise.resolve({ ok: false as const, error: "gh failed: HTTP 502" }),
         };
 
@@ -702,7 +709,7 @@ describe("The change to implement", () => {
         );
 
         expect(reasonOf(ready)).toBe(
-            `cannot read the default branch of ${repository}: gh failed: HTTP 502`,
+            `cannot read the base branch of ${BRANCH}: gh failed: HTTP 502`,
         );
     });
 });

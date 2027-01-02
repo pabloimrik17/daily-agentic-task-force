@@ -175,7 +175,8 @@ records why a task for after the merge stays an ordinary checkbox.
   `implement`, `verify`, `code-review`, `qa` or `external-review`: all find the
   change with it, and
   the guards read the workspace's status and commits with it. Both also read
-  the repository's default branch through `gh`. The task's repository must
+  the [base branch](#the-base-branch) through `gh` and fetch it from `origin`,
+  which needs the network. The task's repository must
   provide the OpenSpec apply and update workflows for the implementation, and
   the verify and update workflows for the verification. The code review, the QA
   and the external review need neither workflow (see
@@ -2836,18 +2837,18 @@ fails is a reason, `fetching origin in the workspace: <error>`, and the three
 checks still run. Each check gives at most one reason, and every
 reason that holds is reported, so one run names all there is to finish:
 
-| Check               | How                                                                                                                                                                                                                                                                                                                         | Reason                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Unchecked tasks     | The repository's default branch is read through `gh`, the change is found as the stage's prerequisites find it (see [Implementation prerequisites](#implementation-prerequisites) and [Verification prerequisites](#verification-prerequisites)), on `HEAD`, and `openspec list --json` gives its completed and total tasks | `the change <name> has <n> of <total> tasks unchecked`                                  |
-| Uncommitted changes | `git status --porcelain --untracked-files=normal` prints a line per change                                                                                                                                                                                                                                                  | `the working tree has <n> uncommitted changes`                                          |
-| Unpushed commits    | `git rev-parse --verify --quiet origin/<branch>`, then `git rev-list --count origin/<branch>..HEAD`, with the branch of the attempt record                                                                                                                                                                                  | `the branch <branch> has <n> commits origin/<branch> lacks`                             |
-| No remote branch    | `origin/<branch>` does not exist; it counts as unpushed                                                                                                                                                                                                                                                                     | `the branch <branch> has no remote branch origin/<branch>, so its commits are unpushed` |
+| Check               | How                                                                                                                                                                                                                                                                                                                                         | Reason                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Unchecked tasks     | The [base branch](#the-base-branch) is read through `gh` and fetched, the change is found as the stage's prerequisites find it (see [Implementation prerequisites](#implementation-prerequisites) and [Verification prerequisites](#verification-prerequisites)), on `HEAD`, and `openspec list --json` gives its completed and total tasks | `the change <name> has <n> of <total> tasks unchecked`                                  |
+| Uncommitted changes | `git status --porcelain --untracked-files=normal` prints a line per change                                                                                                                                                                                                                                                                  | `the working tree has <n> uncommitted changes`                                          |
+| Unpushed commits    | `git rev-parse --verify --quiet origin/<branch>`, then `git rev-list --count origin/<branch>..HEAD`, with the branch of the attempt record                                                                                                                                                                                                  | `the branch <branch> has <n> commits origin/<branch> lacks`                             |
+| No remote branch    | `origin/<branch>` does not exist; it counts as unpushed                                                                                                                                                                                                                                                                                     | `the branch <branch> has no remote branch origin/<branch>, so its commits are unpushed` |
 
 The nouns are singular for a count of 1. A check that cannot be made is a
-reason too, never a pass: the default branch, the change, the OpenSpec listing,
-the status or the commit count that cannot be read names what failed, and a
-change that `openspec list` does not report, or reports without task counts,
-gives `openspec list reports no task count for the change <name>`.
+reason too, never a pass: a [base branch](#the-base-branch) that cannot be read
+or fetched gives its error; the change, the OpenSpec listing, the status or the
+commit count that cannot be read names what failed; and a change that
+`openspec list` does not report, or reports without task counts, gives `openspec list reports no task count for the change <name>`.
 
 In transition mode each reason is one entry of the report's reasons: the outcome
 is `not-evaluable`, the report carries no handoff, nothing is written, and the
@@ -3318,9 +3319,11 @@ or skips a hook. In this order:
 1. **Find.** `gh` lists the open pull requests of the workspace branch. When one
    exists, it is reused and nothing is pushed or opened. Only an open pull
    request counts: a branch whose earlier pull request was merged or closed
-   gets a new one.
+   gets a new one. A reused pull request keeps the branch it targets. When the
+   [base branch](#the-base-branch) cannot be read, the mode stops here, before it
+   writes anything.
 2. **Nothing to show.** The branch is compared with the repository's default
-   branch. When it has no commit ahead of it, the mode adds one empty commit,
+   branch, fetched first. When it has no commit ahead of it, the mode adds one empty commit,
    `chore: open the pull request of <task id>`, so the pull request can exist.
    The exception is the parent of a split, a task with at least one open
    subtask: it gets no commit and no pull request. The mode reports
@@ -3419,21 +3422,21 @@ With `--json` it is one document identified by
 }
 ```
 
-| Field         | Content                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------ |
-| `schema`      | `autonomous.pull-request.v1`                                                                     |
-| `startedAt`   | The start time of the run                                                                        |
-| `outcome`     | `advance` when a pull request is reported or none is needed, `not-evaluable` otherwise           |
-| `attempt`     | The attempt id that was given                                                                    |
-| `task`        | `{ source, id, title }`, or `null` when the task was not read                                    |
-| `branch`      | The attempt's workspace branch                                                                   |
-| `base`        | The repository's default branch                                                                  |
-| `needed`      | `false` only for the parent of a split with no commit ahead of the base                          |
-| `pullRequest` | `{ number, url, title, action }`, with `action` `opened` or `reused`, or `null` when none exists |
-| `emptyCommit` | Whether the mode added the empty commit                                                          |
-| `labels`      | The labels added to a pull request this run opened: `["bug"]` for a bug task, otherwise `[]`     |
-| `reasons`     | Why it stopped or opened nothing, in order                                                       |
-| `config`      | `{ path, error }`, only when the configuration could not be loaded                               |
+| Field         | Content                                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `schema`      | `autonomous.pull-request.v1`                                                                                                   |
+| `startedAt`   | The start time of the run                                                                                                      |
+| `outcome`     | `advance` when a pull request is reported or none is needed, `not-evaluable` otherwise                                         |
+| `attempt`     | The attempt id that was given                                                                                                  |
+| `task`        | `{ source, id, title }`, or `null` when the task was not read                                                                  |
+| `branch`      | The attempt's workspace branch                                                                                                 |
+| `base`        | The [base branch](#the-base-branch): the branch a reused pull request targets, or the one a new pull request is opened against |
+| `needed`      | `false` only for the parent of a split with no commit ahead of the base                                                        |
+| `pullRequest` | `{ number, url, title, action }`, with `action` `opened` or `reused`, or `null` when none exists                               |
+| `emptyCommit` | Whether the mode added the empty commit                                                                                        |
+| `labels`      | The labels added to a pull request this run opened: `["bug"]` for a bug task, otherwise `[]`                                   |
+| `reasons`     | Why it stopped or opened nothing, in order                                                                                     |
+| `config`      | `{ path, error }`, only when the configuration could not be loaded                                                             |
 
 `labels` stays `[]` when the pull request is reused. A failed addition shows
 under `reasons` as `gh pr edit <n> --add-label bug: …`, with the pull request
@@ -3529,7 +3532,8 @@ is not recorded:
   ``moved to `code-review` …`` for a verification, or
   ``moved to `qa` …`` for a code review, ``moved to `external-review` …`` for a
   QA, or ``moved to `wrap-up` …`` for a quiet external review;
-- the commits made on the branch since the start, as short ids, or `no commits`.
+- the commits made on the branch since the start that its
+  [base branch](#the-base-branch) lacks, as short ids, or `no commits`.
   The empty commit pull-request mode adds is not counted. The count is an
   approximation by time: a commit made by hand in the worktree during the
   attempt is counted too.
@@ -3581,7 +3585,9 @@ reasons and exits 3 unless the attempt has a readable record, is open and has an
 enabled source; the attempt's directory holds `logbook-entry.md`; the body
 passes the checks of [The body](#the-body); and the attempt's branch has an open
 pull request. Log mode never opens a pull request: run pull-request mode first.
-A failed publish or read-back leaves no receipt.
+A failed publish or read-back leaves no receipt. When the commits of the header
+cannot be read because the [base branch](#the-base-branch) cannot be read or
+fetched, no entry is published and the error is the reason.
 
 Running it again after success publishes nothing new, reports `existing` and
 writes the receipt only if it is missing. A stage that is not registered is a
@@ -3701,9 +3707,10 @@ hold, checked in this order:
   and says to submit or delete it, then publish again.
 
 Then it reads what it needs to place the threads: the pull request's final diff
-from its merge base with the default branch, the change the branch adds, and
-the threads already on the pull request. Nothing is posted before all of that
-has been read.
+from its merge base with the [base branch](#the-base-branch), which is fetched
+first, the change the branch adds, and the threads already on the pull request.
+Nothing is posted before all of that has been read, so a base branch that cannot
+be read or fetched stops the mode with its error.
 
 ### What it does
 
@@ -5966,11 +5973,10 @@ A person releases a stuck task by removing what excludes it:
   past its label. The reason reads `the stage label <stage> lags:` and names the
   files, or the pull request and its state. Correct the label (see
   [The label contract](#the-label-contract)), or remove the stray file. Commits
-  count from where the branch leaves the default branch, and the check first
-  runs
-  `git fetch origin +refs/heads/<default branch>:refs/remotes/origin/<default branch>`,
-  which needs the network and updates `origin/<default branch>`. A task with no
-  branch, no workspace and no ready or merged pull request does not lag.
+  count from where the branch leaves its [base branch](#the-base-branch), which
+  the check fetches first, so it needs the network. A base branch that cannot be
+  read or fetched makes the prerequisites unreadable. A task with no branch, no
+  workspace and no ready or merged pull request does not lag.
 - **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
   git, a file). The task comes back by itself in the next iteration.
 - **Retained attempt:** discard it with `--apply --discard`, on this machine even
@@ -6518,7 +6524,8 @@ Without `--apply` the step stops there. It also asks the manager for the group a
 the session, which calls `claude -p`, so the report shows the manager, the group
 and the title it would use, and it is `advance`. With no matching Rex session
 or AoE group, the group is the name it would create. It writes nothing and creates
-nothing.
+nothing, apart from the remote-tracking refs its checks fetch and the local tags
+git creates with them (see [The base branch](#the-base-branch)).
 
 Once the preconditions hold, the step also advises the model and the effort
 of the session it launches. It does so in the dry run too, and concurrently
@@ -6548,16 +6555,19 @@ receives the stage and what its session does, the task's title, description and
 labels, and two figures:
 
 - At `implement`, the total and the unchecked tasks of the change's `tasks.md`.
-- From `verify` on, the changed lines and files of the branch against the
-  default branch, measured as the review tier measures them.
+- From `verify` on, the changed lines and files of the branch since it left its
+  [base branch](#the-base-branch), which is fetched first, measured as the review
+  tier measures them.
 
 It also receives the task's newest saved
 [session recommendation](#the-session-recommendation) for the stage, when there
 is one.
 
 A figure that cannot be read, such as the task count of a change with no
-`tasks.md`, is given as unknown, its error is kept in `advice.json`, and the
-judgement still runs.
+`tasks.md` or the diff of a branch whose base branch cannot be read or fetched,
+is given as unknown, its error is kept in `advice.json`, and the judgement still
+runs. These reads share a limit of 15 s, the lookup and the fetch of the base
+branch included; past it, the figures are unknown.
 Quota is never an input. The task's fields are given as untrusted data.
 
 The attempt's directory keeps the advice in `advice.json`, beside
@@ -7564,18 +7574,19 @@ The first seven are those of proposal preparation (see
   the stage requires one: the change lives in it. A lookup that fails gives
   `cannot look up the open pull request of <branch>: <error>`, and no pull
   request gives `the workspace branch <branch> has no open pull request`.
-- The branch adds exactly one OpenSpec change. The repository's default branch
-  is read through `gh`; a failure gives
-  `cannot read the default branch of <repository>: <error>`. Then, in the
-  repository, `git merge-base origin/<base> <branch>` and
+- The branch adds exactly one OpenSpec change compared with its
+  [base branch](#the-base-branch), which is read through `gh` and fetched first. A
+  failure of either is the reason, as that section words it, and makes the
+  prerequisites unreadable. Then, in the repository,
+  `git merge-base origin/<base> <branch>` and
   `git diff --name-only --no-renames --diff-filter=A <merge-base> <branch> -- openspec/changes/`
   list the files the branch adds, grouped by their first directory below
   `openspec/changes/`, `archive` excluded. That directory is the change. None
   gives `<branch> adds no OpenSpec change under openspec/changes/ compared with origin/<base>`,
   and several give
   `<branch> adds more than one OpenSpec change compared with origin/<base>: <names>`.
-  The check fetches nothing: it reads the branch and `origin/<base>` as the
-  repository has them.
+  Only the base branch is fetched: the task's branch is read as the repository
+  has it.
 
 Once every one of these holds, a last step detects whether Codex teammates are
 offered (see [Codex teammates](#codex-teammates)). It never makes the
@@ -9296,9 +9307,9 @@ the merge. A managed `claude` session runs one review round per attempt through
 the [adversarial review](#the-adversarial-review), with no review after it: its
 report is everything the earlier stages and the reviewers left open, and each
 finding ends fixed, dismissed with its reason or deferred to a follow-up task.
-It replays the QA scenarios that later commits changed, merges the default
-branch into the branch when they conflict, and archives the task's OpenSpec
-change. It pushes the round's commits once, answers the threads it accounts for,
+It replays the QA scenarios that later commits changed, merges the
+[base branch](#the-base-branch) into the branch when they conflict, and archives
+the task's OpenSpec change. It pushes the round's commits once, answers the threads it accounts for,
 saves a stage summary in the task's own tracker and leaves a logbook entry.
 
 What only a person can decide is not settled alone. An `HITL` session asks the
@@ -9369,8 +9380,8 @@ the external review's (see [The reported findings](#the-reported-findings)):
   head commit, quoted as material too: Pullfrog only comments, so a finding can
   sit in its body alone. A body is no finding by itself and does not keep the
   report from being quiet; the session triages what it takes from one.
-- **The merge state.** Whether the pull request conflicts with the default branch
-  or is behind it.
+- **The merge state.** Whether the pull request conflicts with its
+  [base branch](#the-base-branch) or is behind it.
 - **Decision threads.** Each with the person's latest reply as its decision, or
   listed as waiting for the person (see [Decision threads](#decision-threads)).
 
@@ -9406,11 +9417,11 @@ A human reviewer's thread is reported while it is unresolved.
 The report is quiet when nothing is left open: no finding, no decision to carry
 out, no decision thread waiting for the person, no unresolved thread of an
 untrusted author, no standing request for changes of a person, no failed check
-and no conflict with the default branch. A review bot's request for changes
+and no conflict with the base branch. A review bot's request for changes
 whose threads are all resolved or accounted for does not keep it from being
 quiet. Rounds are counted per stage from the pull request's markers of fixed
 findings, so wrap-up starts at round 1 whatever the external review used. A round
-that pushed only the archive or a merge of the default branch, or only opened
+that pushed only the archive or a merge of the base branch, or only opened
 decision threads, is not counted.
 
 ### What the wrap-up checks
@@ -9486,12 +9497,12 @@ behaviour a commit after the commit that QA comment tested changed.
 ### The base merge
 
 When GitHub reports the pull request in conflict with its base, or behind it, the
-prompt tells the agent to merge the default branch with `git merge`, resolve what
-it can, and commit the merge as one commit of the round, pushed with the rest. It
+prompt tells the agent to merge the [base branch](#the-base-branch) with
+`git merge`, resolve what it can, and commit the merge as one commit of the round, pushed with the rest. It
 never rebases or force-pushes: a rebase needs a force push and moves every
 thread's anchor, and GitHub's update-branch cannot resolve a conflict. A conflict
 it cannot resolve without a decision on behaviour is a finding of the round. No
-runner code merges, and earlier stages never merge the default branch. The final
+runner code merges, and earlier stages never merge the base branch. The final
 diff and the QA record read the merge base as it is after the merge.
 
 ### The archive
@@ -9676,7 +9687,7 @@ persistence receipt and a publish receipt whose digest is the record's.
 
 The stage ships as a minor release with the update hold `wrap-up-stage`: once it
 is installed, the loop starts wrap-up on the tasks already labelled `wrap-up`,
-merging the default branch into their branches, archiving their changes and
+merging the base branch into their branches, archiving their changes and
 resolving their threads. A person accepts the hold before loops move to it (see
 [Update holds](#update-holds)). `review.external` is optional and wrap-up has no
 configuration of its own, so a user's configuration file needs no change.
@@ -9729,12 +9740,14 @@ is a stuck task. A pull request already merged fails them too: the
 They also read what the question is composed from: the pull request's number,
 link and head commit and, when the branch adds an OpenSpec change, its name,
 whether it is archived and its unchecked tasks. The change is read from git,
-after fetching the base and the branch from `origin`: the files
-`origin/<branch>` adds under `openspec/changes/` against `origin/<base>`,
+after fetching the [base branch](#the-base-branch) and the branch from `origin`:
+the files `origin/<branch>` adds under `openspec/changes/` against `origin/<base>`,
 archived ones included, and the `tasks.md` of `origin/<branch>`, so a stale
 base or a local branch behind the pull request does not decide the change. A
 branch that adds no change gives
 none. A branch that adds more than one fails the prerequisites with that reason.
+A base branch that cannot be read, or a fetch that fails, makes them unreadable,
+with the error.
 
 ### The merge guards
 
@@ -9768,7 +9781,9 @@ agent's text. It names the source, the task id, the title and the labels, the
 pull request's link and head commit, and that its checks passed and its threads
 are resolved. When the branch holds an OpenSpec change, it also names the change
 and says whether it is archived, and lists its unchecked tasks. A branch with no
-change gets no line about one.
+change gets no line about one. The change is the one the branch adds to its [base
+branch](#the-base-branch): when that branch cannot be read or fetched, nothing is
+asked and the error is the reason.
 
 The options are `Merge`, with the value `merge@<head commit>` and `Later`, with the
 value `later`, and nothing else. The value carries the full head commit because
@@ -10242,9 +10257,20 @@ output.
 
 The subject is the current branch's committed changes: the diff from the merge
 base of `HEAD` with a base ref, to `HEAD`. The base is the one `--base` gives or,
-without it, the base of the branch's open pull request or, when there is none,
-the repository's default branch. Uncommitted changes are left out of the review.
-The plan records that the tree was dirty, and the summary says so.
+without it, the [base branch](#the-base-branch) of the current branch. Uncommitted
+changes are left out of the review. The plan records that the tree was dirty, and
+the summary says so.
+
+With `--base`, `gh` is not asked and nothing is fetched: a name is compared as
+`origin/<name>` when that ref exists locally, else as given. `refs/heads/<name>`
+selects the local branch, but for the default branch that form makes the plan
+skip `security-review`. Without `--base`, the plan looks up the pull request with
+`gh pr view`, which also finds that of a fork checked out with `gh pr checkout`,
+and fetches the base. With no open pull request the base is the branch the local
+`origin/HEAD` names. A detached `HEAD` has no branch, so it counts as having no
+pull request. When the pull request cannot be read or the base cannot be fetched,
+the plan stops with exit 1, no reviewer runs, and the error says to give a base
+with `--base`. A repository that is not on GitHub therefore needs `--base`.
 
 ### The reviewers
 
@@ -10792,6 +10818,38 @@ To run on another account, switch the Claude Code login to it before the run.
 `--account` was removed. Passing it is a usage error (exit 1) with the message
 `--account is no longer accepted: the run evaluates the account Claude Code is
 logged in as`.
+
+## The base branch
+
+What a task's branch adds is measured from where it leaves its
+[base branch](GLOSSARY.md): the branch its open pull request targets, draft or
+not, or the repository's default branch when it has no open pull request. A
+closed or merged pull request does not count. Both are read through `gh`.
+
+Before git compares anything with it, the base branch is fetched from `origin`:
+
+```bash
+git fetch origin +refs/heads/<base>:refs/remotes/origin/<base>
+```
+
+The refspec is explicit, so `origin/<base>` is updated in a single-branch clone
+too. The fetch needs the network and runs in a dry run as well. It updates the
+remote-tracking ref, and git's tag following can also create local tags that point
+at the fetched commits. It never changes a local branch or the working tree.
+
+A failure is reported, never replaced by the default branch or by the local copy.
+It gives one of two errors, where the first names the `gh` command that failed:
+
+- `cannot read the base branch of <branch>: <error>`
+- `cannot fetch <base> from origin: <error>`
+
+What a failure stops is said where each check is described. The
+[review team](#the-subject) follows the same rule with its own lookup, and takes
+another base with `--base`.
+
+Once a pull request is merged or closed, the base branch is the default branch
+again. A guard on leaving a stage that runs after the merge can then count work of
+the branch the pull request targeted as the task's.
 
 ## Read-backs and tracker lag
 

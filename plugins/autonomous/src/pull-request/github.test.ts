@@ -3,6 +3,8 @@ import type { Exec, ExecResult } from "../exec.ts";
 import { threadMarker } from "../publish/markers.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
+import { isolatedGit } from "../stages/test-fixtures.ts";
+import { developRepository } from "./base-fixtures.ts";
 import { gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import checkSuitesFixture from "./fixtures/check-suites.json";
@@ -89,7 +91,13 @@ it("finds no pull request when the list is empty", async () => {
 it("counts the commits ahead after fetching the base", async () => {
     const { execs, port } = setup("3\n");
     expect(await port.ahead("main")).toEqual({ ok: true, value: 3 });
-    expect(execs.git).toHaveBeenNthCalledWith(1, ["-C", DIR, "fetch", "origin", "main"]);
+    expect(execs.git).toHaveBeenNthCalledWith(1, [
+        "-C",
+        DIR,
+        "fetch",
+        "origin",
+        "+refs/heads/main:refs/remotes/origin/main",
+    ]);
     expect(execs.git).toHaveBeenNthCalledWith(2, [
         "-C",
         DIR,
@@ -101,7 +109,39 @@ it("counts the commits ahead after fetching the base", async () => {
 
 it("does not count when the fetch fails", async () => {
     const result = await failing("git failed: no network").ahead("main");
-    expect(result).toEqual({ ok: false, error: "git fetch origin main: git failed: no network" });
+    expect(result).toEqual({
+        ok: false,
+        error: "cannot fetch main from origin: git failed: no network",
+    });
+});
+
+it("leaves out the commits of the base that origin/<base> lacked until the fetch", async () => {
+    const repository = developRepository("feature/x");
+    const { directory, origin } = repository;
+    repository.advanceDevelop({ "src/later.ts": "later\n" });
+    // By its path: a pull from the remote `origin` would update `origin/develop` too.
+    repository.git("pull", "--ff-only", origin, "develop");
+    repository.commit({ "src/own.ts": "own\n" });
+    const logged = async (range: string): Promise<string[] | string> => {
+        const log = await isolatedGit(["-C", directory, "log", "--format=%h", range]);
+        return log.ok ? log.stdout.trim().split("\n") : log.error;
+    };
+    expect(await logged("origin/develop..HEAD")).toHaveLength(2);
+    const unused = vi.fn<Exec>();
+    const port = gitHubPullRequests({ gh: unused, git: isolatedGit, hooked: unused }, directory);
+
+    expect(await port.commitsSince("develop", "2026-01-01T00:00:00Z")).toEqual({
+        ok: true,
+        value: await logged("-1"),
+    });
+});
+
+it("lists no commits when the fetch fails", async () => {
+    const result = await failing("git failed: no network").commitsSince("main", "2026-01-01");
+    expect(result).toEqual({
+        ok: false,
+        error: "cannot fetch main from origin: git failed: no network",
+    });
 });
 
 it("lists the short ids of the commits since a time", async () => {

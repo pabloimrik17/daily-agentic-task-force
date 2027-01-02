@@ -1,8 +1,9 @@
-// The branch is read locally after fetching the default branch into its remote-tracking ref, so the
+// The branch is read locally after fetching its base branch into its remote-tracking ref, so the
 // check needs the network. The pull request is read through gh so one pushed from another machine is
 // seen too.
 
 import type { Exec } from "../exec.ts";
+import { fetchedBase } from "../pull-request/base.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";
 
 type LaggingStage = "grill-me" | "proposal";
@@ -59,20 +60,12 @@ async function branchLag({ repository, branch, readers }: StageEnv): Promise<Fou
     if (!lines(references.value).includes(ref)) {
         return NOTHING;
     }
-    const base = await readers.pullRequests.defaultBranch();
+    // Fetched, since the base moves on origin: a stale copy would count its files as the branch's.
+    const base = await fetchedBase(readers.pullRequests, readers.git, repository, branch);
     if (!base.ok) {
-        return unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
+        return unreadable(base.error);
     }
-    // The default branch moves on origin, so a stale `origin/<base>` would count its files as the branch's.
-    const fetched = await gitRead(readers.git, repository, [
-        "fetch",
-        "origin",
-        `+refs/heads/${base.value}:refs/remotes/origin/${base.value}`,
-    ]);
-    if (!fetched.ok) {
-        return fetched;
-    }
-    const range = `origin/${base.value}...${ref}`;
+    const range = `origin/${base.value.name}...${ref}`;
     const diff = await gitRead(readers.git, repository, [
         "diff",
         "--name-only",

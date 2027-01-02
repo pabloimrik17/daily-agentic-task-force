@@ -2985,7 +2985,7 @@
       "count": 4
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 16
+      "count": 14
     },
     "unicorn/import-style": {
       "count": 1
@@ -4978,7 +4978,7 @@
       "count": 4
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 19
+      "count": 18
     },
     "unicorn/no-array-sort": {
       "count": 1

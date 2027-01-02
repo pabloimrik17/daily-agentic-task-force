@@ -8,6 +8,7 @@ import type { MergeMethod } from "../config.ts";
 import { plural } from "../label-triage/render.ts";
 import type { Result } from "../result.ts";
 import type { HandoffQuestion } from "../runner.ts";
+import { fetchedBase } from "../pull-request/base.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import { readBranchChange } from "../stages/openspec-change.ts";
 import type { ReadyToMergeContext } from "../stages/ready-to-merge/read.ts";
@@ -68,11 +69,11 @@ export async function mergeFacts(
     if (guards.outcome !== "held") {
         return { ok: false, error: guards.reason };
     }
-    const base = await pullRequests.defaultBranch();
+    const base = await fetchedBase(pullRequests, tools.git, path, branch);
     if (!base.ok) {
-        return { ok: false, error: `reading the default branch: ${base.error}` };
+        return base;
     }
-    const lookup = { directory: path, base: base.value, ref: branch };
+    const lookup = { directory: path, base: base.value.name, ref: branch };
     const change = await readBranchChange(tools.git, lookup);
     return change.ok
         ? { ok: true, value: { pullRequest: guards.reading, change: change.value } }

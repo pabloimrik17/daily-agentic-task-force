@@ -240,15 +240,12 @@ describe("Checks, requests for changes and conflicts in the report of a wrap-up"
         ["DIRTY", "DIRTY"],
         ["BEHIND", "BEHIND"],
         ["CLEAN", null],
-    ])(
-        "Conflict with the default branch: the merge state %s reports %s",
-        (mergeState, conflict) => {
-            const result = report({ mergeState });
+    ])("Conflict with the base branch: the merge state %s reports %s", (mergeState, conflict) => {
+        const result = report({ mergeState });
 
-            expect(result.conflict).toBe(conflict);
-            expect(result.quiet).toBe(conflict === null);
-        },
-    );
+        expect(result.conflict).toBe(conflict);
+        expect(result.quiet).toBe(conflict === null);
+    });
 
     it("Request for changes: CodeRabbit's review requesting changes is listed with its body", () => {
         const reviews = [

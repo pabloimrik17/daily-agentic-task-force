@@ -23,6 +23,7 @@ describe("the lagging stage label with diff.ignoreSubmodules=all configured", ()
         const base = stageEnv();
         const pullRequests = {
             defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+            find: async () => Promise.resolve({ ok: true, value: null }),
             findAny: async () => Promise.resolve({ ok: true, value: null }),
         } as unknown as PullRequests;
         return stageEnv({

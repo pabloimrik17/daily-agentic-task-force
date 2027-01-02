@@ -418,6 +418,7 @@ async function readGiven(
     stage: AdvisedStage,
 ): Promise<{ given: Given; failed: string | null }> {
     const limit = seconds(ADVICE_INPUTS_MS);
+    const pullRequests = ctx.io.pullRequests(repository.path);
     const [read, lookup] = await Promise.all([
         settledInputs(
             within(
@@ -426,7 +427,7 @@ async function readGiven(
                     repository: repository.path,
                     branch,
                     change: context[CHANGE_KEY] ?? null,
-                    defaultBranch: async () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                    pullRequests,
                     git: ctx.io.git,
                 }),
                 ADVICE_INPUTS_MS,

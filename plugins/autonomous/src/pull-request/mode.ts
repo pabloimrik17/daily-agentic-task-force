@@ -11,6 +11,7 @@ import type { AutonomousConfig } from "../config.ts";
 import { BUG_LABEL } from "../label-contract/contract.ts";
 import type { Result } from "../result.ts";
 import type { WorkReader, WorkTask } from "../select/types.ts";
+import { readBase } from "./base.ts";
 import { cover } from "./cover.ts";
 import {
     EMPTY_COMMIT_SUBJECT,
@@ -49,7 +50,6 @@ interface Opening extends Ready {
 // A step returns the reason it stopped, or null when it did its part.
 type OpeningStep = (opening: Opening) => Promise<string | null>;
 
-const LOOK_UP: readonly OpeningStep[] = [readBase, findOpen];
 const REUSE: readonly OpeningStep[] = [writeCover, reuse];
 // The split check comes before the title: a parent of a split opens nothing, so needs no title.
 const OPEN: readonly OpeningStep[] = [
@@ -84,8 +84,7 @@ export async function runPullRequest(
         found: null,
         ahead: 0,
     };
-    const stopped =
-        (await runSteps(LOOK_UP, opening)) ?? (await runSteps(branchSteps(opening), opening));
+    const stopped = (await lookUp(opening)) ?? (await runSteps(branchSteps(opening), opening));
     if (stopped !== null) {
         report.reasons.push(stopped);
     }
@@ -159,22 +158,16 @@ function coverFile(opening: Opening): string {
     return join(opening.dir, COVER_FILE);
 }
 
-async function readBase(opening: Opening): Promise<string | null> {
-    const read = await opening.pullRequests.defaultBranch();
-    if (!read.ok) {
-        return read.error;
+// A reused pull request keeps the base it has. With none open the base is the default branch, which
+// a new one is opened against.
+async function lookUp(opening: Opening): Promise<string | null> {
+    const base = await readBase(opening.pullRequests, opening.record.workspace.branch);
+    if (!base.ok) {
+        return base.error;
     }
-    opening.base = read.value;
-    opening.report.base = read.value;
-    return null;
-}
-
-async function findOpen(opening: Opening): Promise<string | null> {
-    const found = await opening.pullRequests.find(opening.record.workspace.branch);
-    if (!found.ok) {
-        return found.error;
-    }
-    opening.found = found.value;
+    opening.base = base.value.name;
+    opening.report.base = base.value.name;
+    opening.found = base.value.pullRequest;
     return null;
 }
 

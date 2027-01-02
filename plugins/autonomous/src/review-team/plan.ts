@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 
 import { CLI_TIMEOUT_MS, type Exec } from "../exec.ts";
+import type { Wait } from "../loop/signals.ts";
 import type { Result } from "../result.ts";
 import {
     checkAvailability,
@@ -53,6 +54,7 @@ export interface PlanDeps {
     fallowPlugin: () => Promise<boolean>;
     review: ReviewConfig;
     briefsDir: string; // skills/review-team/reviewers
+    wait?: Wait; // tests pass one that does not sleep
 }
 
 export interface PlanRequest {
@@ -108,6 +110,7 @@ async function measured(
             gh: dependencies.exec("gh", CLI_TIMEOUT_MS),
             repoRoot: dependencies.repoRoot,
             leaveOut,
+            wait: dependencies.wait,
         },
         request.base,
     );

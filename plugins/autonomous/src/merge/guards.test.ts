@@ -103,7 +103,7 @@ describe("Merge guards", () => {
         });
     });
 
-    it("Conflict with the default branch: GitHub reports DIRTY, the guards fail, and the reason names the merge state", async () => {
+    it("Conflict with the base branch: GitHub reports DIRTY, the guards fail, and the reason names the merge state", async () => {
         expect(
             await guards({ state: { ok: true, value: prState({ mergeStateStatus: "DIRTY" }) } }),
         ).toEqual({

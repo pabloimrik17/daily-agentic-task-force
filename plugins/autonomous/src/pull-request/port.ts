@@ -92,7 +92,7 @@ export interface PullRequests {
         branch: string,
     ) => Promise<Result<(PullRequest & { state: PullRequestLifecycle }) | null>>;
     ahead: (base: string) => Promise<Result<number>>; // commits on HEAD that origin/<base> lacks, after fetching it
-    commitsSince: (base: string, since: string) => Promise<Result<string[]>>; // short ids on HEAD, not on origin/<base>, without the empty commit of pull-request mode
+    commitsSince: (base: string, since: string) => Promise<Result<string[]>>; // short ids on HEAD, not on origin/<base>, after fetching it, without the empty commit of pull-request mode
     emptyCommit: (message: string) => Promise<Result<void>>;
     push: (branch: string) => Promise<Result<void>>; // never forced; hooks run
     open: (request: OpenRequest) => Promise<Result<PullRequest>>; // always a draft

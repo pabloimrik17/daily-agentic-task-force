@@ -153,6 +153,7 @@ interface PromptOptions {
     autonomy?: "AFK" | "HITL";
     attempt?: number;
     report?: Partial<WrapUpReport>;
+    base?: string;
     change?: Partial<WrapUpContext["change"]>;
     qa?: QaTested | null;
     pushed?: number;
@@ -175,6 +176,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         head: "0ddba11",
         bots: REPORTED,
         report: { ...QUIET_REPORT, ...OPEN, ...options.report },
+        base: options.base ?? "main",
         change: { ...ACTIVE, ...options.change },
         qa: options.qa === undefined ? QA_TESTED : options.qa,
         rounds: { pushed: options.pushed ?? 0, limit: 3 },
@@ -706,7 +708,7 @@ describe("The replay of QA scenarios", () => {
     });
 });
 
-describe("The default branch is merged into the branch", () => {
+describe("The base branch is merged into the branch", () => {
     it("Conflict in a lock file: merges the base, resolves the lock file, and the merge commit is part of the push", () => {
         const text = prompt({ report: { conflict: "DIRTY" } });
 
@@ -726,6 +728,14 @@ describe("The default branch is merged into the branch", () => {
             "Never rebase the branch and never force a push.",
         );
         expect(section(text, "Constraints")).toContain("Never force a push");
+    });
+
+    it("Pull request into another branch: merges the pull request's base, not the default branch", () => {
+        const text = prompt({ base: "develop", report: { conflict: "DIRTY" } });
+
+        expect(section(text, "Wrap-up")).toContain(
+            "merge the pull request's base branch, `develop`, into this branch: fetch it, run `git merge` with the remote base branch",
+        );
     });
 });
 

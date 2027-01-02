@@ -245,8 +245,8 @@ const READY_STATE: PullRequestState = {
 };
 
 // Readers that log each call to `calls`; git runs for real, the others answer as told: no
-// context, `pullRequest` for the branch, `main` as the default branch, `threads` for the pull
-// request's review threads, and `external` for what external review reads.
+// context, `pullRequest` for the branch, `main` as its base and as the default branch, `threads`
+// for the pull request's review threads, and `external` for what external review reads.
 export function loggingReaders(
     calls: string[],
     pullRequest: PullRequest | null,

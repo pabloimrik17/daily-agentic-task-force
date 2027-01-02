@@ -32,6 +32,7 @@ import {
     changeFiles,
     expectClaudeOnlyOrchestration,
     findingThread,
+    gitSync,
     installHandoff,
     isInOrder,
     loggingReaders,
@@ -41,12 +42,13 @@ import {
     repositoryAdding,
     promptSection as section,
     selectedLaunch,
+    stageEnv,
     startedAttempt,
     temporaryDirectories,
     withOfferedCodex,
 } from "../test-fixtures.ts";
 import { QA_SKILL_KEY } from "./prompt.ts";
-import { QA_PULL_REQUEST_KEY, type QaPullRequest } from "./read.ts";
+import { draftCheck, QA_PULL_REQUEST_KEY, type QaPullRequest } from "./read.ts";
 import { qaStage } from "./stage.ts";
 
 // The plugin root the prerequisites read both skills from: the running plugin's own, unless a test
@@ -304,7 +306,18 @@ describe("QA prerequisites", () => {
 
         expect(ready).toEqual({
             ok: false,
-            reason: "cannot read the state of pull request #90: HTTP 502",
+            reason: `cannot read the base branch of ${BRANCH}: HTTP 502`,
+            unreadable: true,
+        });
+    });
+
+    it("Pull request state cannot be read by the draft check, after the change was: unreadable with the read error", async () => {
+        const env = stageEnv({ readers: readers([], { state: { ok: false, error: "HTTP 502" } }) });
+        const context = { [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST) };
+
+        expect(await draftCheck(env, context)).toEqual({
+            ok: false,
+            error: "cannot read the state of pull request #90: HTTP 502",
             unreadable: true,
         });
     });
@@ -329,7 +342,9 @@ describe("QA prerequisites", () => {
             "openspec --version",
             "context:DOT-121",
             `find:${BRANCH}`,
-            "defaultBranch",
+            `find:${BRANCH}`,
+            "state:90",
+            "git fetch",
             "git merge-base",
             "git diff",
             "threads:90",
@@ -339,8 +354,11 @@ describe("QA prerequisites", () => {
     });
 
     it("Pull request against another branch than the default: the prompt's base is the pull request's", async () => {
+        const directory = repository();
+        gitSync(["-C", directory, "push", "origin", "main:release/2.x"]);
         const { ready } = await prerequisites({
             state: { ok: true, value: { ...DRAFT, base: "release/2.x" } },
+            env: { repository: directory },
         });
 
         const context = contextOf(ready);

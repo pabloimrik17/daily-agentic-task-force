@@ -11,6 +11,7 @@ import { readOpenAttempt } from "../attempts/open.ts";
 import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
 import type { Exec } from "../exec.ts";
+import { fetchedBase } from "../pull-request/base.ts";
 import type {
     PullRequest,
     PullRequests,
@@ -91,7 +92,7 @@ export async function prepare(
     if (!open.ok) {
         return open;
     }
-    const diff = await finalDiff(port, record, dependencies.git);
+    const diff = await finalDiff(port, record, open.value, dependencies.git);
     if (!diff.ok) {
         return diff;
     }
@@ -212,23 +213,32 @@ export async function pushed(path: string, branch: string, git: Exec): Promise<s
     return ids.length === 0 ? reason : `${reason}: ${ids.join(", ")}`;
 }
 
-// The diff of the pull request: from the merge base with its base branch, the repository's
-// default one, to HEAD, with the walkthrough's fixed prefixes.
+// The diff of the pull request: from the merge base with its base branch to HEAD, with the
+// walkthrough's fixed prefixes.
 async function finalDiff(
     port: PullRequests,
     record: AttemptRecord,
+    pullRequest: PullRequest,
     git: Exec,
 ): Promise<Result<FinalDiff>> {
-    const { path } = record.workspace;
-    const base = await port.defaultBranch();
+    const { path, branch } = record.workspace;
+    const base = await fetchedBase(port, git, path, branch);
     if (!base.ok) {
         return base;
     }
-    const mergeBase = await git(["-C", path, "merge-base", `origin/${base.value}`, "HEAD"]);
+    // Closed or merged since it was found: the base read is then not the one it targets.
+    if (base.value.pullRequest?.number !== pullRequest.number) {
+        return {
+            ok: false,
+            error: `pull request #${pullRequest.number} is no longer the open pull request for branch ${branch}`,
+        };
+    }
+    const { name } = base.value;
+    const mergeBase = await git(["-C", path, "merge-base", `origin/${name}`, "HEAD"]);
     if (!mergeBase.ok) {
         return {
             ok: false,
-            error: `finding the merge base with origin/${base.value}: ${mergeBase.error}`,
+            error: `finding the merge base with origin/${name}: ${mergeBase.error}`,
         };
     }
     const diff = await git([
@@ -245,7 +255,7 @@ async function finalDiff(
     if (!diff.ok) {
         return { ok: false, error: `computing the final diff: ${diff.error}` };
     }
-    const changeDir = await branchChangeDir(git, record, base.value);
+    const changeDir = await branchChangeDir(git, record, name);
     return changeDir.ok
         ? {
               ok: true,

@@ -190,7 +190,7 @@ The stage that follows external review and precedes ready to merge, where
 everything still open on the task's pull request is settled before the merge.
 It runs an adversarial review whose report is every open thread on the pull
 request, the failed checks, the requests for changes and any conflict with the
-default branch, and which passes nothing on, since no review follows. It
+base branch, and which passes nothing on, since no review follows. It
 replays the QA scenarios whose behaviour later commits changed, and archives
 the task's proposal unless tasks remain that can only be done after the merge.
 Like the external review, it runs one review round per attempt until a quiet
@@ -591,6 +591,12 @@ The git worktree of a task's repository, on the branch
 runner removes it only when an attempt is discarded with `--release-workspace`
 and after a merge, when it has no uncommitted or untracked change and never by
 force. It never deletes the branch.
+
+**Base branch**:
+The branch a task's work is compared with and merged into: the one its open
+pull request targets, or the repository's default branch while it has no open
+pull request. A closed or merged pull request does not count.
+_Avoid_: default branch, target branch
 
 **Result marker**:
 The file `result.json` that the agent writes in the attempt's directory, with

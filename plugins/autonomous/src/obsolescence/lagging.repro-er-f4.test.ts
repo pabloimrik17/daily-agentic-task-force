@@ -38,6 +38,7 @@ describe("repro er-f4: the lagging check in a single-branch clone", () => {
         const base = stageEnv();
         const pullRequests = {
             defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+            find: async () => Promise.resolve({ ok: true, value: null }),
             findAny: async () => Promise.resolve({ ok: true, value: null }),
         } as unknown as PullRequests;
         const env = stageEnv({

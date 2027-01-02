@@ -14,6 +14,7 @@ import type { TaskContext } from "../context/types.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { MAX_WORDS, REQUIRED_SECTIONS } from "../logbook/body.ts";
+import { fetchedBase } from "../pull-request/base.ts";
 import type { PullRequest } from "../pull-request/port.ts";
 import { stageAutonomy, transitionRow, type TransitionStage } from "../transition/table.ts";
 import { findBranchChange, readBranchChange } from "./openspec-change.ts";
@@ -631,11 +632,10 @@ const openPullRequest =
             : NOTHING;
     };
 
-// Design D3 of the implementation stage: the change the workspace branch adds, compared with the
-// repository's default branch. It runs in the repository, where the branch the proposal stage
-// pushed is a local ref.
-export const changeCheck: Check = async ({ repository, branch, readers }) =>
-    withDefaultBranch(repository, readers, async (base) => {
+// Design D3 of the implementation stage: the change the workspace branch adds, compared with its
+// base branch. It runs in the repository, where the branch the proposal stage pushed is a local ref.
+export const changeCheck: Check = async (env) =>
+    withBaseBranch(env, async (base, { repository, branch, readers }) => {
         const change = await findBranchChange(readers.git, {
             directory: repository,
             base,
@@ -646,8 +646,8 @@ export const changeCheck: Check = async ({ repository, branch, readers }) =>
 
 // Only wrap-up archives, so it reads its change as ready to merge's prerequisites do: the one
 // change the branch adds, active or archived, whose unchecked tasks do not refuse the stage.
-export const wrapUpChangeCheck: Check = async ({ repository, branch, readers }) =>
-    withDefaultBranch(repository, readers, async (base) => {
+export const wrapUpChangeCheck: Check = async (env) =>
+    withBaseBranch(env, async (base, { repository, branch, readers }) => {
         const change = await readBranchChange(readers.git, {
             directory: repository,
             base,
@@ -663,15 +663,13 @@ export const wrapUpChangeCheck: Check = async ({ repository, branch, readers }) 
             : { ok: true, value: { [CHANGE_KEY]: change.value.name } };
     });
 
-async function withDefaultBranch(
-    repository: string,
-    readers: StageEnv["readers"],
-    then: (base: string) => Promise<ReadResult<StageContext>>,
+async function withBaseBranch(
+    env: StageEnv,
+    then: (base: string, env: StageEnv) => Promise<ReadResult<StageContext>>,
 ): Promise<ReadResult<StageContext>> {
-    const base = await readers.pullRequests.defaultBranch();
-    return base.ok
-        ? then(base.value)
-        : unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
+    const { repository, branch, readers } = env;
+    const base = await fetchedBase(readers.pullRequests, readers.git, repository, branch);
+    return base.ok ? then(base.value.name, env) : unreadable(base.error);
 }
 
 // A skill this plugin ships, read from the plugin this run belongs to, never from an installed
