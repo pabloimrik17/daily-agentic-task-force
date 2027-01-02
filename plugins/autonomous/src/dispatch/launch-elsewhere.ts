@@ -8,6 +8,7 @@ import { holdingAttempt, holdingReason } from "../attempts/open-attempt.ts";
 import { taskKey, type AttemptTask } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { AskHost, HostReply } from "../hosts/ask.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
 import type { LaunchReport } from "../hosts/request-launch.ts";
 import { HOST_REQUEST_SCHEMA, type LaunchRequest } from "../hosts/request.ts";
 import { shortHostname } from "../hosts/rex.ts";
@@ -15,7 +16,7 @@ import type { Result } from "../result.ts";
 import type { RunContext } from "../runner.ts";
 import type { StageName } from "../select/types.ts";
 import { errorText } from "../update/copy.ts";
-import { askPush, pushFailures, type HostPush } from "./host-push.ts";
+import { askPush, ownPushText, pushFailures, type HostPush } from "./host-push.ts";
 import {
     createPointer,
     openPointers,
@@ -31,6 +32,7 @@ type Elsewhere = { outcome: "advance" | "wait" | "not-evaluable"; reasons: strin
     attempt?: Launched["attempt"];
     waited?: Waits; // the check that stopped it, here or on the host
     push?: HostPush; // of the host's Beads writes, when its answer told of some
+    ownPush?: PushReport; // of this machine's, before a Beads task
 };
 
 const broken = (...reasons: string[]): Elsewhere => ({ outcome: "not-evaluable", reasons });
@@ -138,24 +140,19 @@ const withPush = async (
     return { ...settled, reasons: [...settled.reasons, ...pushFailures([push])], push };
 };
 
-// The host checks everything else about the task itself.
-export async function launchElsewhere(
-    { io, now, askHost }: RunContext,
+interface Unit {
+    task: AttemptTask;
+    stage: StageName;
+}
+
+const launchOn = async (
+    { io, now }: RunContext,
+    askHost: AskHost,
     host: string,
-    { task, stage }: { task: AttemptTask; stage: StageName },
-): Promise<Elsewhere> {
-    if (askHost === undefined) {
-        return broken(`this run cannot ask ${host}`);
-    }
+    { task, stage }: Unit,
+): Promise<Elsewhere> => {
     let pointer: Pointer;
     try {
-        const held = await holder(io.state, task);
-        if (!held.ok) {
-            return broken(held.error);
-        }
-        if (held.value !== null) {
-            return { outcome: "wait", reasons: [held.value], waited: "open-attempt" };
-        }
         pointer = await createPointer(
             io.state,
             { host, task, stage },
@@ -173,4 +170,39 @@ export async function launchElsewhere(
         stage,
     });
     return withPush(await settle(io.state, pointer, reply), askHost, host, reply);
+};
+
+// The host checks everything else about the task itself. It reads a Beads task from the remote, so
+// this machine's database goes there first.
+export async function launchElsewhere(
+    ctx: RunContext,
+    host: string,
+    unit: Unit,
+): Promise<Elsewhere> {
+    const { io, askHost, ownPush } = ctx;
+    const { task } = unit;
+    if (askHost === undefined) {
+        return broken(`this run cannot ask ${host}`);
+    }
+    try {
+        const held = await holder(io.state, task);
+        if (!held.ok) {
+            return broken(held.error);
+        }
+        if (held.value !== null) {
+            return { outcome: "wait", reasons: [held.value], waited: "open-attempt" };
+        }
+    } catch (error) {
+        return broken(errorText(error));
+    }
+    if (task.source !== "beads") {
+        return launchOn(ctx, askHost, host, unit);
+    }
+    if (ownPush === undefined) {
+        return broken("this run cannot push Beads");
+    }
+    const pushed = await ownPush.push();
+    return pushed.outcome === "failed"
+        ? { outcome: "wait", reasons: [ownPushText(pushed.reason)], ownPush: pushed }
+        : { ...(await launchOn(ctx, askHost, host, unit)), ownPush: pushed };
 }

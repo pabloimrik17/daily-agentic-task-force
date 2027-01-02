@@ -358,6 +358,30 @@ describe("The push at the end of a command", () => {
         expect(seen).toEqual({ events: ["report", "push"], isUnpushed: true });
     });
 
+    it("The next write pushes too: the push after the transition carries what persist left", async () => {
+        let pushes = 0;
+        const { run, err, isUnpushed } = await studio({
+            stage: "proposal",
+            labels: IN_PROPOSAL,
+            push: async () => {
+                pushes += 1;
+                return Promise.resolve(
+                    pushes === 1
+                        ? { ok: false, behind: false, error: "authentication failed" }
+                        : { ok: true },
+                );
+            },
+        });
+
+        expect(await run("--apply", "--persist", "beads:X-12:proposal:1")).toBe(0);
+        expect(isUnpushed()).toBe(true);
+        expect(await run(...transition.argv)).toBe(0);
+
+        expect(pushes).toBe(2);
+        expect(err).toEqual([expect.stringContaining("authentication failed"), PUSHED]);
+        expect(isUnpushed()).toBe(false);
+    });
+
     it("Killed between the write and the push: the record is there once the write is made", async () => {
         let isUnpushedByThen = false;
         const host = await studio({

@@ -17,6 +17,7 @@ interface Change {
     out?: Out;
     status?: Entry["status"];
     waits?: Entry["waits"];
+    beads?: string;
 }
 
 const LOCAL = { kind: "local" } as const;
@@ -32,12 +33,13 @@ function answer({ scope = "personal", quota = "advance", repositories = ["app"] 
 }
 
 function entry(host: Entry["host"], change: Change): Entry {
-    const { out, status, waits = [] } = change;
+    const { out, status, waits = [], beads: noBeads = null } = change;
     return {
         host,
         inventory: out === undefined ? { state: "in" } : { state: "out", reason: out },
         status: status === undefined ? answer(change) : status,
         waits,
+        beads: noBeads,
     };
 }
 
@@ -53,6 +55,13 @@ const wait = (id: string, stage: "proposal" | "implement") => ({
     task: { source: "linear" as const, id },
     stage,
     reason: "no proposal",
+});
+
+const differing = (stage: "proposal" | "implement"): Entry["waits"][number] => ({
+    task: { source: "beads", id: "X-12" },
+    stage,
+    reason: "beads:X-12 is not an open task",
+    differs: true,
 });
 
 interface Case {
@@ -97,8 +106,52 @@ const CASES: Case[] = [
         name: "Beads task",
         task: beads,
         hosts: [local(), studio()],
+        able: ["local", "studio"],
+        refused: [],
+    },
+    {
+        name: "Beads not in step on the host",
+        task: beads,
+        hosts: [local(), studio({ beads: "the pull failed" })],
         able: ["local"],
-        refused: ["studio: Beads"],
+        refused: ["studio: Beads (the pull failed)"],
+    },
+    {
+        name: "Other sources: a Linear task goes to a host whose Beads is not in step",
+        hosts: [studio({ beads: "the pull failed" })],
+        able: ["studio"],
+        refused: [],
+    },
+    {
+        name: "this machine is never refused for Beads",
+        task: beads,
+        hosts: [local({ beads: "the pull failed" })],
+        able: ["local"],
+        refused: [],
+    },
+    {
+        name: "a Beads task is checked for its repository, its scope and its host first",
+        task: beads,
+        hosts: [
+            studio({ beads: "the pull failed", repositories: [] }),
+            laptop({ beads: "the pull failed" }),
+        ],
+        held: STUDIO,
+        able: [],
+        refused: [
+            "studio: repository (no repository under the workspace root matches beads signals [app])",
+            "laptop: not the task's host (studio)",
+        ],
+    },
+    {
+        name: "a host that reads the Beads task differently is refused for Beads, at that stage",
+        task: beads,
+        hosts: [
+            studio({ waits: [differing("implement")] }),
+            laptop({ waits: [differing("proposal")] }),
+        ],
+        able: ["laptop"],
+        refused: ["studio: Beads (beads:X-12 is not an open task)"],
     },
     {
         name: "Both can take a task with no host, in the order given",

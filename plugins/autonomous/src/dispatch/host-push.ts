@@ -8,6 +8,13 @@ import { oneLine } from "../update/install.ts";
 // What became of it, `failed` when no answer says so. Its reason does not start with the host's name.
 export type HostPush = { host: string } & PushReport;
 
+// The push of this machine's own database, which the hosts read a Beads task from.
+export interface OwnPush {
+    push: () => Promise<PushReport>;
+    again?: Promise<PushReport>; // made at once because the last one failed; it never rejects
+    failure: () => string | null; // why the last one failed, as of now; null when it did not
+}
+
 const PUSH: PushRequest = { schema: HOST_REQUEST_SCHEMA, op: "push" };
 
 const withoutHost = (host: string, reason: string): string => {
@@ -15,7 +22,7 @@ const withoutHost = (host: string, reason: string): string => {
     return reason.startsWith(prefix) ? reason.slice(prefix.length) : reason;
 };
 
-const reportOf = (host: string, reply: HostReply<PushRequest>): PushReport => {
+export const pushReportOf = (host: string, reply: HostReply<PushRequest>): PushReport => {
     if (reply.kind !== "answered") {
         return { outcome: "failed", reason: withoutHost(host, reply.reason) };
     }
@@ -26,7 +33,9 @@ const reportOf = (host: string, reply: HostReply<PushRequest>): PushReport => {
 };
 
 export const askPush = async (ask: AskHost, host: string, limitMs?: number): Promise<PushReport> =>
-    reportOf(host, await ask(host, PUSH, limitMs));
+    pushReportOf(host, await ask(host, PUSH, limitMs));
+
+export const ownPushText = (reason: string): string => `this machine cannot push Beads: ${reason}`;
 
 // A report names only a push that failed: the work it follows stands either way.
 export const pushFailures = (pushes: readonly HostPush[]): string[] =>

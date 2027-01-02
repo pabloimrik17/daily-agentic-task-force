@@ -2,6 +2,7 @@ import type { Answer, RunArgs } from "./args.ts";
 import type { AutonomousConfig, ConfigLoad } from "./config.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
 import type { Asking } from "./dispatch/ask-for.ts";
+import type { OwnPush } from "./dispatch/host-push.ts";
 import type { IterationHost } from "./dispatch/iteration-hosts.ts";
 import type { HostChange } from "./select/host-changes.ts";
 import type { Exec } from "./exec.ts";
@@ -61,6 +62,7 @@ export interface RunContext {
     // --apply that has a host to know about: absent, the run asks no host.
     hosts?: readonly IterationHost[];
     askHost?: Asking["ask"]; // one request to one of them; set only beside `hosts`
+    ownPush?: OwnPush; // before a Beads launch on one of them; set only beside `hosts`
     ownHosts?: readonly string[]; // the labels listed that are this machine itself
     // What they changed in earlier iterations of the loop that no `select` told.
     keptChanges?: readonly HostChange[];

@@ -4,6 +4,7 @@
 
 import type { Asking } from "../dispatch/ask-for.ts";
 import type { HostEntry } from "../dispatch/eligible.ts";
+import { pushReportOf, type HostPush } from "../dispatch/host-push.ts";
 import type { IterationHost } from "../dispatch/iteration-hosts.ts";
 import type { Exec } from "../exec.ts";
 import type { HostReply } from "../hosts/ask.ts";
@@ -15,7 +16,8 @@ import {
     type HostState,
     type StickyHosts,
 } from "../hosts/inventory.ts";
-import type { LaunchRequest } from "../hosts/request.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
+import type { LaunchRequest, PushRequest } from "../hosts/request.ts";
 import { targetVersion } from "../hosts/target-version.ts";
 import type { HostChange } from "../select/host-changes.ts";
 import { MAX_UNREADABLE } from "../select/prerequisites.ts";
@@ -45,6 +47,10 @@ export interface HostMemory {
     // The tasks whose last launch there could not read the prerequisites; an inventory keeps them.
     unreadable: ReadonlyMap<string, readonly Wait[]>;
     keptChanges: readonly HostChange[]; // of the hosts, that no iteration told yet
+    // The hosts whose last Beads push failed, by label in lower case, and why this machine's own did;
+    // null when it did not. Only a later push, or an answer that there is nothing to push, ends one.
+    pushFailures: ReadonlyMap<string, Extract<HostPush, { outcome: "failed" }>>;
+    ownPushFailure: string | null;
 }
 
 type Wait = HostEntry["waits"][number];
@@ -60,6 +66,8 @@ export function hostMemory(): HostMemory {
         waits: new Map(),
         unreadable: new Map(),
         keptChanges: [],
+        pushFailures: new Map(),
+        ownPushFailure: null,
     };
 }
 
@@ -135,6 +143,10 @@ function noteUnreadable(
     }
 }
 
+// After a push here and a pull there, the two databases differ for a cause that another iteration does
+// not change.
+const DIFFERS: ReadonlySet<string> = new Set(["not-open", "stage-moved"]);
+
 function noteLaunch(
     memory: HostMemory,
     label: string,
@@ -149,11 +161,41 @@ function noteLaunch(
     const { answer } = reply;
     if (!answer.ok) {
         putOut(memory, label, "launch failed", answer.reason);
-    } else if (answer.outcome === "waits" && answer.waited === "prerequisites") {
+    } else if (answer.outcome === "waits") {
         const { task, stage } = request;
-        noteWait(memory, label, { task, stage, reason: answer.reason });
+        const wait = { task, stage, reason: answer.reason };
+        if (answer.waited === "prerequisites") {
+            noteWait(memory, label, wait);
+        } else if (task.source === "beads" && DIFFERS.has(answer.waited)) {
+            noteWait(memory, label, { ...wait, differs: true });
+        }
     }
 }
+
+const notePush = (memory: HostMemory, label: string, push: PushReport): void => {
+    if (push.outcome === "failed") {
+        memory.pushFailures = withEntry(memory.pushFailures, label, { host: label, ...push });
+        return;
+    }
+    const others = [...memory.pushFailures].filter(([key]) => key !== keyOf(label));
+    memory.pushFailures = new Map(others);
+};
+
+// A host with no answer says nothing of its push, so what is known of it stays.
+const notedPush = async (
+    memory: HostMemory,
+    { label, status }: IterationHost,
+    push: NonNullable<IterationHost["push"]>,
+): Promise<HostPush | null> => {
+    const pushed = await push;
+    const reply = await status;
+    if (pushed !== null) {
+        notePush(memory, label, pushed);
+    } else if (reply?.kind === "answered" && !reply.answer.beads.unpushed) {
+        notePush(memory, label, { outcome: "nothing to push" });
+    }
+    return pushed;
+};
 
 // The hosts of an iteration with what the loop remembers of them; what their `status` calls bring
 // is kept too.
@@ -170,7 +212,12 @@ export function rememberedHosts(
                 }
                 return reply;
             }) ?? null;
-        return { ...host, status, ...(waits !== undefined && { waits }) };
+        return {
+            ...host,
+            status,
+            ...(host.push !== undefined && { push: notedPush(memory, host, host.push) }),
+            ...(waits !== undefined && { waits }),
+        };
     });
 }
 
@@ -182,6 +229,8 @@ export function rememberingAsk(memory: HostMemory, ask: Asking["ask"]): Asking["
         } else if (request.op === "launch") {
             // The operation is the request's, which the compiler cannot carry over to the reply.
             noteLaunch(memory, label, request, reply as LaunchReply);
+        } else if (request.op === "push") {
+            notePush(memory, label, pushReportOf(label, reply as HostReply<PushRequest>));
         }
         return reply;
     };

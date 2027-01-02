@@ -10,6 +10,7 @@ import {
     type TaskKey,
 } from "../attempts/record.ts";
 import type { ReconciledAttempt } from "../attempts/reconcile.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
 import type { LaunchStatus } from "../hosts/request-status.ts";
 import type { Result } from "../result.ts";
 import type { RunContext } from "../runner.ts";
@@ -53,9 +54,10 @@ export interface Followed {
     hosts: FollowedHost[]; // the ones that held an open attempt when the run began
     failures: string[]; // of pointers that could not be saved
     pushes: HostPush[]; // of the hosts asked that had Beads writes to push
+    ownPush?: PushReport; // of this machine, made again after one that failed
 }
 
-type FollowedPart = Omit<Followed, "pushes">;
+type FollowedPart = Omit<Followed, "pushes" | "ownPush">;
 
 // The launch of an attempt not known yet goes by its task and stage.
 export function dispatchedName({ attempt, task, stage }: Dispatched): string {
@@ -248,16 +250,21 @@ function merged(parts: readonly FollowedPart[]): FollowedPart {
 }
 
 // Waits for every host asked and for its push, one with no attempt included: the later steps need its
-// answer, and the pull of Beads what it pushed. A run that asks none only says what the pointers hold.
+// answer, and the pull of Beads what it pushed. So with this machine's own push, which decides where a
+// Beads task can go. A run that asks none only says what the pointers hold.
 export async function followDispatched(ctx: RunContext): Promise<Result<Followed>> {
     const { state } = ctx.io;
     if (ctx.hosts !== undefined) {
-        const [parts, pushes] = await Promise.all([
+        const [parts, pushes, own] = await Promise.all([
             Promise.all(ctx.hosts.map(async (host) => followHost(state, host))),
             Promise.all(ctx.hosts.map(async ({ push }) => push)),
+            ctx.ownPush?.again,
         ]);
         const sent = given(pushes.map((push) => push ?? undefined));
-        return { ok: true, value: { ...merged(parts), pushes: sent } };
+        return {
+            ok: true,
+            value: { ...merged(parts), pushes: sent, ...(own !== undefined && { ownPush: own }) },
+        };
     }
     const read = await readPointers(state);
     if (!read.ok) {

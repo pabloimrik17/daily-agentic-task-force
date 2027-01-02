@@ -1,10 +1,12 @@
 // What an iteration of the loop gives selection about the hosts: which ones there are, this machine
 // among them, and where a comparison runs.
 
+import { BEADS_PULL, type BeadsPullData } from "../beads-pull/result.ts";
 import type { Scope } from "../config.ts";
 import { askFor, type Asking } from "../dispatch/ask-for.ts";
-import { isSameHost } from "../dispatch/eligible.ts";
+import { isSameHost, type HostEntry } from "../dispatch/eligible.ts";
 import { hostEntries } from "../dispatch/host-entries.ts";
+import { ownPushText } from "../dispatch/host-push.ts";
 import { listedOthers } from "../dispatch/iteration-hosts.ts";
 import { firstInOrder, openAttempts } from "../dispatch/order.ts";
 import { HOST_REQUEST_SCHEMA } from "../hosts/request.ts";
@@ -19,6 +21,17 @@ function localQuota({ results }: RunContext): StepOutcome {
     return (gate?.data as QuotaGateData | undefined)?.local ?? gate?.outcome ?? "advance";
 }
 
+// Why another host would not read a Beads task as this machine does. A failed pull needs no word here:
+// the step then reads no Beads task.
+const beadsHere = ({ results, ownPush }: RunContext): string | null => {
+    const pull = results.find(({ step }) => step === BEADS_PULL)?.data as BeadsPullData | undefined;
+    if (pull?.result === "no-remote") {
+        return "this machine has no Beads remote";
+    }
+    const failure = ownPush?.failure() ?? null;
+    return failure === null ? null : ownPushText(failure);
+};
+
 // Null in a run that launches only here: a dry iteration, a task loop and a run outside the loop.
 export async function dispatchingOf(
     ctx: RunContext,
@@ -30,11 +43,12 @@ export async function dispatchingOf(
         return null;
     }
     const listed = listedOthers(ctx.config.ok ? ctx.config.config.hosts : [], ctx.ownHosts);
-    const hosts = await hostEntries(ctx.hosts ?? [], listed, {
+    const local: NonNullable<HostEntry["status"]> = {
         scope: { ok: true, scope: machineScope },
         quota: { outcome: localQuota(ctx), reason: "" },
         repositories: { ok: true, names: [...repositories] },
-    });
+    };
+    const hosts = await hostEntries(ctx.hosts ?? [], listed, local, beadsHere(ctx));
     return { hosts, open: openAttempts(ctx.results) };
 }
 

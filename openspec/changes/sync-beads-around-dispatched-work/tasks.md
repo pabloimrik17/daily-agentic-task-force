@@ -25,9 +25,9 @@
 
 ## 5. Dispatching Beads tasks
 
-- [ ] 5.1 Push the loop's machine before a Beads launch elsewhere, push again in each iteration after a failure, and remember until the next inventory a task that the host reads differently (design D7). Verify with one test per scenario of "The loop's machine pushes before a Beads launch elsewhere" and "A Beads task the host reads differently".
-- [ ] 5.2 Replace the check that keeps Beads tasks on the loop's machine (design D8). Verify with the table test of `eligible.ts` and one test per Beads scenario of the two modified requirements of `host-dispatch`.
-- [ ] 5.3 Report a failed push in each iteration and record its two notices, for a host and for the loop's machine (design D10). Verify with one test per scenario of "A failed push is told and repeated" and per new scenario of `autonomous-loop`.
+- [x] 5.1 Push the loop's machine before a Beads launch elsewhere, push again in each iteration after a failure, and remember until the next inventory a task that the host reads differently (design D7). Verify with one test per scenario of "The loop's machine pushes before a Beads launch elsewhere" and "A Beads task the host reads differently".
+- [x] 5.2 Replace the check that keeps Beads tasks on the loop's machine (design D8). Verify with the table test of `eligible.ts` and one test per Beads scenario of the two modified requirements of `host-dispatch`.
+- [x] 5.3 Report a failed push in each iteration and record its two notices, for a host and for the loop's machine (design D10). Verify with one test per scenario of "A failed push is told and repeated" and per new scenario of `autonomous-loop`.
 - [ ] 5.4 Update the README's Dispatch section, which says that Beads tasks stay on the loop's machine, and the lines in the Notices section. Verify as in 3.4.
 
 ## 6. Integration

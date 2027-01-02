@@ -133,6 +133,29 @@ function checkedThere(
     return exclusion === null ? null : excludedThere(label, exclusion);
 }
 
+// A refused Beads task is told with what refuses it, not with what its host could then not say of it.
+// The run lock of the host held is told alike for every source.
+const heldThere = (
+    unit: Unit,
+    label: string,
+    tasks: AnsweredHost["tasks"],
+    refused: Refusal | undefined,
+): ExclusionVerdict | null => {
+    const verdict = answeredFor(unit, label, tasks, refused);
+    const isRefusalTold =
+        unit.task.source === "beads" &&
+        tasks !== null &&
+        refused !== undefined &&
+        refused.reason !== "prerequisites" &&
+        verdict?.reason === "host-out";
+    if (!isRefusalTold) {
+        return verdict;
+    }
+    return refused.reason === "repository"
+        ? { reason: "repository", detail: refusalText(refused) }
+        : null;
+};
+
 type Judged = Omit<HostChecks, "openAttempt">;
 type HolderOf = (task: TaskRef) => HostRef | null;
 
@@ -170,7 +193,7 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
                 return null;
             }
             const tasks = hosts.find(({ host }) => isSameHost(host, holder))?.tasks ?? null;
-            return { exclusion: answeredFor(unit, holder.label, tasks, refused) };
+            return { exclusion: heldThere(unit, holder.label, tasks, refused) };
         },
         repositorySomewhere: ({ task }) =>
             holderOf(task) === null && doesSomeHostHaveRepository(task, hosts),
@@ -184,7 +207,9 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
                 return null;
             }
             const unmet = refused.filter(({ reason }) => reason === "prerequisites");
-            return unmet.length > 0
+            // Beads comes back in step without a person, and that host may then take the task.
+            const canPass = refused.some(({ reason }) => reason === "Beads");
+            return !canPass && unmet.length > 0
                 ? { reason: "prerequisites", detail: unmet.map(refusalText).join("; ") }
                 : { reason: "no-host", detail: refused.map(refusalText).join("; ") };
         },

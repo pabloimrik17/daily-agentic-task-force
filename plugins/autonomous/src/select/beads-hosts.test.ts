@@ -1,0 +1,344 @@
+// Where a Beads task can go, as `select` tells it.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { beadsPull } from "../beads-pull/test-fixtures.ts";
+import type { BeadsPullData } from "../beads-pull/result.ts";
+import type { HostEntry } from "../dispatch/eligible.ts";
+import { dispatchStep } from "../dispatch/step.ts";
+import type { IterationHost } from "../dispatch/iteration-hosts.ts";
+import { updatePointer } from "../dispatch/pointers.ts";
+import { answered, dispatched, iterationHost } from "../dispatch/test-fixtures.ts";
+import { capacityOf } from "../dispatch/launch-fixtures.ts";
+import type { BeadsState } from "../hosts/request-beads.ts";
+import { excluded, waiting } from "../hosts/request-fixtures.ts";
+import type { HostTask } from "../hosts/request-host-task.ts";
+import type { StatusAnswer } from "../hosts/request.ts";
+import { config } from "../label-triage/test-fixtures.ts";
+import type { StepResult } from "../runner.ts";
+import { selectStep } from "./step.ts";
+import {
+    fakeReader,
+    holdPrerequisites,
+    REPOSITORY,
+    selectContext,
+    selectWorkspace,
+    workTask,
+    type SelectWorkspace,
+} from "./test-fixtures.ts";
+
+let workspace: SelectWorkspace;
+
+beforeEach(() => {
+    workspace = selectWorkspace();
+    holdPrerequisites();
+});
+
+afterEach(async () => {
+    vi.restoreAllMocks();
+    await workspace.remove();
+});
+
+const PULL_FAILED = {
+    state: "failed",
+    reason: "the pull failed: cannot reach the remote",
+} as const;
+const NOT_IN_STEP = `studio: Beads is not in step there: ${PULL_FAILED.reason}`;
+const ELSEWHERE = "this machine: the task's attempts are on studio";
+const REF = { source: "beads", id: "X-12", title: "A task" } as const;
+
+const beadsTask = (id = "X-12"): ReturnType<typeof workTask> =>
+    workTask("beads", id, ["personal", "AFK", "implement", REPOSITORY]);
+
+interface Run {
+    beads?: BeadsState;
+    answer?: Partial<StatusAnswer>;
+    waits?: HostEntry["waits"];
+    pull?: BeadsPullData;
+    pushFailure?: string;
+    quota?: "advance" | "wait"; // of this machine
+    tasks?: ReturnType<typeof workTask>[];
+    others?: IterationHost[]; // after `studio`
+}
+
+// `select` and, when it chose a task, `dispatch`, with `studio` in and asked.
+const choose = async ({
+    beads = { state: "in step" },
+    answer = {},
+    waits,
+    pull = { result: "pulled" },
+    pushFailure,
+    quota = "advance",
+    tasks = [beadsTask()],
+    others = [],
+}: Run): Promise<{
+    exclusion: object | undefined;
+    able: (string | undefined)[] | undefined;
+    selected: string | undefined;
+    others: string[];
+}> => {
+    const status = { launches: [], beads: { ...beads, unpushed: false }, ...answer };
+    const host = iterationHost("studio", [], answered(status));
+    const gate: StepResult = {
+        step: "quota-gate",
+        tier: "code",
+        outcome: "advance",
+        reasons: [],
+        data: { local: quota },
+    };
+    const readers = [
+        fakeReader(
+            "beads",
+            tasks.filter(({ source }) => source === "beads"),
+            [],
+        ),
+        fakeReader(
+            "linear",
+            tasks.filter(({ source }) => source === "linear"),
+            [],
+        ),
+    ];
+    const ctx = {
+        ...selectContext({
+            workspace,
+            calls: [],
+            readers,
+            config: { ...config(), hosts: [{ label: "studio" }] },
+            results: [await capacityOf(), gate, beadsPull(pull)],
+            args: { loop: true, apply: true },
+        }),
+        hosts: [waits === undefined ? host : { ...host, waits }, ...others],
+        ownPush: {
+            push: async (): Promise<never> => Promise.reject(new Error("no push was expected")),
+            failure: (): string | null => pushFailure ?? null,
+        },
+    };
+    const result = await selectStep.run(ctx);
+    const { selected, excluded: left, hostEligibility } = result.data;
+    const found = left.find(({ id }) => id === "X-12");
+    const sent =
+        selected === null
+            ? undefined
+            : await dispatchStep.run({ ...ctx, results: [...ctx.results, result] });
+    return {
+        exclusion: found && { reason: found.reason, detail: found.detail, stuck: found.stuck },
+        able: hostEligibility?.able.map((each) => (each.kind === "local" ? "here" : each.label)),
+        selected: selected?.id,
+        others: sent?.data.others.map(({ why }) => why) ?? [],
+    };
+};
+
+// An attempt of the task ended on `studio`, so the host is the task's.
+const heldByStudio = async (): Promise<void> => {
+    const { launch } = await dispatched(workspace.state, {
+        task: REF,
+        attempt: "beads:X-12:implement:1",
+    });
+    await updatePointer(workspace.state, launch, { state: "completed", open: false });
+};
+
+const clear = waiting({ kind: "clear" }, { task: REF, scope: "personal", stage: "implement" });
+const unread = (error: string): HostTask =>
+    waiting({ kind: "unreadable", error }, { task: REF, scope: null, stage: null });
+
+describe("Hosts that can take a Beads task", () => {
+    it("Beads task: studio can take it when its Beads is in step", async () => {
+        const { able } = await choose({});
+        expect(able).toEqual(["here", "studio"]);
+    });
+
+    it.each<[string, Run, string]>([
+        ["Beads not in step on the host", { beads: PULL_FAILED }, NOT_IN_STEP],
+        [
+            "Beads not enabled there",
+            { beads: { state: "not enabled" } },
+            "studio: Beads is not in step there: it is not enabled",
+        ],
+        [
+            "no remote there",
+            { beads: { state: "no remote" } },
+            "studio: Beads is not in step there: its database has no remote",
+        ],
+        [
+            "a run lock held there",
+            { beads: { state: "not checked" }, answer: { tasks: null } },
+            "studio: Beads is not in step there: another run there held its run lock",
+        ],
+        [
+            "No remote on the loop's machine",
+            { pull: { result: "no-remote" } },
+            "studio: this machine has no Beads remote",
+        ],
+        [
+            "a push that failed here",
+            { pushFailure: "authentication failed" },
+            "studio: this machine cannot push Beads: authentication failed",
+        ],
+    ])("%s: only this machine can take it, with the reason", async (_, run, why) => {
+        const { able, others } = await choose(run);
+
+        expect(able).toEqual(["here"]);
+        expect(others).toEqual([why]);
+    });
+
+    it("Other sources: studio can still take a Linear task", async () => {
+        const linear = workTask("linear", "DOT-9", ["personal", "AFK", "implement"], {
+            project: REPOSITORY,
+        });
+        const run = { beads: PULL_FAILED, pushFailure: "timed out", tasks: [linear] };
+        const { able } = await choose(run);
+        expect(able).toEqual(["here", "studio"]);
+    });
+});
+
+describe("A Beads task no host can take", () => {
+    it("this machine out of quota: excluded as no host with each reason, not stuck", async () => {
+        const { exclusion } = await choose({ beads: PULL_FAILED, quota: "wait" });
+        expect(exclusion).toEqual({
+            reason: "no-host",
+            detail: `this machine is out: no quota; ${NOT_IN_STEP}`,
+            stuck: false,
+        });
+    });
+
+    it("Beads not in step on the task's host: no host and not stuck, and a candidate again once it is", async () => {
+        await heldByStudio();
+        const failed = await choose({
+            beads: PULL_FAILED,
+            answer: { tasks: [unread(PULL_FAILED.reason)] },
+        });
+        const again = await choose({ answer: { tasks: [clear] } });
+
+        expect(failed.exclusion).toEqual({
+            reason: "no-host",
+            detail: `${ELSEWHERE}; ${NOT_IN_STEP}`,
+            stuck: false,
+        });
+        expect([again.selected, again.able]).toEqual(["X-12", ["studio"]]);
+    });
+
+    it("this machine cannot push: the task of another host is no host too", async () => {
+        await heldByStudio();
+        const { exclusion } = await choose({
+            pushFailure: "timed out",
+            answer: { tasks: [clear] },
+        });
+        expect(exclusion).toEqual({
+            reason: "no-host",
+            detail: `${ELSEWHERE}; studio: this machine cannot push Beads: timed out`,
+            stuck: false,
+        });
+    });
+
+    it("its host lacks the repository: excluded as repository, though Beads is not in step", async () => {
+        await heldByStudio();
+        const { exclusion } = await choose({
+            beads: PULL_FAILED,
+            answer: {
+                tasks: [unread(PULL_FAILED.reason)],
+                repositories: { ok: true, names: [] },
+            },
+        });
+        expect(exclusion).toMatchObject({ reason: "repository" });
+    });
+
+    it("its host refuses its scope too: no host, and not a check that it could not make", async () => {
+        await heldByStudio();
+        const { exclusion } = await choose({
+            beads: PULL_FAILED,
+            answer: {
+                scope: { ok: true, scope: "personal" },
+                tasks: [unread(PULL_FAILED.reason)],
+            },
+            tasks: [workTask("beads", "X-12", ["work", "AFK", "implement", REPOSITORY])],
+        });
+        expect(exclusion).toMatchObject({
+            reason: "no-host",
+            stuck: false,
+            detail: expect.stringContaining("studio is personal") as string,
+        });
+    });
+
+    it("the run lock of its host held: its host is out, as for any source", async () => {
+        await heldByStudio();
+        const { exclusion } = await choose({
+            beads: { state: "not checked" },
+            answer: { tasks: null },
+        });
+        expect(exclusion).toEqual({
+            reason: "host-out",
+            detail: "studio checked no task: another run there held its run lock",
+            stuck: false,
+        });
+    });
+
+    it("Beads in step there and its tracker unread: its host is out", async () => {
+        await heldByStudio();
+        const { exclusion } = await choose({ answer: { tasks: [unread("bd failed")] } });
+        expect(exclusion).toMatchObject({
+            reason: "host-out",
+            detail: "studio cannot check the task: bd failed",
+        });
+    });
+
+    it("what its host excludes it for comes before the push that failed here", async () => {
+        await heldByStudio();
+        const told = excluded({
+            reason: "waiting-for-replies",
+            detail: "waiting for your replies",
+        });
+        const { exclusion } = await choose({
+            pushFailure: "timed out",
+            answer: { tasks: [{ ...told, task: REF, stage: "implement" }] },
+        });
+        expect(exclusion).toMatchObject({ reason: "waiting-for-replies" });
+    });
+});
+
+describe("A Beads task the host reads differently", () => {
+    const reason = "beads:X-12 is not an open task";
+    const waits = [{ task: REF, stage: "implement", reason, differs: true }] as const;
+
+    it("Another database on the host: no host with that answer, not stuck, and another is selected", async () => {
+        const { exclusion, selected } = await choose({
+            waits,
+            quota: "wait",
+            tasks: [beadsTask(), beadsTask("X-21")],
+        });
+        expect(exclusion).toEqual({
+            reason: "no-host",
+            detail: `this machine is out: no quota; studio: ${reason}`,
+            stuck: false,
+        });
+        expect(selected).toBe("X-21");
+    });
+
+    it("the same when it is the task's host, whose answer leaves the task out", async () => {
+        await heldByStudio();
+        const { exclusion } = await choose({ waits, answer: { tasks: [] } });
+        expect(exclusion).toEqual({
+            reason: "no-host",
+            detail: `${ELSEWHERE}; studio: ${reason}`,
+            stuck: false,
+        });
+    });
+
+    it("not stuck either when the other host lacks a prerequisite", async () => {
+        const unmet = { task: REF, stage: "implement", reason: "no proposal" } as const;
+        const laptop = {
+            ...iterationHost("laptop", [], answered({ launches: [] })),
+            waits: [unmet],
+        };
+        const { exclusion } = await choose({ waits, quota: "wait", others: [laptop] });
+        expect(exclusion).toEqual({
+            reason: "no-host",
+            detail: `this machine is out: no quota; studio: ${reason}; laptop: no proposal`,
+            stuck: false,
+        });
+    });
+
+    it("this machine can still take it", async () => {
+        const { able } = await choose({ waits });
+        expect(able).toEqual(["here"]);
+    });
+});

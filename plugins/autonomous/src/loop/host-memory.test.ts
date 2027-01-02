@@ -1,18 +1,40 @@
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import type { Asking } from "../dispatch/ask-for.ts";
-import { asleep, hostIn, hostOut, iterationHost } from "../dispatch/test-fixtures.ts";
-import type { StatusReply } from "../dispatch/iteration-hosts.ts";
+import {
+    answered,
+    answeringHosts,
+    asleep,
+    hostIn,
+    hostOut,
+    iterationHost,
+    noneOf,
+} from "../dispatch/test-fixtures.ts";
+import type { HostPush } from "../dispatch/host-push.ts";
+import { askHosts, type StatusReply } from "../dispatch/iteration-hosts.ts";
 import type { HostReply } from "../hosts/ask.ts";
 import type { HostState } from "../hosts/inventory.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
 import type { LaunchReport } from "../hosts/request-launch.ts";
-import { answers, COMPARE, LAUNCH, NOTHING_UNPUSHED } from "../hosts/request-fixtures.ts";
+import {
+    answers,
+    COMPARE,
+    LAUNCH,
+    NOTHING_UNPUSHED,
+    PUSH,
+    status as statusAnswer,
+} from "../hosts/request-fixtures.ts";
 import {
     failedAnswer,
     HOST_REQUEST_SCHEMA,
     type HostRequest,
     type LaunchRequest,
+    type PushRequest,
 } from "../hosts/request.ts";
+import { config } from "../label-triage/test-fixtures.ts";
 import {
     hostMemory,
     rememberedHosts,
@@ -166,6 +188,129 @@ describe("A launch that waits on a host", () => {
         await inventory(memory, AbortSignal.abort());
         expect(seen(memory)[0]?.waits).toEqual([WAIT]);
         expect(memory.hostInventory?.[1]).toMatchObject({ reason: "launch failed" });
+    });
+});
+
+describe("A Beads task that a host reads differently", () => {
+    const ON_BEADS: LaunchRequest = { ...LAUNCH, task: { source: "beads", id: "X-20" } };
+    const answering = (
+        waited: "not-open" | "stage-moved" | "beads-pull",
+    ): HostReply<LaunchRequest> => said({ outcome: "waits", waited, reason: "no such task" });
+    const waitsAfter = async (
+        request: LaunchRequest,
+        reply: HostReply<LaunchRequest>,
+    ): Promise<{ memory: HostMemory; waits: object | undefined }> => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await rememberingAsk(memory, replying(reply))("STUDIO", request);
+        const [studio] = seen(memory);
+        return { memory, waits: studio?.waits };
+    };
+
+    it.each(["not-open", "stage-moved"] as const)(
+        "%s is remembered for that task, stage and host until the next inventory",
+        async (waited) => {
+            const { memory, waits: told } = await waitsAfter(ON_BEADS, answering(waited));
+            const { task, stage } = ON_BEADS;
+            expect(told).toEqual([{ task, stage, reason: "no such task", differs: true }]);
+            expect(seen(memory)[1]?.waits).toBeUndefined();
+
+            await inventory(memory);
+            expect(seen(memory)[0]?.waits).toBeUndefined();
+        },
+    );
+
+    it.each<[string, LaunchRequest, HostReply<LaunchRequest>]>([
+        ["a pull that failed there", ON_BEADS, answering("beads-pull")],
+        ["a task of another source", LAUNCH, answering("not-open")],
+    ])("keeps nothing of %s", async (_, request, reply) => {
+        const { waits: told } = await waitsAfter(request, reply);
+        expect(told).toBeUndefined();
+    });
+});
+
+const pushReply = (report: PushReport): HostReply<PushRequest> => ({
+    kind: "answered",
+    answer: { ...answers, op: "push", ...report },
+});
+
+describe("The Beads pushes that failed", () => {
+    const FAILED = { outcome: "failed", reason: "timed out" } as const;
+    const failing = async (): Promise<HostMemory> => {
+        const memory = memoryOf(hostIn("Studio"), hostIn("laptop"));
+        await rememberingAsk(memory, replying(pushReply(FAILED)))("Studio", PUSH);
+        return { ...memory, ownPushFailure: "timed out" };
+    };
+    // The next iteration, in which the host answers `status` so and then that push, if any.
+    const hearing = async (
+        memory: HostMemory,
+        reply: StatusReply,
+        push: HostPush | null,
+    ): Promise<string[]> => {
+        const host = { ...iterationHost("studio", [], reply), push: Promise.resolve(push) };
+        await Promise.all(rememberedHosts(memory, [host]).map(async (each) => each.push));
+        return memory.pushFailures.keys().toArray();
+    };
+    const beads = (isUnpushed: boolean): StatusReply =>
+        answered({ beads: { state: "in step", unpushed: isUnpushed } });
+
+    it("outlive an inventory, and keep the host in", async () => {
+        const memory = await failing();
+        expect(memory.pushFailures).toEqual(new Map([["studio", { host: "Studio", ...FAILED }]]));
+        await inventory(memory);
+        expect(memory.pushFailures.keys().toArray()).toEqual(["studio"]);
+        expect(memory.ownPushFailure).toBe("timed out");
+        expect(memory.hostInventory?.[0]?.state).toBe("in");
+    });
+
+    it.each<[string, StatusReply, HostPush | null, string[]]>([
+        ["a push that works", beads(true), { host: "studio", outcome: "pushed" }, []],
+        ["an answer with nothing to push", beads(false), null, []],
+        ["another failure", beads(true), { host: "studio", ...FAILED }, ["studio"]],
+        ["no answer", asleep("studio"), null, ["studio"]],
+    ])("after %s", async (_, reply, push, left) => {
+        expect(await hearing(await failing(), reply, push)).toEqual(left);
+    });
+
+    it("Host out with nothing on it: not called, and asked again once an inventory brings it in", async () => {
+        const memory = await failing();
+        memory.hostInventory = [hostOut("studio", "launch failed")];
+        const { contract, requests } = answeringHosts(
+            (_label, launches) =>
+                statusAnswer({
+                    launches: noneOf(launches),
+                    beads: { state: "in step", unpushed: true },
+                }),
+            () => ({ outcome: "pushed" }),
+        );
+        const iterate = async (): Promise<string[]> => {
+            const hosts = await askHosts(
+                {
+                    contract,
+                    runner: RUNNER,
+                    inventory: memory.hostInventory,
+                    marketplace: async () => Promise.reject(new Error("unused")),
+                    version: "3.9.0",
+                },
+                { config: { ...config(), hosts: [{ label: "studio" }] }, defaulted: [] },
+                { grills: undefined, parallel: undefined, interval: undefined },
+                path.join(tmpdir(), "no-pointers-here"),
+            );
+            await Promise.all(rememberedHosts(memory, hosts ?? []).map(async ({ push }) => push));
+            return requests.splice(0).map(({ request }) => request.op);
+        };
+
+        expect(await iterate()).toEqual([]);
+        expect(memory.pushFailures.size).toBe(1);
+
+        await inventory(memory);
+        expect(await iterate()).toEqual(["status", "push"]);
+        expect(memory.pushFailures.size).toBe(0);
+    });
+
+    it("are kept of a push that follows a launch too, until one works", async () => {
+        const memory = await failing();
+        await rememberingAsk(memory, replying(pushReply({ outcome: "pushed" })))("studio", PUSH);
+        expect(memory.pushFailures.size).toBe(0);
     });
 });
 

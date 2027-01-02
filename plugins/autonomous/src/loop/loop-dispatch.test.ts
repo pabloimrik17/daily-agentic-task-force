@@ -57,6 +57,7 @@ const select: Step = {
             inventory: { state: "in" } as const,
             status: null,
             waits: [],
+            beads: null,
         };
         const others = await Promise.all(
             (ctx.hosts ?? []).map(async ({ label, inventory, status: reply, waits = [] }) => {
@@ -66,6 +67,7 @@ const select: Step = {
                     inventory: inventory ?? ({ state: "out", reason: "no longer listed" } as const),
                     status: read?.kind === "answered" ? read.answer : null,
                     waits,
+                    beads: null,
                 };
             }),
         );

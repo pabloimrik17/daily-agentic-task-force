@@ -17,6 +17,7 @@ import { exitCodeFor, type RunReport } from "../report.ts";
 import { rootHeldLine } from "../update/check.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { beadsPullNotices, type PullFailing } from "./beads-pull-notices.ts";
+import { beadsPushNotices, NO_PUSH_TOLD, type ToldPushes } from "./beads-push-notices.ts";
 import { failingAttemptNotices, type FailingAttempts } from "./failing-attempts.ts";
 import {
     appendLog,
@@ -118,6 +119,7 @@ interface LoopMemory extends HostMemory {
     silent: SilentHosts; // the hosts told as not answering
     failing: FailingAttempts; // the dispatched attempts their host could not reconcile
     pullFailing: PullFailing;
+    pushesTold: ToldPushes;
     withheld: readonly StuckEntry[]; // the stuck tasks recorded and not told yet
 }
 
@@ -322,6 +324,12 @@ const beadsPullLines = (report: RunReport, memory: LoopMemory): string[] => {
     return notices;
 };
 
+const beadsPushLines = (memory: LoopMemory): string[] => {
+    const { notices, told } = beadsPushNotices(memory, memory.pushesTold);
+    memory.pushesTold = told;
+    return notices;
+};
+
 // The inventory's lines, timed when it ended, go to the log here and to the notices with the
 // record they belong to; a stop during it leaves none.
 async function inventory(
@@ -403,6 +411,7 @@ async function iteration(
         ...silentLines(report, memory),
         ...failingLines(report, memory),
         ...beadsPullLines(report, memory),
+        ...beadsPushLines(memory),
     ];
     const lines = iterationNotices(report, stuck.notices, times, last);
     await tell(io, [...lines, ...told.announced, ...told.hosts]);
@@ -457,6 +466,7 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
         silent: new Set(),
         failing: new Map(),
         pullFailing: null,
+        pushesTold: NO_PUSH_TOLD,
         withheld: [],
     };
     await tell(io, await inventory(io, memory, null, stop));

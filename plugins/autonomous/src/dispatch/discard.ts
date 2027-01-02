@@ -14,7 +14,7 @@ import {
 } from "../attempts/record.ts";
 import { attemptDir, listRecords, recordPath } from "../attempts/state.ts";
 import { HOST_REQUEST_SCHEMA, type DiscardAnswer } from "../hosts/request.ts";
-import { askFor, pushAfter, type Asking, type HostedReport } from "./ask-for.ts";
+import { askFor, owedBy, type Asking, type HostedReport } from "./ask-for.ts";
 import { openPointers, readPointers, updatePointer, type Pointer } from "./pointers.ts";
 
 interface Named {
@@ -172,7 +172,7 @@ async function askDiscard(
         answer.outcome === "busy"
             ? undone([`${host} is busy: another run holds its run lock`])
             : await settle(asking.state, pointer, answer);
-    return { host, report, ...(await pushAfter(host, answer, asking)) };
+    return { host, report, ...owedBy(answer) };
 }
 
 // The attempt is discarded whether or not the pointer can be written, so a failure is a note.

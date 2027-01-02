@@ -18,6 +18,7 @@ export interface HostedReport<T> {
     host: string | null; // null: no host was asked
     report: T;
     push?: ToldPush; // what became of the host's Beads writes; absent when its answer told of none
+    isPushOwed?: true; // its answer told of some, and no push was asked for yet
 }
 
 type Done<R extends HostRequest> = Extract<AnswerTo<R>, { ok: true }>;
@@ -60,12 +61,22 @@ export const pushOn = async (host: string, { ask, left }: Asking): Promise<ToldP
     return limitMs !== undefined && limitMs <= 0 ? NO_TIME_LEFT : askPush(ask, host, limitMs);
 };
 
-export const pushAfter = async (
-    host: string,
-    { beads }: { beads: UnpushedWrites },
+export const owedBy = ({
+    beads,
+}: {
+    beads: UnpushedWrites;
+}): Pick<HostedReport<unknown>, "isPushOwed"> => (beads.unpushed ? { isPushOwed: true } : {});
+
+// Called without the run lock, which a push does not need and an iteration waits for.
+export const pushOwed = async <T>(
+    hosted: HostedReport<T>,
     asking: Asking,
-): Promise<Pick<HostedReport<unknown>, "push">> =>
-    beads.unpushed ? { push: await pushOn(host, asking) } : {};
+): Promise<HostedReport<T>> => {
+    const { host, report, isPushOwed } = hosted;
+    return isPushOwed === true && host !== null
+        ? { host, report, push: await pushOn(host, asking) }
+        : hosted;
+};
 
 export const pushText = (push: ToldPush): string =>
     ["Beads push", push.outcome, ...("reason" in push ? [push.reason] : [])].join(": ");

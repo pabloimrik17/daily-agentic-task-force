@@ -10,7 +10,7 @@ import type { Result } from "../result.ts";
 import type { AnswerRecord } from "../runner.ts";
 import { blankTransition, parseTransitionId, type TransitionReport } from "../transition/mode.ts";
 import type { TransitionStage } from "../transition/table.ts";
-import { askFor, pushAfter, pushOn, pushText, type Asking, type HostedReport } from "./ask-for.ts";
+import { askFor, owedBy, pushOn, pushText, type Asking, type HostedReport } from "./ask-for.ts";
 import { openPointers, readPointers, taskHost } from "./pointers.ts";
 
 // null when the task is this machine's. The records are read only for a task that was dispatched.
@@ -115,7 +115,7 @@ export async function transitionOnHost(
         asked.answer.action === "leave"
             ? namingHost(asked.answer.report, label)
             : blankTransition(startedAt);
-    return { host: label, report, ...(await pushAfter(label, asked.answer, asking)) };
+    return { host: label, report, ...owedBy(asked.answer) };
 }
 
 interface Answered {

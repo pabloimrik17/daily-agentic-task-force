@@ -102,7 +102,7 @@ The pull is the sequence of `beads-pull/pull.ts`, which runs here as a call and 
 beads: { state: "in step" | "not enabled" | "no remote" | "failed" | "not checked", reason?, unpushed: boolean }
 ```
 
-`not checked` is for a run lock held by another run. A failed pull makes the host's Beads tasks `unreadable`, which the loop already tells as "its host is out" with the reason, and does not touch the other sources.
+`not checked` is for a run lock held by another run. A failed pull makes the host's Beads tasks `unreadable` in its answer and does not touch the other sources. The loop tells such a task as `no host`, with the host's reason (D8); only when another run held the host's run lock does it say "its host is out", as for any source.
 
 `launch` pulls again, since the loop's machine has just pushed (D7). On failure it answers `waits` with a new code, `beads-pull`, before it writes anything.
 

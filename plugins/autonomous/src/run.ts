@@ -39,10 +39,10 @@ import {
 import { loadConfig, type ConfigLoad } from "./config.ts";
 import { cliContext } from "./context/cli.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
-import { renderHosted, type Asking, type HostedReport } from "./dispatch/ask-for.ts";
+import { pushOwed, renderHosted, type Asking, type HostedReport } from "./dispatch/ask-for.ts";
 import { discardOnHost } from "./dispatch/discard.ts";
 import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
-import { askHosts, ownLabels } from "./dispatch/iteration-hosts.ts";
+import { askHosts, listedOthers, ownLabels } from "./dispatch/iteration-hosts.ts";
 import { dispatchStep, doesDispatch } from "./dispatch/step.ts";
 import { CLI_TIMEOUT_MS, execCommand, type Exec } from "./exec.ts";
 import {
@@ -94,6 +94,7 @@ import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { runLoop, type LoopIo, type LoopUpdate } from "./loop/loop.ts";
 import { launchedLine } from "./loop/notices.ts";
+import { ownPush } from "./loop/own-beads-push.ts";
 import { restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { observeSteps } from "./loop/step-observer.ts";
@@ -641,7 +642,7 @@ function tellLaunch(steps: readonly Step[], dependencies: MainDeps): readonly St
     );
 }
 
-type AskedHosts = Pick<RunContext, "hosts" | "askHost" | "ownHosts" | "keptChanges">;
+type AskedHosts = Pick<RunContext, "hosts" | "askHost" | "ownHosts" | "ownPush" | "keptChanges">;
 
 interface AsksHosts {
     ask: (load: ConfigLoad, state: string) => Promise<AskedHosts>;
@@ -776,7 +777,7 @@ async function runLoopMode(
                     observeSteps(steps, observer, dependencies.now),
                     dependencies,
                     false,
-                    hosts && asksHosts(iterationArgs, hosts, memory, running),
+                    hosts && asksHosts(iterationArgs, hosts, memory, running, dependencies),
                 ),
                 dependencies,
                 { heldAs, stop, onBusy },
@@ -798,12 +799,19 @@ async function runLoopMode(
     );
 }
 
-// With no configuration no step runs, so no host is asked.
+const ownBeads = (dependencies: MainDeps): Parameters<typeof ownPush>[1] => ({
+    source: () => beadsSource(dependencies, { failOnLateExit: true }),
+    now: dependencies.now,
+});
+
+// With no configuration no step runs, so no host is asked. With no other host listed, this machine owes
+// none of them a push.
 function asksHosts(
     args: RunArgs,
     { contract, runner, marketplace }: LoopHosts,
     memory: HostMemory,
     version: string | null,
+    dependencies: MainDeps,
 ): AsksHosts {
     const asker = { contract, runner, marketplace, version, inventory: memory.hostInventory };
     return {
@@ -811,16 +819,19 @@ function asksHosts(
             const { keptChanges, hostInventory } = memory;
             const ownHosts = ownLabels(load.ok ? load.config.hosts : [], hostInventory ?? []);
             const hosts = load.ok ? await askHosts(asker, load, args, state) : undefined;
-            return hosts === undefined
-                ? { keptChanges, ownHosts }
-                : {
-                      keptChanges,
-                      ownHosts,
-                      hosts: rememberedHosts(memory, hosts),
-                      askHost: rememberingAsk(memory, async (label, request) =>
-                          askHost(asker, label, request),
-                      ),
-                  };
+            if (hosts === undefined || !load.ok) {
+                return { keptChanges, ownHosts };
+            }
+            const hasOthers = listedOthers(load.config.hosts, ownHosts).length > 0;
+            return {
+                keptChanges,
+                ownHosts,
+                hosts: rememberedHosts(memory, hosts),
+                askHost: rememberingAsk(memory, async (label, request) =>
+                    askHost(asker, label, request),
+                ),
+                ownPush: ownPush(memory, ownBeads(dependencies), hasOthers),
+            };
         },
         async ended({ hosts, keptChanges }, results) {
             const select = results.find(({ step }) => step === selectStep.id);
@@ -1146,14 +1157,11 @@ async function runTransitionMode(
         pullRequests: dependencies.pullRequests,
         bots: config.review.external.bots,
     };
-    const hosted = await transitionOnHost(
-        ref,
-        args.from,
-        asking(dependencies, startedAt),
-        startedAt,
-    );
+    const asked = asking(dependencies, startedAt);
+    const hosted = await transitionOnHost(ref, args.from, asked, startedAt);
     if (hosted !== null) {
-        return printHosted(hosted, args, dependencies, renderTransitionText);
+        const told = await pushOwed(hosted, asked);
+        return printHosted(told, args, dependencies, renderTransitionText);
     }
     const report = await runTransition(ref, transitionDependencies, startedAt, args.from);
     dependencies.stdout(args.json ? renderTransitionJson(report) : renderTransitionText(report));
@@ -1368,21 +1376,15 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
         dependencies.stdout(args.json ? renderDiscardJson(report) : renderDiscardText(report));
         return exitCodeFor(report.outcome);
     };
-    return withLock(
+    const asked = asking(dependencies, startedAt);
+    const done = await withLock<HostedReport<ToldDiscard>>(
         state,
         waiting(dependencies, { heldAs: "a discard" }),
         async () => {
             const { discard = "", releaseWorkspace } = args;
-            const hosted = await discardOnHost(
-                discard,
-                releaseWorkspace,
-                asking(dependencies, startedAt),
-                startedAt,
-            );
+            const hosted = await discardOnHost(discard, releaseWorkspace, asked, startedAt);
             if (hosted !== null) {
-                return hosted.host === null
-                    ? print(hosted.report)
-                    : printHosted(hosted, args, dependencies, renderDiscardText);
+                return hosted;
             }
             const discardDependencies = {
                 state,
@@ -1392,10 +1394,16 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
                 now: dependencies.now,
                 pullRequests: dependencies.pullRequests,
             };
-            return print(await discardAttempt(args, discardDependencies, startedAt));
+            return {
+                host: null,
+                report: await discardAttempt(args, discardDependencies, startedAt),
+            };
         },
-        ({ error }) => print(lockedDiscard(error, startedAt)),
+        ({ error }) => ({ host: null, report: lockedDiscard(error, startedAt) }),
     );
+    return done.host === null
+        ? print(done.report)
+        : printHosted(await pushOwed(done, asked), args, dependencies, renderDiscardText);
 }
 
 // How a person's run reaches the host of a task. It has no inventory, and what finds the host's

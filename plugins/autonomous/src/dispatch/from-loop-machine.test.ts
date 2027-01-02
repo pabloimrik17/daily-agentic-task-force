@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -579,6 +579,25 @@ describe("The machine that asked requests the push, after a person's command", (
         await run(...DISCARD);
 
         expect(open).toEqual([true, false]);
+    });
+
+    it("a discard asks for the push once this machine's run lock is free", async () => {
+        await dispatched();
+        const held: [string, boolean][] = [];
+        const reply = unpushed(discarded());
+        const { run, out } = machine((request) => {
+            held.push([request.op, existsSync(join(state, "run.lock"))]);
+            expect(out).toEqual([]);
+            return reply(request);
+        });
+
+        expect(await run(...DISCARD)).toBe(0);
+
+        expect(held).toEqual([
+            ["discard", true],
+            ["push", false],
+        ]);
+        expect(out[0]).toContain("Beads push: pushed");
     });
 
     it.each<[string, PushReport | HostRunResult, string]>([
