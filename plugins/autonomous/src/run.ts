@@ -1086,7 +1086,7 @@ async function runAnswers(
     const state = resolveStateDir(dependencies.env);
     const handlers = [
         ...answeringSteps(steps),
-        answeringOnHost(transitionHandler(state, tools), asking(dependencies)),
+        answeringOnHost(transitionHandler(state, tools), asking(dependencies, startedAt)),
     ];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
     await recordUnpushedAnswers(report.answers, state, dependencies.now(), dependencies.stderr);
@@ -1146,7 +1146,12 @@ async function runTransitionMode(
         pullRequests: dependencies.pullRequests,
         bots: config.review.external.bots,
     };
-    const hosted = await transitionOnHost(ref, args.from, asking(dependencies), startedAt);
+    const hosted = await transitionOnHost(
+        ref,
+        args.from,
+        asking(dependencies, startedAt),
+        startedAt,
+    );
     if (hosted !== null) {
         return printHosted(hosted, args, dependencies, renderTransitionText);
     }
@@ -1371,7 +1376,7 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
             const hosted = await discardOnHost(
                 discard,
                 releaseWorkspace,
-                asking(dependencies),
+                asking(dependencies, startedAt),
                 startedAt,
             );
             if (hosted !== null) {
@@ -1394,11 +1399,13 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
 }
 
 // How a person's run reaches the host of a task. It has no inventory, and what finds the host's
-// runner is read only once a host is asked.
-function asking(dependencies: MainDeps): Asking {
+// runner is read only once a host is asked. The push that may follow ends within the command's
+// 9 minutes.
+function asking(dependencies: MainDeps, startedAt: Date): Asking {
     return {
+        left: () => deadlineFrom(startedAt).getTime() - dependencies.now().getTime(),
         state: resolveStateDir(dependencies.env),
-        ask: async (label, request) => {
+        ask: async (label, request, limitMs) => {
             const contract = dependencies.hostContract;
             if (contract === undefined) {
                 const reason = `${label}: this run cannot reach another host`;
@@ -1412,7 +1419,7 @@ function asking(dependencies: MainDeps): Asking {
                 marketplace: async () => ownMarketplace(dependencies.claude, dependencies.copyDir),
                 version: version.ok ? version.value : null,
             };
-            return askHost(asker, label, request);
+            return askHost(asker, label, request, limitMs);
         },
     };
 }

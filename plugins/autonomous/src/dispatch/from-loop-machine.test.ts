@@ -17,6 +17,7 @@ import {
 } from "../attempts/test-fixtures.ts";
 import { answerHostRequest } from "../hosts/answer.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
 import { HOST_REQUEST_SCHEMA, type HostRequest } from "../hosts/request.ts";
 import { answers, AT, ATTEMPT, LEFT, NOTHING_UNPUSHED, TASK } from "../hosts/request-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
@@ -25,6 +26,7 @@ import { selectContext } from "../select/test-fixtures.ts";
 import type { GuardTools } from "../transition/guards.ts";
 import { PULL_REQUEST, stateInReview, workTools } from "../transition/test-fixtures.ts";
 import { createPointer, readPointers, updatePointer, type Pointer } from "./pointers.ts";
+import { pushAnswer } from "./test-fixtures.ts";
 
 const NOW = new Date("2026-10-18T12:00:00.000Z");
 const STUDIO_LAUNCH = "0b7f4a1e-2c1d-4f0a-9a57-1f6f0d3c9b10";
@@ -59,14 +61,16 @@ function machine(
     clock?: ReturnType<typeof lockClock>,
 ) {
     const asked: { label: string; request: HostRequest }[] = [];
+    const limits: number[] = [];
     const out: string[] = [];
     const err: string[] = [];
     const writes: string[] = [];
     const signals: number[] = [];
     const hostContract: Partial<HostContract> = {
-        run: async (label, argv) => {
+        run: async (label, argv, limitMs) => {
             const request = JSON.parse(argv.at(-1) ?? "") as HostRequest;
             asked.push({ label, request });
+            limits.push(limitMs);
             return Promise.resolve(reply(request));
         },
     };
@@ -113,6 +117,7 @@ function machine(
     return {
         run: async (...argv: string[]) => main(argv, dependencies),
         asked,
+        limits,
         out,
         err,
         writes,
@@ -522,6 +527,211 @@ describe("Transition of a task on another host", () => {
         expect(out[0]).not.toContain("host:");
         expect(out[1]).toContain(QUESTION);
         expect(out[1]).not.toContain("studio");
+    });
+});
+
+const PUSHED: PushReport = { outcome: "pushed" };
+
+// A host whose answer to anything but a push says that it has Beads writes to push.
+const unpushed =
+    (answer: object, push: PushReport | HostRunResult = PUSHED) =>
+    ({ op }: HostRequest): HostRunResult => {
+        if (op !== "push") {
+            return succeeded({ ...answer, beads: { unpushed: true } });
+        }
+        return "kind" in push ? push : succeeded(pushAnswer(push));
+    };
+
+const TIMED_OUT: HostRunResult = { kind: "timed-out", reason: "studio: run sh did not end" };
+
+describe("The machine that asked requests the push, after a person's command", () => {
+    const REFUSED = { outcome: "failed", reason: "authentication failed" } as const;
+
+    it("Discard from the loop's machine: one push, told after the host", async () => {
+        await dispatched();
+        const { run, asked, out } = machine(unpushed(discarded()));
+
+        expect(await run(...DISCARD)).toBe(0);
+
+        expect(asked).toMatchObject([
+            { label: "studio", request: { op: "discard" } },
+            { label: "studio", request: { schema: HOST_REQUEST_SCHEMA, op: "push" } },
+        ]);
+        expect(out).toHaveLength(1);
+        expect(out[0]?.split("\n").slice(1, 4)).toEqual([
+            "host: studio",
+            "Beads push: pushed",
+            "outcome: advance",
+        ]);
+        expect(await pointer()).toMatchObject({ open: false, state: "discarded" });
+    });
+
+    it("closes the pointer before it asks for the push", async () => {
+        await dispatched();
+        const open: (boolean | undefined)[] = [];
+        const reply = unpushed(discarded());
+        const { run } = machine(async (request) => {
+            const now = await pointer();
+            open.push(now?.open);
+            return reply(request);
+        });
+
+        await run(...DISCARD);
+
+        expect(open).toEqual([true, false]);
+    });
+
+    it.each<[string, PushReport | HostRunResult, string]>([
+        ["fails there", REFUSED, "authentication failed"],
+        ["gets no answer", TIMED_OUT, "no answer within 300 s"],
+    ])("a push that %s changes neither the outcome nor the exit code", async (_, push, reason) => {
+        await dispatched();
+        const { run, out } = machine(unpushed(discarded(), push));
+
+        expect(await run(...DISCARD, "--json")).toBe(0);
+
+        expect(documentOf(out[0])).toEqual({
+            ...discarded().report,
+            host: "studio",
+            push: { outcome: "failed", reason },
+        });
+    });
+
+    it("a transition is followed by one push, and its question stays on the last line", async () => {
+        await dispatched({ stage: "qa", open: false });
+        const { run, asked, out } = machine(unpushed(LEFT, REFUSED));
+
+        expect(await run(...TRANSITION)).toBe(0);
+        expect(await run(...TRANSITION, "--json")).toBe(0);
+
+        expect(asked.map(({ request }) => request.op)).toEqual([
+            "transition",
+            "push",
+            "transition",
+            "push",
+        ]);
+        const lines = out[0]?.split("\n") ?? [];
+        expect(lines[2]).toBe("Beads push: failed: authentication failed");
+        expect(lines.at(-1)).toContain("Approve it?");
+        expect(documentOf(out[1])).toMatchObject({ host: "studio", push: REFUSED });
+    });
+
+    it("so is the answer to its question, whose record says what became of it", async () => {
+        await dispatched({ stage: "qa", open: false });
+        const applied = answered("applied", "qa → external-review");
+        const { run, asked, out } = machine(unpushed(applied));
+        const failing = machine(unpushed(applied, REFUSED));
+
+        expect(await run(...APPROVE)).toBe(0);
+        expect(await failing.run(...APPROVE, "--json")).toBe(0);
+
+        expect(asked.map(({ request }) => request.op)).toEqual(["transition", "push"]);
+        expect(out[0]).toContain("studio: qa → external-review; Beads push: pushed");
+        expect(documentOf(failing.out[0])).toMatchObject({
+            outcome: "advance",
+            answers: [
+                {
+                    status: "applied",
+                    detail: "studio: qa → external-review; Beads push: failed: authentication failed",
+                },
+            ],
+        });
+    });
+
+    it("two answers carried out on one host are followed by one push", async () => {
+        const { run, asked, out } = machine((request) => {
+            const { report, ...rest } = answered("applied", "moved");
+            const id = "answer" in request ? request.answer.id : "";
+            const told = report.answers.map((each) => ({ ...each, id }));
+            return unpushed({ ...rest, report: { ...report, answers: told } })(request);
+        });
+
+        const first = "transition:linear:DOT-9:studio=AFK";
+        const second = "transition:linear:DOT-10:Studio=AFK";
+        expect(await run("--apply", "--answer", first, "--answer", second)).toBe(0);
+
+        expect(asked.map(({ request }) => request.op)).toEqual([
+            "transition",
+            "transition",
+            "push",
+        ]);
+        expect(out[0]?.match(/Beads push: pushed/g)).toHaveLength(2);
+    });
+
+    it.each<[string, string[], object]>([
+        ["a discard", DISCARD, discarded()],
+        ["a transition", TRANSITION, LEFT],
+        ["an answer", APPROVE, answered("applied", "moved")],
+    ])("sends none after %s that leaves nothing to push", async (_, argv, answer) => {
+        await dispatched();
+        const { run, asked, out } = machine(() => succeeded(answer));
+
+        expect(await run(...argv)).toBe(0);
+
+        expect(asked).toHaveLength(1);
+        expect(out[0]).not.toContain("Beads push");
+    });
+
+    it("sends none after an answer that is lost", async () => {
+        await dispatched();
+        const { run, asked } = machine(() => TIMED_OUT);
+
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(asked).toHaveLength(1);
+    });
+});
+
+// The host takes `seconds` to carry out the command, and the push is left unanswered.
+const taking = (seconds: number, answer: object): ReturnType<typeof machine> => {
+    const clock = lockClock(NOW);
+    const reply = unpushed(answer, TIMED_OUT);
+    return machine(
+        (request) => {
+            clock.passTo(seconds * 1000);
+            return reply(request);
+        },
+        undefined,
+        clock,
+    );
+};
+// The call itself counts from the real clock, which goes on between the two.
+const expectAbout = (limitMs: number | undefined, seconds: number): void => {
+    expect(limitMs).toBeLessThanOrEqual(seconds * 1000);
+    expect(limitMs).toBeGreaterThan((seconds - 5) * 1000);
+};
+
+describe("The time a person's command leaves for the push", () => {
+    const COMMANDS: [string, string[], object][] = [
+        ["a discard", DISCARD, discarded()],
+        ["a transition", TRANSITION, LEFT],
+        ["an answer", APPROVE, answered("applied", "moved")],
+    ];
+
+    it.each(COMMANDS)("%s with more than 5 minutes left gives it 5", async (_, argv, answer) => {
+        await dispatched();
+        const { run, limits } = taking(60, answer);
+        await run(...argv);
+        expect(limits).toHaveLength(2);
+        expectAbout(limits[1], 300);
+    });
+
+    it.each(COMMANDS)("%s gives it what is left of its 9 minutes", async (_, argv, answer) => {
+        await dispatched();
+        const { run, limits, out } = taking(440, answer);
+        expect(await run(...argv)).toBe(0);
+        expectAbout(limits[1], 100);
+        expect(out[0]).toContain("Beads push: failed: no answer within 100 s");
+    });
+
+    it.each(COMMANDS)("%s with none left sends no push and says so", async (_, argv, answer) => {
+        await dispatched();
+        const { run, asked, out } = taking(540, answer);
+        expect(await run(...argv)).toBe(0);
+        expect(asked).toHaveLength(1);
+        expect(out[0]).toContain(
+            "Beads push: not sent: this command has no time left, and the loop's next iteration asks for it",
+        );
     });
 });
 

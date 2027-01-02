@@ -10,7 +10,7 @@ import type { Result } from "../result.ts";
 import type { AnswerRecord } from "../runner.ts";
 import { blankTransition, parseTransitionId, type TransitionReport } from "../transition/mode.ts";
 import type { TransitionStage } from "../transition/table.ts";
-import { askFor, type Asking, type HostedReport } from "./ask-for.ts";
+import { askFor, pushAfter, pushOn, pushText, type Asking, type HostedReport } from "./ask-for.ts";
 import { openPointers, readPointers, taskHost } from "./pointers.ts";
 
 // null when the task is this machine's. The records are read only for a task that was dispatched.
@@ -88,10 +88,10 @@ function mayHaveMoved(host: string, ref: TaskRef, from: TransitionStage | undefi
 export async function transitionOnHost(
     ref: TaskRef,
     from: TransitionStage | undefined,
-    { state, ask }: Asking,
+    asking: Asking,
     startedAt: Date,
 ): Promise<HostedReport<TransitionReport> | null> {
-    const host = await otherHost(ref, state);
+    const host = await otherHost(ref, asking.state);
     if (!host.ok) {
         return { host: null, report: { ...blankTransition(startedAt), reasons: [host.error] } };
     }
@@ -99,7 +99,7 @@ export async function transitionOnHost(
         return null;
     }
     const label = host.value;
-    const asked = await askFor(ask, label, {
+    const asked = await askFor(asking.ask, label, {
         schema: HOST_REQUEST_SCHEMA,
         op: "transition",
         action: "leave",
@@ -115,35 +115,62 @@ export async function transitionOnHost(
         asked.answer.action === "leave"
             ? namingHost(asked.answer.report, label)
             : blankTransition(startedAt);
-    return { host: label, report };
+    return { host: label, report, ...(await pushAfter(label, asked.answer, asking)) };
 }
+
+interface Answered {
+    record: AnswerRecord;
+    unpushedOn?: string; // the host that carried it out, when it has Beads writes to push
+}
+
+// Each host is asked once, after all the answers, and the records it is asked for say what became
+// of it: an answers report has no other place for that.
+const withPushes = async (
+    answered: readonly Answered[],
+    asking: Asking,
+): Promise<AnswerRecord[]> => {
+    const pushes = new Map<string, ReturnType<typeof pushOn>>();
+    return Promise.all(
+        answered.map(async ({ record, unpushedOn }) => {
+            if (unpushedOn === undefined) {
+                return record;
+            }
+            const key = unpushedOn.toLowerCase();
+            const pushing = pushes.get(key) ?? pushOn(unpushedOn, asking);
+            pushes.set(key, pushing);
+            return { ...record, detail: `${record.detail}; ${pushText(await pushing)}` };
+        }),
+    );
+};
 
 // An answer goes to the host its id names; with none, to the host the task is on now.
 export function answeringOnHost(local: AnswerHandler, asking: Asking): AnswerHandler {
     return {
         id: local.id,
         async answer(answers, ctx) {
-            const records: AnswerRecord[] = [];
+            const answered: Answered[] = [];
             for (const answer of answers) {
                 const settled = await settleOnHost(answer, asking);
-                records.push(...(settled === null ? await local.answer([answer], ctx) : [settled]));
+                if (settled === null) {
+                    const records = await local.answer([answer], ctx);
+                    answered.push(...records.map((record) => ({ record })));
+                } else {
+                    answered.push(settled);
+                }
             }
-            return records;
+            return withPushes(answered, asking);
         },
     };
 }
 
-async function settleOnHost(answer: Answer, { state, ask }: Asking): Promise<AnswerRecord | null> {
+async function settleOnHost(answer: Answer, { state, ask }: Asking): Promise<Answered | null> {
     const { question, host: named } = readId(answer.id);
     const parsed = parseTransitionId(question);
     if (!parsed.ok) {
         return null;
     }
-    const unsent = (status: "failed" | "rejected", detail: string): AnswerRecord => ({
-        id: answer.id,
-        labels: [...answer.values],
-        status,
-        detail,
+    const unsent = (status: "failed" | "rejected", detail: string): Answered => ({
+        record: { id: answer.id, labels: [...answer.values], status, detail },
     });
     if (named === null) {
         return unsent("rejected", `malformed transition id ${answer.id}: its host does not decode`);
@@ -156,11 +183,11 @@ async function settleOnHost(answer: Answer, { state, ask }: Asking): Promise<Ans
     if (host.value === null) {
         return null;
     }
-    const record = await answeredBy(host.value, { ...answer, id: question }, ask);
-    return { ...record, id: answer.id };
+    const answered = await answeredBy(host.value, { ...answer, id: question }, ask);
+    return { ...answered, record: { ...answered.record, id: answer.id } };
 }
 
-async function answeredBy(host: string, answer: Answer, ask: Asking["ask"]): Promise<AnswerRecord> {
+async function answeredBy(host: string, answer: Answer, ask: Asking["ask"]): Promise<Answered> {
     const failed = (detail: string): AnswerRecord => ({
         id: answer.id,
         labels: [...answer.values],
@@ -176,11 +203,14 @@ async function answeredBy(host: string, answer: Answer, ask: Asking["ask"]): Pro
     if (!asked.ok) {
         // Each value answers one stage's question, so a repeated answer never moves a task on.
         const warning = `${host} may have applied it all the same: the same --answer can be given again, and leaves alone a task that has moved on`;
-        return failed([...asked.reasons, ...(asked.mayHaveDone ? [warning] : [])].join("; "));
+        const reasons = [...asked.reasons, ...(asked.mayHaveDone ? [warning] : [])];
+        return { record: failed(reasons.join("; ")) };
     }
     const report = asked.answer.action === "answer" ? asked.answer.report : null;
     const record = report?.answers.find(({ id }) => id === answer.id);
-    return record === undefined
-        ? failed(`${host}: ${report?.config?.error ?? "it says nothing of this answer"}`)
-        : { ...record, detail: `${host}: ${record.detail}` };
+    const told =
+        record === undefined
+            ? failed(`${host}: ${report?.config?.error ?? "it says nothing of this answer"}`)
+            : { ...record, detail: `${host}: ${record.detail}` };
+    return { record: told, ...(asked.answer.beads.unpushed && { unpushedOn: host }) };
 }

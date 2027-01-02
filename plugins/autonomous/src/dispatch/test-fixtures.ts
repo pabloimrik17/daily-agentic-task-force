@@ -1,7 +1,8 @@
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import type { HostState } from "../hosts/inventory.ts";
 import { parseHostRequest, type HostRequest, type StatusAnswer } from "../hosts/request.ts";
-import { ATTEMPT, status, TASK } from "../hosts/request-fixtures.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
+import { answers, ATTEMPT, status, TASK } from "../hosts/request-fixtures.ts";
 import type { LaunchStatus } from "../hosts/request-status.ts";
 import type { IterationHost, StatusReply } from "./iteration-hosts.ts";
 import { createPointer, readPointers, updatePointer, type Pointer } from "./pointers.ts";
@@ -79,9 +80,18 @@ type Told = StatusAnswer | HostRunResult;
 
 const succeeded = (stdout: string): HostRunResult => ({ kind: "succeeded", stdout, stderr: "" });
 
-// The host contract of hosts that answer `status` requests with what `tell` gives, and the inventory's
-// status command as one that is in.
-export function answeringHosts(tell: (label: string, launches: string[]) => Told | Promise<Told>) {
+export const pushAnswer = (report: PushReport): object => ({ ...answers, op: "push", ...report });
+
+const noPush = (): never => {
+    throw new Error("no push was expected");
+};
+
+// The host contract of hosts that answer `status` requests with what `tell` gives, `push` ones with
+// what `push` gives, and the inventory's status command as one that is in.
+export function answeringHosts(
+    tell: (label: string, launches: string[]) => Told | Promise<Told>,
+    push: (label: string) => PushReport | Promise<PushReport> = noPush,
+) {
     const requests: { label: string; request: HostRequest }[] = [];
     const unused = async () =>
         Promise.resolve({ kind: "error" as const, reason: "no copies here" });
@@ -91,11 +101,18 @@ export function answeringHosts(tell: (label: string, launches: string[]) => Told
                 return succeeded(HOST_STATUS);
             }
             const parsed = parseHostRequest(argv.at(-1) ?? "");
-            if (parsed.kind !== "request" || parsed.request.op !== "status") {
+            if (parsed.kind !== "request") {
+                throw new Error(`not a request: ${argv.at(-1)}`);
+            }
+            const { request } = parsed;
+            requests.push({ label, request });
+            if (request.op === "push") {
+                return succeeded(JSON.stringify(pushAnswer(await push(label))));
+            }
+            if (request.op !== "status") {
                 throw new Error(`not a status request: ${argv.at(-1)}`);
             }
-            requests.push({ label, request: parsed.request });
-            const told = await tell(label, parsed.request.launches);
+            const told = await tell(label, request.launches);
             return "schema" in told ? succeeded(JSON.stringify(told)) : told;
         },
         copyTo: unused,

@@ -134,6 +134,8 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 
 - **Two rules of [#238](https://github.com/pabloimrik17/daily-agentic-task-force/pull/238) said the opposite of D7**: no iteration pushes Beads, and no step but `beads-pull` pulls. Both keep their meaning, with D7's push and its retry as the exception. The person approved the two corrections on 2027-01-02.
 - **The record of D3 is written again after the write to Beads**, not only before it. A push that started between the record and the write would clear the record without carrying the write.
+- **The QA on two real hosts (task 6.2) is done in the QA stage**, after the verification and the code review, as the person decided on 2027-01-02. The implementation covers the sync with two real databases on one machine (task 6.1).
+- **A push also counts a late exit as a timeout.** `bd` can trap the signal of its time limit and exit 0, which would read as pushed and clear the record. The pulls already had this guard; the triage push keeps today's behaviour.
 
 ## Risks / Trade-offs
 

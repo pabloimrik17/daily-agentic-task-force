@@ -13,8 +13,8 @@ import {
     type AttemptId,
 } from "../attempts/record.ts";
 import { attemptDir, listRecords, recordPath } from "../attempts/state.ts";
-import { HOST_REQUEST_SCHEMA } from "../hosts/request.ts";
-import { askFor, type Asking, type HostedReport } from "./ask-for.ts";
+import { HOST_REQUEST_SCHEMA, type DiscardAnswer } from "../hosts/request.ts";
+import { askFor, pushAfter, type Asking, type HostedReport } from "./ask-for.ts";
 import { openPointers, readPointers, updatePointer, type Pointer } from "./pointers.ts";
 
 interface Named {
@@ -73,9 +73,10 @@ function notHere(reference: string, pointers: readonly Pointer[], state: string)
 export async function discardOnHost(
     reference: string,
     shouldReleaseWorkspace: boolean,
-    { state, ask }: Asking,
+    asking: Asking,
     startedAt: Date,
 ): Promise<HostedReport<ToldDiscard> | null> {
+    const { state } = asking;
     const named = parseNamed(reference);
     if (named === null) {
         return null;
@@ -112,8 +113,7 @@ export async function discardOnHost(
             [...local, ...remote],
         );
     }
-    const report = await askDiscard(pointer, shouldReleaseWorkspace, { state, ask }, startedAt);
-    return { host: pointer.host, report };
+    return askDiscard(pointer, shouldReleaseWorkspace, asking, startedAt);
 }
 
 const noneOpen = (host: string) =>
@@ -128,12 +128,27 @@ function mayBeDone({ host, attempt }: Pointer, shouldReleaseWorkspace: boolean):
         : `${what}; to repeat it: --apply --discard ${attempt}${release}`;
 }
 
+const settle = async (
+    state: string,
+    pointer: Pointer,
+    { session, report }: Extract<DiscardAnswer, { outcome: "reported" }>,
+): Promise<DiscardReport> => {
+    if (report.outcome === "advance") {
+        return close(state, pointer, session, report);
+    }
+    // The pointer stays open: the attempt may have ended there all the same, which the loop's next
+    // iteration learns. A report that names no attempt found none to discard.
+    return report.attempt === null && report.config?.error === undefined
+        ? { ...report, reasons: [...report.reasons, noneOpen(pointer.host)] }
+        : report;
+};
+
 async function askDiscard(
     pointer: Pointer,
     shouldReleaseWorkspace: boolean,
-    { state, ask }: Asking,
+    asking: Asking,
     startedAt: Date,
-): Promise<ToldDiscard> {
+): Promise<HostedReport<ToldDiscard>> {
     const { host, launch, attempt, task } = pointer;
     const undone = (reasons: string[]): DiscardReport => ({
         ...blankDiscard(startedAt),
@@ -141,7 +156,7 @@ async function askDiscard(
         task: { source: task.source, id: task.id },
         reasons,
     });
-    const asked = await askFor(ask, host, {
+    const asked = await askFor(asking.ask, host, {
         schema: HOST_REQUEST_SCHEMA,
         op: "discard",
         launch,
@@ -149,27 +164,15 @@ async function askDiscard(
     });
     if (!asked.ok) {
         const report = undone(asked.reasons);
-        return asked.mayHaveDone
-            ? {
-                  ...report,
-                  removed: null,
-                  reasons: [...asked.reasons, mayBeDone(pointer, shouldReleaseWorkspace)],
-              }
-            : report;
+        const reasons = [...asked.reasons, mayBeDone(pointer, shouldReleaseWorkspace)];
+        return { host, report: asked.mayHaveDone ? { ...report, removed: null, reasons } : report };
     }
     const { answer } = asked;
-    if (answer.outcome === "busy") {
-        return undone([`${host} is busy: another run holds its run lock`]);
-    }
-    const { report } = answer;
-    if (report.outcome === "advance") {
-        return close(state, pointer, answer.session, report);
-    }
-    // The pointer stays open: the attempt may have ended there all the same, which the loop's next
-    // iteration learns. A report that names no attempt found none to discard.
-    return report.attempt === null && report.config?.error === undefined
-        ? { ...report, reasons: [...report.reasons, noneOpen(host)] }
-        : report;
+    const report =
+        answer.outcome === "busy"
+            ? undone([`${host} is busy: another run holds its run lock`])
+            : await settle(asking.state, pointer, answer);
+    return { host, report, ...(await pushAfter(host, answer, asking)) };
 }
 
 // The attempt is discarded whether or not the pointer can be written, so a failure is a note.

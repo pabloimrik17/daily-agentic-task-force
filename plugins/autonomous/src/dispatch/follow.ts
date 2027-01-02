@@ -14,6 +14,7 @@ import type { LaunchStatus } from "../hosts/request-status.ts";
 import type { Result } from "../result.ts";
 import type { RunContext } from "../runner.ts";
 import type { StageId } from "../stages/stage.ts";
+import type { HostPush } from "./host-push.ts";
 import { byHost, type IterationHost, type StatusReply } from "./iteration-hosts.ts";
 import { openPointers, readPointers, updatePointer, type Pointer } from "./pointers.ts";
 
@@ -51,7 +52,10 @@ export interface Followed {
     attempts: HeldAttempt[];
     hosts: FollowedHost[]; // the ones that held an open attempt when the run began
     failures: string[]; // of pointers that could not be saved
+    pushes: HostPush[]; // of the hosts asked that had Beads writes to push
 }
+
+type FollowedPart = Omit<Followed, "pushes">;
 
 // The launch of an attempt not known yet goes by its task and stage.
 export function dispatchedName({ attempt, task, stage }: Dispatched): string {
@@ -188,7 +192,7 @@ async function settle(
     }
 }
 
-function silent(host: string, pointers: readonly Pointer[], unanswered: Silence): Followed {
+function silent(host: string, pointers: readonly Pointer[], unanswered: Silence): FollowedPart {
     const open = pointers.map((pointer) => dispatchedOf(pointer));
     return {
         attempts: [],
@@ -200,7 +204,7 @@ function silent(host: string, pointers: readonly Pointer[], unanswered: Silence)
 const given = <T>(values: readonly (T | undefined)[]): T[] =>
     values.filter((value) => value !== undefined);
 
-async function followHost(state: string, host: IterationHost): Promise<Followed> {
+async function followHost(state: string, host: IterationHost): Promise<FollowedPart> {
     const { label, pointers } = host;
     const reply = await host.status;
     if (reply === null || pointers.length === 0) {
@@ -235,7 +239,7 @@ async function followHost(state: string, host: IterationHost): Promise<Followed>
     };
 }
 
-function merged(parts: readonly Followed[]): Followed {
+function merged(parts: readonly FollowedPart[]): FollowedPart {
     return {
         attempts: parts.flatMap(({ attempts }) => attempts),
         hosts: parts.flatMap(({ hosts }) => hosts),
@@ -243,13 +247,17 @@ function merged(parts: readonly Followed[]): Followed {
     };
 }
 
-// Waits for every host asked, one with no attempt included: the later steps need its answer. A run
-// that asks none only says what the pointers hold.
+// Waits for every host asked and for its push, one with no attempt included: the later steps need its
+// answer, and the pull of Beads what it pushed. A run that asks none only says what the pointers hold.
 export async function followDispatched(ctx: RunContext): Promise<Result<Followed>> {
     const { state } = ctx.io;
     if (ctx.hosts !== undefined) {
-        const parts = await Promise.all(ctx.hosts.map(async (host) => followHost(state, host)));
-        return { ok: true, value: merged(parts) };
+        const [parts, pushes] = await Promise.all([
+            Promise.all(ctx.hosts.map(async (host) => followHost(state, host))),
+            Promise.all(ctx.hosts.map(async ({ push }) => push)),
+        ]);
+        const sent = given(pushes.map((push) => push ?? undefined));
+        return { ok: true, value: { ...merged(parts), pushes: sent } };
     }
     const read = await readPointers(state);
     if (!read.ok) {
@@ -261,5 +269,5 @@ export async function followDispatched(ctx: RunContext): Promise<Result<Followed
             reason: "only an iteration of the loop with --apply asks a host",
         }),
     );
-    return { ok: true, value: merged(parts) };
+    return { ok: true, value: { ...merged(parts), pushes: [] } };
 }

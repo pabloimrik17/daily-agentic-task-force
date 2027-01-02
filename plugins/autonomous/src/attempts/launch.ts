@@ -8,6 +8,7 @@ import { basename } from "node:path";
 import type { AdvisedStage, AutonomousConfig, Scope, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor } from "../label-triage/write.ts";
+import type { HostPush } from "../dispatch/host-push.ts";
 import { launchElsewhere } from "../dispatch/launch-elsewhere.ts";
 import { readPointers } from "../dispatch/pointers.ts";
 import { dispatchedTo, doesDispatch, ONLY_WITH_APPLY } from "../dispatch/step.ts";
@@ -110,6 +111,9 @@ export interface LaunchData {
     // The host dispatch chose; absent when it is this machine. That host reads the recommendation and
     // makes the advice, so both are null here.
     host?: string;
+    // What became of the Beads push asked of that host after its answer; absent when none was. A
+    // failed one leaves the launch as it is.
+    push?: HostPush;
 }
 
 // Design D3 of add-task-loop: which check stopped `launch` with `wait`, read by a task loop's end.
@@ -304,11 +308,12 @@ async function launchThere(
         return stopped(late, placed);
     }
     const launched = await launchElsewhere(ctx, host, { task, stage });
-    const { outcome, reasons, attempt = null, waited } = launched;
+    const { outcome, reasons, attempt = null, waited, push } = launched;
     return result(outcome, reasons, {
         ...placed,
         attempt,
         ...(waited !== undefined && { waited }),
+        ...(push !== undefined && { push }),
     });
 }
 

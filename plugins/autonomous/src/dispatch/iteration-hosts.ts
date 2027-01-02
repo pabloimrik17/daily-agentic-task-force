@@ -8,6 +8,7 @@ import type { HostState } from "../hosts/inventory.ts";
 import { HOST_REQUEST_SCHEMA, type StatusAnswer, type StatusRequest } from "../hosts/request.ts";
 import { resolveRunnerSettings } from "../runner-settings.ts";
 import type { HostEntry } from "./eligible.ts";
+import { askPush, type HostPush } from "./host-push.ts";
 import { openPointers, readPointers, type Pointer } from "./pointers.ts";
 
 // Each reason names the host.
@@ -24,6 +25,9 @@ export interface IterationHost {
     inventory: HostState | null;
     pointers: readonly Pointer[]; // the ones open when the iteration began
     status: Promise<StatusReply> | null; // null when the host is not asked; never rejects
+    // Of the host's Beads writes, sent once its `status` answer tells of some: null when it does not,
+    // absent when the host is not asked. It never rejects, and `status` does not wait for it.
+    push?: Promise<HostPush | null>;
     waits?: HostEntry["waits"]; // absent when none
 }
 
@@ -64,7 +68,7 @@ export function listedOthers(
     return listed.filter(({ label }) => own.every((each) => keyOf(each) !== keyOf(label)));
 }
 
-type Known = Omit<IterationHost, "status">;
+type Known = Omit<IterationHost, "status" | "push">;
 
 // The hosts of the inventory that are still listed, in its order, then the others that hold an open
 // attempt. The loop's own machine is never listed, so it is one of the others at most.
@@ -105,6 +109,19 @@ async function askStatus(
         : { kind: "failed", reason: `${label}: ${answer.reason}` };
 }
 
+const pushAfterStatus = async (
+    asker: HostAsker,
+    label: string,
+    status: Promise<StatusReply>,
+): Promise<HostPush | null> => {
+    const reply = await status;
+    if (reply.kind !== "answered" || !reply.answer.beads.unpushed) {
+        return null;
+    }
+    const push = await askPush(async (host, request) => askHost(asker, host, request), label);
+    return { host: label, ...push };
+};
+
 // Undefined with no host to know about, and with a pointer that cannot be read, which `reconcile`
 // reports. The calls are started, not waited for.
 export async function askHosts(
@@ -123,14 +140,17 @@ export async function askHosts(
         config.merge.askAgainIterations * resolveRunnerSettings(args, load).intervalMinutes.value;
     const hosts = known.map((host): IterationHost => {
         const launches = host.pointers.map(({ launch }) => launch);
-        const isAsked = canComeIn(host) || launches.length > 0;
+        if (!canComeIn(host) && launches.length === 0) {
+            return { ...host, status: null };
+        }
         const request = {
             schema: HOST_REQUEST_SCHEMA,
             op: "status",
             launches,
             askAgainMinutes,
         } as const;
-        return { ...host, status: isAsked ? askStatus(asker, host.label, request) : null };
+        const status = askStatus(asker, host.label, request);
+        return { ...host, status, push: pushAfterStatus(asker, host.label, status) };
     });
     return hosts.length === 0 ? undefined : hosts;
 }

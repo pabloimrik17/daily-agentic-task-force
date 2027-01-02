@@ -8,15 +8,22 @@ import { launchStep } from "../attempts/launch.ts";
 import { listRecords, writeRecord } from "../attempts/state.ts";
 import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { HostReply } from "../hosts/ask.ts";
+import type { PushReport } from "../hosts/request-beads.ts";
 import { answers, NOTHING_UNPUSHED } from "../hosts/request-fixtures.ts";
-import { failedAnswer, type HostRequest, type LaunchRequest } from "../hosts/request.ts";
+import {
+    failedAnswer,
+    type HostRequest,
+    type LaunchRequest,
+    type PushRequest,
+} from "../hosts/request.ts";
 import type { LaunchReport } from "../hosts/request-launch.ts";
+import { hostMemory, rememberingAsk } from "../loop/host-inventory.ts";
 import type { StepResult } from "../runner.ts";
 import type { SelectedUnit } from "../select/types.ts";
 import type { Asking } from "./ask-for.ts";
 import { LOCAL, loopContext, selecting, sentTo, STUDIO } from "./launch-fixtures.ts";
 import type { Pointer } from "./pointers.ts";
-import { ATTEMPT, dispatched, pointersOf } from "./test-fixtures.ts";
+import { ATTEMPT, dispatched, hostIn, pointersOf } from "./test-fixtures.ts";
 
 let state: string;
 
@@ -327,5 +334,126 @@ describe("The launch step", () => {
         const { outcome } = await launchStep.run(loopContext(state, results));
         expect(outcome).toBe("not-evaluable");
         expect(await pointersOf(state)).toEqual([]);
+    });
+});
+
+type PushReply = HostReply<PushRequest>;
+
+const unpushed = (report: LaunchReport): Reply => ({
+    kind: "answered",
+    answer: { ...answers, beads: { unpushed: true }, op: "launch", ...report },
+});
+const pushing = (report: PushReport): PushReply => ({
+    kind: "answered",
+    answer: { ...answers, op: "push", ...report },
+});
+const STARTED: LaunchReport = {
+    outcome: "launched",
+    attempt: { id: ATTEMPT, state: "started", session: "session-1" },
+    warnings: [],
+};
+
+// A launch there, and the pointer on disk when the push was asked for.
+const launchThenPush = async (
+    reply: Reply,
+    push: PushReply,
+): Promise<Awaited<ReturnType<typeof launchStep.run>> & { asked: string[]; before: Pointer[] }> => {
+    const asked: string[] = [];
+    const before: Pointer[] = [];
+    const ask: Asking["ask"] = async (label, { op }) => {
+        asked.push(`${label} ${op}`);
+        if (op === "push") {
+            before.push(...(await pointersOf(state)));
+        }
+        return (op === "push" ? push : reply) as never;
+    };
+    const placed = [selecting(undefined), sentTo(STUDIO)];
+    const result = await launchStep.run(loopContext(state, placed, ask));
+    return { ...result, asked, before };
+};
+
+describe("The machine that asked requests the push, after a launch", () => {
+    it("Launch on a host: one push, once the pointer is saved", async () => {
+        const reply = unpushed(STARTED);
+        const { outcome, reasons, data, asked, before } = await launchThenPush(
+            reply,
+            pushing({ outcome: "pushed" }),
+        );
+
+        expect(asked).toEqual(["studio launch", "studio push"]);
+        expect(before).toMatchObject([{ attempt: ATTEMPT, state: "started", open: true }]);
+        expect(outcome).toBe("advance");
+        expect(reasons).toEqual([`launched ${ATTEMPT} on studio`]);
+        expect(data.push).toEqual({ host: "studio", outcome: "pushed" });
+    });
+
+    it.each<[string, PushReply, string]>([
+        [
+            "fails there",
+            pushing({ outcome: "failed", reason: "authentication\n failed" }),
+            "authentication failed",
+        ],
+        [
+            "gets no answer",
+            { kind: "unreachable", reason: "studio: no answer within 300 s" },
+            "no answer within 300 s",
+        ],
+        [
+            "is refused",
+            { kind: "answered", answer: failedAnswer("push", "no state folder") },
+            "no state folder",
+        ],
+    ])("the launch stands when the push %s", async (_, push, reason) => {
+        const { outcome, reasons, data } = await launchThenPush(unpushed(STARTED), push);
+
+        expect(outcome).toBe("advance");
+        expect(reasons).toEqual([
+            `launched ${ATTEMPT} on studio`,
+            `studio cannot push Beads: ${reason}`,
+        ]);
+        expect(data).toMatchObject({
+            attempt: { id: ATTEMPT, state: "started" },
+            push: { host: "studio", outcome: "failed", reason },
+        });
+        expect(await only()).toMatchObject({ open: true, attempt: ATTEMPT, state: "started" });
+    });
+
+    it("a push with no answer leaves the host in for the loop", async () => {
+        const memory = { ...hostMemory(), hostInventory: [hostIn("studio")] };
+        const asked: string[] = [];
+        const ask = rememberingAsk(memory, async (_label, { op }) => {
+            asked.push(op);
+            return Promise.resolve((op === "push" ? LOST : unpushed(STARTED)) as never);
+        });
+        const placed = [selecting(undefined), sentTo(STUDIO)];
+        const { outcome } = await launchStep.run(loopContext(state, placed, ask));
+
+        expect([outcome, asked]).toEqual(["advance", ["launch", "push"]]);
+        expect(memory.hostInventory).toEqual([hostIn("studio")]);
+    });
+
+    it.each<[string, LaunchReport]>([
+        ["waits", { outcome: "waits", waited: "taken", reason: "it carries taken" }],
+        ["is busy", { outcome: "busy" }],
+    ])("asks for the push of a host that %s and has writes of before", async (_, report) => {
+        const { outcome, asked, before } = await launchThenPush(
+            unpushed(report),
+            pushing({ outcome: "pushed" }),
+        );
+
+        expect(outcome).toBe("wait");
+        expect(asked).toEqual(["studio launch", "studio push"]);
+        expect(before).toMatchObject([{ open: false }]);
+    });
+
+    it.each<[string, Reply]>([
+        ["has nothing to push", LAUNCHED],
+        ["failed", FAILED],
+        ["is lost", LOST],
+    ])("asks for none when the answer %s", async (_, reply) => {
+        const { data, asked } = await launchThenPush(reply, pushing({ outcome: "pushed" }));
+
+        expect(asked).toEqual(["studio launch"]);
+        expect(data).not.toHaveProperty("push");
     });
 });

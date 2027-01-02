@@ -169,6 +169,19 @@ describe("Time limits of host requests", () => {
         expect(calls.map((call) => call.limitMs)).toEqual([limit * 1000]);
     });
 
+    it.each([
+        ["a shorter one holds, and the reason names it", 42_000, 42],
+        ["a longer one does not", 400_000, 300],
+    ])("with a limit given for the call, %s", async (_, given, limit) => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        const { contract, calls } = fakeContract(() => ({ kind: "timed-out", reason: "" }));
+
+        const reply = await askHost(asker(contract), "studio", PUSH, given);
+
+        expect(reply).toMatchObject({ reason: `studio: no answer within ${limit} s` });
+        expect(calls.map((call) => call.limitMs)).toEqual([limit * 1000]);
+    });
+
     it("takes the copy of a large request from the same limit", async () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         const { contract, calls, copies } = fakeContract(

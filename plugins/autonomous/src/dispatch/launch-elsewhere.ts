@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { holdingAttempt, holdingReason } from "../attempts/open-attempt.ts";
 import { taskKey, type AttemptTask } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
-import type { HostReply } from "../hosts/ask.ts";
+import type { AskHost, HostReply } from "../hosts/ask.ts";
 import type { LaunchReport } from "../hosts/request-launch.ts";
 import { HOST_REQUEST_SCHEMA, type LaunchRequest } from "../hosts/request.ts";
 import { shortHostname } from "../hosts/rex.ts";
@@ -15,6 +15,7 @@ import type { Result } from "../result.ts";
 import type { RunContext } from "../runner.ts";
 import type { StageName } from "../select/types.ts";
 import { errorText } from "../update/copy.ts";
+import { askPush, pushFailures, type HostPush } from "./host-push.ts";
 import {
     createPointer,
     openPointers,
@@ -29,6 +30,7 @@ type Waits = Extract<LaunchReport, { outcome: "waits" }>["waited"];
 type Elsewhere = { outcome: "advance" | "wait" | "not-evaluable"; reasons: string[] } & {
     attempt?: Launched["attempt"];
     waited?: Waits; // the check that stopped it, here or on the host
+    push?: HostPush; // of the host's Beads writes, when its answer told of some
 };
 
 const broken = (...reasons: string[]): Elsewhere => ({ outcome: "not-evaluable", reasons });
@@ -122,6 +124,20 @@ async function settle(
           };
 }
 
+// An answer that is lost or a failure tells nothing of the host's writes: its next `status` does.
+const withPush = async (
+    settled: Elsewhere,
+    ask: AskHost,
+    host: string,
+    reply: HostReply<LaunchRequest>,
+): Promise<Elsewhere> => {
+    if (reply.kind !== "answered" || !reply.answer.ok || !reply.answer.beads.unpushed) {
+        return settled;
+    }
+    const push = { host, ...(await askPush(ask, host)) };
+    return { ...settled, reasons: [...settled.reasons, ...pushFailures([push])], push };
+};
+
 // The host checks everything else about the task itself.
 export async function launchElsewhere(
     { io, now, askHost }: RunContext,
@@ -156,5 +172,5 @@ export async function launchElsewhere(
         task: { source: task.source, id: task.id },
         stage,
     });
-    return settle(io.state, pointer, reply);
+    return withPush(await settle(io.state, pointer, reply), askHost, host, reply);
 }
