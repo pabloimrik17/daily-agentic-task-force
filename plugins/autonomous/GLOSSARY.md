@@ -405,7 +405,8 @@ candidates; it never chooses anything else.
 A task that is never a candidate because no session could be launched for it,
 for a reason that only a person can remove: no repository can be inferred for
 it, its stage's prerequisites fail (as with a lagging stage label) or cannot be
-read twice in a loop, or one of
+read twice in a loop, it cannot be told whether its pull request was merged by
+hand, for a reason on this machine and not in the forge, or one of
 its attempts is retained. A task
 that waits for something that ends by itself, such as a free slot, is not
 stuck.
