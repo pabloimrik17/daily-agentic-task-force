@@ -638,6 +638,44 @@ describe("The pushes of a host", () => {
         ]);
     });
 
+    it("Host updated between its status answer and the push: no later request of this process goes to it", async () => {
+        const { requests } = await loop({
+            here: {},
+            iterations: 3,
+            answering: ({ op }) =>
+                op === "push"
+                    ? { ...pushAnswer({ outcome: "pushed" }), schema: "autonomous.host-answer.v3" }
+                    : status({ launches: [], beads: UNPUSHED }),
+        });
+
+        expect(requests.map(({ request }) => request.op)).toEqual(["status", "push"]);
+    });
+
+    it("Host updated between its status answer and the push: no task goes to it in that iteration either", async () => {
+        const { requests, reports, details } = await loop({
+            here: { "X-20": at("implement") },
+            spent: isAlwaysSpent,
+            answering: ({ op }) =>
+                op === "push"
+                    ? { ...pushAnswer({ outcome: "pushed" }), schema: "autonomous.host-answer.v3" }
+                    : status({ launches: [], beads: UNPUSHED }),
+        });
+
+        const reason =
+            "studio answers with autonomous.host-answer.v3, which this loop does not read";
+        expect(requests.map(({ request }) => request.op)).toEqual(["status", "push"]);
+        expect(excludedIn(reports[0])).toMatchObject([
+            {
+                id: "X-20",
+                detail: expect.stringContaining(`version unreadable: ${reason}`) as string,
+            },
+        ]);
+        expect(stepOf(reports[0], "reconcile").reasons).toContain(
+            `studio cannot push Beads: ${reason}`,
+        );
+        expect(details[0]?.[0]).toContain("⚠ studio cannot push Beads: studio answers with");
+    });
+
     it("its line comes before the one of the Beads pull", async () => {
         const { details } = await loop({
             here: {},

@@ -184,11 +184,15 @@ const notePush = (memory: HostMemory, label: string, push: PushReport): void => 
 // A host with no answer says nothing of its push, so what is known of it stays.
 const notedPush = async (
     memory: HostMemory,
-    { label, status }: IterationHost,
+    { label, status, unread }: IterationHost,
     push: NonNullable<IterationHost["push"]>,
 ): Promise<HostPush | null> => {
     const pushed = await push;
     const reply = await status;
+    const other = await unread;
+    if (other) {
+        noteUnread(memory, label, other);
+    }
     if (pushed !== null) {
         notePush(memory, label, pushed);
     } else if (reply?.kind === "answered" && !reply.answer.beads.unpushed) {

@@ -3,12 +3,17 @@
 
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig } from "../config.ts";
-import { askHost, type HostAsker } from "../hosts/ask.ts";
+import { askHost, type HostAsker, type HostReply } from "../hosts/ask.ts";
 import type { HostState } from "../hosts/inventory.ts";
-import { HOST_REQUEST_SCHEMA, type StatusAnswer, type StatusRequest } from "../hosts/request.ts";
+import {
+    HOST_REQUEST_SCHEMA,
+    type PushRequest,
+    type StatusAnswer,
+    type StatusRequest,
+} from "../hosts/request.ts";
 import { resolveRunnerSettings } from "../runner-settings.ts";
 import type { HostEntry } from "./eligible.ts";
-import { askPush, type HostPush } from "./host-push.ts";
+import { PUSH, pushReportOf, type HostPush } from "./host-push.ts";
 import { openPointers, readPointers, type Pointer } from "./pointers.ts";
 
 // Each reason names the host.
@@ -17,6 +22,8 @@ export type StatusReply =
     | { kind: "unreachable"; reason: string } // for this iteration only
     | { kind: "other-schema"; schema: string; reason: string } // out until the loop's process ends
     | { kind: "failed"; reason: string }; // it answered nothing the loop can use
+
+type OtherSchema = Extract<StatusReply, { kind: "other-schema" }>;
 
 export interface IterationHost {
     label: string;
@@ -28,6 +35,9 @@ export interface IterationHost {
     // Of the host's Beads writes, sent once its `status` answer tells of some: null when it does not,
     // absent when the host is not asked. It never rejects, and `status` does not wait for it.
     push?: Promise<HostPush | null>;
+    // That push when one side did not read the other, as after an update of the host since its `status`
+    // answer: null when they did or none was sent. The host is then out, whatever `status` says.
+    unread?: Promise<OtherSchema | null>;
     waits?: HostEntry["waits"]; // absent when none
 }
 
@@ -68,7 +78,7 @@ export function listedOthers(
     return listed.filter(({ label }) => own.every((each) => keyOf(each) !== keyOf(label)));
 }
 
-type Known = Omit<IterationHost, "status" | "push">;
+type Known = Omit<IterationHost, "status" | "push" | "unread">;
 
 // The hosts of the inventory that are still listed, in its order, then the others that hold an open
 // attempt. The loop's own machine is never listed, so it is one of the others at most.
@@ -113,13 +123,23 @@ const pushAfterStatus = async (
     asker: HostAsker,
     label: string,
     status: Promise<StatusReply>,
-): Promise<HostPush | null> => {
+): Promise<HostReply<PushRequest> | null> => {
     const reply = await status;
-    if (reply.kind !== "answered" || !reply.answer.beads.unpushed) {
-        return null;
-    }
-    const push = await askPush(async (host, request) => askHost(asker, host, request), label);
-    return { host: label, ...push };
+    return reply.kind === "answered" && reply.answer.beads.unpushed
+        ? askHost(asker, label, PUSH)
+        : null;
+};
+
+type SentPush = ReturnType<typeof pushAfterStatus>;
+
+const pushOf = async (label: string, sent: SentPush): Promise<HostPush | null> => {
+    const reply = await sent;
+    return reply && { host: label, ...pushReportOf(label, reply) };
+};
+
+const unreadOf = async (sent: SentPush): Promise<OtherSchema | null> => {
+    const reply = await sent;
+    return reply?.kind === "other-schema" ? reply : null;
 };
 
 // Undefined with no host to know about, and with a pointer that cannot be read, which `reconcile`
@@ -150,7 +170,8 @@ export async function askHosts(
             askAgainMinutes,
         } as const;
         const status = askStatus(asker, host.label, request);
-        return { ...host, status, push: pushAfterStatus(asker, host.label, status) };
+        const sent = pushAfterStatus(asker, host.label, status);
+        return { ...host, status, push: pushOf(host.label, sent), unread: unreadOf(sent) };
     });
     return hosts.length === 0 ? undefined : hosts;
 }

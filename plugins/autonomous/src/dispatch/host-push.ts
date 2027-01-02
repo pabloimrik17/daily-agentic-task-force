@@ -17,7 +17,7 @@ export interface OwnPush {
     failure: () => string | null; // why the last one failed, as of now; null when it did not
 }
 
-const PUSH: PushRequest = { schema: HOST_REQUEST_SCHEMA, op: "push" };
+export const PUSH: PushRequest = { schema: HOST_REQUEST_SCHEMA, op: "push" };
 
 const withoutHost = (host: string, reason: string): string => {
     const prefix = `${host}: `;

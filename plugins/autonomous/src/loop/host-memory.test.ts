@@ -307,6 +307,25 @@ describe("The Beads pushes that failed", () => {
         expect(memory.pushFailures.size).toBe(0);
     });
 
+    it("of a host that does not read the loop put it out, and the next inventory keeps it out", async () => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        const host = {
+            ...iterationHost("studio", [], beads(true)),
+            push: Promise.resolve({
+                host: "studio",
+                outcome: "failed" as const,
+                reason: NOT_READ.reason,
+            }),
+            unread: Promise.resolve(NOT_READ),
+        };
+        await Promise.all(rememberedHosts(memory, [host]).map(async ({ push }) => push));
+
+        const out = { state: "out", reason: "version unreadable", detail: NOT_READ.reason };
+        expect(memory.hostInventory).toMatchObject([out, { state: "in" }]);
+        await inventory(memory);
+        expect(memory.hostInventory).toMatchObject([out, { state: "in" }]);
+    });
+
     it("are kept of a push that follows a launch too, until one works", async () => {
         const memory = await failing();
         await rememberingAsk(memory, replying(pushReply({ outcome: "pushed" })))("studio", PUSH);

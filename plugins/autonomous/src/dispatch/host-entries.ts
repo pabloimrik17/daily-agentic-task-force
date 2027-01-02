@@ -44,7 +44,7 @@ const whyNoBeads = (beads: BeadsState | undefined, here: string | null): string 
 };
 
 async function entryOf(
-    { label, inventory, status, waits = [] }: IterationHost,
+    { label, inventory, status, unread, waits = [] }: IterationHost,
     beadsHere: string | null,
 ): Promise<AnsweredHost[]> {
     if (inventory === null) {
@@ -55,7 +55,7 @@ async function entryOf(
     return [
         {
             host: { kind: "host", label },
-            inventory: inventoryOf(inventory, reply),
+            inventory: inventoryOf(inventory, (await unread) ?? reply),
             status: answer,
             waits,
             beads: whyNoBeads(answer?.beads, beadsHere),
