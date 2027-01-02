@@ -36,6 +36,7 @@ import type { RunContext } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
 import { ADVICE_EFFORTS, ADVICE_MODELS } from "../../sessions/advice.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
+import { fakeTextTrust } from "../../trust-fixtures.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import { TEAMMATES_CONTEXT_KEY } from "../teammates.ts";
@@ -214,6 +215,7 @@ function readers(
     };
     return {
         context,
+        textTrust: fakeTextTrust().linear,
         pullRequests: pullRequests as PullRequests,
         openspec: async (args) => {
             calls.push(`openspec ${args.join(" ")}`);

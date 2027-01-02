@@ -2,9 +2,9 @@
 
 ## 1. The trust rule and its read
 
-- [ ] 1.1 In `trust.ts`, add the pure function of design decisions 1 and 2: author trusted or not, and a verdict with its reason for the description and the title. Verify in `trust.test.ts` with one case per scenario of "Trusted description" and "Trusted title", the tie in seconds included
-- [ ] 1.2 Add the GraphQL read of one issue, with recorded fixtures: trusted author; stranger unedited; stranger edited by someone else; edited by the stranger after that; edited last by a bot; edited with a null editor; deleted author; renamed by each of these; an owner's issue renamed by a bot and edited by the owner afterwards. Verify that a failed call, a response with `errors` and a missing field are errors naming the command
-- [ ] 1.3 Add the reader per source to `StageReaders` and `attempts/stage-env.ts`; Linear and Beads answer "trusted" with no call. Verify that their fake CLI is never called
+- [x] 1.1 In `trust.ts`, add the pure function of design decisions 1 and 2: author trusted or not, and a verdict with its reason for the description and the title. Verify in `trust.test.ts` with one case per scenario of "Trusted description" and "Trusted title", the tie in seconds included
+- [x] 1.2 Add the GraphQL read of one issue, with recorded fixtures: trusted author; stranger unedited; stranger edited by someone else; edited by the stranger after that; edited last by a bot; edited with a null editor; deleted author; renamed by each of these; an owner's issue renamed by a bot and edited by the owner afterwards. Verify that a failed call, a response with `errors` and a missing field are errors naming the command
+- [x] 1.3 Add the reader per source to `StageReaders` and `attempts/stage-env.ts`; Linear and Beads answer "trusted" with no call. Verify that their fake CLI is never called
 
 ## 2. The launch gate
 
@@ -30,5 +30,5 @@
 ## 6. Docs and checks
 
 - [ ] 6.1 Update the plugin README: what makes a description and a title trusted, which launches stop and how to clear them, what the prompts leave out or quote, and the triage rule. It must also say that editing a stranger's issue approves all of it, that the edit must change the text, that another account of the owner's needs collaborator access, and that turning on Asks, Slack or issue sync in Linear reopens the decision not to filter there. Link ADR 0022 if pabloimrik17/daily-agentic-task-force#247 is merged. Verify with `bun run lint:markdownlint`
-- [ ] 6.2 Run the query of 1.2 once, read-only, against a real public issue that was edited and renamed, and compare its shape with the fixtures and its title and body with what `gh issue list` prints for the same issue, one with `\r\n` line endings
+- [x] 6.2 Run the query of 1.2 once, read-only, against a real public issue that was edited and renamed, and compare its shape with the fixtures and its title and body with what `gh issue list` prints for the same issue, one with `\r\n` line endings
 - [ ] 6.3 Run `bun run lint:oxfmt`, `lint:eslint`, `lint:knip`, `lint:fallow`, `typecheck`, `test` and `openspec validate launch-on-trusted-descriptions --strict`; all pass

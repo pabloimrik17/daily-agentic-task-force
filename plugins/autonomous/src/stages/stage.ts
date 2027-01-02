@@ -4,7 +4,7 @@
 
 import type { AttemptRecord } from "../attempts/record.ts";
 import type { AutonomousConfig, TeammatesConfig } from "../config.ts";
-import type { ContextReader } from "../context/types.ts";
+import type { ContextReader, TextTrustReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { PullRequests } from "../pull-request/port.ts";
@@ -34,6 +34,7 @@ export function isStageId(value: string): value is StageId {
 
 interface StageReaders {
     context: ContextReader; // of the task's source
+    textTrust: TextTrustReader; // of the task's source
     pullRequests: PullRequests; // bound to the repository
     openspec: Exec;
     git: Exec; // run with `-C <directory>`

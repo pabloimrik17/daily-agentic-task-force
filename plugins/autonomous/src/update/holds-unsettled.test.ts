@@ -14,6 +14,7 @@ import { config } from "../label-triage/test-fixtures.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import { main, type MainDeps as MainDependencies } from "../run.ts";
+import { fakeTextTrust } from "../trust-fixtures.ts";
 import {
     applyAnswers,
     copyPath,
@@ -79,6 +80,7 @@ function dependencies(
         advice: async () => Promise.resolve({ ok: false, error: "unused" }),
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
+        textTrust: fakeTextTrust,
         openspec: async () => Promise.resolve({ ok: false, error: "unused" }),
         openspecIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
         git: async () => Promise.resolve({ ok: false, error: "unused" }),

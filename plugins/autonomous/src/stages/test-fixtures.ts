@@ -27,6 +27,7 @@ import type { RunContext } from "../runner.ts";
 import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts";
 import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
+import { fakeTextTrust } from "../trust-fixtures.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
 import { STAGES } from "./registry.ts";
 import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
@@ -100,6 +101,7 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
                         value: { ...emptyContext(), createdAt: "2026-11-20T00:00:00Z" },
                     }),
             },
+            textTrust: fakeTextTrust().linear,
             pullRequests: new Proxy({} as StageEnv["readers"]["pullRequests"], {
                 get: () => unused,
             }),
@@ -305,6 +307,7 @@ export function loggingReaders(
     };
     return {
         context,
+        textTrust: fakeTextTrust().linear,
         pullRequests: pullRequests as PullRequests,
         openspec: async (args) => {
             calls.push(`openspec ${args.join(" ")}`);
@@ -403,6 +406,11 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
                 beads: readers.context,
                 github: readers.context,
                 linear: readers.context,
+            }),
+            textTrust: () => ({
+                beads: readers.textTrust,
+                github: readers.textTrust,
+                linear: readers.textTrust,
             }),
             pullRequests: () => readers.pullRequests,
             openspec: readers.openspec,

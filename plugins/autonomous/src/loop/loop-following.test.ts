@@ -89,6 +89,7 @@ async function run(
         naming: refused,
         pullRequests: () => unused(),
         context: unused,
+        textTrust: unused,
         openspec: refused,
         openspecIn: () => refused,
         git: refused,

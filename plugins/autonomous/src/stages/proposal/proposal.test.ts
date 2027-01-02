@@ -37,6 +37,7 @@ import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.
 import type { SelectData, WorkTask } from "../../select/types.ts";
 import { LAST_DEFINITION_KEY, type LastDefinition } from "../../obsolescence/definition.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
+import { fakeTextTrust } from "../../trust-fixtures.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
 import {
@@ -231,6 +232,7 @@ function readers(calls: string[], reads: Reads = {}): StageEnv["readers"] {
     };
     return {
         context,
+        textTrust: fakeTextTrust().linear,
         pullRequests: { find, ...lagReaders(calls, reads) } as PullRequests,
         openspec,
         git: reads.git ?? quietGit(calls),

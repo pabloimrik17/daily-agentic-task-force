@@ -235,6 +235,7 @@ describe("main --answer and the record of unpushed answers", () => {
             naming: refused,
             pullRequests: () => unused(),
             context: unused,
+            textTrust: unused,
             openspec: refused,
             openspecIn: () => refused,
             git: refused,

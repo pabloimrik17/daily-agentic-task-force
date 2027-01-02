@@ -104,6 +104,7 @@ async function loopDependencies(stateDir: string, hosts: Hosts = [{ label: "stud
         naming: refused,
         pullRequests: () => unused(),
         context: unused,
+        textTrust: unused,
         openspec: refused,
         openspecIn: () => refused,
         git: refused,

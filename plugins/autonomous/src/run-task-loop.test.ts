@@ -57,6 +57,7 @@ import type { Observed } from "./sessions/manager.ts";
 import type { SessionManagerName } from "./sessions/names.ts";
 import { implementStage } from "./stages/implement/stage.ts";
 import { wrapUpStage } from "./stages/wrap-up/stage.ts";
+import { fakeTextTrust } from "./trust-fixtures.ts";
 import { applyAnswers, copyPath, fakeClaude, writeCopy } from "./update/fixtures/fake-cache.ts";
 
 // The task loop mode of run.ts (spec task-loop; design D1, D2, D6, D10 of add-task-loop): a task
@@ -135,6 +136,7 @@ function dependencies(stateDir: string, overrides: Partial<MainDependencies> = {
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
+        textTrust: fakeTextTrust,
         openspec: failing,
         openspecIn: () => failing,
         git: failing,
