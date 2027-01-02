@@ -41,6 +41,7 @@ import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    describeLeftOutLine,
     gitSync,
     isInOrder,
     isolatedGit,
@@ -79,6 +80,7 @@ const BLOCKER = {
 const EMPTY: TaskContext = {
     createdAt: "2026-01-01T00:00:00Z",
     comments: [],
+    leftOut: null,
     parent: null,
     children: [],
     blockedBy: [],
@@ -1270,3 +1272,5 @@ describe("The proposal's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describeLeftOutLine((autonomy, context) => proposalStage.prompt(input({ autonomy, context })));

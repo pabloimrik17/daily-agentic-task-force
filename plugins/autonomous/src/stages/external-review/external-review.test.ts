@@ -9,6 +9,7 @@ import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../../attemp
 import { attemptDir, promptPath, resultPath } from "../../attempts/state.ts";
 import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
+import type { TaskContext } from "../../context/types.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
 import { NOW as RUN_NOW } from "../../quota-gate/test-fixtures.ts";
 import type {
@@ -38,6 +39,7 @@ import { CHANGE_KEY, CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY } from "../ope
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    describeLeftOutLine,
     expectClaudeOnlyOrchestration,
     installHandoff,
     isInOrder,
@@ -187,6 +189,7 @@ const ROUND_REPORT: ExternalReviewReport = {
 interface PromptOptions {
     autonomy?: "AFK" | "HITL";
     attempt?: number;
+    context?: TaskContext;
     report?: Partial<ExternalReviewReport>;
     bots?: BotStatus[];
     threads?: string;
@@ -207,7 +210,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
-            [CONTEXT_KEY]: JSON.stringify(emptyContext()),
+            [CONTEXT_KEY]: JSON.stringify(options.context ?? emptyContext()),
             [CHANGE_KEY]: CHANGE,
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
             [ADVERSARIAL_REVIEW_KEY]: REVIEW_BODY,
@@ -995,3 +998,7 @@ describe("The external review's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describeLeftOutLine((autonomy, context) =>
+    externalReviewStage.prompt(promptInput({ autonomy, context })),
+);

@@ -13,6 +13,7 @@ describe("beadsContext", () => {
         const result = await beadsContext(exec, CONFIG).read(beadsTask);
         expect(valueOf(result)).toMatchObject({
             createdAt: "2026-01-01T09:30:15Z",
+            leftOut: null,
             comments: [
                 {
                     author: "Demo Author",
@@ -75,6 +76,7 @@ describe("beadsContext", () => {
             value: {
                 createdAt: "2026-01-01T09:30:15Z",
                 comments: [],
+                leftOut: null,
                 parent: null,
                 children: [],
                 blockedBy: [],

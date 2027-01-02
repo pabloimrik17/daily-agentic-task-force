@@ -224,11 +224,10 @@ export function verifyPrompt(input: StagePromptInput): string {
     const autonomy = AUTONOMIES[label];
     const work = workOf(context);
     const sections = [
-        contextSection(
-            context,
-            "verify",
-            "The implementation's and the proposal's stage summaries, and a grill's when the task had one, are among the comments. Weigh it all with the description above, the change's artifacts and the branch's commits before you verify.",
-        ),
+        contextSection(context, "verify", {
+            weigh: "The implementation's and the proposal's stage summaries, and a grill's when the task had one, are among the comments. Weigh it all with the description above, the change's artifacts and the branch's commits before you verify.",
+            attended: label === "HITL",
+        }),
         verificationSection(work, autonomy, DEVIATION[label]),
         reviewSection(work, autonomy, join(dirname(input.resultPath), FINDINGS_FILE)),
         ORCHESTRATION,

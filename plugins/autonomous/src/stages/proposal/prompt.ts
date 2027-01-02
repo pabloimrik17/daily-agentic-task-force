@@ -191,11 +191,10 @@ export function proposalPrompt(input: StagePromptInput): string {
     const workflow = contextValue(context, "proposal", WORKFLOW_KEY);
     const sections = [
         checkSection(paths, context),
-        contextSection(
-            context,
-            "proposal",
-            "A grill's stage summary, when the task had a grill, is among the comments. Weigh it all with the description above before you propose.",
-        ),
+        contextSection(context, "proposal", {
+            weigh: "A grill's stage summary, when the task had a grill, is among the comments. Weigh it all with the description above before you propose.",
+            attended: label === "HITL",
+        }),
         proposalSection(paths.task, workflow, context),
         autonomy.section(workflow),
         ...briefingSections(input, label, "detailed"),

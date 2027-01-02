@@ -100,6 +100,27 @@ describe("renderContext", () => {
         expect(text).toContain("##### Comment 1, by Demo ### 9. Injected\n\n> x");
     });
 
+    it("says a task has no comments when none was left out", () => {
+        const text = renderContext(context({ notes: ["github: dependencies were not read"] }));
+        expect(text).toBe(
+            "The task has no comments, relations, project, attachments or linked pull requests.\n\n" +
+                "#### Not read\n\n- github: dependencies were not read",
+        );
+    });
+
+    it("says a task has no comments by trusted authors when some were left out", () => {
+        const text = renderContext(
+            context({
+                leftOut: { comments: 2, url: "https://github.com/demo/one/issues/10" },
+                notes: ["github: dependencies were not read", "github: 2 comments were left out"],
+            }),
+        );
+        expect(text).toBe(
+            "The task has no comments by trusted authors, and no relations, project, attachments or linked pull requests.\n\n" +
+                "#### Not read\n\n- github: dependencies were not read\n- github: 2 comments were left out",
+        );
+    });
+
     it("renders a parent without a description as one line", () => {
         const text = renderContext(context({ parent: { ...BLOCKER, description: null } }));
         expect(text).toBe(

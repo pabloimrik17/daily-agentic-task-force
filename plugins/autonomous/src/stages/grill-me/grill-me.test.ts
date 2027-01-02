@@ -1218,6 +1218,78 @@ describe("The Context section of the grill-me prompt", () => {
     });
 });
 
+describe("Comments left out of the grill-me prompt", () => {
+    const URL = "https://github.com/demo/left-out/issues/7";
+    const LEFT: TaskContext = {
+        ...TASK_CONTEXT,
+        leftOut: { comments: 1, url: URL },
+        notes: ["github: dependencies were not read", "github: 1 comment was left out"],
+    };
+    const told = [
+        "1 comment was left out of this section",
+        "When you first ask the human for anything",
+        URL,
+        "their own material",
+    ];
+
+    it("tells the human about them for a task carrying AFK", () => {
+        const input = withContext(LEFT);
+        const prompt = grillMeStage.prompt({
+            ...input,
+            task: { ...input.task, labels: ["personal", "AFK", "grill-me"] },
+        });
+
+        expect(isInOrder(contextOf(prompt), [...told, "#### Not read"])).toBe(true);
+    });
+
+    it("a task whose only comment is left out has no comments by trusted authors", () => {
+        const context = contextOf(grillMeStage.prompt(withContext(LEFT)));
+
+        expect(isInOrder(context, [...told, "The task has no comments by trusted authors."])).toBe(
+            true,
+        );
+        expect(context).not.toMatch(/has no comments(?! by trusted authors)/);
+    });
+
+    const LINKED = [{ title: "demo/dotfiles#12", url: MERGED_URL }];
+
+    it.each<[string, Partial<TaskContext>, string]>([
+        ["and a note", {}, "The task has no comments by trusted authors."],
+        [
+            "and nothing unread",
+            { notes: [] },
+            "The task has no comments by trusted authors and no related tasks.",
+        ],
+    ])("says the same beside a linked pull request %s", (_, held, sentence) => {
+        const read = { ...LEFT, pullRequests: LINKED, ...held };
+
+        const context = contextOf(grillMeStage.prompt(withContext(read)));
+
+        expect(context).toContain(sentence);
+        expect(context).not.toMatch(/has no comments(?! by trusted authors)/);
+    });
+
+    it("says nothing about them for a record that predates the count", () => {
+        const { leftOut: _leftOut, ...older } = TASK_CONTEXT;
+
+        const context = contextOf(
+            grillMeStage.prompt(linearInput({ ...CONTEXT, [CONTEXT_KEY]: JSON.stringify(older) })),
+        );
+
+        expect(context).not.toContain("left out");
+        expect(context).not.toContain("trusted authors");
+    });
+
+    it("Section removed: the rest is the same with comments left out", () => {
+        const [rest, restOfEmpty] = [LEFT, TASK_CONTEXT].map((read) => {
+            const prompt = grillMeStage.prompt(withContext(read));
+            return prompt.replace(contextOf(prompt), "");
+        });
+
+        expect(rest).toBe(restOfEmpty);
+    });
+});
+
 describe("The briefing of the grill-me prompt", () => {
     const repeated = "This is another attempt at this stage for this task.";
 

@@ -16,7 +16,7 @@ import { DEFINITION_HEADING } from "../../persist/splice.ts";
 import type { ReturnReason } from "../../obsolescence/definition.ts";
 import { briefingLines } from "../briefing-prompt.ts";
 import { checkLines, lastDefinitionOf, returnReasonOf } from "../obsolescence-prompt.ts";
-import { CONTEXT_KEY, contextSection, contextValue } from "../openspec-stage.ts";
+import { contextSection, readTaskContext } from "../openspec-stage.ts";
 import { renderPrompt } from "../prompt.ts";
 import {
     closingTarget,
@@ -36,8 +36,6 @@ const GRILL_SKILL = "grill-with-docs";
 export const GRILL_ME_SKILLS: readonly string[] = [GRILL_SKILL, HANDOFF_SKILL];
 
 const RECOMMENDS = { stage: "grill-me" } as const satisfies Recommends;
-
-const NO_COMMENTS = "The task has no comments.";
 
 interface Closing {
     attempt: string;
@@ -69,28 +67,33 @@ function returned({ attempt, at, author, body }: ReturnReason): string[] {
     ];
 }
 
+const noComments = ({ leftOut }: TaskContext): string =>
+    leftOut === null ? "The task has no comments" : "The task has no comments by trusted authors";
+
 // `renderContext` calls a task empty only with nothing at all, and a Linear task has a project.
 // A note names something that was not read, so with one nothing is said of the related tasks.
 const unrelated = (context: StageContext): string[] => {
-    const read = JSON.parse(contextValue(context, "grill-me", CONTEXT_KEY)) as TaskContext;
+    const read = readTaskContext(context, "grill-me");
     const { comments, parent, children, blockedBy, blocks, related, duplicates } = read;
     const around = [comments, children, blockedBy, blocks, related, duplicates].flat();
     const rest = [...read.attachments, ...read.pullRequests];
     const isAlone =
         parent === null && around.length === 0 && (read.project !== null || rest.length > 0);
     const sentence =
-        read.notes.length === 0 ? "The task has no comments and no related tasks." : NO_COMMENTS;
+        read.notes.length === 0
+            ? `${noComments(read)} and no related tasks.`
+            : `${noComments(read)}.`;
     return isAlone ? [sentence, ""] : [];
 };
 
 // Unnumbered, like the briefing, so the numbers the other sections cite each other by stay.
 const material = (context: StageContext): string[] => {
-    const { title, lines } = contextSection(
-        context,
-        "grill-me",
-        "Weigh it all with the description above during the grill.",
-        NO_COMMENTS,
-    );
+    // A human runs every grill, whatever the task's autonomy label.
+    const { title, lines } = contextSection(context, "grill-me", {
+        weigh: "Weigh it all with the description above during the grill.",
+        attended: true,
+        emptyWithNotes: `${noComments(readTaskContext(context, "grill-me"))}.`,
+    });
     // Ahead of the rendered context, which is last: after it, it would read as a heading's body.
     return [`### ${title}`, "", ...lines.toSpliced(-1, 0, ...unrelated(context))];
 };

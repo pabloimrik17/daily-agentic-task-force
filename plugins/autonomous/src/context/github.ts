@@ -1,4 +1,5 @@
 // The parent in `gh issue view --json` has no body, so a second call reads it.
+// Only trusted authors' comments are kept (src/trust.ts); the rest are counted.
 
 import type { Exec } from "../exec.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
@@ -7,9 +8,10 @@ import {
     runJson,
     type AuthoredComment,
 } from "../label-triage/trackers/cli-json.ts";
+import { isTrustedAuthor } from "../trust.ts";
 import { array, number, object, string, type Json } from "../validate.ts";
 import { ISSUE_URL, splitId } from "../select/readers/github.ts";
-import { emptyContext, isAbsent } from "./shared.ts";
+import { emptyContext, isAbsent, nullableString } from "./shared.ts";
 import type { ContextLink, ContextReader, RelatedTask, TaskContext } from "./types.ts";
 
 const FIELDS = "createdAt,comments,subIssues,parent,closedByPullRequestsReferences";
@@ -67,19 +69,42 @@ function login(comment: Json, path: string): string | null {
         : string(object(comment.author, `${path}.author`), "login", `${path}.author`);
 }
 
-function comments(root: Json): AuthoredComment[] {
+// A review bot is trusted on a pull request, not on an issue.
+const isTrusted = (value: unknown, index: number): boolean => {
+    const path = `$.comments[${index}]`;
+    const entry = object(value, path);
+    const author = login(entry, path);
+    // gh prints a comment with no author as an empty login, not as a null author.
+    if (author === null || author === "") return false;
+    const association = nullableString(entry, "authorAssociation", path);
+    return isTrustedAuthor({ login: author, association }, () => false);
+};
+
+function comments(root: Json): { kept: AuthoredComment[]; left: number } {
+    const all = array(root.comments, "$.comments");
+    const trusted = all.filter((entry, index) => isTrusted(entry, index));
     const keys = { body: "body", createdAt: "createdAt" };
-    return authoredComments(array(root.comments, "$.comments"), "$.comments", keys, login);
+    const kept = authoredComments(trusted, "$.comments(trusted only)", keys, login);
+    return { kept, left: all.length - trusted.length };
 }
 
-function parseContext(repository: string): (value: unknown) => TaskContext {
+const leftOutNote = (count: number): string =>
+    count === 1
+        ? "github: 1 comment by an author who is not the repository's owner, a member or a collaborator was left out"
+        : `github: ${count} comments by authors who are not the repository's owner, members or collaborators were left out`;
+
+function parseContext(repository: string, issue: string): (value: unknown) => TaskContext {
     return (value) => {
         const root = object(value, "$");
         const notes = ["github: dependencies were not read"];
+        const { kept, left } = comments(root);
+        if (left > 0) notes.push(leftOutNote(left));
+        const url = `https://github.com/${repository}/issues/${issue}`;
         return {
             ...emptyContext(),
             createdAt: string(root, "createdAt", "$"),
-            comments: comments(root),
+            comments: kept,
+            leftOut: left > 0 ? { comments: left, url } : null,
             parent: parent(root, repository),
             children: children(root, repository, notes),
             pullRequests: pullRequests(root, notes),
@@ -116,7 +141,7 @@ export function githubContext(exec: Exec): ContextReader {
                 exec,
                 `gh issue view ${issue} --repo ${repository} --json ${FIELDS}`,
                 ["issue", "view", issue, "--repo", repository, "--json", FIELDS],
-                parseContext(repository),
+                parseContext(repository, issue),
             );
             return result.ok ? withParentBody(exec, result.value) : result;
         },

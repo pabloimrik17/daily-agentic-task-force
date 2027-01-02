@@ -40,6 +40,7 @@ import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import { TEAMMATES_CONTEXT_KEY } from "../teammates.ts";
 import {
+    describeLeftOutLine,
     gitSync,
     isolatedGit,
     PERSIST_FAILED,
@@ -80,6 +81,7 @@ const PULL_REQUEST: PullRequest = {
 const NO_CONTEXT: TaskContext = {
     createdAt: "2026-01-01T00:00:00Z",
     comments: [],
+    leftOut: null,
     parent: null,
     children: [],
     blockedBy: [],
@@ -1379,3 +1381,7 @@ describe("The implementation's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describeLeftOutLine((autonomy, context) =>
+    implementStage.prompt(promptInput({ autonomy, context })),
+);

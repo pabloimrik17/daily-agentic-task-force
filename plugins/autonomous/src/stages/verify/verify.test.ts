@@ -25,6 +25,7 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    describeLeftOutLine,
     expectClaudeOnlyOrchestration,
     installHandoff,
     isInOrder,
@@ -937,3 +938,5 @@ describe("The verification's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describeLeftOutLine((autonomy, context) => verifyStage.prompt(promptInput({ autonomy, context })));

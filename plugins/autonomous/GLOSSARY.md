@@ -714,6 +714,13 @@ the session's initial instruction tells the agent to read that file. The
 `grill-me` prompt asks for a grill that ends with the ticket updated and shown
 to the human.
 
+**Trusted author**:
+A person whose words may reach a stage prompt from a tracker or a pull request;
+anyone else's are left out, and only counted or linked. On GitHub, the
+repository's owner, its members and its collaborators. On a pull request, a
+configured review bot is trusted too.
+_Avoid_: collaborator, maintainer
+
 **Transition**:
 A task leaving its stage: its stage label is replaced and, when the stage
 decided it, its autonomy label is set. It follows the human's answer to a

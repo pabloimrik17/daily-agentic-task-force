@@ -27,6 +27,7 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    describeLeftOutLine,
     expectClaudeOnlyOrchestration,
     findingThread,
     installHandoff,
@@ -1066,3 +1067,7 @@ describe("The code review's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describeLeftOutLine((autonomy, context) =>
+    codeReviewStage.prompt(promptInput({ autonomy, context })),
+);
