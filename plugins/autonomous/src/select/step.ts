@@ -63,8 +63,6 @@ const EMPTY: SelectData = {
     skipped: [],
 };
 
-// Design D3 of pull-beads-before-launch: after a failed pull, the local Beads data is known to be
-// old, so nothing is selected or finished from it.
 const skippedSources = (results: readonly StepResult[]): SelectData["skipped"] => {
     const failure = beadsPullFailure(results);
     return failure === null ? [] : [{ source: "beads", reason: beadsPullReason(failure) }];
@@ -93,7 +91,6 @@ async function evaluate(
     ctx: RunContext,
     changes: readonly HostChange[],
 ): Promise<StepResult<SelectData>> {
-    // Said from the start, so every way out of the step carries it.
     const start = { ...EMPTY, skipped: skippedSources(ctx.results) };
     if (!ctx.config.ok) {
         return result("not-evaluable", [ctx.config.error], start);

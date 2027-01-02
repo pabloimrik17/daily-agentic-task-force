@@ -7,7 +7,7 @@ import type { TrackerResult } from "./trackers/tracker.ts";
 export interface FakeSyncOptions {
     remotes?: TrackerResult<boolean>; // default: the database has a remote
     pull?: PullResult; // default: the pull succeeds
-    onPull?: () => void; // what a pull that succeeds brings, before it answers
+    onPull?: () => void;
 }
 
 // `calls` may be the array the fake trackers write to; each call is recorded as `beads-sync:<name>`.

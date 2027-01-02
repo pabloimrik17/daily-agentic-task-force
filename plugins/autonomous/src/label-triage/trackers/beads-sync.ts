@@ -1,7 +1,5 @@
-// Beads database sync (specs autonomous-run and triage-sync): the `bd dolt pull` of a run and of a
-// triage phase, and the `bd dolt push` that ends one, with the checks that make a pull or a push
-// safe to act on. The port is three primitives; when each runs, and in which order, is the caller's
-// (design D1 to D3, D7, D8).
+// Three Beads sync primitives, with the checks that make a pull or a push safe to act on. When
+// each runs, and in which order, is the caller's.
 //
 // Every call runs with the Beads directory as its working directory and no `-C` (design D2).
 
@@ -31,18 +29,15 @@ const REJECTED = /updates were rejected/i;
 // bd 1.3.4 exits 0 when a push finds no remote, saying so on stdout (design A6).
 const NO_REMOTE = /no remote is configured/i;
 
-// bd 1.3.4 can settle the same field edited on both sides by itself, the last write winning. A
-// collision it declines, such as an issue deleted on one side and edited on the other, aborts the
-// pull with exit 1 and "merge conflicts in issues require operator resolution"; the conflict list
-// is then empty, because the working set was restored. When an earlier merge left a conflict in the
-// working set, it refuses the pull before merging anything, with exit 1 and "the table(s) issues are
-// in conflict".
+// bd 1.3.4 settles some two-sided edits itself, the last write winning. A collision it declines
+// aborts the pull with "merge conflicts in issues require operator resolution" and restores the
+// working set, so the conflict list is empty. A conflict left by an earlier merge refuses the pull
+// with "the table(s) issues are in conflict".
 const MERGE_CONFLICT = /merge conflict|in conflict/i;
 
 export type PullResult =
     | { ok: true }
-    // `pull`: the pull itself failed. `conflict`: it left a conflict unresolved. `unchecked`: the
-    // check for one could not say there is none.
+    // `unchecked`: the pull worked, but the check could not rule out a conflict.
     | { ok: false; kind: "pull" | "conflict" | "unchecked"; error: string };
 
 export type PushResult =
@@ -165,8 +160,7 @@ function nameOf(remote: unknown): string | undefined {
     return typeof name === "string" ? name : undefined;
 }
 
-// A count above 0 is a conflict. A failed check and output that does not parse are `unchecked`:
-// they found no conflict, but the pull is not safe to build on until the check says there is none.
+// The pull is not safe to build on until the check says there is no conflict.
 async function unresolvedConflict(exec: Exec): Promise<PullResult> {
     const command = "bd conflicts list --json";
     const unchecked = (error: string): PullResult => ({ ok: false, kind: "unchecked", error });

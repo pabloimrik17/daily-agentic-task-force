@@ -207,8 +207,7 @@ function summaryLine(report: RunReport, { ended, next }: NoticeTimes): string {
     return `${ended} ${whatHappened(report)}${scopeCounts(data)}${needYou(report)} · next ${next}`;
 }
 
-// `null` when the select step did not read the tasks of every source, so the loop keeps waiting
-// to tell them.
+// `null` when a source was not read, so the loop keeps waiting to tell them.
 export function noLoopNotice(report: RunReport): string[] | null {
     const data = stepData<SelectData>(report, "select");
     const noLoop = data?.noLoop;

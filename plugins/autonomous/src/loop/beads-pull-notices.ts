@@ -1,11 +1,7 @@
-// The detail lines of a Beads pull that starts to fail, or no longer fails: one of each, with
-// nothing in between, and one more for a conflict that follows another failure.
-
 import { BEADS_PULL, type BeadsPullData, type BeadsPullFailure } from "../beads-pull/result.ts";
 import type { RunReport } from "../report.ts";
 import { DETAIL, shortDetail } from "./notices.ts";
 
-// The kind of the failure told, null while none is.
 export type PullFailing = "pull" | "conflict" | null;
 
 const failedLine = ({ kind, error }: BeadsPullFailure): string => {
@@ -16,7 +12,6 @@ const failedLine = ({ kind, error }: BeadsPullFailure): string => {
     return `${DETAIL}⚠ Beads: ${what}: ${shortDetail(error)} · no Beads task is launched until ${until}`;
 };
 
-// An iteration without the step says nothing about the pull.
 export const beadsPullNotices = (
     report: RunReport,
     before: PullFailing,

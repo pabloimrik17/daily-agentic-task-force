@@ -62,7 +62,6 @@ const otherScope = async (): Promise<RunReport> => {
     return report("wait", [step]);
 };
 const capacity = (): RunReport => report("wait", []);
-// The select step's own output after `pull`, with one no-loop task in each of two sources.
 const afterPull = async (pull: BeadsPullData): Promise<RunReport> => {
     const calls: string[] = [];
     const readers = [DOT_142, X_3].map(({ source, id }) =>

@@ -1,5 +1,4 @@
-// A `bd` that traps the stop signal of its time limit and then exits 0, with the real exec and
-// execFile replaced so that the child can behave that way.
+// A `bd` that traps its time limit's stop signal and exits 0 must still count as failed.
 
 import { tmpdir } from "node:os";
 
@@ -26,7 +25,7 @@ afterEach(() => {
     execFileMock.mockReset();
 });
 
-// How long after the stop signal the child exits: within the grace that exec gives it.
+// Must stay within the 5 s of grace that exec gives a stopped child.
 const EXIT_AFTER_SIGNAL_MS = 4900;
 
 const OUTPUTS: Record<string, string> = {
@@ -35,8 +34,6 @@ const OUTPUTS: Record<string, string> = {
     "conflicts list --json": '{"conflicts":0}',
 };
 
-// Every call exits 0 with a good output: one that is late, after its limit, when `killed` is set
-// as node sets it on a child it signalled; any other, just before its limit.
 const bdThatIsLate = (isLate: (command: string) => boolean): void => {
     type Report = (error: Error | null, stdout: string, stderr: string) => void;
     execFileMock.mockImplementation(

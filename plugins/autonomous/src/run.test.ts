@@ -811,7 +811,6 @@ describe("main --triage-questions", () => {
     });
 });
 
-// One pull, and before the reader of the Beads tasks lists them.
 const expectPulledFirst = (calls: string[]): void => {
     expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
     expect(calls).toContain("beads:list");
@@ -1147,7 +1146,6 @@ describe("main with the real steps", () => {
             "the pull failed: exit 1",
         ]);
         expect(report.steps.find(({ step }) => step === "launch")?.data).toMatchObject(STARTED);
-        // Only the triage, after the launch, reads Beads.
         const firstRead = calls.findIndex((call) => call.startsWith("beads:"));
         expect(firstRead).toBeGreaterThan(calls.indexOf("start 5f0c1d2e3a4b5c6d"));
         expect(report.handoff).toBeUndefined();
@@ -1217,8 +1215,6 @@ describe("main with the real steps", () => {
         });
     });
 
-    // Spec autonomous-run, "The Beads pull step": the only Beads candidate, free on this machine
-    // until a pull brings what another machine did with it.
     describe("what a pull brings", () => {
         const FREE_LABELS = ["personal", "HITL", "grill-me", "monolab"];
         const FREE = workTask("beads", "B-7", FREE_LABELS);
@@ -1226,7 +1222,6 @@ describe("main with the real steps", () => {
         const NO_LOOP = workTask("beads", "B-7", [...FREE_LABELS, "no-loop"]);
         const CLOSED = workTask("beads", "B-7", FREE_LABELS, { closed: true });
 
-        // The run or the one iteration of the loop, over a reader that lists what the last pull left.
         const pulling = async (
             flags: readonly string[],
             brought: typeof FREE,
@@ -5348,8 +5343,6 @@ describe("main --apply --triage-push", () => {
     });
 });
 
-// The Beads sync reaches its consumers through `MainDeps`: the questions mode builds it from the
-// configuration, and the steps get the factory through the context.
 describe("main passes the Beads sync to its consumers", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-pull-"));
     const configPath = join(dir, "config.json");

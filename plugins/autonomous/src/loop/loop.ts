@@ -117,7 +117,7 @@ interface LoopMemory extends HostMemory {
     firstIteration: boolean; // until the process's first iteration ends, even with no step run
     silent: SilentHosts; // the hosts told as not answering
     failing: FailingAttempts; // the dispatched attempts their host could not reconcile
-    pullFailing: PullFailing; // the failure of the Beads pull told
+    pullFailing: PullFailing;
     withheld: readonly StuckEntry[]; // the stuck tasks recorded and not told yet
 }
 
@@ -294,8 +294,7 @@ async function after(
     return end === null ? next : { ...next, reason: end };
 }
 
-// The no-loop line, told once per loop process: once a select step has read the tasks of every
-// source the line is settled, whether or not any task carries the label.
+// Told once per loop process, after a select step has read every source.
 function noLoopLines(report: RunReport, memory: LoopMemory): string[] {
     if (memory.noLoopTold) {
         return [];

@@ -1,6 +1,3 @@
-// The time limit of the beads-pull step with the real exec, and execFile replaced so that a
-// child's exit can be withheld, as in exec.watchdog.test.ts.
-
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
@@ -21,8 +18,6 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-// The remote list and the pull answer just before their limits; the conflict check's exit is
-// never reported.
 it("ends within 120 seconds when a call's exit is never reported", async () => {
     type Report = (error: Error | null, stdout: string, stderr: string) => void;
     execFileMock.mockImplementation(

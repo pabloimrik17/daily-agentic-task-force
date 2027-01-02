@@ -744,7 +744,6 @@ const fromNow = (hours: number): string => {
     return date.toISOString();
 };
 
-// A window hardly used, with half of its hours gone.
 const quotaWindow = (hours: number): QuotaResource => ({
     unit: "percent",
     used: 10,
@@ -753,7 +752,6 @@ const quotaWindow = (hours: number): QuotaResource => ({
     windowSeconds: hours * 3600,
 });
 
-// One account with capacity at NOW, so that the real quota gate advances.
 const WITH_CAPACITY: QuotaSource = {
     read: async () =>
         Promise.resolve({
@@ -1113,14 +1111,12 @@ describe("main --loop --task with the real steps", () => {
         expect(stepOf(manual, "launch")?.data).toMatchObject({ waited: "open-attempt" });
     });
 
-    // Spec task-loop, "A task loop of a Beads task pulls in each iteration", with every real step.
     describe("a Beads task", () => {
         const BEADS_TASK = "beads:X-12";
         const BEADS_REF: TaskRef = { source: "beads", id: "X-12" };
         const LABELS = ["personal", "AFK", "implement", "dotfiles"];
         const FREE = workTask("beads", "X-12", LABELS);
 
-        // Runs the task loop of `ref` for at most `iterations`, whose pulls answer `pulls` in order.
         const pulling = async ({
             iterations,
             pulls,

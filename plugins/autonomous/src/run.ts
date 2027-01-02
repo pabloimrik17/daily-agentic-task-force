@@ -197,9 +197,7 @@ export interface MainDeps {
     quota: QuotaSource;
     login: Exec;
     trackers: TrackerFactory;
-    // The Beads database sync of the `beads-pull` step, --triage-questions and --triage-push;
-    // absent, nothing is pulled or pushed.
-    beadsSync?: BeadsSyncFactory;
+    beadsSync?: BeadsSyncFactory; // absent, nothing is pulled or pushed
     judgement: JudgementExec;
     chezmoi: Exec;
     work: WorkReaderFactory;

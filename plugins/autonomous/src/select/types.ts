@@ -151,7 +151,6 @@ interface Summary {
 
 export type SetAsideReason = "lower-scope-tier" | "less-advanced-stage";
 
-// A source left out of the read, and why, as `--triage-questions` reports it.
 interface SkippedSource {
     source: Source;
     reason: string;

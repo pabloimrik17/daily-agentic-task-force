@@ -350,12 +350,10 @@ export async function readyToMergeState(
     return state;
 }
 
-// The `beads-pull` step's result for a pull that failed.
 export const failedPull = (kind: BeadsPullFailure["kind"] = "pull"): StepResult =>
     beadsPull({ result: "failed", kind, error: "bd dolt pull: timed out" });
 
-// Trackers whose task, of `source`, really closes and loses its label, as a tracker does, logging
-// each write as `<source>:<method>:<id>`.
+// Its task really closes and loses its label; each write is logged as `<source>:<method>:<id>`.
 export function closingTrackers(
     calls: string[],
     id: string,

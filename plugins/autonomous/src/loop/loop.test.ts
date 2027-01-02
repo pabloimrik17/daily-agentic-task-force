@@ -1445,7 +1445,6 @@ describe("runLoop with the Beads pull step", () => {
         await workspace.remove();
     });
 
-    // The select step's own output after `pull`, over a Beads task that names no repository.
     const afterPull = async (pull: BeadsPullData): Promise<RunReport> => {
         const calls: string[] = [];
         const tasks = [workTask("beads", "X-12", ["personal", "AFK", "implement"])];

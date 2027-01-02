@@ -12,7 +12,6 @@ const ok = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(v
 const LOCKED: ExecResult = { ok: false, error: "bd failed: database is locked" };
 const CONFLICT = "  ⚠ Beads: a conflict is unresolved:";
 
-// An iteration whose pull works, with what `bd conflicts list` then answers.
 const iteration = async (conflicts: ExecResult): Promise<RunReport> => {
     const answers: Record<string, ExecResult> = {
         "dolt remote list --json": ok([{ name: "origin" }]),

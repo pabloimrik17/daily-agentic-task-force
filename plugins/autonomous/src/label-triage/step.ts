@@ -91,7 +91,6 @@ function result(
     return { step: LABEL_TRIAGE, tier, outcome, reasons, data };
 }
 
-// Why the Beads questions must be left out, if so (change pull-beads-before-launch, design D4).
 const beadsSkipReason = (
     notCleared: string | null,
     { sources }: AutonomousConfig,
@@ -211,8 +210,7 @@ export async function readDetections(
     return { ok: true, value: detections };
 }
 
-// The pull that starts a triage phase outside a run (spec triage-sync): null when the Beads
-// questions can be asked, or the reason they cannot. With no remote there is nothing to say.
+// Null when the Beads questions can be asked, or the reason they cannot.
 export async function pullForTriage(sync: BeadsSync | undefined): Promise<string | null> {
     if (sync === undefined) {
         return null;
@@ -233,8 +231,7 @@ export async function clearForTriage(state: string): Promise<string | null> {
     }
 }
 
-// Only a run that can hand off questions starts a triage phase: it clears the record of unpushed
-// answers, whatever the run's pull did. Returns why the record is not cleared, if so.
+// Only a run that can hand off questions starts a triage phase, whatever its pull did.
 async function startTriagePhase(ctx: RunContext): Promise<string | null> {
     return ctx.args.apply && !ctx.args.noHandoff ? clearForTriage(ctx.io.state) : null;
 }

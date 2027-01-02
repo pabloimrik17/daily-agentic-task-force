@@ -1731,8 +1731,6 @@ describe("label triage: the state follows a stage it writes", () => {
     });
 });
 
-// Spec triage-sync, "The triage of a run uses the run's pull" and "Runs that open no triage phase"
-// (design D4).
 describe("label triage: the pull of a run that hands off questions", () => {
     const PULLED: BeadsPullData = { result: "pulled" };
     const FAILED: BeadsPullData = {
@@ -1756,8 +1754,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
         await rm(state, { recursive: true, force: true });
     });
 
-    // `pull` null: the run had no `beads-pull` step. A sync is always wired, so that a test can
-    // see that the step never calls it.
+    // `pull` null: no `beads-pull` step ran. The sync is wired to show that triage never calls it.
     async function runWith(
         args: Partial<RunArgs>,
         pull: BeadsPullData | null,
