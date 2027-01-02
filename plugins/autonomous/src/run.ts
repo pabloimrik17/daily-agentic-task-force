@@ -1329,6 +1329,7 @@ async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number
                 trackers: dependencies.trackers(config),
                 now: dependencies.now,
                 pullRequests: dependencies.pullRequests,
+                bots: config.review.external.bots,
             };
             return print(await discardAttempt(args, discardDependencies, startedAt));
         },

@@ -74,6 +74,7 @@ import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
 import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
 import {
+    conversationComment,
     fakeQaPort,
     pushedGit,
     PR_URL as QA_PR_URL,
@@ -2734,7 +2735,6 @@ function fakePullRequests(log: string[]): PullRequests {
             ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
         edit: async () => ok("edit", undefined),
         comment: async () => ok("comment", undefined),
-        comments: async () => ok("comments", []),
         commentAttached: async () => ok("commentAttached", undefined),
         checkAttach: async () => ok("checkAttach", undefined),
         commentRecords: async () => ok("commentRecords", []),
@@ -2887,7 +2887,11 @@ describe("main --log", () => {
                 posted.push(readFileSync(file, "utf8"));
                 return Promise.resolve({ ok: true, value: undefined });
             },
-            comments: async () => Promise.resolve({ ok: true, value: [...posted] }),
+            commentRecords: async () =>
+                Promise.resolve({
+                    ok: true,
+                    value: posted.map((body) => conversationComment(body)),
+                }),
         };
     }
 
@@ -2992,6 +2996,8 @@ describe("main --publish", () => {
                                 body,
                                 url: `${PR_URL}#${id}`,
                                 author: "me",
+                                association: "OWNER",
+                                isOwn: false,
                                 createdAt: "",
                             },
                         ],
@@ -3014,6 +3020,8 @@ describe("main --publish", () => {
                     body,
                     url: "",
                     author: "me",
+                    association: "OWNER",
+                    isOwn: false,
                     createdAt: "",
                 });
                 return done("reply", undefined);
@@ -3112,6 +3120,7 @@ describe("main --publish", () => {
             comments: botThread.comments.map((item) => ({
                 ...item,
                 author: "reviewer",
+                isOwn: false,
                 association: "MEMBER",
             })),
         };
@@ -3126,7 +3135,7 @@ describe("main --publish", () => {
         expect(JSON.parse(out[0] ?? "{}")).toMatchObject({ outcome: "advance" });
     });
 
-    // A CodeRabbit thread, its first comment the bot's as GraphQL names it.
+    // A CodeRabbit thread, its first comment the bot's.
     const botThread: ReviewThread = {
         id: "B1",
         path: "src/retry.ts",
@@ -3141,7 +3150,8 @@ describe("main --publish", () => {
                 id: "B1-c0",
                 body: "The loop never stops.",
                 url: `${PR_URL}#B1`,
-                author: "coderabbitai",
+                author: "coderabbitai[bot]",
+                isOwn: false,
                 createdAt: "",
             },
         ],
@@ -3159,6 +3169,22 @@ describe("main --publish", () => {
         expect(out[0]).not.toContain("[fake]");
         expect(posted(log)).toEqual(["reply"]);
         expect(existsSync(join(attempt, PUBLISH_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("External review that links a stranger's thread: nothing is posted, the report names both, exit 3", async () => {
+        const first = botThread.comments.map((item) => ({ ...item, author: "mallory" }));
+        const entry = finding({ reporters: [{ reviewer: "human", ids: [] }], thread: "B1" });
+        const { d, out, log } = await publishDependencies({
+            stage: "external-review",
+            record: recordText([entry], { attempt: EXTERNAL }),
+            threads: [{ ...botThread, comments: first }],
+        });
+        expect(await main(["--apply", "--publish", EXTERNAL, "--json"], d)).toBe(3);
+        const report = JSON.parse(out[0]!) as { reasons: string[] };
+        expect(report.reasons.join("\n")).toContain(
+            `$.entries[f1] links the thread ${PR_URL}#B1 of an author who is not trusted`,
+        );
+        expect(posted(log)).toEqual([]);
     });
 
     it("External review attempt: publish mode does not refuse it for its stage", async () => {

@@ -21,6 +21,8 @@ import { renderHeader } from "../logbook/header.ts";
 import { hasEntry, LOGGED_SCHEMA } from "../logbook/marker.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
+import { botNamePredicate } from "../review-bots/identify.ts";
+import type { ReviewBot } from "../review-bots/types.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 
 export interface MergeEntry {
@@ -28,6 +30,7 @@ export interface MergeEntry {
     ref: TaskRef;
     labels: readonly string[]; // the task's when the answer arrived, for its autonomy
     pullRequests: PullRequests;
+    bots: readonly ReviewBot[]; // review.external.bots, whose markers never count
     number: number;
     url: string;
     head: string; // the merged head commit
@@ -93,10 +96,11 @@ function header({ labels, at }: MergeEntry, record: AttemptRecord): string {
 }
 
 async function post(entry: MergeEntry, record: AttemptRecord | null): Promise<Result<void>> {
-    const { pullRequests, number } = entry;
+    const { pullRequests, number, bots } = entry;
     if (record !== null) {
-        const comments = await pullRequests.comments(number);
-        if (!comments.ok || hasEntry(comments.value, record.id)) {
+        const comments = await pullRequests.commentRecords(number);
+        const isBot = botNamePredicate(bots);
+        if (!comments.ok || hasEntry(comments.value, record.id, isBot)) {
             return comments.ok ? { ok: true, value: undefined } : comments;
         }
     }

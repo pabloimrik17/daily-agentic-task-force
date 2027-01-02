@@ -22,7 +22,7 @@ import { QA_SKILL_KEY } from "./qa/prompt.ts";
 import { QA_PULL_REQUEST_KEY } from "./qa/read.ts";
 import { STAGES } from "./registry.ts";
 import type { StageContext, StageId } from "./stage.ts";
-import { promptSection, startedAttempt } from "./test-fixtures.ts";
+import { NO_THREADS, promptSection, startedAttempt } from "./test-fixtures.ts";
 import { WRAP_UP_KEY, type WrapUpContext } from "./wrap-up/read.ts";
 
 const CHANGE = { name: "x", archived: false, dir: "openspec/changes/x", unchecked: [] };
@@ -45,6 +45,7 @@ const EXTERNAL_REVIEW: ExternalReviewContext = {
         passedOn: [],
         bodies: [],
         accounted: [],
+        leftOut: [],
         fixedRounds: 0,
         quiet: true,
     },
@@ -91,7 +92,7 @@ const CONTEXT: StageContext = {
     [ADVERSARIAL_REVIEW_KEY]: "The adversarial review.",
     [REVIEW_TEAM_KEY]: "The review team.",
     [PLANNOTATOR_KEY]: "",
-    [THREADS_KEY]: "[]",
+    [THREADS_KEY]: JSON.stringify(NO_THREADS),
     [QA_SKILL_KEY]: "The QA.",
     [QA_PULL_REQUEST_KEY]: JSON.stringify({ base: "main", head: "0ddba11" }),
     [EXTERNAL_REVIEW_KEY]: JSON.stringify(EXTERNAL_REVIEW),

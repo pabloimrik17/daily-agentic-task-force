@@ -162,6 +162,7 @@ async function afterMerge(
         ref,
         labels: before,
         pullRequests,
+        bots: answering.tools.bots,
         number,
         url,
         head,

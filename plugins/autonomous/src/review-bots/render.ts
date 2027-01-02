@@ -1,4 +1,5 @@
 import type { BotState } from "./classify.ts";
+import { LEFT_OUT_TITLE, leftOutComments, leftOutThreads } from "./left-out.ts";
 import type {
     AccountedThread,
     CheckFinding,
@@ -34,6 +35,9 @@ function comment(label: string, { author, url, body }: QuotedComment): string[] 
     return [`${label} by \`${author}\`, ${url}:`, "", ...quote(body), ""];
 }
 
+const leftOutLine = (links: readonly string[]): string[] =>
+    links.length === 0 ? [] : [leftOutComments(links), ""];
+
 function findingLines(finding: ThreadFinding): string[] {
     const contested = finding.contested === null ? "" : ", contested";
     const head = `- \`${finding.thread.id}\`, reporter \`${finding.reporter}\`, ${finding.severity}${contested}, at ${finding.location}; ${finding.thread.url}`;
@@ -44,6 +48,7 @@ function findingLines(finding: ThreadFinding): string[] {
         ...comment("Comment", finding.statement),
         ...(finding.contested === null ? [] : comment("Reply", finding.contested.reply)),
         ...answer,
+        ...leftOutLine(finding.leftOut),
     ];
 }
 
@@ -58,20 +63,28 @@ function passedOnLines({
     attempt,
     finding,
     statement,
+    leftOut,
 }: PassedOnThread): string[] {
     const head = `- \`${thread.id}\`, finding \`${finding}\` of \`${attempt}\`, at ${location}; ${thread.url}`;
-    return [head, "", ...quote(statement), ""];
+    return [head, "", ...quote(statement), "", ...leftOutLine(leftOut)];
 }
 
 export function bodyLines({ reporter, author, state, url, body }: ReviewBody): string[] {
     return [`- \`${reporter}\` (\`${author}\`), ${state}, ${url}:`, "", ...quote(body), ""];
 }
 
-function accountedLine({ reporter, thread, location, reason }: AccountedThread): string[] {
-    return [
-        `- \`${thread.id}\`, reporter \`${reporter}\`, ${reason}, at ${location}; ${thread.url}`,
-    ];
+function accountedLine({ reporter, thread, location, reason, leftOut }: AccountedThread): string[] {
+    const line = `- \`${thread.id}\`, reporter \`${reporter}\`, ${reason}, at ${location}; ${thread.url}`;
+    return [leftOut.length === 0 ? line : `${line}; ${leftOutComments(leftOut)}`];
 }
+
+const leftOutLines = (links: readonly string[]): string[] => {
+    const body =
+        links.length === 0
+            ? ["None."]
+            : [leftOutThreads(links.length), "", ...links.map((url) => `- ${url}`)];
+    return [LEFT_OUT_TITLE, "", ...body, ""];
+};
 
 function section<T>(title: string, items: readonly T[], lines: (item: T) => string[]): string[] {
     const body = items.length === 0 ? ["None."] : items.flatMap(lines);
@@ -87,6 +100,7 @@ export function reportLines(report: ExternalReviewReport): string[] {
         ...section("Failed checks", report.failedChecks, checkLines),
         ...section("Findings passed on to external review", report.passedOn, passedOnLines),
         ...section("Review bodies on the head commit", report.bodies, bodyLines),
+        ...leftOutLines(report.leftOut),
         ...section("Threads accounted for", report.accounted, accountedLine),
         `Rounds that pushed fixes: ${report.fixedRounds}`,
         `Quiet: ${report.quiet ? "yes, the report holds no finding" : "no"}`,

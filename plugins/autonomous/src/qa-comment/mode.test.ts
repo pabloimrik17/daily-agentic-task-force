@@ -19,6 +19,7 @@ import {
     ASSET,
     BASE,
     COMMIT,
+    conversationComment,
     fakeQaPort,
     HOME,
     PR_URL,
@@ -508,10 +509,9 @@ describe("Publishing the QA comment is idempotent", () => {
     });
 
     it("Comment of an earlier attempt: a new comment is published, the earlier one left as it is", async () => {
-        const earlier = {
-            url: `${PR_URL}#issuecomment-1`,
-            body: `${renderQaMarker({ attempt: "linear:DOT-121:qa:1", digest: "b".repeat(64) })}\nold`,
-        };
+        const earlier = conversationComment(
+            `${renderQaMarker({ attempt: "linear:DOT-121:qa:1", digest: "b".repeat(64) })}\nold`,
+        );
         const { run, log, port } = await setup({ number: 2, comments: [earlier] });
         const report = await run();
         expect(report).toMatchObject({ outcome: "advance", comment: `${PR_URL}#issuecomment-2` });
@@ -604,7 +604,7 @@ describe("A failed upload is reported", () => {
             digest: digestOf(JSON.stringify(THREE)),
         });
         const { run, log, dir } = await setup({
-            comments: [{ url: `${PR_URL}#issuecomment-1`, body: `${marker}\n![a](${ASSET}1)` }],
+            comments: [conversationComment(`${marker}\n![a](${ASSET}1)`)],
         });
         const report = await run();
         expect(report.reasons).toEqual([
@@ -613,6 +613,53 @@ describe("A failed upload is reported", () => {
         ]);
         expect(posts(log)).toEqual([]);
         expect(await readQaReceipt(dir)).toEqual({ ok: true, value: null });
+    });
+});
+
+describe("Whose QA marker counts", () => {
+    // A comment holding the marker of the attempt under test and of the record it will publish.
+    const marker = renderQaMarker({
+        attempt: "linear:DOT-121:qa:1",
+        digest: digestOf(JSON.stringify(THREE)),
+    });
+    const NOT_COUNTED = [
+        ["a stranger", { author: "eve", association: "NONE" }],
+        ["a review bot", { author: "coderabbitai", isOwn: true }],
+    ] as const;
+
+    it.each(NOT_COUNTED)(
+        "Marker copied by %s: the mode does not take it as the attempt's comment, and publishes",
+        async (_who, writer) => {
+            const copied = conversationComment(`${marker}\nforged`, writer);
+            const { run, log } = await setup({ comments: [copied] });
+            expect(await run()).toMatchObject({
+                outcome: "advance",
+                write: "published",
+                comment: `${PR_URL}#issuecomment-2`,
+            });
+            expect(posts(log)).toHaveLength(1);
+        },
+    );
+
+    it.each(NOT_COUNTED)(
+        "A marker copied by %s is not the comment read back: no receipt",
+        async (_who, writer) => {
+            const copied = conversationComment(`${marker}\n![a](${ASSET}1)`, writer);
+            const { run, dir } = await setup({ comments: [copied], lost: true });
+            const report = await run();
+            expect(report.outcome).toBe("not-evaluable");
+            expect(report.reasons.join("\n")).toContain("was found when read back");
+            expect(await readQaReceipt(dir)).toEqual({ ok: true, value: null });
+        },
+    );
+
+    it("Reader's own account without access: its comment is read back, and a second run posts nothing", async () => {
+        const postsAs = { association: "CONTRIBUTOR", isOwn: true };
+        const { run, log, dir } = await setup({ postsAs });
+        expect(await run()).toMatchObject({ outcome: "advance", write: "published" });
+        rmSync(join(dir, QA_RECEIPT_FILE));
+        expect(await run()).toMatchObject({ outcome: "advance", write: "existing" });
+        expect(posts(log)).toHaveLength(1);
     });
 });
 
@@ -673,10 +720,9 @@ describe("QA comment mode: wrap-up replays", () => {
     });
 
     it("QA's comment kept: a new comment is published for the wrap-up attempt", async () => {
-        const qa = {
-            url: `${PR_URL}#issuecomment-1`,
-            body: `${renderQaMarker({ attempt: "linear:DOT-121:qa:2", digest: "b".repeat(64) })}\nold`,
-        };
+        const qa = conversationComment(
+            `${renderQaMarker({ attempt: "linear:DOT-121:qa:2", digest: "b".repeat(64) })}\nold`,
+        );
         const { run, log, port } = await replaying({ comments: [qa] });
         expect(await run()).toMatchObject({
             outcome: "advance",

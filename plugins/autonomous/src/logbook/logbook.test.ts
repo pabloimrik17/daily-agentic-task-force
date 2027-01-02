@@ -19,9 +19,10 @@ import {
 } from "../attempts/test-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
-import type { PullRequest, PullRequests } from "../pull-request/port.ts";
+import type { PullRequest, PullRequestComment, PullRequests } from "../pull-request/port.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES } from "../read-back.ts";
 import { QA_RECEIPT_SCHEMA, writeQaReceipt } from "../qa-comment/receipt.ts";
+import { conversationComment } from "../qa-comment/test-fixtures.ts";
 import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
@@ -84,7 +85,9 @@ function grillAttempt(overrides: Partial<AttemptRecord> = {}): AttemptRecord {
 
 interface PortScript {
     open?: PullRequest | null;
-    comments?: string[];
+    comments?: string[]; // already there, posted by the runner
+    others?: PullRequestComment[]; // already there after them, by anyone
+    postsAs?: Partial<PullRequestComment>; // who GitHub says wrote what log mode posts
     commits?: string[];
     lag?: number; // reads after a comment that do not show it yet; Infinity never shows it
     failures?: Partial<Record<keyof PullRequests, string>>;
@@ -99,7 +102,10 @@ interface FakePort {
 
 function fakePort(script: PortScript = {}): FakePort {
     const calls: string[] = [];
-    const stored = [...(script.comments ?? [])];
+    const stored = [
+        ...(script.comments ?? []).map((body) => conversationComment(body)),
+        ...(script.others ?? []),
+    ];
     let lag = { reads: 0, shows: [...stored] };
     const act = async <T>(method: keyof PullRequests, args: unknown[], work: () => T) => {
         calls.push([method, ...args.map(String)].join(" "));
@@ -131,10 +137,10 @@ function fakePort(script: PortScript = {}): FakePort {
         comment: async (number, file) =>
             act("comment", [number, file], () => {
                 lag = { reads: script.lag ?? 0, shows: [...stored] };
-                stored.push(readFileSync(file, "utf8"));
+                stored.push(conversationComment(readFileSync(file, "utf8"), script.postsAs));
             }),
-        comments: async (number) =>
-            act("comments", [number], () => {
+        commentRecords: async (number) =>
+            act("commentRecords", [number], () => {
                 if (lag.reads <= 0) {
                     return [...stored];
                 }
@@ -143,7 +149,6 @@ function fakePort(script: PortScript = {}): FakePort {
             }),
         commentAttached: refuse("commentAttached"),
         checkAttach: refuse("checkAttach"),
-        commentRecords: refuse("commentRecords"),
         ownerPlan: refuse("ownerPlan"),
         threads: refuse("threads"),
         pendingReview: refuse("pendingReview"),
@@ -159,7 +164,7 @@ function fakePort(script: PortScript = {}): FakePort {
         reviews: refuse("reviews"),
         dismiss: refuse("dismiss"),
     };
-    return { port, directories: [], calls, comments: () => stored };
+    return { port, directories: [], calls, comments: () => stored.map(({ body }) => body) };
 }
 
 interface Arrangement {
@@ -273,11 +278,11 @@ describe("log: A logbook entry per attempt", () => {
         expect(readFileSync(join(dir, "logbook-comment.md"), "utf8")).toBe(entry);
         expect(fake.calls).toEqual([
             `find ${BRANCH}`,
-            "comments 42",
+            "commentRecords 42",
             "defaultBranch",
             "commitsSince main 2026-11-13T10:02:00.000Z",
             `comment 42 ${join(dir, "logbook-comment.md")}`,
-            "comments 42",
+            "commentRecords 42",
         ]);
     });
 
@@ -296,7 +301,7 @@ describe("log: A logbook entry per attempt", () => {
         });
         expect(exitCodeFor(again.outcome)).toBe(0);
         expect(existsSync(logbookReceiptPath(dir))).toBe(true);
-        expect(fake.calls.slice(-2)).toEqual([`find ${BRANCH}`, "comments 42"]);
+        expect(fake.calls.slice(-2)).toEqual([`find ${BRANCH}`, "commentRecords 42"]);
     });
 
     it("an entry already there with its receipt leaves the receipt as it is", async () => {
@@ -321,6 +326,47 @@ describe("log: A logbook entry per attempt", () => {
         ]);
         expect(fake.calls).toEqual([`find ${BRANCH}`]);
         expect(existsSync(logbookReceiptPath(dir))).toBe(false);
+    });
+});
+
+describe("log: Whose logbook marker counts", () => {
+    const copy = `${logbookMarker(ID)}\n### grill-me\n`;
+    const NOT_COUNTED = [
+        ["a stranger", { author: "eve", association: "NONE" }],
+        ["a review bot", { author: "coderabbitai", isOwn: true }],
+    ] as const;
+
+    it.each(NOT_COUNTED)(
+        "Marker copied by %s: the entry is published, and the receipt written",
+        async (_who, writer) => {
+            const others = [conversationComment(copy, writer)];
+            const { run, fake, dir } = await arrange({ port: { others } });
+            expect(await run()).toMatchObject({ outcome: "advance", entry: "published" });
+            expect(fake.comments()).toHaveLength(2);
+            expect(existsSync(logbookReceiptPath(dir))).toBe(true);
+        },
+    );
+
+    it.each(NOT_COUNTED)(
+        "A marker copied by %s is not the entry read back: no receipt",
+        async (_who, writer) => {
+            const others = [conversationComment(copy, writer)];
+            const { run, dir } = await arrange({ port: { others, lag: Infinity } });
+            const report = await run();
+            expect(report.outcome).toBe("not-evaluable");
+            expect(report.reasons.join("\n")).toContain("was found when read back");
+            expect(existsSync(logbookReceiptPath(dir))).toBe(false);
+        },
+    );
+
+    it("Runner's account without access: the second run adds no comment and exits with code 0", async () => {
+        const postsAs = { association: "CONTRIBUTOR", isOwn: true };
+        const { run, fake } = await arrange({ port: { postsAs } });
+        expect(await run()).toMatchObject({ outcome: "advance", entry: "published" });
+        const again = await run();
+        expect(again).toMatchObject({ outcome: "advance", entry: "existing" });
+        expect(exitCodeFor(again.outcome)).toBe(0);
+        expect(fake.comments()).toHaveLength(1);
     });
 });
 
@@ -621,7 +667,7 @@ describe("log: The logbook entry links to the QA comment", () => {
             reasons: [],
         });
         expect(exitCodeFor(report.outcome)).toBe(0);
-        expect(fake.calls.at(-1)).toBe("comments 42");
+        expect(fake.calls.at(-1)).toBe("commentRecords 42");
         expect(readJson(logbookReceiptPath(dir))).toMatchObject({ attempt: QA_ID });
     });
 

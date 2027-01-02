@@ -6,6 +6,7 @@ import type { Exec, ExecResult } from "../exec.ts";
 import { threadMarker } from "../publish/markers.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
+import { isMarkerAuthor, isTrustedAuthor } from "../trust.ts";
 import { ghPullRequests, gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import checkSuitesFixture from "./fixtures/check-suites.json";
@@ -316,14 +317,46 @@ it("comments from a file", async () => {
     expect(execs.gh).toHaveBeenCalledWith(["pr", "comment", "7", "--body-file", "/c.md"]);
 });
 
-it("reads the comment bodies in order", async () => {
+it("reads the conversation comments in order, with who wrote each", async () => {
     const { execs, port } = setup(JSON.stringify(comments));
-    expect(await port.comments(7)).toEqual({
+    expect(await port.commentRecords(7)).toEqual({
         ok: true,
-        value: comments.comments.map((comment) => comment.body),
+        value: comments.comments.map(({ url, body }) => ({
+            url,
+            body,
+            author: "pullfrog",
+            association: "CONTRIBUTOR",
+            isOwn: false,
+        })),
     });
     expect(execs.gh).toHaveBeenCalledWith(["pr", "view", "7", "--json", "comments"]);
 });
+
+it("reads a comment of the reading account as its own", async () => {
+    const { port } = setup(JSON.stringify(qaComments));
+    const result = await port.commentRecords(7);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.map(({ author, isOwn }) => [author, isOwn])).toEqual([
+        ["ana", false],
+        ["demo-user", true],
+    ]);
+});
+
+it.each([null, { login: "" }])(
+    "reads a comment whose account is gone, and does not trust it: author %j",
+    async (author) => {
+        const [recorded] = qaComments.comments;
+        const gone = { ...recorded, author, authorAssociation: "NONE" };
+        const { port } = setup(JSON.stringify({ comments: [gone] }));
+        const result = await port.commentRecords(7);
+        if (!result.ok) throw new Error(result.error);
+        const [comment] = result.value;
+        expect(comment).toMatchObject({ author: "", association: "NONE", isOwn: false });
+        const writer = { login: "", association: comment?.association ?? null, isOwn: false };
+        expect(isMarkerAuthor(writer, () => false)).toBe(false);
+        expect(isTrustedAuthor(writer, () => false)).toBe(false);
+    },
+);
 
 it("names the failed command in every error", async () => {
     const port = failing("gh failed: boom");
@@ -335,7 +368,10 @@ it("names the failed command in every error", async () => {
         ok: false,
         error: "gh repo view: gh failed: boom",
     });
-    expect(await port.comments(7)).toEqual({ ok: false, error: "gh pr view 7: gh failed: boom" });
+    expect(await port.commentRecords(7)).toEqual({
+        ok: false,
+        error: "gh pr view 7: gh failed: boom",
+    });
     expect(await port.push("feature/x")).toEqual({
         ok: false,
         error: "git push -u origin feature/x: gh failed: boom",
@@ -408,6 +444,39 @@ function withComments(thread: object | undefined, nodes: unknown[], next: string
     };
 }
 
+it("reads a review thread comment of the reading account as its own", async () => {
+    const [recorded] = MULTI_LINE?.comments.nodes ?? [];
+    const own = { ...recorded, viewerDidAuthor: true };
+    const { port } = scripted(threadPage([withComments(FILE_LEVEL, [own], null)], null));
+    const result = await port.threads(42);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value[0]?.comments[0]?.isOwn).toBe(true);
+});
+
+// A bot and a user account can share a login; only the type tells them apart.
+it.each([
+    ["a bot", { __typename: "Bot" }, "greptile-apps[bot]"],
+    ["a user account", { __typename: "User" }, "greptile-apps"],
+    ["an account of unknown type", {}, "greptile-apps"],
+])("names %s by its type in threads, their later pages and reviews", async (_name, type, named) => {
+    const author = { ...type, login: "greptile-apps" };
+    const [recorded] = MULTI_LINE?.comments.nodes ?? [];
+    const written = { ...recorded, author };
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const [review] = reviewsFixture.data.repository.pullRequest.reviews.nodes;
+    const reviews = { pageInfo, nodes: [{ ...review, author }] };
+    const { port } = scripted(
+        threadPage([withComments(FILE_LEVEL, [written], "C1")], null),
+        data({ node: { comments: { pageInfo, nodes: [written] } } }),
+        data({ repository: { pullRequest: { reviews } } }),
+    );
+    const threads = await port.threads(42);
+    const listed = await port.reviews(42);
+    if (!threads.ok || !listed.ok) throw new Error("expected threads and reviews");
+    expect(threads.value[0]?.comments.map((comment) => comment.author)).toEqual([named, named]);
+    expect(listed.value.map((item) => item.author)).toEqual([named]);
+});
+
 it("lists the review threads with their comments, markers intact", async () => {
     const { gh, port } = scripted({ ok: true, stdout: JSON.stringify(reviewThreads) });
     const result = await port.threads(42);
@@ -428,16 +497,17 @@ it("lists the review threads with their comments, markers intact", async () => {
             url: comment.url,
             author: "demo-user",
             association: "OWNER",
+            isOwn: false,
             createdAt: comment.createdAt,
         })),
     });
-    expect(threadMarker(first?.comments[0]?.body ?? "")).toEqual({
+    expect(threadMarker(first?.comments[0], () => false)).toEqual({
         kind: "finding",
         attempt: "linear:DOT-121:code-review:1",
         finding: "f3",
     });
     expect(second).toMatchObject({ path: FILE_LEVEL?.path, subjectType: "FILE", line: null });
-    expect(threadMarker(second?.comments[0]?.body ?? "")).toMatchObject({ for: "qa" });
+    expect(threadMarker(second?.comments[0], () => false)).toMatchObject({ for: "qa" });
     // A single-line thread's start line equal to its line reads as null; a deleted author as "".
     expect(third).toMatchObject({ line: 7, startLine: null, side: "LEFT", outdated: true });
     expect(third?.comments[0]).toMatchObject({
@@ -453,7 +523,7 @@ it("lists the review threads with their comments, markers intact", async () => {
           pageInfo { hasNextPage endCursor }
           nodes {
             id path subjectType line startLine diffSide isResolved isOutdated
-            comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt } }
+            comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { id body url author { __typename login } authorAssociation viewerDidAuthor createdAt } }
           }
         } } }
       }"
@@ -487,7 +557,7 @@ it("follows the pages of threads and of a thread's comments", async () => {
     expect(comments.query).toMatchInlineSnapshot(`
       "query ThreadComments($thread: ID!, $after: String) {
         node(id: $thread) {
-          ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt } } }
+          ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id body url author { __typename login } authorAssociation viewerDidAuthor createdAt } } }
         }
       }"
     `);
@@ -979,13 +1049,13 @@ it("lists the reviews oldest first with their author, state and commit", async (
     const result = await port.reviews(42);
     if (!result.ok) throw new Error(result.error);
     expect(result.value.map(({ id, author, state }) => [id, author, state])).toEqual([
-        ["PRR_demo1", "pullfrog", "COMMENTED"],
-        ["PRR_demo2", "greptile-apps", "COMMENTED"],
-        ["PRR_demo3", "coderabbitai", "CHANGES_REQUESTED"],
+        ["PRR_demo1", "pullfrog[bot]", "COMMENTED"],
+        ["PRR_demo2", "greptile-apps[bot]", "COMMENTED"],
+        ["PRR_demo3", "coderabbitai[bot]", "CHANGES_REQUESTED"],
     ]);
     expect(result.value[2]).toEqual({
         id: "PRR_demo3",
-        author: "coderabbitai",
+        author: "coderabbitai[bot]",
         association: "NONE",
         state: "CHANGES_REQUESTED",
         commit: "c2338a22165151255d29a376636e2af04196e085",
@@ -993,7 +1063,7 @@ it("lists the reviews oldest first with their author, state and commit", async (
         url: "https://github.com/demo/repo/pull/42#pullrequestreview-3",
     });
     // A bot that posts no body reads as "".
-    expect(result.value[1]).toMatchObject({ author: "greptile-apps", body: "" });
+    expect(result.value[1]).toMatchObject({ author: "greptile-apps[bot]", body: "" });
     // A deleted author reads as "", a review whose commit is gone as null: derived, since the
     // recorded reviews all have both.
     const [review = {}] = reviewsFixture.data.repository.pullRequest.reviews.nodes;
@@ -1019,7 +1089,7 @@ it("lists the reviews oldest first with their author, state and commit", async (
       "query Reviews($owner: String!, $name: String!, $number: Int!, $after: String) {
         repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(first: 100, after: $after) {
           pageInfo { hasNextPage endCursor }
-          nodes { id author { login } authorAssociation state commit { oid } body url }
+          nodes { id author { __typename login } authorAssociation state commit { oid } body url }
         } } }
       }"
     `);

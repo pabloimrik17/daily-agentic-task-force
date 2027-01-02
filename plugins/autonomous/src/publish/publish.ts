@@ -16,8 +16,9 @@ import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import type { ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { botOf, roundReply } from "../review-bots/identify.ts";
+import { botOf, botPredicate, roundReply } from "../review-bots/identify.ts";
 import { guideAvailability } from "../review-team/availability.ts";
+import type { IsBot } from "../trust.ts";
 import { decidedFaults } from "./decided.ts";
 import { continuingReply, decisionReply, firstComment, reviewBody, stateReply } from "./format.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
@@ -61,6 +62,9 @@ type Threaded = Planned & { target: { kind: "thread" } };
 const isThreaded = (planned: Planned): planned is Threaded => planned.target.kind === "thread";
 
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? "";
+
+const configuredBot = ({ deps }: Pick<Publishing, "deps">): IsBot =>
+    botPredicate(deps.config.review.external.bots);
 
 export async function runPublish(
     attempt: AttemptId,
@@ -143,15 +147,11 @@ async function conclude(
     threaded: readonly Threaded[],
     threads: readonly ReviewThread[],
 ): Promise<string | null> {
-    const { deps, findings, port, pullRequest, record, report } = publishing;
+    const { deps, findings, port, pullRequest, report } = publishing;
     if (findings.quiet === true) {
         const round = { port, number: pullRequest.number, report, wait: deps.wait };
         const settled = await settleQuietRound(
-            {
-                ...round,
-                bots: deps.config.review.external.bots,
-                trustedOnly: record.stage === "wrap-up",
-            },
+            { ...round, bots: deps.config.review.external.bots },
             threads,
         );
         if (settled !== null) {
@@ -162,11 +162,12 @@ async function conclude(
 }
 
 // A QA's record that leaves a thread addressed to QA unaccounted for publishes nothing, nor does a
-// wrap-up's whose decisions or links the threads do not bear out.
+// wrap-up's whose decisions or links the threads do not bear out, nor another stage's that links an
+// untrusted author's thread.
 async function firstPlan(publishing: Publishing): Promise<Result<Planned[]>> {
     const { deps, findings, threads } = publishing;
     const faults = [
-        ...unaccountedForQa(findings.attempt, findings.entries, threads),
+        ...unaccountedForQa(findings.attempt, findings.entries, threads, configuredBot(publishing)),
         ...(await decidedFaults({
             attempt: findings.attempt,
             entries: findings.entries,
@@ -263,12 +264,14 @@ async function postReview(
 // in. A round that holds a thread this attempt opened posted its review earlier, which carried it;
 // a linked thread or an exact match belongs to no review of this attempt.
 function noteUnanchored(
-    { findings, report }: Publishing,
+    publishing: Publishing,
     round: number,
     planned: readonly Planned[],
     unanchored: readonly Planned[],
 ): void {
-    if (planned.some((item) => wasOpenedBy(findings.attempt, item))) {
+    const { findings, report } = publishing;
+    const isBot = configuredBot(publishing);
+    if (planned.some((item) => wasOpenedBy(findings.attempt, item, isBot))) {
         return;
     }
     for (const { entry } of unanchored) {
@@ -278,11 +281,11 @@ function noteUnanchored(
     }
 }
 
-function wasOpenedBy(attempt: string, { entry, target }: Planned): boolean {
+function wasOpenedBy(attempt: string, { entry, target }: Planned, isBot: IsBot): boolean {
     if (target.kind !== "thread") {
         return false;
     }
-    const marker = threadMarker(target.thread.comments[0]?.body ?? "");
+    const marker = threadMarker(target.thread.comments[0], isBot);
     return marker?.attempt === attempt && marker.finding === entry.id;
 }
 
@@ -365,7 +368,7 @@ async function reply(publishing: Publishing, planned: Threaded): Promise<string 
     const { findings, port, report } = publishing;
     const { entry, target } = planned;
     const { thread, match } = target;
-    if (!match && doesShowState(thread, findings.attempt, planned)) {
+    if (!match && doesShowState(thread, findings.attempt, planned, configuredBot(publishing))) {
         return null;
     }
     const posted = await port.reply(thread.id, replyBody(publishing, planned));
@@ -393,27 +396,33 @@ function replyBody(publishing: Publishing, planned: Threaded): string {
               attempt,
               entry,
               published,
-              scenarioLead(entry, target.thread) ?? mentionOf(publishing, planned),
+              scenarioLead(entry, target.thread, configuredBot(publishing)) ??
+                  mentionOf(publishing, planned),
           );
 }
 
 // Spec finding-threads, "A reply may mention its review bot": in the thread of a review bot that
 // reported the entry, when its settings give a mention, and only with the thread's first answer:
 // the second is final (design D16), so it asks the bot for nothing.
-function mentionOf({ deps, findings }: Publishing, { entry, target }: Threaded): string | null {
+function mentionOf(publishing: Publishing, { entry, target }: Threaded): string | null {
+    const { deps, findings } = publishing;
     const author = target.thread.comments[0]?.author ?? "";
     const bot = botOf(author, deps.config.review.external.bots);
     const isReported = entry.reporters.some(({ reviewer }) => reviewer === bot?.id);
-    const isFirstAnswer = !wasAnsweredBefore(target.thread, findings.attempt);
+    const isFirstAnswer = !wasAnsweredBefore(
+        target.thread,
+        findings.attempt,
+        configuredBot(publishing),
+    );
     return bot !== null && isReported && isFirstAnswer ? bot.mention : null;
 }
 
 // True when another external review or wrap-up attempt, so an earlier one, already replied in the
 // thread: answered it, or put a decision to the person there.
-function wasAnsweredBefore(thread: ReviewThread, attempt: string): boolean {
-    return thread.comments.some(({ body }) => {
-        const reply = roundReply(body)?.attempt;
-        const asked = parseMarkers(body).find(({ kind }) => kind === "decision")?.attempt;
+function wasAnsweredBefore(thread: ReviewThread, attempt: string, isBot: IsBot): boolean {
+    return thread.comments.some((comment) => {
+        const reply = roundReply(comment, isBot)?.attempt;
+        const asked = parseMarkers(comment, isBot).find(({ kind }) => kind === "decision")?.attempt;
         return [reply, asked].some((other) => other !== undefined && other !== attempt);
     });
 }
@@ -441,17 +450,18 @@ async function settle(
 // What the read-back finds wrong: a thread missing, its state not posted, or not resolved as it
 // should be.
 function misplaced(
-    attempt: string,
+    publishing: Publishing,
     threaded: readonly Threaded[],
     threads: readonly ReviewThread[],
 ): string[] {
+    const { attempt } = publishing.findings;
     return threaded.flatMap((planned) => {
         const thread = threads.find(({ id }) => id === planned.target.thread.id);
         const { id } = planned.entry;
         if (thread === undefined) {
             return [`the thread of ${id} is gone`];
         }
-        if (!doesShowState(thread, attempt, planned)) {
+        if (!doesShowState(thread, attempt, planned, configuredBot(publishing))) {
             return [`the thread of ${id} does not show "${planned.published.status}"`];
         }
         const wanted = wantsResolved(planned, threaded);
@@ -462,18 +472,19 @@ function misplaced(
 }
 
 async function readBack(
-    { deps, findings, port, pullRequest }: Publishing,
+    publishing: Publishing,
     threaded: readonly Threaded[],
 ): Promise<Result<ReviewThread[]>> {
+    const { deps, port, pullRequest } = publishing;
     const back = await readUntil(
         async () => port.threads(pullRequest.number),
-        (threads) => misplaced(findings.attempt, threaded, threads).length === 0,
+        (threads) => misplaced(publishing, threaded, threads).length === 0,
         deps.wait,
     );
     if (!back.ok) {
         return back;
     }
-    const wrong = misplaced(findings.attempt, threaded, back.value);
+    const wrong = misplaced(publishing, threaded, back.value);
     return wrong.length === 0
         ? back
         : {

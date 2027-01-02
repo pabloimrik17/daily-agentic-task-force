@@ -4,6 +4,8 @@
 import { parseAttemptId } from "../../attempts/record.ts";
 import type { PullRequestComment } from "../../pull-request/port.ts";
 import { parseQaMarker } from "../../qa-comment/marker.ts";
+import { botNamePredicate } from "../../review-bots/identify.ts";
+import type { ReviewBot } from "../../review-bots/types.ts";
 import type { ReadResult, StageEnv } from "../stage.ts";
 
 interface QaComment {
@@ -32,10 +34,12 @@ const TESTED = /^(?:Commit tested|Replay ran on) `([0-9a-f]{7,40})`/mu;
 const SKIP_TITLE = /^### .* QA skip · attempt /mu;
 
 function qaComment(
-    { url, body }: PullRequestComment,
+    found: PullRequestComment,
     stages: ReadonlySet<string>,
+    isBot: (login: string) => boolean,
 ): QaComment | null {
-    const marker = parseQaMarker(body);
+    const { url, body } = found;
+    const marker = parseQaMarker(found, isBot);
     const stage = parseAttemptId(marker?.attempt ?? "")?.stage;
     const commit = TESTED.exec(body)?.[1];
     return marker === null || stage === undefined || !stages.has(stage) || commit === undefined
@@ -46,9 +50,10 @@ function qaComment(
 function lastQaComment(
     comments: readonly PullRequestComment[],
     stages: ReadonlySet<string>,
+    isBot: (login: string) => boolean,
 ): QaComment | null {
     for (const found of comments.toReversed()) {
-        const qa = qaComment(found, stages);
+        const qa = qaComment(found, stages, isBot);
         if (qa !== null) {
             return qa;
         }
@@ -68,17 +73,20 @@ function commitsOf(log: string): BranchCommit[] {
 
 const unreadable = (error: string): ReadResult<never> => ({ ok: false, error, unreadable: true });
 
-// Null when the pull request holds no QA comment. The branch is read as `origin/<branch>`, which
-// the change's read fetched; a merge of the default branch brings its commits in.
+// Null when the pull request holds no QA comment whose marker counts. The branch is read as
+// `origin/<branch>`, which the change's read fetched; a merge of the default branch brings its
+// commits in.
 export async function readQaTested(
     { repository, branch, readers }: StageEnv,
     number: number,
+    bots: readonly ReviewBot[],
 ): Promise<ReadResult<QaTested | null>> {
     const comments = await readers.pullRequests.commentRecords(number);
     if (!comments.ok) {
         return unreadable(`cannot read the comments of pull request #${number}: ${comments.error}`);
     }
-    const last = lastQaComment(comments.value, QA_STAGES);
+    const isBot = botNamePredicate(bots);
+    const last = lastQaComment(comments.value, QA_STAGES, isBot);
     if (last === null) {
         return { ok: true, value: null };
     }
@@ -86,7 +94,7 @@ export async function readQaTested(
     const plan =
         parseAttemptId(last.attempt)?.stage === "qa"
             ? undefined
-            : (lastQaComment(comments.value, PLAN_STAGES) ?? undefined);
+            : (lastQaComment(comments.value, PLAN_STAGES, isBot) ?? undefined);
     const range = `${last.commit}..origin/${branch}`;
     const log = await readers.git([
         "-C",

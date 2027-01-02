@@ -2,15 +2,33 @@
     "comments": [
         {
             "id": "IC_1",
+            "author": {
+                "login": "ana"
+            },
+            "authorAssociation": "NONE",
             "body": "Looks good to me.",
             "createdAt": "2026-11-20T09:00:00Z",
-            "url": "https://github.com/demo/repo/pull/7#issuecomment-1"
+            "includesCreatedEdit": false,
+            "isMinimized": false,
+            "minimizedReason": "",
+            "reactionGroups": [],
+            "url": "https://github.com/demo/repo/pull/7#issuecomment-1",
+            "viewerDidAuthor": false
         },
         {
             "id": "IC_2",
+            "author": {
+                "login": "demo-user"
+            },
+            "authorAssociation": "OWNER",
             "body": "<!-- autonomous:qa v1 linear:DOT-187:qa:1 sha256:abc -->\n## QA\n\n![Login error](https://github.com/user-attachments/assets/9f8e7d6c)\n",
             "createdAt": "2026-11-21T09:00:00Z",
-            "url": "https://github.com/demo/repo/pull/7#issuecomment-2"
+            "includesCreatedEdit": false,
+            "isMinimized": false,
+            "minimizedReason": "",
+            "reactionGroups": [],
+            "url": "https://github.com/demo/repo/pull/7#issuecomment-2",
+            "viewerDidAuthor": true
         }
     ]
 }

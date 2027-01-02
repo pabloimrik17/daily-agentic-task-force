@@ -116,6 +116,15 @@ export const PR_URL = "https://github.com/o/r/pull/7";
 // Where the fake gh puts the n-th attachment of a comment: the prefix, then n.
 export const ASSET = "https://github.com/user-attachments/assets/";
 
+// A comment of the pull request's conversation, by default one the runner posted as the owner.
+export const conversationComment = (
+    body: string,
+    change: Partial<PullRequestComment> = {},
+): PullRequestComment => {
+    const url = `${PR_URL}#issuecomment-1`;
+    return { url, body, author: "me", association: "OWNER", isOwn: false, ...change };
+};
+
 export interface PortScript {
     pullRequest?: boolean; // false: the branch has no open pull request
     comments?: PullRequestComment[]; // already on the pull request
@@ -126,6 +135,7 @@ export interface PortScript {
     postError?: string; // commentAttached fails with it
     keepReference?: number; // gh leaves the reference of this attachment (by index) as it was
     lost?: boolean; // the comment never shows on read-back
+    postsAs?: Partial<PullRequestComment>; // who GitHub says wrote what the port posts
 }
 
 // What gh 2.100.0 does to the body for one attached file: a Markdown image naming it, bare (when the
@@ -193,7 +203,8 @@ export function fakeQaPort(log: string[], script: PortScript): PullRequests {
                 }
             }
             if (script.lost !== true) {
-                comments.push({ url: `${PR_URL}#issuecomment-${comments.length + 1}`, body });
+                const url = `${PR_URL}#issuecomment-${comments.length + 1}`;
+                comments.push(conversationComment(body, { url, ...script.postsAs }));
             }
             return Promise.resolve({ ok: true as const, value: undefined });
         },

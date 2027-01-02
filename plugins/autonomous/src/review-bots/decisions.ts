@@ -1,22 +1,23 @@
-// The runner posts with the person's own account, so its hidden marker, not the author, tells its
-// comments from a reply (ADR 0008).
+// The runner posts with the person's own account, so between that account's comments its hidden marker
+// tells its own from a reply (ADR 0008). Whose markers count: src/trust.ts.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import { parseMarkers, type Marker } from "../publish/markers.ts";
-import { isTrustedAuthor } from "../trust.ts";
+import { isTrustedAuthor, type IsBot } from "../trust.ts";
 import { roundReply } from "./identify.ts";
 
 const STAGE = "wrap-up";
 
-export type IsBot = (login: string) => boolean;
-
 type DecisionMarker = Extract<Marker, { kind: "decision" }>;
 
 // The marker sits on the first comment of a thread of its own, or on a reply in a finding's thread.
-function decisionMarker(comment: ThreadComment): { marker: DecisionMarker; round: number } | null {
+function decisionMarker(
+    comment: ThreadComment,
+    isBot: IsBot,
+): { marker: DecisionMarker; round: number } | null {
     let found: { marker: DecisionMarker; round: number } | null = null;
-    for (const marker of parseMarkers(comment.body)) {
+    for (const marker of parseMarkers(comment, isBot)) {
         if (marker.kind !== "decision") {
             continue;
         }
@@ -28,14 +29,15 @@ function decisionMarker(comment: ThreadComment): { marker: DecisionMarker; round
     return found;
 }
 
-function askedIn(comment: ThreadComment): number | null {
-    return decisionMarker(comment)?.round ?? null;
-}
+const askedIn = (comment: ThreadComment, isBot: IsBot): number | null =>
+    decisionMarker(comment, isBot)?.round ?? null;
 
 // The highest round that asked anywhere, resolved threads included: it is the latest round that
 // asked, so an earlier round's decision, already replied to, is not read again.
-function latestRound(threads: readonly ReviewThread[]): number | null {
-    const rounds = threads.flatMap(({ comments }) => comments.flatMap((c) => askedIn(c) ?? []));
+function latestRound(threads: readonly ReviewThread[], isBot: IsBot): number | null {
+    const rounds = threads.flatMap(({ comments }) =>
+        comments.flatMap((c) => askedIn(c, isBot) ?? []),
+    );
     return rounds.length === 0 ? null : Math.max(...rounds);
 }
 
@@ -47,17 +49,34 @@ export function isTrustedComment(
     return isTrustedAuthor({ login: author, association: association ?? null }, isBot);
 }
 
+// A comment is read when its author is trusted or its marker counts; any other only ever gives its link.
+export const isReadComment = (comment: ThreadComment, isBot: IsBot): boolean =>
+    isTrustedComment(comment, isBot) || parseMarkers(comment, isBot).length > 0;
+
+export const readComments = ({ comments }: ReviewThread, isBot: IsBot): ThreadComment[] =>
+    comments.filter((comment) => isReadComment(comment, isBot));
+
+// The links of the unresolved threads whose first comment is not read: a stranger's.
+export const leftOutThreadLinks = (threads: readonly ReviewThread[], isBot: IsBot): string[] =>
+    threads
+        .filter(({ resolved }) => !resolved)
+        .flatMap(({ comments }) => comments.slice(0, 1))
+        .flatMap((first) => (isReadComment(first, isBot) ? [] : first.url));
+
+export const leftOutLinks = ({ comments }: ReviewThread, isBot: IsBot): string[] =>
+    comments.flatMap((comment) => (isReadComment(comment, isBot) ? [] : comment.url));
+
 // A review bot is trusted by `isTrustedAuthor` yet is no reply.
 export function isReply(comment: ThreadComment, isBot: IsBot): boolean {
     return (
-        parseMarkers(comment.body).length === 0 &&
+        parseMarkers(comment, isBot).length === 0 &&
         !isBot(comment.author) &&
         isTrustedComment(comment, isBot)
     );
 }
 
 function isUnreplied({ comments }: ReviewThread, round: number, isBot: IsBot): boolean {
-    const asked = comments.findLastIndex((comment) => askedIn(comment) === round);
+    const asked = comments.findLastIndex((comment) => askedIn(comment, isBot) === round);
     return asked !== -1 && comments.slice(asked + 1).every((comment) => !isReply(comment, isBot));
 }
 
@@ -65,7 +84,7 @@ export function threadsWithoutReply(
     threads: readonly ReviewThread[],
     isBot: IsBot,
 ): ReviewThread[] {
-    const round = latestRound(threads);
+    const round = latestRound(threads, isBot);
     return round === null
         ? []
         : threads.filter((thread) => !thread.resolved && isUnreplied(thread, round, isBot));
@@ -81,11 +100,11 @@ export interface Decided {
 // The thread's latest decision with its latest reply, or null: when the thread holds no decision,
 // no reply follows it, or a round answered after it, which carried it out or put it again.
 export function decidedIn({ comments }: ReviewThread, isBot: IsBot): Decided | null {
-    const asked = comments.findLastIndex((comment) => askedIn(comment) !== null);
+    const asked = comments.findLastIndex((comment) => askedIn(comment, isBot) !== null);
     const comment = comments[asked];
-    const found = comment === undefined ? null : decisionMarker(comment);
+    const found = comment === undefined ? null : decisionMarker(comment, isBot);
     const after = comments.slice(asked + 1);
-    if (found === null || after.some(({ body }) => roundReply(body) !== null)) {
+    if (found === null || after.some((later) => roundReply(later, isBot) !== null)) {
         return null;
     }
     const reply = after.findLast((comment) => isReply(comment, isBot));
@@ -106,7 +125,7 @@ const ADOPT = "adopt";
 export function adoptedIn({ comments }: ReviewThread, isBot: IsBot): ThreadComment | null {
     let isOffered = false;
     for (const comment of comments) {
-        isOffered ||= decisionMarker(comment)?.marker.options?.includes(ADOPT) === true;
+        isOffered ||= decisionMarker(comment, isBot)?.marker.options?.includes(ADOPT) === true;
         if (
             isOffered &&
             isReply(comment, isBot) &&

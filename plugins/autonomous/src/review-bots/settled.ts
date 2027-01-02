@@ -2,6 +2,7 @@
 // missing.
 
 import type { PullRequestState, ReviewThread } from "../pull-request/port.ts";
+import type { IsBot } from "../trust.ts";
 import { MINUTE_MS, type BotStatus, type PullRequestChecks } from "./classify.ts";
 import { roundReply, type RoundStage } from "./identify.ts";
 
@@ -15,6 +16,7 @@ interface SettledInput {
     bots: readonly BotStatus[];
     checks: PullRequestChecks;
     threads: readonly ReviewThread[];
+    isBot: IsBot; // a configured review bot's login
     answerWaitMinutes: number;
     now: Date;
 }
@@ -33,12 +35,12 @@ interface Reply {
 
 // A push resets the wait of a round that pushed nothing, because the bots then answer through their
 // check runs.
-function newestReply(threads: readonly ReviewThread[], after: number): Reply | null {
+function newestReply({ threads, isBot }: SettledInput, after: number): Reply | null {
     let newest: Reply | null = null;
     for (const comment of threads.flatMap(({ comments }) => comments)) {
         const at = Date.parse(comment.createdAt);
         const isNewer: boolean = at > after && (newest === null || at > newest.at);
-        const reply: ReturnType<typeof roundReply> = isNewer ? roundReply(comment.body) : null;
+        const reply: ReturnType<typeof roundReply> = isNewer ? roundReply(comment, isBot) : null;
         if (reply !== null) {
             newest = { at, stage: reply.stage };
         }
@@ -52,7 +54,7 @@ const STAGE_NAMES: Readonly<Record<RoundStage, string>> = {
 };
 
 function answerReason(input: SettledInput): string[] {
-    const reply = newestReply(input.threads, Date.parse(input.state.head.committedAt));
+    const reply = newestReply(input, Date.parse(input.state.head.committedAt));
     if (reply === null) {
         return [];
     }

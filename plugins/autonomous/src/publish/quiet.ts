@@ -3,12 +3,13 @@
 // each review bot left with no open thread, and reads both back; the receipt is written only after that.
 // It never approves.
 
-import type { PullRequests, Review, ReviewThread } from "../pull-request/port.ts";
+import type { PullRequests, Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { isTrustedComment } from "../review-bots/decisions.ts";
-import { botOf, roundReply } from "../review-bots/identify.ts";
+import { readComments } from "../review-bots/decisions.ts";
+import { botOf, botPredicate, roundReply } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
+import type { IsBot } from "../trust.ts";
 import { parseMarkers } from "./markers.ts";
 import { statusOf } from "./plan.ts";
 import type { PublishReport } from "./report.ts";
@@ -17,8 +18,6 @@ export interface QuietRound {
     port: PullRequests;
     number: number; // the pull request's
     bots: readonly ReviewBot[];
-    // A wrap-up reads past the comments of untrusted authors; an external review reads every one.
-    trustedOnly: boolean;
     report: PublishReport;
     wait?: Wait | undefined;
 }
@@ -40,46 +39,37 @@ const ACCOUNTED = /^(?:fixed in |not published \((?:refuted|dismissed|settled)\)
 
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? "";
 
-function answered(thread: ReviewThread): string | null {
-    const reply = thread.comments.findLast(({ body }) => roundReply(body) !== null);
+function answered(thread: ReviewThread, isBot: IsBot): string | null {
+    const reply = thread.comments.findLast((comment) => roundReply(comment, isBot) !== null);
     return reply === undefined ? null : statusOf(reply.body);
 }
 
-function lastComment(thread: ReviewThread, round: QuietRound): string {
-    const counted = round.trustedOnly
-        ? thread.comments.filter((comment) =>
-              isTrustedComment(comment, (login) => botOf(login, round.bots) !== null),
-          )
-        : thread.comments;
-    return counted.at(-1)?.body ?? "";
-}
+// Of the comments that are read: an untrusted author's neither holds a thread open nor contests.
+const lastComment = (thread: ReviewThread, isBot: IsBot): ThreadComment | undefined =>
+    readComments(thread, isBot).at(-1);
 
 // The status of the thread's last comment when an external review or a wrap-up wrote it; a later
 // comment contests the answer.
-function lastAnswer(body: string): string | null {
-    return roundReply(body) === null ? null : statusOf(body);
+const lastAnswer = (last: ThreadComment | undefined, isBot: IsBot): string | null =>
+    last === undefined || roundReply(last, isBot) === null ? null : statusOf(last.body);
+
+// A human reviewer's thread, or a stranger's: its first comment is neither a review bot's nor holds a
+// marker that counts. The person who opened it closes it, unless its finding was fixed.
+function isHumanThread({ comments }: ReviewThread, isBot: IsBot): boolean {
+    const first = comments[0];
+    return first !== undefined && !isBot(first.author) && parseMarkers(first, isBot).length === 0;
 }
 
-// A human reviewer's thread: its first comment is neither a review bot's nor marked by the runner.
-// The person who opened it closes it, unless its finding was fixed.
-function isHumanThread(thread: ReviewThread, bots: readonly ReviewBot[]): boolean {
-    const first = thread.comments[0];
-    return (
-        first !== undefined &&
-        botOf(first.author, bots) === null &&
-        parseMarkers(first.body).length === 0
-    );
-}
-
-function isResolvable(thread: ReviewThread, round: QuietRound): boolean {
-    const status = lastAnswer(lastComment(thread, round));
+function isResolvable(thread: ReviewThread, isBot: IsBot): boolean {
+    const status = lastAnswer(lastComment(thread, isBot), isBot);
     return thread.resolved || status === null || !ACCOUNTED.test(status)
         ? false
-        : status.startsWith("fixed in ") || !isHumanThread(thread, round.bots);
+        : status.startsWith("fixed in ") || !isHumanThread(thread, isBot);
 }
 
-function findingOf(body: string): string {
-    const marker = parseMarkers(body).find((item) => item.kind === "resolution");
+function findingOf(last: ThreadComment | undefined, isBot: IsBot): string {
+    const markers = last === undefined ? [] : parseMarkers(last, isBot);
+    const marker = markers.find((item) => item.kind === "resolution");
     return marker?.kind === "resolution" ? marker.finding : "";
 }
 
@@ -88,14 +78,15 @@ async function resolveAnswered(
     threads: readonly ReviewThread[],
 ): Promise<Result<string[]>> {
     const resolved: string[] = [];
-    for (const thread of threads.filter((item) => isResolvable(item, round))) {
+    const isBot = botPredicate(round.bots);
+    for (const thread of threads.filter((item) => isResolvable(item, isBot))) {
         const done = await round.port.resolve(thread.id);
         if (!done.ok) {
             return done;
         }
         resolved.push(thread.id);
         round.report.threads.resolved.push({
-            finding: findingOf(lastComment(thread, round)),
+            finding: findingOf(lastComment(thread, isBot), isBot),
             url: urlOf(thread),
         });
     }
@@ -106,8 +97,8 @@ function threadsOf(bot: ReviewBot, threads: readonly ReviewThread[]): ReviewThre
     return threads.filter((thread) => botOf(thread.comments[0]?.author ?? "", [bot]) !== null);
 }
 
-function addressed(threads: readonly ReviewThread[]): string {
-    const statuses = threads.flatMap((thread) => answered(thread) ?? []);
+function addressed(threads: readonly ReviewThread[], isBot: IsBot): string {
+    const statuses = threads.flatMap((thread) => answered(thread, isBot) ?? []);
     const fixed = statuses.filter((status) => status.startsWith("fixed in ")).length;
     return `Addressed: ${fixed} fixed, ${statuses.length - fixed} answered`;
 }
@@ -127,7 +118,11 @@ async function dismissBot(
         ({ author, state }) => state === "CHANGES_REQUESTED" && botOf(author, [bot]) !== null,
     );
     for (const review of requests) {
-        const done = await round.port.dismiss(round.number, review.id, addressed(own));
+        const done = await round.port.dismiss(
+            round.number,
+            review.id,
+            addressed(own, botPredicate(round.bots)),
+        );
         if (!done.ok) {
             return done;
         }

@@ -36,7 +36,7 @@ describe("f2: a decision thread resolved by hand", () => {
     it("keeps the latest trusted reply as its decision, and the report is not quiet", () => {
         const answer = person("hubot", "fix handle empty names");
         const decided = thread(
-            [comment("greptile-apps", FIRST_LINES.greptileP1), asked("f1"), answer],
+            [comment("greptile-apps[bot]", FIRST_LINES.greptileP1), asked("f1"), answer],
             { resolved: true },
         );
         const result = report([decided]);

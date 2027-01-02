@@ -2,12 +2,12 @@
 // report, so selection waits exactly when a round holds nothing but those requests.
 
 import type { Review } from "../pull-request/port.ts";
-import type { IsBot } from "../review-bots/decisions.ts";
 import {
     buildWrapUpReport,
     personRequests,
     type WrapUpInput,
 } from "../review-bots/wrap-up-report.ts";
+import type { IsBot } from "../trust.ts";
 
 export function requestingPersons(reviews: readonly Review[], isBot: IsBot): string[] {
     return personRequests(reviews, isBot).map(({ author }) => author);

@@ -21,8 +21,10 @@ import type {
     PullRequestState,
     Review,
     ReviewThread,
+    ThreadComment,
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
+import { byStranger } from "../review-bots/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
 import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts";
 import type { StageName, WorkTask } from "../select/types.ts";
@@ -522,6 +524,9 @@ export function startedAttempt(
     };
 }
 
+// What the prerequisites read of a pull request with no finding thread (code-review/threads.ts).
+export const NO_THREADS = { threads: [], leftOut: [], bots: [] };
+
 // A finding thread on `pullRequest` whose first comment carries `marker`.
 export function findingThread(
     pullRequest: PullRequest,
@@ -544,12 +549,20 @@ export function findingThread(
                 body: `issue: Finding ${id}.\n\nStatus: open\n${marker}`,
                 url: `${pullRequest.url}#discussion_${id}`,
                 author: "demo-user",
+                association: "OWNER",
+                isOwn: false,
                 createdAt: "2026-11-25T10:00:00Z",
             },
         ],
         ...overrides,
     };
 }
+
+// A stranger's comment, its link naming the thread `id`.
+export const strangerComment = (id: string, body?: string): ThreadComment => ({
+    ...byStranger(body),
+    url: `https://github.com/demo/repo/pull/90#stranger_${id}`,
+});
 
 // A test of a declared stage this build does not implement takes `id` out of the registry for that
 // test alone; the registry is restored in its order once the test finishes.

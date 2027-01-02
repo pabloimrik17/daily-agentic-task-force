@@ -40,6 +40,7 @@ async function discard(
         workspace: io.workspace(config),
         trackers: io.trackers(config),
         pullRequests: io.pullRequests,
+        bots: config.review.external.bots,
         now,
     };
     const args = { ...ctx.args, discard: made.id, releaseWorkspace };

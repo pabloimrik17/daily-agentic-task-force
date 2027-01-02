@@ -23,10 +23,12 @@ import { MATERIAL_NOTICE } from "../../review-bots/render.ts";
 import type { ExternalReviewReport, ThreadFinding } from "../../review-bots/report.ts";
 import {
     ALL_PASSED,
+    byStranger,
     comment,
     CONFIG,
     FIRST_LINES,
     run,
+    STRANGER_TEXT,
     thread,
 } from "../../review-bots/test-fixtures.ts";
 import type { Result } from "../../result.ts";
@@ -42,6 +44,7 @@ import {
     installHandoff,
     isInOrder,
     loggingReaders,
+    NO_THREADS,
     PERSIST_FAILED,
     recommendationCases,
     recommendationStep,
@@ -158,6 +161,7 @@ const QUIET_REPORT: ExternalReviewReport = {
     passedOn: [],
     bodies: [],
     accounted: [],
+    leftOut: [],
     fixedRounds: 0,
     quiet: true,
 };
@@ -169,12 +173,13 @@ function botFinding(id: string, reporter = "coderabbit", body = "Bound the retry
         location: "`src/a.ts`, line 12, new side",
         thread: { id, url: `${PULL_REQUEST.url}#discussion_${id}` },
         statement: {
-            author: "coderabbitai",
+            author: "coderabbitai[bot]",
             url: `${PULL_REQUEST.url}#discussion_${id}`,
             createdAt: "2026-11-28T10:00:00Z",
             body,
         },
         contested: null,
+        leftOut: [],
     };
 }
 
@@ -212,7 +217,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
             [ADVERSARIAL_REVIEW_KEY]: REVIEW_BODY,
             [EXTERNAL_REVIEW_KEY]: JSON.stringify(read),
-            [THREADS_KEY]: options.threads ?? "[]",
+            [THREADS_KEY]: options.threads ?? JSON.stringify(NO_THREADS),
         },
     };
 }
@@ -231,6 +236,12 @@ const tracked = (labels: string[], isClosed = false) =>
 // GraphQL names a review bot without `[bot]`.
 const botThread = (author: string, body: string, change: Partial<ReviewThread> = {}) =>
     thread([comment(author, body)], change);
+
+const codeReviewMarker = renderMarker({
+    kind: "finding",
+    attempt: "linear:DOT-121:code-review:1",
+    finding: "f9",
+});
 
 const fixedReply = (attempt: number) =>
     `Status: fixed in abc1234\n${renderMarker({
@@ -407,11 +418,11 @@ describe("External review prerequisites", () => {
 describe("What the prerequisites read reaches the prompt", () => {
     it("Round with new findings: lists two CodeRabbit findings and a ci one, each with reporter, severity, location and URL, as round 2 of 3", async () => {
         const first = botThread(
-            "coderabbitai",
+            "coderabbitai[bot]",
             `${FIRST_LINES.coderabbitMajor}\n\nBound the retry.`,
         );
         const second = botThread(
-            "coderabbitai",
+            "coderabbitai[bot]",
             `${FIRST_LINES.coderabbitMinor}\n\nName the loop.`,
             {
                 subjectType: "FILE",
@@ -421,7 +432,7 @@ describe("What the prerequisites read reaches the prompt", () => {
         );
         const fixed = thread(
             [
-                comment("greptile-apps", FIRST_LINES.greptileP1),
+                comment("greptile-apps[bot]", FIRST_LINES.greptileP1),
                 comment("demo-user", fixedReply(1), BEFORE_HEAD),
             ],
             { resolved: true },
@@ -461,18 +472,46 @@ describe("What the prerequisites read reaches the prompt", () => {
         });
     });
 
-    it("lists each review bot's state, the code review's threads, the accounted threads and whether the report is quiet", () => {
-        const threads = JSON.stringify([
-            {
-                group: "published",
-                id: "PRRT_9",
-                url: `${PULL_REQUEST.url}#discussion_9`,
-                resolved: true,
-                location: "`src/a.ts`, line 3",
-                heading: "issue: Retry forever.",
-                markers: [],
-            },
+    it("Stranger's thread beside a finding: gives the count and the link once, the links of left-out comments, and none of their text", async () => {
+        const alone = thread([byStranger()]);
+        const published = thread([
+            comment("demo-user", `issue: Retry forever.\n${codeReviewMarker}`, BEFORE_HEAD),
+            byStranger(),
         ]);
+        const { ready } = await prerequisites({
+            threads: {
+                ok: true,
+                value: [botThread("coderabbitai[bot]", "Bound the retry."), alone, published],
+            },
+        });
+
+        const text = externalReviewStage.prompt({ ...promptInput(), context: contextOf(ready) });
+        const link = alone.comments[0]?.url ?? "";
+        expect(section(text, "The report")).toContain("Bound the retry.");
+        expect(section(text, "The report")).toContain("1 open thread(s) left out");
+        expect(text.split(link)).toHaveLength(2);
+        expect(section(text, "The code review's finding threads")).toContain(
+            `left out: ${published.comments[1]?.url}`,
+        );
+        expect(text).not.toContain(STRANGER_TEXT);
+    });
+
+    it("lists each review bot's state, the code review's threads, the accounted threads and whether the report is quiet", () => {
+        const threads = JSON.stringify({
+            ...NO_THREADS,
+            threads: [
+                {
+                    group: "published",
+                    id: "PRRT_9",
+                    url: `${PULL_REQUEST.url}#discussion_9`,
+                    resolved: true,
+                    location: "`src/a.ts`, line 3",
+                    heading: "issue: Retry forever.",
+                    markers: [],
+                    leftOut: [],
+                },
+            ],
+        });
         const text = prompt({
             threads,
             report: {
@@ -482,6 +521,7 @@ describe("What the prerequisites read reaches the prompt", () => {
                         thread: { id: "PRRT_4", url: `${PULL_REQUEST.url}#discussion_4` },
                         location: "`src/b.ts`, line 8",
                         reason: "answered",
+                        leftOut: [],
                     },
                 ],
             },
@@ -993,5 +1033,84 @@ describe("The external review's briefing", () => {
 
     it("AFK: asks for no briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
+    });
+});
+
+describe("Untrusted authors in the external review prompt", () => {
+    const link = (id: string): string => `${PULL_REQUEST.url}#stranger_${id}`;
+    const noThreadEntry =
+        "Wrap-up asks the person about the threads left out: record no entry for one, and ask the human nothing about it.";
+    const noCommentEntry =
+        "A comment left out is no finding: record no entry for it, and ask the human nothing about it. A listed finding whose thread holds one keeps its own entry.";
+    const named =
+        'Name in it too the count and the links of what was left out because its author is not trusted, as the lines of the sections "The report" and "The code review\'s finding threads" give them, and none of its text.';
+
+    it.each(["AFK", "HITL"] as const)(
+        "Stranger's thread beside a finding, %s: lists the finding, and asks for no entry and no question",
+        (autonomy) => {
+            const text = prompt({
+                autonomy,
+                report: { findings: [botFinding("PRRT_1")], leftOut: [link("1")] },
+            });
+            const report = section(text, "The report");
+
+            expect(report).toContain("- `PRRT_1`, reporter `coderabbit`");
+            expect(report).toContain("1 open thread(s) left out");
+            expect(report).toContain(link("1"));
+            expect(report).toContain(noThreadEntry);
+            expect(report).not.toContain(noCommentEntry);
+            expect(section(text, "Stage summary")).toContain(named);
+        },
+    );
+
+    it("Stranger's thread alone: says the round is the quiet round, and gives the count and the link", () => {
+        const text = prompt({ report: { ...QUIET_REPORT, leftOut: [link("1")] } });
+        const report = section(text, "The report");
+
+        expect(report).toContain("This round is the quiet round");
+        expect(report).toContain("1 open thread(s) left out");
+        expect(report).toContain(link("1"));
+        expect(report).toContain(noThreadEntry);
+        expect(section(text, "Stage summary")).toContain(named);
+    });
+
+    it("Comment left out of a finding's thread alone: no entry for it, and nothing said of wrap-up", () => {
+        const finding = { ...botFinding("PRRT_1"), leftOut: [link("2")] };
+        const text = prompt({ report: { findings: [finding] } });
+
+        expect(section(text, "The report")).toContain(noCommentEntry);
+        expect(section(text, "The report")).not.toContain("Wrap-up asks the person");
+        expect(section(text, "Stage summary")).toContain(named);
+    });
+
+    it("Comment left out of a code review's thread alone: counted too", () => {
+        const threads = JSON.stringify({
+            ...NO_THREADS,
+            threads: [
+                {
+                    group: "published",
+                    id: "PRRT_9",
+                    url: `${PULL_REQUEST.url}#discussion_9`,
+                    resolved: true,
+                    location: "`src/a.ts`, line 3",
+                    heading: "issue: Retry forever.",
+                    markers: [],
+                    leftOut: [link("9")],
+                },
+            ],
+        });
+        const text = prompt({ ...QUIET, threads });
+
+        expect(section(text, "The report")).toContain(noCommentEntry);
+        expect(section(text, "Stage summary")).toContain(named);
+    });
+
+    it("Nothing left out: the report says none, and the prompt adds no instruction about it", () => {
+        const text = prompt();
+
+        expect(section(text, "The report")).toContain(
+            "#### Threads of authors who are not trusted\n\nNone.",
+        );
+        expect(text).not.toContain("left out");
     });
 });

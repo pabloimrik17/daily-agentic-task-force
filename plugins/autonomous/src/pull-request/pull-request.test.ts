@@ -121,7 +121,6 @@ function fakePort(script: PortScript = {}): FakePort {
         changeLabels: async (number, change) =>
             act("changeLabels", [number, change], () => undefined),
         comment: async (number, file) => act("comment", [number, file], () => undefined),
-        comments: async (number) => act("comments", [number], () => []),
         commentAttached: async (number, file, attachments) =>
             act("commentAttached", [number, file, attachments], () => undefined),
         checkAttach: async () => act("checkAttach", [], () => undefined),

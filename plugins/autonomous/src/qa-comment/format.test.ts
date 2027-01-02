@@ -7,6 +7,7 @@ import {
     QA_ATTEMPT as ATTEMPT,
     BASE,
     COMMIT,
+    conversationComment,
     DIGEST,
     FIX,
     flakyScenario,
@@ -53,7 +54,10 @@ describe("The hidden marker of a QA comment (body)", () => {
         expect(text.split("\n", 1)[0]).toBe(
             `<!-- autonomous:qa v1 attempt=${ATTEMPT} digest=${DIGEST} -->`,
         );
-        expect(parseQaMarker(text)).toEqual({ attempt: ATTEMPT, digest: DIGEST });
+        expect(parseQaMarker(conversationComment(text), () => false)).toEqual({
+            attempt: ATTEMPT,
+            digest: DIGEST,
+        });
     });
 });
 

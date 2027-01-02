@@ -1,12 +1,13 @@
 // What publish mode does differently for a QA (spec finding-threads, "A QA accounts for the threads
 // addressed to it", "A QA resolves the threads addressed to it that it accounts for" and "A linked
 // entry that is not published is answered"): the open threads a code review passed on to QA, which
-// carry `for=qa`, are each answered by an entry naming the scenario that tried them, and resolved
+// carry a `for=qa` marker that counts, are each answered by an entry naming the scenario that tried them, and resolved
 // when that entry accounts for them. A flaky scenario's failure was seen once, so its thread stays
 // open, its reply naming the proposed follow-up task.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread } from "../pull-request/port.ts";
+import type { IsBot } from "../trust.ts";
 import { threadMarker } from "./markers.ts";
 import type { Published, ThreadState } from "./outcome.ts";
 import type { RecordEntry } from "./record.ts";
@@ -15,9 +16,8 @@ const QA = "qa";
 
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? thread.id;
 
-function isAddressedToQa(thread: ReviewThread): boolean {
-    return threadMarker(thread.comments[0]?.body ?? "")?.for === QA;
-}
+const isAddressedToQa = (thread: ReviewThread, isBot: IsBot): boolean =>
+    threadMarker(thread.comments[0], isBot)?.for === QA;
 
 function unlinked(entries: readonly RecordEntry[], threads: readonly ReviewThread[]): string[] {
     return threads
@@ -57,11 +57,12 @@ export function unaccountedForQa(
     attempt: string,
     entries: readonly RecordEntry[],
     threads: readonly ReviewThread[],
+    isBot: IsBot,
 ): string[] {
     if (parseAttemptId(attempt)?.stage !== QA) {
         return [];
     }
-    const addressed = threads.filter(isAddressedToQa);
+    const addressed = threads.filter((thread) => isAddressedToQa(thread, isBot));
     return [...unlinked(entries, addressed), ...unaccounted(entries, addressed)];
 }
 
@@ -97,15 +98,22 @@ export function answeredForQa(
     entry: RecordEntry,
     published: Published,
     target: { kind: "thread"; thread: ReviewThread } | { kind: "new" },
+    isBot: IsBot,
 ): Published {
-    return published.state === "kept" && target.kind === "thread" && isAddressedToQa(target.thread)
+    return published.state === "kept" &&
+        target.kind === "thread" &&
+        isAddressedToQa(target.thread, isBot)
         ? { ...published, state: stateFor(entry), status: statusFor(entry, published.status) }
         : published;
 }
 
 // What a reply in a thread addressed to QA opens with: the scenario that tried it and its verdict.
-export function scenarioLead({ scenario }: RecordEntry, thread: ReviewThread): string | null {
-    return scenario !== undefined && isAddressedToQa(thread)
+export function scenarioLead(
+    { scenario }: RecordEntry,
+    thread: ReviewThread,
+    isBot: IsBot,
+): string | null {
+    return scenario !== undefined && isAddressedToQa(thread, isBot)
         ? `Scenario ${scenario.id}: ${scenario.verdict}`
         : null;
 }

@@ -16,6 +16,7 @@ import {
     type BotStatus,
     type PullRequestChecks,
 } from "./classify.ts";
+import { botPredicate } from "./identify.ts";
 import { buildReport, type ExternalReviewReport } from "./report.ts";
 import { settledOf, type Settled } from "./settled.ts";
 import type { ExternalReviewConfig } from "./types.ts";
@@ -90,6 +91,7 @@ function roundOf(number: number, facts: Facts, config: ExternalReviewConfig, now
         bots,
         checks,
         threads,
+        isBot: botPredicate(config.bots),
         answerWaitMinutes: config.answerWaitMinutes,
         now,
     });

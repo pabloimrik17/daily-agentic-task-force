@@ -1,8 +1,9 @@
-// Who wrote a comment (design D2, D7): GraphQL names a bot without the `[bot]` suffix REST gives
-// it, and a hidden marker, not the author, tells an external review's reply from anyone's comment.
+// Who wrote a comment (design D2, D7): a bot's login ends in `[bot]`, which a user account of the same
+// bare login lacks, and a hidden marker that counts tells an external review's reply from anyone's comment.
 
 import { parseAttemptId } from "../attempts/record.ts";
-import { parseMarkers } from "../publish/markers.ts";
+import { parseMarkers, type MarkedComment } from "../publish/markers.ts";
+import type { IsBot } from "../trust.ts";
 import type { ReviewBot } from "./types.ts";
 
 const BOT_SUFFIX = "[bot]";
@@ -11,10 +12,22 @@ export function bareLogin(login: string): string {
     return login.endsWith(BOT_SUFFIX) ? login.slice(0, -BOT_SUFFIX.length) : login;
 }
 
-export function botOf(author: string, bots: readonly ReviewBot[]): ReviewBot | null {
-    const bare = bareLogin(author);
-    return bots.find(({ login }) => bareLogin(login) === bare) ?? null;
-}
+// Whose text may be read as a review bot's: a login configured with `[bot]` is that bot's alone, never
+// a user account's or an author's of unknown type; one configured without it is either's.
+export const botOf = (author: string, bots: readonly ReviewBot[]): ReviewBot | null =>
+    bots.find(({ login }) => login === author || login === bareLogin(author)) ?? null;
+
+export const botPredicate =
+    (bots: readonly ReviewBot[]): IsBot =>
+    (login) =>
+        botOf(login, bots) !== null;
+
+// Whose marker never counts, for `commentRecords()` alone: it gives a bot's bare login and no type, so
+// any account of that name is taken for the bot.
+export const botNamePredicate =
+    (bots: readonly ReviewBot[]): IsBot =>
+    (login) =>
+        bots.some((bot) => bareLogin(bot.login) === bareLogin(login));
 
 const ROUND_STAGES = ["external-review", "wrap-up"] as const;
 
@@ -25,10 +38,11 @@ export function roundStage(value: string | undefined): RoundStage | null {
 }
 
 export function roundReply(
-    body: string,
+    comment: MarkedComment,
+    isBot: IsBot,
     stages: readonly RoundStage[] = ROUND_STAGES,
 ): { attempt: string; stage: RoundStage; state: string } | null {
-    for (const marker of parseMarkers(body)) {
+    for (const marker of parseMarkers(comment, isBot)) {
         if (marker.kind !== "resolution") {
             continue;
         }
@@ -40,7 +54,10 @@ export function roundReply(
     return null;
 }
 
-export function externalReviewReply(body: string): { attempt: string; state: string } | null {
-    const reply = roundReply(body, ["external-review"]);
+export function externalReviewReply(
+    comment: MarkedComment,
+    isBot: IsBot,
+): { attempt: string; state: string } | null {
+    const reply = roundReply(comment, isBot, ["external-review"]);
     return reply === null ? null : { attempt: reply.attempt, state: reply.state };
 }

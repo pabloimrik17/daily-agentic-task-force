@@ -12,6 +12,8 @@ import { hasEntry } from "../logbook/marker.ts";
 import { renderDiscardEntry } from "../logbook/header.ts";
 import type { PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
+import { botNamePredicate } from "../review-bots/identify.ts";
+import type { ReviewBot } from "../review-bots/types.ts";
 import type { SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
 import { stageFor } from "../stages/registry.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
@@ -44,6 +46,7 @@ export interface DiscardDeps {
     workspace: WorkspaceManager;
     trackers: Trackers;
     pullRequests: PullRequestsFactory;
+    bots: readonly ReviewBot[]; // review.external.bots, whose markers never count
     now: () => Date;
 }
 
@@ -382,8 +385,9 @@ async function publishEntry({ record, deps }: Discarding, dir: string): Promise<
         return found.ok ? done : found;
     }
     const { number } = found.value;
-    const comments = await pullRequests.comments(number);
-    if (!comments.ok || hasEntry(comments.value, record.id)) {
+    const comments = await pullRequests.commentRecords(number);
+    const isBot = botNamePredicate(deps.bots);
+    if (!comments.ok || hasEntry(comments.value, record.id, isBot)) {
         return comments.ok ? done : comments;
     }
     return commentDiscard(pullRequests, number, discardingEntry(record, deps.now()), dir);
