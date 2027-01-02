@@ -1605,7 +1605,7 @@
       "count": 1
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 4
+      "count": 2
     }
   },
   "plugins/autonomous/src/label-triage/unpushed.test.ts": {
