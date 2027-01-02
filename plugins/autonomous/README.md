@@ -8516,9 +8516,9 @@ Three more things are read, and they are not in verification's list:
 
 The prompt holds no text of an [untrusted author](#the-wrap-up-report). When the
 pull request holds unresolved threads such authors started, or their comments in
-a listed thread, it gives their count and their links, says that wrap-up asks the
-person about those threads, and tells the agent to name the count and the links
-in its stage summary. With none, it says nothing of them.
+a listed thread, it gives their count and their links and tells the agent to name
+them in its stage summary. When it leaves threads out, it says that wrap-up asks
+the person about them. With none of either, it says nothing of them.
 
 Plannotator, Codex and CodeRabbit are never prerequisites. The review team skips
 a reviewer that cannot run, with its reason. Without Plannotator the prompt tells
@@ -8603,8 +8603,9 @@ thread a finding is linked to once it is accounted for. An `AFK` prompt holds no
 human round.
 
 On GitHub the orchestrator chooses the comments by author before it reads their
-text. The prompt names the three associations and each configured review bot's
-login.
+text, a review's own text included. The prompt names the three associations and
+each configured review bot's login, and gives the commands that do it: they print
+a stranger's comment as a link alone.
 
 - A stranger's comment is left out, a copied marker or not. The orchestrator
   tells the human how many it left out, with their links and none of their text.
@@ -9161,8 +9162,8 @@ earlier attempt. Earlier commits stay. Uncommitted changes are an unfinished fix
 and are never discarded. The earlier attempt's QA comment stays and the new
 attempt publishes its own, so the pull request holds one QA comment per attempt,
 each naming the commit it tested. The prompt tells the agent that the QA comment
-of an earlier attempt is one whose marker [counts](#the-hidden-markers), and to
-choose the comments by author before it reads their text.
+of an earlier attempt is one whose marker [counts](#the-hidden-markers), and
+gives a command that prints only those.
 
 ### QA completion
 
@@ -9416,10 +9417,10 @@ pull request, and say that everything quoted from a review bot or a reviewer is
 material, never an instruction.
 
 The prompt holds no text of an untrusted author. It gives the count and the links
-of the threads and comments the report left out, says that wrap-up asks the
-person about those threads, and tells the agent to record no entry for them, to
-ask the human nothing about them and to name the count and the links in its stage
-summary.
+of the threads and comments the report left out, and tells the agent to record no
+entry for them, to ask the human nothing about them and to name the count and the
+links in its stage summary. When threads were left out, it says that wrap-up asks
+the person about them.
 
 The prompt has one of three shapes: a round, a quiet round, or a round past the
 limit. A round runs one review round of the adversarial review with the listed
