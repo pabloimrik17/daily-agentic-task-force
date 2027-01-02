@@ -88,24 +88,31 @@ describe("The record while a push that did not carry the last write clears it", 
         const pushed = await noted();
         await noted();
 
-        expect(await clearStepwise(pushed, 0)).not.toContain(false);
+        const seen = await clearStepwise(pushed, 0);
+
+        expect(seen.length, "calls of the clear that were seen").toBeGreaterThan(1);
+        expect(seen).not.toContain(false);
     });
 
     it("is there from the moment a write is noted during the clear", async () => {
+        let inside = 0;
         for (const writeAt of STEPS) {
             const seen = await clearStepwise(await noted(), writeAt);
 
             // A clear with fewer calls ends before this write.
-            if (seen.length > 1) {
-                expect(seen, `a write after call ${writeAt}`).not.toContain(false);
+            if (seen.length <= 1) {
+                continue;
             }
+            inside += 1;
+            expect(seen, `a write after call ${writeAt}`).not.toContain(false);
         }
+        expect(inside, "rounds with a write inside the clear").toBeGreaterThan(0);
     });
 });
 
 // Whether the record is there after a push that reads a note with no mark, when a write is announced
-// after call `writeAt` and has not been made by the end of the push.
-const isNotedAfterPush = async (writeAt: number): Promise<boolean> => {
+// after call `writeAt` and has not been made by the end of the push. Null for a push with fewer calls.
+const isNotedAfterPush = async (writeAt: number): Promise<boolean | null> => {
     await noteUnpushed(state, WRITTEN_AT);
     let step = 0;
     files.hooks.afterCall = async (): Promise<void> => {
@@ -122,11 +129,21 @@ const isNotedAfterPush = async (writeAt: number): Promise<boolean> => {
         () => WRITTEN_AT,
     );
     files.hooks.afterCall = null;
-    return step < writeAt || isNoted();
+    return step < writeAt ? null : isNoted();
 };
 
 describe("The record while a write is announced during a push", () => {
-    it.each(STEPS)("is still there when that comes after call %i", async (writeAt) => {
-        expect(await isNotedAfterPush(writeAt)).toBe(true);
+    it("is still there, after whichever call that comes", async () => {
+        let inside = 0;
+        for (const writeAt of STEPS) {
+            const isThere = await isNotedAfterPush(writeAt);
+
+            if (isThere === null) {
+                continue;
+            }
+            inside += 1;
+            expect(isThere, `a write after call ${writeAt}`).toBe(true);
+        }
+        expect(inside, "rounds with a write inside the push").toBeGreaterThan(0);
     });
 });
