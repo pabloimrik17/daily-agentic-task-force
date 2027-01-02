@@ -41,6 +41,7 @@ import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    describeLeftOutLine,
     gitSync,
     isInOrder,
     isolatedGit,
@@ -1270,3 +1271,5 @@ describe("The proposal's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describeLeftOutLine((autonomy, context) => proposalStage.prompt(input({ autonomy, context })));

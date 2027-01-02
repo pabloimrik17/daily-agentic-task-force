@@ -409,11 +409,10 @@ export function codeReviewPrompt(input: StagePromptInput): string {
     const autonomy = AUTONOMIES[label];
     const work = workOf(input);
     const sections = [
-        contextSection(
-            context,
-            STAGE,
-            "The verification's stage summary, with the findings it passed on to code review under its heading `Code review`, the implementation's and the proposal's, and a grill's when the task had one, are among the comments. Weigh it all with the description above, the change's artifacts and the branch's commits before you review.",
-        ),
+        contextSection(context, STAGE, {
+            weigh: "The verification's stage summary, with the findings it passed on to code review under its heading `Code review`, the implementation's and the proposal's, and a grill's when the task had one, are among the comments. Weigh it all with the description above, the change's artifacts and the branch's commits before you review.",
+            attended: label === "HITL",
+        }),
         codeReviewSection(work, autonomy),
         threadsSection(input, work),
         reviewSection(input, work, autonomy),

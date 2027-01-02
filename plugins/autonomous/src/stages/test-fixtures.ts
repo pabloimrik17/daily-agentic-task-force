@@ -4,13 +4,13 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { expect, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
 import { attemptDir } from "../attempts/state.ts";
 import { fakeSessions, fakeWorkspace, resolverOf } from "../attempts/test-fixtures.ts";
 import { emptyContext } from "../context/shared.ts";
-import type { ContextReader } from "../context/types.ts";
+import type { ContextReader, TaskContext } from "../context/types.ts";
 import { toExecResult, type Exec } from "../exec.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
@@ -562,5 +562,67 @@ export function withoutImplementation(id: StageId): void {
         for (const [key, stage] of registered) {
             stages.set(key, stage);
         }
+    });
+}
+
+const LEFT_OUT_URL = "https://github.com/demo/left-out/issues/7";
+
+// The GitHub reader's note.
+const leftOutNote = (count: number): string =>
+    count === 1
+        ? "github: 1 comment by an author who is not the repository's owner, a member or a collaborator was left out"
+        : `github: ${count} comments by authors who are not the repository's owner, members or collaborators were left out`;
+
+// What the GitHub reader gives for an issue with `comments` comments left out.
+function leftOutContext(comments: number): TaskContext {
+    return {
+        ...emptyContext(),
+        leftOut: comments === 0 ? null : { comments, url: LEFT_OUT_URL },
+        notes: [
+            "github: dependencies were not read",
+            ...(comments === 0 ? [] : [leftOutNote(comments)]),
+        ],
+    };
+}
+
+// The line about comments left out, in the Context section of a stage with an autonomy.
+export function describeLeftOutLine(
+    prompt: (autonomy: AutonomyLabel, context: TaskContext) => string,
+): void {
+    describe("comments left out of the Context section", () => {
+        it.each([
+            [1, "1 comment was left out"],
+            [2, "2 comments were left out"],
+        ])("HITL: tells the human about %i, with the issue's URL", (count, said) => {
+            const body = promptSection(prompt("HITL", leftOutContext(count)), "Context");
+
+            expect(
+                isInOrder(body, [
+                    said,
+                    "When you first ask the human for anything, tell them how many, separately from the briefing",
+                    LEFT_OUT_URL,
+                    "their own material",
+                    "#### Not read",
+                    leftOutNote(count),
+                ]),
+            ).toBe(true);
+        });
+
+        it.each<[AutonomyLabel, number]>([
+            ["AFK", 2],
+            ["HITL", 0],
+        ])("%s with %i left out: says nothing to tell a human", (autonomy, count) => {
+            const text = prompt(autonomy, leftOutContext(count));
+
+            const body = promptSection(text, "Context");
+            expect(body).toContain("#### Not read");
+            if (count === 0) {
+                expect(body).not.toContain("comments by authors who are not");
+            } else {
+                expect(body).toContain(leftOutNote(count));
+            }
+            expect(text).not.toContain("left out of this section");
+            expect(text).not.toContain(LEFT_OUT_URL);
+        });
     });
 }

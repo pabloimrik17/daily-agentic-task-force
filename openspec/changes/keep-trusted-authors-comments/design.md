@@ -28,6 +28,9 @@ See proposal.md for the problem. Today:
 - "Every stage" includes the stages added or not listed by the definition (grill-me, qa, external-review, wrap-up).
 - Grill-me counts as attended whatever the task's label: the stage has no autonomy and a human runs it.
 - The run's account keeps at least collaborator access, as the grill recorded, so its own stage summaries pass.
+- The singular count line, which the spec only partly gives, reads `github: 1 comment by an author who is not the repository's owner, a member or a collaborator was left out`.
+- The empty sentence reads `The task has no comments by trusted authors, and no relations, project, attachments or linked pull requests.`
+- A context recorded without `leftOut` reads as nothing left out.
 
 ## Risks / Trade-offs
 

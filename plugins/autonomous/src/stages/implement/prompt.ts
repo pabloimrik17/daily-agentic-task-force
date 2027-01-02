@@ -234,11 +234,10 @@ export function implementPrompt(input: StagePromptInput): string {
     const autonomy = AUTONOMIES[label];
     const work = workOf(context);
     const sections = [
-        contextSection(
-            context,
-            "implement",
-            "The proposal's stage summary, and a grill's when the task had one, are among the comments. Weigh it all with the description above and the change's artifacts before you implement.",
-        ),
+        contextSection(context, "implement", {
+            weigh: "The proposal's stage summary, and a grill's when the task had one, are among the comments. Weigh it all with the description above and the change's artifacts before you implement.",
+            attended: label === "HITL",
+        }),
         implementationSection(work, autonomy, DEVIATION[label]),
         orchestrationSection({
             each: "a block of the change",

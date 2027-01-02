@@ -490,7 +490,10 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
     const paths = promptPaths(input);
     const work = workOf(input);
     return [
-        contextSection(input.context, STAGE, WEIGH),
+        contextSection(input.context, STAGE, {
+            weigh: WEIGH,
+            attended: promptAutonomy(input, STAGE) === "HITL",
+        }),
         qaSection(work, autonomy),
         threadsSection(input, work),
         planSection(work),

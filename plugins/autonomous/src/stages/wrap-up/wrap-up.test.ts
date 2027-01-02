@@ -23,6 +23,7 @@ import {
     tempState as temporaryState,
 } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
+import type { TaskContext } from "../../context/types.ts";
 import { task, trackers, triageContext } from "../../label-triage/test-fixtures.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import { digestOf, FINDINGS_FILE, writePublishReceipt } from "../../publish/receipt.ts";
@@ -37,6 +38,7 @@ import { QA_SKILL_KEY } from "../qa/prompt.ts";
 import type { StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    describeLeftOutLine,
     expectClaudeOnlyOrchestration,
     gitSync,
     installHandoff,
@@ -152,6 +154,7 @@ const QA_TESTED: QaTested = {
 interface PromptOptions {
     autonomy?: "AFK" | "HITL";
     attempt?: number;
+    context?: TaskContext;
     report?: Partial<WrapUpReport>;
     change?: Partial<WrapUpContext["change"]>;
     qa?: QaTested | null;
@@ -185,7 +188,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
-            [CONTEXT_KEY]: JSON.stringify(emptyContext()),
+            [CONTEXT_KEY]: JSON.stringify(options.context ?? emptyContext()),
             [CHANGE_KEY]: CHANGE,
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
             [ADVERSARIAL_REVIEW_KEY]: REVIEW_BODY,
@@ -1128,3 +1131,5 @@ describe("The wrap-up's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describeLeftOutLine((autonomy, context) => wrapUpStage.prompt(promptInput({ autonomy, context })));

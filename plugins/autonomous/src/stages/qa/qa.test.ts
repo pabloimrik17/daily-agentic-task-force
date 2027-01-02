@@ -30,6 +30,7 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    describeLeftOutLine,
     expectClaudeOnlyOrchestration,
     findingThread,
     installHandoff,
@@ -1447,3 +1448,5 @@ describe("The QA's briefing", () => {
         expect(prompt({ autonomy: "AFK" })).not.toMatch(/briefing/i);
     });
 });
+
+describeLeftOutLine((autonomy, context) => qaStage.prompt(promptInput({ autonomy, context })));

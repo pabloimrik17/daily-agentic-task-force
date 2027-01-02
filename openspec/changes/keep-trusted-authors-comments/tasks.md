@@ -6,9 +6,9 @@
 
 ## 2. Prompts
 
-- [ ] 2.1 Make `contextSection` take whether a human attends the session, and add the line when `leftOut` is set. Pass the autonomy from proposal, implement, verify, code-review, qa, external-review and wrap-up. Verify per stage that an `HITL` prompt with comments left out holds the count and URL, an `AFK` one does not, and an `HITL` one with none left out holds nothing
-- [ ] 2.2 In grill-me, pass attended always and use the trusted-authors wording in `NO_COMMENTS` and `unrelated`. Verify with cases for a task carrying `AFK`, for a task whose only comment is left out, and that removing the section leaves the rest of the prompt unchanged
-- [ ] 2.3 Verify through the GitHub reader that a stage summary by an untrusted author sets no last definition, return reason or repeated stage, and one by an `OWNER` does
+- [x] 2.1 Make `contextSection` take whether a human attends the session, and add the line when `leftOut` is set. Pass the autonomy from proposal, implement, verify, code-review, qa, external-review and wrap-up. Verify per stage that an `HITL` prompt with comments left out holds the count and URL, an `AFK` one does not, and an `HITL` one with none left out holds nothing
+- [x] 2.2 In grill-me, pass attended always and use the trusted-authors wording in `NO_COMMENTS` and `unrelated`. Verify with cases for a task carrying `AFK`, for a task whose only comment is left out, and that removing the section leaves the rest of the prompt unchanged
+- [x] 2.3 Verify through the GitHub reader that a stage summary by an untrusted author sets no last definition, return reason or repeated stage, and one by an `OWNER` does
 
 ## 3. Docs and checks
 
