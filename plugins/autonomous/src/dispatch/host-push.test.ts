@@ -11,6 +11,7 @@ import type { StatusAnswer } from "../hosts/request.ts";
 import { fakeBeadsSync } from "../label-triage/sync-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { loopEdges, loopFile, noAttempts, type Answering } from "../loop/dispatch-fixtures.ts";
+import { hostMemory, rememberedHosts } from "../loop/host-inventory.ts";
 import type { RunReport } from "../report.ts";
 import { main } from "../run.ts";
 import { runSteps, type RunContext } from "../runner.ts";
@@ -182,7 +183,7 @@ const after = async <Value>(seconds: number, value: Value): Promise<Value> =>
     });
 
 describe("Pushes of several hosts", () => {
-    it("Slow push: they run in parallel, end before the pull and put no host out", async () => {
+    it("Slow push: they run in parallel and end before the pull", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
         const started = Date.now();
         const events: string[] = [];
@@ -227,6 +228,46 @@ describe("Pushes of several hosts", () => {
             { host: "laptop", outcome: "pushed" },
         ]);
         expect(await hosts[0]?.status).toMatchObject({ kind: "answered" });
+    });
+});
+
+describe("A push after a status answer that runs out of time", () => {
+    it.each([
+        "the time ran out before the push",
+        "bd dolt push --no-adopt: bd dolt push timed out after 225 s",
+    ])("puts no host out: %s", async (reason) => {
+        const { contract } = answeringHosts(
+            (_label, launches) => status({ launches: noneOf(launches), beads: UNPUSHED }),
+            () => ({ outcome: "failed", reason }),
+        );
+        const memory = { ...hostMemory(), hostInventory: [hostIn("studio")] };
+
+        const hosts = rememberedHosts(memory, await asking(contract));
+
+        expect(await hosts[0]?.push).toMatchObject({ outcome: "failed", reason });
+        expect(memory.hostInventory).toEqual([hostIn("studio")]);
+    });
+
+    it("puts no host out: a push the loop gives up on", async () => {
+        const answering = answeringHosts((_label, launches) =>
+            status({ launches: noneOf(launches), beads: UNPUSHED }),
+        );
+        const contract: HostContract = {
+            ...answering.contract,
+            run: async (label, argv, limitMs) =>
+                argv.at(-1)?.includes('"op":"push"')
+                    ? { kind: "timed-out", reason: "studio: run sh did not end" }
+                    : answering.contract.run(label, argv, limitMs),
+        };
+        const memory = { ...hostMemory(), hostInventory: [hostIn("studio")] };
+
+        const hosts = rememberedHosts(memory, await asking(contract));
+
+        expect(await hosts[0]?.push).toMatchObject({
+            outcome: "failed",
+            reason: "no answer within 300 s",
+        });
+        expect(memory.hostInventory).toEqual([hostIn("studio")]);
     });
 });
 
