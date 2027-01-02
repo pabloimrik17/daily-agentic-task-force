@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
-import { noteUnpushed } from "../beads-push/record.ts";
+import { noteUnpushed, readUnpushed } from "../beads-push/record.ts";
 import type { AutonomousConfig, ConfigLoad } from "../config.ts";
 import type { Exec } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
@@ -116,7 +116,7 @@ describe("The push request", () => {
 
         expect(await ask()).toEqual(answered({ outcome: "pushed" }));
         expect(calls.map(({ call }) => call)).toEqual(["remotes", "push"]);
-        expect(existsSync(unpushed)).toBe(false);
+        expect(await readUnpushed(state)).toBeNull();
         expect(existsSync(lock)).toBe(true);
     });
 
@@ -132,7 +132,7 @@ describe("The push request", () => {
         const { ask } = host({ pushes: [{ ok: false, behind: false, error: "no route" }] });
 
         expect(await ask()).toEqual(answered({ outcome: "failed", reason: "no route" }));
-        expect(existsSync(unpushed)).toBe(true);
+        expect(await readUnpushed(state)).not.toBeNull();
     });
 
     it("counts a push that its time limit stopped as failed, though bd exits 0, and keeps the record", async () => {
@@ -161,7 +161,7 @@ describe("The push request", () => {
         expect(factory).toHaveBeenCalledExactlyOnceWith(config().sources.beads, {
             failOnLateExit: true,
         });
-        expect(existsSync(unpushed)).toBe(true);
+        expect(await readUnpushed(state)).not.toBeNull();
     });
 
     it("gives its calls what is left of 280 s, a second push included", async () => {

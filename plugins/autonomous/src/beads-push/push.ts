@@ -7,7 +7,7 @@ import { clearUnpushedIf, readUnpushed } from "./record.ts";
 
 export type UnpushedPush =
     | { outcome: "nothing to push" }
-    // `uncleared`: why the record is still there, so the next push is made again.
+    // `uncleared`: why the record could not be cleared, so the next push is made again.
     | { outcome: "pushed"; retried: boolean; uncleared?: string }
     | { outcome: "failed"; reason: string };
 

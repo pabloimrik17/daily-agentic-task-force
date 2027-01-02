@@ -11,6 +11,7 @@ import {
     resolverOf,
     tempState as temporaryState,
 } from "./attempts/test-fixtures.ts";
+import { readUnpushed } from "./beads-push/record.ts";
 import type { Source } from "./config.ts";
 import { HOST_REQUEST_SCHEMA } from "./hosts/request.ts";
 import { config, task, trackers } from "./label-triage/test-fixtures.ts";
@@ -80,13 +81,13 @@ const keeping = (tracker: Tracker): Tracker => {
 };
 
 // A step that writes to the task, as `reconcile` does when it finalises a stage.
-const writing = (after?: () => void): Step => ({
+const writing = (after?: () => void | Promise<void>): Step => ({
     id: "writing",
     run: async (ctx): Promise<StepResult> => {
         if (ctx.config.ok) {
             await ctx.io.trackers(ctx.config.config).beads.removeLabel("X-12", "taken");
         }
-        after?.();
+        await after?.();
         return { step: "writing", tier: "code", outcome: "advance", reasons: [], data: null };
     },
     render: () => "[writing] advance",
@@ -106,7 +107,7 @@ interface Studio {
 interface Host {
     run: (...argv: string[]) => Promise<number>;
     report: () => string[]; // without the one thing that differs between two state directories
-    isUnpushed: () => boolean;
+    isUnpushed: () => Promise<boolean>;
     state: string;
     events: string[]; // "report", "push" and "line", in order
     out: string[];
@@ -198,11 +199,10 @@ const studio = async (options: Studio): Promise<Host> => {
         },
         ...options.overrides,
     } as unknown as MainDependencies;
-    const record = path.join(state, "beads-unpushed.json");
     return {
         run: async (...argv: string[]) => main(argv, dependencies),
         report: () => out.map((text) => text.replaceAll(state, "<state>")),
-        isUnpushed: () => existsSync(record),
+        isUnpushed: async () => (await readUnpushed(state)) !== null,
         state,
         events,
         out,
@@ -284,7 +284,7 @@ describe.each(COMMANDS)("Commands run on the host push before they end: $name", 
 
         expect(events).toEqual(["report", "push", "line"]);
         expect(err).toEqual([PUSHED]);
-        expect(isUnpushed()).toBe(false);
+        expect(await isUnpushed()).toBe(false);
     });
 
     it("Launched by hand on the host: pushes nothing, with the same report", async () => {
@@ -294,7 +294,7 @@ describe.each(COMMANDS)("Commands run on the host push before they end: $name", 
         expect(await byHand.run(...argv)).toBe(await dispatched.run(...argv));
 
         expect(byHand.events).toEqual(["report"]);
-        expect(byHand.isUnpushed()).toBe(false);
+        expect(await byHand.isUnpushed()).toBe(false);
         expect(byHand.report()).toEqual(dispatched.report());
     });
 
@@ -313,7 +313,7 @@ describe.each(COMMANDS)("Commands run on the host push before they end: $name", 
             "Beads: the push failed: bd dolt push: exit 1 · the loop does not see this change yet; the next command or iteration pushes again",
         ]);
         expect(failing.report()).toEqual(pushing.report());
-        expect(failing.isUnpushed()).toBe(true);
+        expect(await failing.isUnpushed()).toBe(true);
     });
 });
 
@@ -340,7 +340,7 @@ describe("The push at the end of a command", () => {
         expect(await run("--apply", "--persist", "linear:DOT-9:implement:1")).toBe(0);
 
         expect(events).toEqual(["report"]);
-        expect(isUnpushed()).toBe(false);
+        expect(await isUnpushed()).toBe(false);
     });
 
     it("Stopped during the push: the report was printed and the record is there", async () => {
@@ -348,7 +348,7 @@ describe("The push at the end of a command", () => {
         const host = await studio({
             ...transition.on,
             push: async () => {
-                seen = { events: [...host.events], isUnpushed: host.isUnpushed() };
+                seen = { events: [...host.events], isUnpushed: await host.isUnpushed() };
                 return Promise.resolve({ ok: true });
             },
         });
@@ -374,12 +374,12 @@ describe("The push at the end of a command", () => {
         });
 
         expect(await run("--apply", "--persist", "beads:X-12:proposal:1")).toBe(0);
-        expect(isUnpushed()).toBe(true);
+        expect(await isUnpushed()).toBe(true);
         expect(await run(...transition.argv)).toBe(0);
 
         expect(pushes).toBe(2);
         expect(err).toEqual([expect.stringContaining("authentication failed"), PUSHED]);
-        expect(isUnpushed()).toBe(false);
+        expect(await isUnpushed()).toBe(false);
     });
 
     it("Killed between the write and the push: the record is there once the write is made", async () => {
@@ -388,8 +388,8 @@ describe("The push at the end of a command", () => {
             ...commandOf("a person's pipeline run").on,
             overrides: {
                 steps: [
-                    writing(() => {
-                        isUnpushedByThen = host.isUnpushed();
+                    writing(async () => {
+                        isUnpushedByThen = await host.isUnpushed();
                     }),
                 ],
             },
@@ -416,7 +416,7 @@ describe("The push at the end of a command", () => {
         expect(await run(...persist.argv)).toBe(0);
 
         expect(events).toEqual(["report"]);
-        expect(isUnpushed()).toBe(false);
+        expect(await isUnpushed()).toBe(false);
     });
 
     it("takes a push that its time limit cut short as failed", async () => {
@@ -473,7 +473,7 @@ describe("The push at the end of a command", () => {
 
         expect(events).toEqual(["report", "line"]);
         expect(err[0]).toContain("the push failed: the time ran out");
-        expect(isUnpushed()).toBe(true);
+        expect(await isUnpushed()).toBe(true);
     });
 
     it("is made when the mode throws after a write, with the exit code of the failure", async () => {
@@ -518,7 +518,7 @@ describe("The push at the end of a command", () => {
         expect(await run("--apply", "--answer", "label-triage:beads:X-12:autonomy=AFK")).toBe(0);
 
         expect(events).toEqual(["report", "push", "line"]);
-        expect(isUnpushed()).toBe(false);
+        expect(await isUnpushed()).toBe(false);
         expect(existsSync(path.join(state, "triage-unpushed.json"))).toBe(true);
     });
 });
@@ -538,7 +538,7 @@ describe("The processes that leave the push to the loop", () => {
 
         expect(calls).toContain("beads:removeLabel:X-12:proposal");
         expect(events).toEqual(["report"]);
-        expect(isUnpushed()).toBe(true);
+        expect(await isUnpushed()).toBe(true);
     });
 
     it("--loop --apply: writes, pushes nothing and keeps the record", async () => {
@@ -559,6 +559,6 @@ describe("The processes that leave the push to the loop", () => {
 
         expect(calls).toContain("beads:removeLabel:X-12:taken");
         expect(events).not.toContain("push");
-        expect(isUnpushed()).toBe(true);
+        expect(await isUnpushed()).toBe(true);
     });
 });

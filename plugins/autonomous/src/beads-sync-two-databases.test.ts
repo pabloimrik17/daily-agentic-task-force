@@ -15,6 +15,7 @@ import {
     resultPath,
 } from "./attempts/state.ts";
 import { fakeSessions, resolverOf } from "./attempts/test-fixtures.ts";
+import { readUnpushed } from "./beads-push/record.ts";
 import type { AutonomousConfig } from "./config.ts";
 import { pointersOf } from "./dispatch/test-fixtures.ts";
 import type { HostContract } from "./hosts/contract.ts";
@@ -235,8 +236,8 @@ const stepOf = ({ steps }: RunReport, name: string): RunReport["steps"][number] 
 const selectedIn = (report: RunReport): SelectData["selected"] | undefined =>
     (stepOf(report, "select")?.data as SelectData | undefined)?.selected;
 
-const isUnpushed = ({ workspace }: Machine): boolean =>
-    existsSync(path.join(workspace.state, "beads-unpushed.json"));
+const isUnpushed = async ({ workspace }: Machine): Promise<boolean> =>
+    (await readUnpushed(workspace.state)) !== null;
 
 const createTask = (name: string): void => {
     const labels = ["personal", "AFK", "proposal", REPOSITORY].join(",");
@@ -342,7 +343,7 @@ describe.skipIf(installedBd === undefined)("Beads with real databases (needs bd)
             expect(
                 Object.fromEntries(pointers.map(({ attempt, open }) => [attempt, open])),
             ).toEqual({ [PROPOSAL]: false, [IMPLEMENT]: true });
-            expect(isUnpushed(studio)).toBe(false);
+            expect(await isUnpushed(studio)).toBe(false);
         },
         TEST_MS,
     );
@@ -368,7 +369,7 @@ describe.skipIf(installedBd === undefined)("Beads with real databases (needs bd)
             expect(beads.labels("alone")).toEqual({
                 "x-12": [...AT_IMPLEMENT, "taken"].toSorted(),
             });
-            expect(isUnpushed(alone)).toBe(false);
+            expect(existsSync(path.join(alone.workspace.state, "beads-unpushed.json"))).toBe(false);
         },
         TEST_MS,
     );

@@ -14,10 +14,12 @@ const WRITTEN_AT = new Date("2026-01-01T10:00:00.000Z");
 
 let state: string;
 let file: string;
+let pushedFile: string;
 
 beforeEach(() => {
     state = temporaryState();
     file = path.join(state, "beads-unpushed.json");
+    pushedFile = path.join(state, "beads-pushed.json");
 });
 
 afterEach(() => {
@@ -46,7 +48,7 @@ describe("The record of what a host has to push", () => {
         expect(await noted()).not.toBe(await noted());
     });
 
-    it("is null only when there is none", async () => {
+    it("is null when there is none, and fails when it cannot be read", async () => {
         expect(await readUnpushed(state)).toBeNull();
         expect(await readUnpushed(path.join(state, "absent"))).toBeNull();
 
@@ -55,10 +57,17 @@ describe("The record of what a host has to push", () => {
         await expect(readUnpushed(state)).rejects.toThrow("EISDIR");
     });
 
-    it("is removed by the token it holds, and nothing is left behind", async () => {
-        await clearUnpushedIf(state, await noted());
+    it("is cleared by the token it holds, which is left beside it", async () => {
+        const token = await noted();
 
-        expect(readdirSync(state)).toEqual([]);
+        await clearUnpushedIf(state, token);
+
+        expect(await readUnpushed(state)).toBeNull();
+        expect(JSON.parse(readFileSync(pushedFile, "utf8"))).toEqual({
+            schema: "autonomous.beads-pushed.v1",
+            token,
+        });
+        expect(readdirSync(state).toSorted()).toEqual(["beads-pushed.json", "beads-unpushed.json"]);
     });
 
     it("Write during a push: is still there when its token changed", async () => {
@@ -68,32 +77,37 @@ describe("The record of what a host has to push", () => {
         await clearUnpushedIf(state, pushed);
 
         expect(await readUnpushed(state)).toBe(later);
-        expect(readdirSync(state)).toEqual(["beads-unpushed.json"]);
+        expect(readdirSync(state).toSorted()).toEqual(["beads-pushed.json", "beads-unpushed.json"]);
     });
 
-    it.each([
-        ["the token pushed", true],
-        ["another token", false],
-    ])("keeps a write noted while a record with %s is compared", async (_, isSameToken) => {
-        const held = await noted();
+    it("sees a write noted between the two reads", async () => {
+        const pushed = await noted();
+        await clearUnpushedIf(state, pushed);
         const { readFile } = await vi.importActual<typeof fsPromises>("node:fs/promises");
-        vi.spyOn(fsPromises, "readFile").mockImplementationOnce((async (claimed: string) => {
+        vi.spyOn(fsPromises, "readFile").mockImplementationOnce((async (first: string) => {
+            const text = await readFile(first, "utf8");
             await noteUnpushed(state, WRITTEN_AT);
-            return readFile(claimed, "utf8");
+            return text;
         }) as unknown as typeof fsPromises.readFile);
 
-        await clearUnpushedIf(state, isSameToken ? held : "another");
-
-        expect(await readUnpushed(state)).not.toBeNull();
-        expect(await readUnpushed(state)).not.toBe(held);
-        expect(readdirSync(state)).toEqual(["beads-unpushed.json"]);
+        expect(await readUnpushed(state)).toEqual(expect.any(String));
     });
 
-    it("is put back when the claimed copy cannot be read", async () => {
-        const token = await noted();
-        vi.spyOn(fsPromises, "readFile").mockRejectedValueOnce(new Error("EIO"));
+    it.each(["", "{", "null", '{"token":7}'])(
+        "still counts when the token pushed cannot be read from %j",
+        async (text) => {
+            const token = await noted();
+            writeFileSync(pushedFile, text);
 
-        await expect(clearUnpushedIf(state, token)).rejects.toThrow("EIO");
+            expect(await readUnpushed(state)).toBe(token);
+        },
+    );
+
+    it("still counts when the token pushed cannot be written", async () => {
+        const token = await noted();
+        mkdirSync(pushedFile);
+
+        await expect(clearUnpushedIf(state, token)).rejects.toThrow();
 
         expect(await readUnpushed(state)).toBe(token);
     });

@@ -67,7 +67,9 @@ An attempt launched by hand on that machine has no `dispatch`, so nothing change
 
 ### D3. The record: `beads-unpushed.json`
 
-One file in the host's state directory, written atomically, with a schema and a random token that changes with each write to Beads. A push reads the token first and, when it succeeds, removes the file only if the token is still the same, so a write made meanwhile keeps its record. `noRemote` also removes it.
+One file in the host's state directory, written atomically, with a schema and a random token that changes with each write to Beads. A push reads the token first and, when it succeeds, writes that token to a second file, `beads-pushed.json`. `noRemote` also writes it. The host has writes to push while the two tokens differ, so a write made during the push still counts. The record is never removed.
+
+A reader reads `beads-pushed.json` first and the record second, so it never misses a write noted between the two reads. A `beads-pushed.json` that is missing or cannot be read counts as no push.
 
 It is written before the write to Beads. A crash between the two costs one push with nothing in it.
 
@@ -134,11 +136,12 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 
 - **Two rules of [#238](https://github.com/pabloimrik17/daily-agentic-task-force/pull/238) said the opposite of D7**: no iteration pushes Beads, and no step but `beads-pull` pulls. Both keep their meaning, with D7's push and its retry as the exception. The person approved the two corrections on 2027-01-02.
 - **The record of D3 is written again after the write to Beads**, not only before it. A push that started between the record and the write would clear the record without carrying the write.
+- **The record of D3 is never removed; a push writes the token it carried to `beads-pushed.json`.** D3 first had the push remove the record when its token was still the same. While it was cleared the record was missing for a moment, so a process killed then lost a write not yet pushed. The person approved the change on 2027-01-02.
 - **The QA on two real hosts (task 6.2) is done in the QA stage**, after the verification and the code review, as the person decided on 2027-01-02. The implementation covers the sync with two real databases on one machine (task 6.1).
 - **A push also counts a late exit as a timeout.** `bd` can trap the signal of its time limit and exit 0, which would read as pushed and clear the record. The pulls already had this guard; the triage push keeps today's behaviour.
 - **A host that is out and holds no open attempt is not asked to push again**, although "A failed push is told and repeated" says each iteration asks. A `push` only follows an answer of the same host, and the main spec of `host-requests` makes no call to such a host. The failure stays in the loop's memory until an inventory brings the host in. Its tasks wait for it in any case.
 - **A run lock held on the task's own host is told as "its host is out"**, as for a task of any source, and not as `no host`. That exclusion comes first, as the requirement "A task no host can take is excluded" orders them.
-- **Details settled while implementing.** After a repeated push that worked, a Beads launch elsewhere still makes its own, so an iteration can push twice: something may have been written after the first. An answer that launched nothing (`busy`, `waits`) is also followed by a push when it says there are writes. `--discard` from the loop's machine asks for the push after it releases its run lock. When the record cannot be removed after a push that worked, the command says so and the next one pushes again. A long-lived `--loop --apply` process makes no push when it ends; the record stays for the loop that dispatched the work.
+- **Details settled while implementing.** After a repeated push that worked, a Beads launch elsewhere still makes its own, so an iteration can push twice: something may have been written after the first. An answer that launched nothing (`busy`, `waits`) is also followed by a push when it says there are writes. `--discard` from the loop's machine asks for the push after it releases its run lock. When the record cannot be cleared after a push that worked, the command says so and the next one pushes again. A long-lived `--loop --apply` process makes no push when it ends; the record stays for the loop that dispatched the work.
 
 ## Risks / Trade-offs
 
@@ -153,4 +156,4 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 
 ## Migration Plan
 
-None. The hosts get the version through the inventory. Rollback: let the open dispatched attempts of Beads tasks end or discard them, then go back. An earlier version ignores `beads-unpushed.json`, and one `bd dolt push` on each host sends what is left.
+None. The hosts get the version through the inventory. Rollback: let the open dispatched attempts of Beads tasks end or discard them, then go back. An earlier version ignores `beads-unpushed.json` and `beads-pushed.json`, and one `bd dolt push` on each host sends what is left.
