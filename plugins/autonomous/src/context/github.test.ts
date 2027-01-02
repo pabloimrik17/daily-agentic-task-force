@@ -82,6 +82,7 @@ describe("githubContext", () => {
         ["a NONE", written("zed", "NONE")],
         ["no author, even as OWNER", { ...written("zed", "OWNER"), author: null }],
         ["no association", written("zed")],
+        ["a review bot, as gh prints its login", written("coderabbitai", "NONE")],
     ])("leaves out a comment with %s, and counts it", async (_name, dropped) => {
         const printed = { ...parentFixture, comments: [written("kept", "OWNER"), dropped] };
         const result = await githubContext(execPrinting(printed)).read(githubTask);
