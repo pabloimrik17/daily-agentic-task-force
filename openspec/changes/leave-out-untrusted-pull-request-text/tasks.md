@@ -38,5 +38,5 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Run `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run test` and `openspec validate leave-out-untrusted-pull-request-text --strict`; all pass
-- [ ] 6.2 With read-only calls, build the code review, QA, external review and wrap-up reads of one real pull request with CodeRabbit threads before and after the change; verify that the reports are equal
+- [x] 6.1 Run `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run test` and `openspec validate leave-out-untrusted-pull-request-text --strict`; all pass
+- [x] 6.2 With read-only calls, build the code review, QA, external review and wrap-up reads of one real pull request with CodeRabbit threads before and after the change; verify that the reports are equal
