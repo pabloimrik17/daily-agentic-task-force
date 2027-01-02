@@ -91,7 +91,7 @@ describe("the review team skill", () => {
 
     it("lets the skill run the review team's CLI and nothing else", () => {
         expect(frontmatter("allowed-tools")).toBe(
-            "Bash(bun ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts *)",
+            "Bash(bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/review-team/cli.ts *)",
         );
     });
 

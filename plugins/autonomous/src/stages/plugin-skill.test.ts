@@ -51,8 +51,12 @@ describe("loadPluginSkill", () => {
         expect(body.ok).toBe(true);
         const text = body.ok ? body.value : "";
         expect(text).not.toContain(PLUGIN_ROOT_VARIABLE);
-        expect(text).toContain(`bun ${SOURCE_PLUGIN}/src/review-team/cli.ts plan`);
-        expect(text).toContain(`bun ${SOURCE_PLUGIN}/src/review-team/cli.ts collect --dir <dir>`);
+        expect(text).toContain(
+            `bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${SOURCE_PLUGIN}/src/review-team/cli.ts plan`,
+        );
+        expect(text).toContain(
+            `bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${SOURCE_PLUGIN}/src/review-team/cli.ts collect --dir <dir>`,
+        );
     });
 
     it("replaces every plugin root of a body with the directory it reads from, and none without the option", async () => {

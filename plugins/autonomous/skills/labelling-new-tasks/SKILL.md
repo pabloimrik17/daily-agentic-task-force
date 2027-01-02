@@ -1,7 +1,7 @@
 ---
 name: labelling-new-tasks
 description: Use when about to create or file one or more new issues, tasks, tickets, or bugs in Linear, Beads, or GitHub, including through bd create, gh issue create, linear issue create, or a Linear MCP create.
-allowed-tools: Bash(bun ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts *)
+allowed-tools: Bash(bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts *)
 ---
 
 # Label new tasks
@@ -27,8 +27,12 @@ alike or share labels.
    collected label:
 
     ```bash
-    bun ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts prepare --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>]
+    bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts prepare --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>]
     ```
+
+    Keep all three flags on every command: without them bun runs code from the
+    current directory's `bunfig.toml`, `.env`, and `tsconfig.json` or
+    `jsconfig.json`, which may be someone else's.
 
     Add `--type <name>` only when the user named a type. Read the criteria, each
     group line and the `bug:` line: `bug: named (...)` means the user already
@@ -45,7 +49,7 @@ alike or share labels.
    and labels, plus one `--judged` per judged group:
 
     ```bash
-    bun ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts decide --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>] [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]... [--judged bug=bug@<confidence>]
+    bun --config=/dev/null --env-file=/dev/null --tsconfig-override=/dev/null ${CLAUDE_PLUGIN_ROOT}/src/label-at-creation/cli.ts decide --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>] [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]... [--judged bug=bug@<confidence>]
     ```
 
     Only `decide` chooses the labels to apply or ask about, adding `proposal`
