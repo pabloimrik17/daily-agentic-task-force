@@ -4,8 +4,9 @@ import { writeFile } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { RunArgs } from "../args.ts";
-import { task, trackers } from "../label-triage/test-fixtures.ts";
-import type { PullRequest, PullRequests } from "../pull-request/port.ts";
+import { config, task, trackers } from "../label-triage/test-fixtures.ts";
+import type { PullRequest, PullRequestComment, PullRequests } from "../pull-request/port.ts";
+import { conversationComment } from "../qa-comment/test-fixtures.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import {
@@ -145,13 +146,12 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
                 script.comment?.(number, file) ?? Promise.resolve({ ok: true, value: undefined })
             );
         },
-        comments: async (number) => {
-            calls.push(`comments ${number}`);
-            return script.comments?.(number) ?? Promise.resolve({ ok: true, value: [] });
-        },
         commentAttached: unexpected("commentAttached"),
         checkAttach: unexpected("checkAttach"),
-        commentRecords: unexpected("commentRecords"),
+        commentRecords: async (number) => {
+            calls.push(`commentRecords ${number}`);
+            return script.commentRecords?.(number) ?? Promise.resolve({ ok: true, value: [] });
+        },
         ownerPlan: unexpected("ownerPlan"),
         threads: unexpected("threads"),
         pendingReview: unexpected("pendingReview"),
@@ -205,6 +205,7 @@ async function setup(options: Setup = {}) {
             directories.push(directory);
             return fakePullRequests(options.pullRequest ?? {}, pullRequestCalls);
         },
+        bots: config().review.external.bots,
         now: () => LATER,
     };
     return { state, calls, deps: dependencies, sessions, workspace, pullRequestCalls, directories };
@@ -698,7 +699,7 @@ describe("the discard entry", () => {
         expect(report.notes).toEqual([]);
         expect(pullRequestCalls).toEqual([
             "find feature/DOT-109-stage-session-manager",
-            "comments 7",
+            "commentRecords 7",
             "comment 7",
         ]);
         expect(published).toHaveLength(1);
@@ -800,8 +801,11 @@ describe("the discard entry", () => {
             records: [retained()],
             pullRequest: {
                 ...withPullRequest,
-                comments: async () =>
-                    Promise.resolve({ ok: true, value: [`${MARKER}\n### entry`] }),
+                commentRecords: async () =>
+                    Promise.resolve({
+                        ok: true,
+                        value: [conversationComment(`${MARKER}\n### entry`)],
+                    }),
             },
         });
 
@@ -810,8 +814,39 @@ describe("the discard entry", () => {
         expect(report.outcome).toBe("advance");
         expect(pullRequestCalls).toEqual([
             "find feature/DOT-109-stage-session-manager",
-            "comments 7",
+            "commentRecords 7",
         ]);
+        expect(published).toEqual([]);
+    });
+
+    const ofEntry = (writer: Partial<PullRequestComment>): Partial<PullRequests> => ({
+        ...withPullRequest,
+        commentRecords: async () =>
+            Promise.resolve({
+                ok: true,
+                value: [conversationComment(`${MARKER}\n### entry`, writer)],
+            }),
+    });
+
+    it.each([
+        ["a stranger", { author: "eve", association: "NONE" }],
+        ["a review bot", { author: "coderabbitai", isOwn: true }],
+    ])("publishes the entry over a marker copied by %s", async (_who, writer) => {
+        const { deps } = await setup({ records: [retained()], pullRequest: ofEntry(writer) });
+
+        const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
+
+        expect(report.notes).toEqual([]);
+        expect(published).toHaveLength(1);
+    });
+
+    it("publishes no second entry over its own account's, which has no access", async () => {
+        const writer = { association: "CONTRIBUTOR", isOwn: true };
+        const { deps } = await setup({ records: [retained()], pullRequest: ofEntry(writer) });
+
+        const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
+
+        expect(report.notes).toEqual([]);
         expect(published).toEqual([]);
     });
 

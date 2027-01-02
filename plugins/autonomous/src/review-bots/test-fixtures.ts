@@ -73,7 +73,8 @@ export function comment(
 ): ThreadComment {
     next += 1;
     const url = `https://example.test/pull/7#c${next}`;
-    return { id: `c${next}`, body, url, author, createdAt, ...(association && { association }) };
+    const named = association && { association };
+    return { id: `c${next}`, body, url, author, isOwn: false, createdAt, ...named };
 }
 
 export function thread(

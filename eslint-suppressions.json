@@ -2953,7 +2953,7 @@
   },
   "plugins/autonomous/src/pull-request/github.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 17
+      "count": 16
     },
     "@typescript-eslint/no-empty-function": {
       "count": 1
@@ -5101,11 +5101,6 @@
   "plugins/autonomous/src/trust.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    }
-  },
-  "plugins/autonomous/src/trust.ts": {
-    "unicorn/prefer-logical-operator-over-ternary": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/update-check-deadline.test.ts": {

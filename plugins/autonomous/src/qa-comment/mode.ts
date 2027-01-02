@@ -23,11 +23,12 @@ import type {
 } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
+import { botOf } from "../review-bots/identify.ts";
 import { stageFor } from "../stages/registry.ts";
 import type { StageId } from "../stages/stage.ts";
 import { destinationOf, qaAttachments, qaCommentBody, type QaAttachment } from "./format.ts";
 import { checkLimits, IMAGE_LIMIT_BYTES, videoLimitFor, type LimitFile } from "./limits.ts";
-import { parseQaMarker } from "./marker.ts";
+import { parseQaMarker, type QaMarker } from "./marker.ts";
 import {
     QA_EVIDENCE_DIR,
     QA_FILE,
@@ -206,20 +207,27 @@ async function publish(publishing: Publishing): Promise<string[]> {
     return posted.length > 0 ? posted : confirm(publishing);
 }
 
+// The marker of a comment, when it counts.
+const markerOf = ({ deps }: Publishing, comment: PullRequestComment): QaMarker | null => {
+    const { bots } = deps.config.review.external;
+    return parseQaMarker(comment, (login) => botOf(login, bots) !== null);
+};
+
 // The comment whose marker names the attempt, the one of the current record first. A QA comment
 // of another attempt is never this one's.
 function attemptComment(
     comments: readonly PullRequestComment[],
-    { record, digest }: Pick<Ready, "record" | "digest">,
+    publishing: Publishing,
 ): PullRequestComment | undefined {
-    const own = comments.filter(({ body }) => parseQaMarker(body)?.attempt === record.id);
-    return own.find(({ body }) => parseQaMarker(body)?.digest === digest) ?? own[0];
+    const { record, digest } = publishing;
+    const own = comments.filter((found) => markerOf(publishing, found)?.attempt === record.id);
+    return own.find((found) => markerOf(publishing, found)?.digest === digest) ?? own[0];
 }
 
 async function keep(publishing: Publishing, comment: PullRequestComment): Promise<string[]> {
     const { digest, pullRequest, record, report } = publishing;
     report.comment = comment.url;
-    if (parseQaMarker(comment.body)?.digest !== digest) {
+    if (markerOf(publishing, comment)?.digest !== digest) {
         return [
             `pull request #${pullRequest.number} already holds the QA comment of ${record.id}, ${comment.url}, and it shows another qa.json than the current one: nothing was posted or edited; restore the qa.json it was written from, or discard the attempt`,
         ];
@@ -362,11 +370,10 @@ async function statFiles(dir: string, attachments: readonly QaAttachment[]): Pro
 async function confirm(publishing: Publishing): Promise<string[]> {
     const { deps, digest, port, pullRequest, record } = publishing;
     const findCurrent = (comments: readonly PullRequestComment[]) =>
-        comments.find(
-            ({ body }) =>
-                parseQaMarker(body)?.attempt === record.id &&
-                parseQaMarker(body)?.digest === digest,
-        );
+        comments.find((comment) => {
+            const marker = markerOf(publishing, comment);
+            return marker?.attempt === record.id && marker.digest === digest;
+        });
     const back = await readUntil(
         async () => port.commentRecords(pullRequest.number),
         (comments) => findCurrent(comments) !== undefined,

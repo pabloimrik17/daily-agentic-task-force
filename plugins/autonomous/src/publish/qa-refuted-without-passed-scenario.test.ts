@@ -28,6 +28,7 @@ const passedOnThread: ReviewThread = {
             body: `issue: The change never says what happens offline.\n\nStatus: passed on to QA #qa\n<!-- autonomous:finding v1 attempt=${ATTEMPT} finding=f4 for=qa -->`,
             url: "https://github.com/owner/repo/pull/7#discussion-T9-0",
             author: "me",
+            isOwn: false,
             createdAt: "2026-11-25T09:00:00Z",
         },
     ],

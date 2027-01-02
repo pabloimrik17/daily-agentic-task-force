@@ -43,6 +43,7 @@ export interface ThreadComment {
     url: string;
     author: string; // login; empty when the account is gone
     association?: string; // GitHub's authorAssociation; absent means untrusted (src/trust.ts)
+    isOwn: boolean; // GitHub's viewerDidAuthor: written by the account `gh` reads with
     createdAt: string; // ISO 8601
 }
 
@@ -72,11 +73,15 @@ export interface PostedReview {
     url: string;
 }
 
-// A comment as the read-back of the QA comment needs it (design D6 of add-qa-stage): the body holds
-// the marker and the asset references gh wrote in place of the attached files.
+// A comment of the conversation. The body holds the markers, and in a QA comment the asset
+// references gh wrote in place of the attached files (design D6 of add-qa-stage); who wrote it says
+// whether a marker counts (src/trust.ts).
 export interface PullRequestComment {
     url: string;
     body: string;
+    author: string; // login; empty when the account is gone
+    association?: string; // as on a ThreadComment
+    isOwn: boolean; // as on a ThreadComment
 }
 
 // What GitHub tells of the repository owner's plan, which sets the video limit (10 MB on Free,
@@ -108,7 +113,6 @@ export interface PullRequests {
     // Fails when a label to add does not exist in the repository; gh creates none.
     changeLabels: (number: number, change: LabelChange) => Promise<Result<void>>;
     comment: (number: number, file: string) => Promise<Result<void>>;
-    comments: (number: number) => Promise<Result<string[]>>; // bodies, oldest first
     // One `gh pr comment --body-file <file> --attach <a> ...`: the comment and its files in one command.
     // Each attachment is `<path>` or `<path>#<alt text>`, as gh reads it; a body reference must use the same path.
     commentAttached: (
@@ -117,7 +121,7 @@ export interface PullRequests {
         attachments: readonly string[],
     ) => Promise<Result<void>>;
     checkAttach: () => Promise<Result<void>>; // an error naming the gh version found and MINIMUM_GH_VERSION when it is older
-    commentRecords: (number: number) => Promise<Result<PullRequestComment[]>>; // oldest first, with their URLs
+    commentRecords: (number: number) => Promise<Result<PullRequestComment[]>>; // oldest first
     ownerPlan: () => Promise<Result<OwnerPlan>>; // the repository owner's login and plan; plan is null when unreadable
     threads: (number: number) => Promise<Result<ReviewThread[]>>; // every review thread, any author
     pendingReview: (number: number) => Promise<Result<string | null>>; // the url of this account's pending review

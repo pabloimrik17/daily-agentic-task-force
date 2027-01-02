@@ -130,12 +130,21 @@ function readFirstAnyPullRequest(
     return { ...readPullRequest(list[own], path), state };
 }
 
-function readCommentBodies(json: unknown): string[] {
-    const comments = array(object(json, "output").comments, "output.comments");
-    return comments.map((comment, index) => {
-        const path = `output.comments[${index}]`;
-        return string(object(comment, path), "body", path);
-    });
+// GitHub's `authorAssociation`; left out when absent, which reads as untrusted (src/trust.ts).
+function association(json: Json, path: string): { association?: string } {
+    return json.authorAssociation === undefined
+        ? {}
+        : { association: string(json, "authorAssociation", path) };
+}
+
+// Who wrote a comment; the login is empty when the account is gone.
+function writer(json: Json, path: string): Pick<ThreadComment, "author" | "association" | "isOwn"> {
+    const author = json.author === null ? null : object(json.author, `${path}.author`);
+    return {
+        author: author === null ? "" : string(author, "login", `${path}.author`),
+        ...association(json, path),
+        isOwn: isFieldTrue(json, "viewerDidAuthor", path),
+    };
 }
 
 function readCommentRecords(json: unknown): PullRequestComment[] {
@@ -143,7 +152,11 @@ function readCommentRecords(json: unknown): PullRequestComment[] {
     return comments.map((comment, index) => {
         const path = `output.comments[${index}]`;
         const item = object(comment, path);
-        return { url: string(item, "url", path), body: string(item, "body", path) };
+        return {
+            url: string(item, "url", path),
+            body: string(item, "body", path),
+            ...writer(item, path),
+        };
     });
 }
 
@@ -195,7 +208,7 @@ function onPullRequest(selection: string): string {
 }
 
 const COMMENTS_FIELDS =
-    "pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt }";
+    "pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation viewerDidAuthor createdAt }";
 
 const THREADS_QUERY = `query ReviewThreads(${PULL_REQUEST_VARIABLES}, $after: String) {
   ${onPullRequest(`reviewThreads(first: 100, after: $after) {
@@ -377,22 +390,13 @@ async function collect<T>(
     return { ok: true, value: all };
 }
 
-// GitHub's `authorAssociation`; left out when absent, which reads as untrusted (src/trust.ts).
-function association(json: Json, path: string): { association?: string } {
-    return json.authorAssociation === undefined
-        ? {}
-        : { association: string(json, "authorAssociation", path) };
-}
-
 function readComment(value: unknown, path: string): ThreadComment {
     const json = object(value, path);
-    const author = json.author === null ? null : object(json.author, `${path}.author`);
     return {
         id: string(json, "id", path),
         body: string(json, "body", path),
         url: string(json, "url", path),
-        author: author === null ? "" : string(author, "login", `${path}.author`),
-        ...association(json, path),
+        ...writer(json, path),
         createdAt: string(json, "createdAt", path),
     };
 }
@@ -1080,17 +1084,6 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
         async comment(pullNumber, file) {
             const args = ["pr", "comment", String(pullNumber), "--body-file", file];
             return runVoid(gh, `gh pr comment ${pullNumber}`, args);
-        },
-        async comments(pullNumber) {
-            const label = `gh pr view ${pullNumber}`;
-            const out = await run(gh, label, [
-                "pr",
-                "view",
-                String(pullNumber),
-                "--json",
-                "comments",
-            ]);
-            return out.ok ? parseJson(label, out.value, readCommentBodies) : out;
         },
         ...reviewThreads(gh),
         ...externalReview(gh, wait),

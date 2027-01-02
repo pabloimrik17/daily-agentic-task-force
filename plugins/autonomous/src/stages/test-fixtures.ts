@@ -544,6 +544,7 @@ export function findingThread(
                 body: `issue: Finding ${id}.\n\nStatus: open\n${marker}`,
                 url: `${pullRequest.url}#discussion_${id}`,
                 author: "demo-user",
+                isOwn: false,
                 createdAt: "2026-11-25T10:00:00Z",
             },
         ],

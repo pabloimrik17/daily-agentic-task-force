@@ -4,6 +4,7 @@
 import type { BotStatus } from "../../review-bots/classify.ts";
 import { readWrapUp } from "../../review-bots/read.ts";
 import type { WrapUpReport } from "../../review-bots/wrap-up-report.ts";
+import type { ReviewBot } from "../../review-bots/types.ts";
 import { settledRound } from "../external-review/read.ts";
 import { readBranchChange, type BranchChange } from "../openspec-change.ts";
 import { contextValue, type Check } from "../openspec-stage.ts";
@@ -52,12 +53,13 @@ async function changeOf({
 async function planOf(
     env: StageEnv,
     number: number,
+    bots: readonly ReviewBot[],
 ): Promise<ReadResult<Pick<WrapUpContext, "change" | "qa">>> {
     const change = await changeOf(env);
     if (!change.ok) {
         return change;
     }
-    const qa = await readQaTested(env, number);
+    const qa = await readQaTested(env, number, bots);
     return qa.ok ? { ok: true, value: { change: change.value, qa: qa.value } } : qa;
 }
 
@@ -67,7 +69,7 @@ export const wrapUpCheck: Check = async (env, read) => {
         return found;
     }
     const { number, config, round } = found.value;
-    const plan = await planOf(env, number);
+    const plan = await planOf(env, number, config.bots);
     if (!plan.ok) {
         return plan;
     }

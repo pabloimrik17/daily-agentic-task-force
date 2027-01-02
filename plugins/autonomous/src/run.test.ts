@@ -74,6 +74,7 @@ import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
 import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
 import {
+    conversationComment,
     fakeQaPort,
     pushedGit,
     PR_URL as QA_PR_URL,
@@ -2734,7 +2735,6 @@ function fakePullRequests(log: string[]): PullRequests {
             ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
         edit: async () => ok("edit", undefined),
         comment: async () => ok("comment", undefined),
-        comments: async () => ok("comments", []),
         commentAttached: async () => ok("commentAttached", undefined),
         checkAttach: async () => ok("checkAttach", undefined),
         commentRecords: async () => ok("commentRecords", []),
@@ -2887,7 +2887,11 @@ describe("main --log", () => {
                 posted.push(readFileSync(file, "utf8"));
                 return Promise.resolve({ ok: true, value: undefined });
             },
-            comments: async () => Promise.resolve({ ok: true, value: [...posted] }),
+            commentRecords: async () =>
+                Promise.resolve({
+                    ok: true,
+                    value: posted.map((body) => conversationComment(body)),
+                }),
         };
     }
 
@@ -2992,6 +2996,7 @@ describe("main --publish", () => {
                                 body,
                                 url: `${PR_URL}#${id}`,
                                 author: "me",
+                                isOwn: false,
                                 createdAt: "",
                             },
                         ],
@@ -3014,6 +3019,7 @@ describe("main --publish", () => {
                     body,
                     url: "",
                     author: "me",
+                    isOwn: false,
                     createdAt: "",
                 });
                 return done("reply", undefined);
@@ -3112,6 +3118,7 @@ describe("main --publish", () => {
             comments: botThread.comments.map((item) => ({
                 ...item,
                 author: "reviewer",
+                isOwn: false,
                 association: "MEMBER",
             })),
         };
@@ -3142,6 +3149,7 @@ describe("main --publish", () => {
                 body: "The loop never stops.",
                 url: `${PR_URL}#B1`,
                 author: "coderabbitai",
+                isOwn: false,
                 createdAt: "",
             },
         ],

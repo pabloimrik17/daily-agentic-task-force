@@ -16,9 +16,15 @@ import {
 import type { AutonomousConfig } from "../config.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import { isAutonomyLabel, type AutonomyLabel } from "../label-contract/contract.ts";
-import type { PullRequest, PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
+import type {
+    PullRequest,
+    PullRequestComment,
+    PullRequests,
+    PullRequestsFactory,
+} from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
+import { botOf } from "../review-bots/identify.ts";
 import { stageFor } from "../stages/registry.ts";
 import { readTransitioned } from "../transition/transitioned.ts";
 import { checkBody } from "./body.ts";
@@ -165,13 +171,18 @@ async function logLocked(logging: Logging): Promise<string | null> {
     }
 }
 
+const isLogged = ({ deps, record }: Logging, comments: readonly PullRequestComment[]): boolean => {
+    const { bots } = deps.config.review.external;
+    return hasEntry(comments, record.id, (login) => botOf(login, bots) !== null);
+};
+
 async function log(logging: Logging): Promise<string | null> {
-    const { port, pullRequest, record, report } = logging;
-    const listed = await port.comments(pullRequest.number);
+    const { port, pullRequest, report } = logging;
+    const listed = await port.commentRecords(pullRequest.number);
     if (!listed.ok) {
         return listed.error;
     }
-    if (hasEntry(listed.value, record.id)) {
+    if (isLogged(logging, listed.value)) {
         report.entry = "existing";
         return keepReceipt(logging);
     }
@@ -270,16 +281,17 @@ async function postEntry(logging: Logging): Promise<string | null> {
     return null;
 }
 
-async function confirmEntry({ deps, record, port, pullRequest }: Logging): Promise<string | null> {
+async function confirmEntry(logging: Logging): Promise<string | null> {
+    const { deps, record, port, pullRequest } = logging;
     const back = await readUntil(
-        async () => port.comments(pullRequest.number),
-        (comments) => hasEntry(comments, record.id),
+        async () => port.commentRecords(pullRequest.number),
+        (comments) => isLogged(logging, comments),
         deps.wait,
     );
     if (!back.ok) {
         return back.error;
     }
-    return hasEntry(back.value, record.id)
+    return isLogged(logging, back.value)
         ? null
         : `pull request #${pullRequest.number}: no comment starting with ${logbookMarker(record.id)} was found when read back (${READ_BACK_TRIES})`;
 }

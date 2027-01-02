@@ -93,6 +93,7 @@ function comment(thread: string, index: number, body: string) {
         body,
         url: `${PR_URL}#discussion-${thread}-${index}`,
         author: "me", // the machine's gh account posts the stage's comments and the human's
+        isOwn: false,
         association: "OWNER", // that account is the person's own
         createdAt: "2026-11-25T09:00:00Z",
     };
@@ -187,7 +188,6 @@ function fakePort(options: PortOptions = {}): FakePort {
         open: unexpected("open"),
         edit: unexpected("edit"),
         comment: unexpected("comment"),
-        comments: unexpected("comments"),
         commentAttached: unexpected("commentAttached"),
         checkAttach: unexpected("checkAttach"),
         commentRecords: unexpected("commentRecords"),

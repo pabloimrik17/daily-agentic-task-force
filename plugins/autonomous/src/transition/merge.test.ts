@@ -16,11 +16,13 @@ import type { Tracker, Trackers } from "../label-triage/trackers/tracker.ts";
 import { logbookMarker } from "../logbook/marker.ts";
 import type {
     CheckRun,
+    PullRequestComment,
     PullRequestLifecycle,
     PullRequests,
     ReviewThread,
 } from "../pull-request/port.ts";
 import { answerMerge } from "../merge/apply.ts";
+import { conversationComment } from "../qa-comment/test-fixtures.ts";
 import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
 import { ALL_PASSED, comment, CONFIG, prState, run, thread } from "../review-bots/test-fixtures.ts";
@@ -107,7 +109,8 @@ interface GitHub {
     threads?: ReviewThread[];
     mergeError?: string;
     commentError?: string;
-    comments?: string[];
+    comments?: string[]; // already there, posted by the runner
+    others?: PullRequestComment[]; // already there after them, by anyone
     added?: string; // what the branch adds under openspec/changes/
     tasks?: string; // its tasks.md
     mergeSetsTo?: PullRequestLifecycle; // what the merge leaves the pull request reading
@@ -143,7 +146,8 @@ function fakeGitHub(
             lifecycle = given.mergeSetsTo ?? "MERGED";
             return ok(undefined);
         },
-        comments: async () => ok([...comments]),
+        commentRecords: async () =>
+            ok([...comments.map((body) => conversationComment(body)), ...(given.others ?? [])]),
         comment: async (number: number, file: string) => {
             calls.push(`pr comment ${number}`);
             if (given.commentError !== undefined) {
@@ -675,6 +679,37 @@ describe("The merge leaves a logbook entry", () => {
         expect(record.status).toBe("applied");
         expect(comments).toEqual([existing]);
         expect(calls).not.toContain(`pr comment ${NUMBER}`);
+    });
+
+    it.each([
+        ["a stranger", { author: "eve", association: "NONE" }],
+        ["a review bot", { author: "coderabbitai", isOwn: true }],
+    ])("the entry is posted over an entry marker copied by %s", async (_who, writer) => {
+        const calls: string[] = [];
+        const others = [conversationComment(`${logbookMarker(ATTEMPT)}\n### entry\n`, writer)];
+        const { tools, comments } = fakeGitHub(calls, { others });
+        const record = await answering(
+            await openAttempt(),
+            { ...fakeTracker(calls), tools },
+            MERGE,
+        );
+        expect(record.status).toBe("applied");
+        expect(comments).toHaveLength(1);
+        expect(comments[0]).toContain(logbookMarker(ATTEMPT));
+    });
+
+    it("the entry of its own account without access is not posted again", async () => {
+        const calls: string[] = [];
+        const writer = { association: "CONTRIBUTOR", isOwn: true };
+        const others = [conversationComment(`${logbookMarker(ATTEMPT)}\n### entry\n`, writer)];
+        const { tools, comments } = fakeGitHub(calls, { others });
+        const record = await answering(
+            await openAttempt(),
+            { ...fakeTracker(calls), tools },
+            MERGE,
+        );
+        expect(record.status).toBe("applied");
+        expect(comments).toEqual([]);
     });
 
     it("a repeated answer after the merge is skipped and posts nothing", async () => {

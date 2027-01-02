@@ -11,7 +11,12 @@ import type {
 } from "../../pull-request/port.ts";
 import { renderMarker } from "../../publish/markers.ts";
 import { qaCommentBody } from "../../qa-comment/format.ts";
-import { DIGEST, qaRecord, replayRecord } from "../../qa-comment/test-fixtures.ts";
+import {
+    conversationComment,
+    DIGEST,
+    qaRecord,
+    replayRecord,
+} from "../../qa-comment/test-fixtures.ts";
 import {
     ALL_PASSED,
     comment,
@@ -196,6 +201,9 @@ describe("Wrap-up prerequisites", () => {
     });
 });
 
+const qaBody = (commit: string, attempt = "linear:DOT-121:qa:1"): string =>
+    qaCommentBody({ record: qaRecord({ commit }), attempt, digest: DIGEST, emoji: "🧪" });
+
 describe("What the prerequisites read reaches the prompt", () => {
     it("Round with open threads: reads the three with their reporters and links, each bot's state, and no round pushed of 3", async () => {
         const passedOn = findingThread(
@@ -281,18 +289,17 @@ describe("What the prerequisites read reaches the prompt", () => {
         const qaUrl = `${PULL_REQUEST.url}#issuecomment-1`;
         const replayUrl = `${PULL_REQUEST.url}#issuecomment-2`;
         const comments: PullRequestComment[] = [
-            {
-                url: qaUrl,
-                body: qaCommentBody({
+            conversationComment(
+                qaCommentBody({
                     record: qaRecord({ commit: proposed }),
                     attempt: "linear:DOT-121:qa:1",
                     digest: DIGEST,
                     emoji: "🧪",
                 }),
-            },
-            {
-                url: replayUrl,
-                body: qaCommentBody({
+                { url: qaUrl },
+            ),
+            conversationComment(
+                qaCommentBody({
                     record: replayRecord({
                         commit: fix,
                         replays: { comment: qaUrl, commit: proposed },
@@ -302,8 +309,11 @@ describe("What the prerequisites read reaches the prompt", () => {
                     emoji: "🎁",
                     stage: "wrap-up",
                 }),
-            },
-            { url: `${PULL_REQUEST.url}#issuecomment-3`, body: "Looks good to me." },
+                { url: replayUrl },
+            ),
+            conversationComment("Looks good to me.", {
+                url: `${PULL_REQUEST.url}#issuecomment-3`,
+            }),
         ];
 
         const { ready } = await prerequisites({
@@ -346,7 +356,7 @@ describe("What the prerequisites read reaches the prompt", () => {
 
         const { ready } = await prerequisites({
             repository,
-            comments: { ok: true, value: [{ url, body }] },
+            comments: { ok: true, value: [conversationComment(body, { url })] },
         });
 
         expect(readOf(ready).qa).toEqual({
@@ -356,6 +366,75 @@ describe("What the prerequisites read reaches the prompt", () => {
             commit: tested.slice(0, 7),
             after: [],
         });
+    });
+
+    const NOT_COUNTED = [
+        ["a stranger", { author: "eve", association: "NONE" }],
+        ["a review bot", { author: "coderabbitai", isOwn: true }],
+    ] as const;
+
+    it.each(NOT_COUNTED)(
+        "Forged QA comment of %s: the replay and its plan start from the runner's own",
+        async (_who, writer) => {
+            const repository = pushedRepository(changeFiles(CHANGE), (directory) => {
+                writeFileSync(join(directory, "retry.ts"), "export const RETRIES = 3;\n");
+                commitAll(directory, "fix: bound the retry");
+            });
+            const [forged = "", proposed = ""] = await commitsOf(repository, 2);
+            const replay = qaCommentBody({
+                record: replayRecord({
+                    commit: proposed,
+                    replays: { comment: PULL_REQUEST.url, commit: proposed },
+                }),
+                attempt: "linear:DOT-121:wrap-up:1",
+                digest: DIGEST,
+                emoji: "🎁",
+                stage: "wrap-up",
+            });
+            const comments = [
+                conversationComment(qaBody(proposed), { url: "qa" }),
+                conversationComment(replay, { url: "replay" }),
+                conversationComment(qaBody(forged, "linear:DOT-121:qa:2"), writer),
+            ];
+
+            const { ready } = await prerequisites({
+                repository,
+                comments: { ok: true, value: comments },
+            });
+
+            expect(readOf(ready).qa).toMatchObject({
+                comment: "replay",
+                commit: proposed.slice(0, 7),
+                plan: { comment: "qa", attempt: "linear:DOT-121:qa:1" },
+            });
+        },
+    );
+
+    it.each(NOT_COUNTED)(
+        "Only a QA comment of %s: the pull request holds no QA comment",
+        async (_who, writer) => {
+            const forged = conversationComment(qaBody("abc1234"), writer);
+
+            const { ready } = await prerequisites({ comments: { ok: true, value: [forged] } });
+
+            expect(readOf(ready).qa).toBeNull();
+        },
+    );
+
+    it("reads the QA comment of the reader's own account without access", async () => {
+        const repository = pushedRepository();
+        const [tested = ""] = await commitsOf(repository, 1);
+        const own = conversationComment(qaBody(tested), {
+            association: "CONTRIBUTOR",
+            isOwn: true,
+        });
+
+        const { ready } = await prerequisites({
+            repository,
+            comments: { ok: true, value: [own] },
+        });
+
+        expect(readOf(ready).qa).toMatchObject({ attempt: "linear:DOT-121:qa:1" });
     });
 
     it("fails when the pull request's comments cannot be read", async () => {

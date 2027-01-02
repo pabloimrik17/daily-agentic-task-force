@@ -1,7 +1,10 @@
 // The hidden, versioned marker of a QA comment (spec qa-evidence, "The hidden marker of a QA
 // comment"; design D6). It names the attempt and the digest of the record the comment was written
-// from, so a second run finds the comment, and tells a stale one from a current one. The marker,
-// not the author, tells a QA comment from any other comment of the pull request.
+// from, so a second run finds the comment, and tells a stale one from a current one. It tells a QA
+// comment from any other comment of the pull request only when it counts (src/trust.ts).
+
+import type { PullRequestComment } from "../pull-request/port.ts";
+import { isMarkerAuthor } from "../trust.ts";
 
 export interface QaMarker {
     attempt: string;
@@ -25,8 +28,17 @@ export function renderQaMarker({ attempt, digest }: QaMarker): string {
 }
 
 // Only the first line of the body counts: text a scenario quotes never forges a marker.
-export function parseQaMarker(body: string): QaMarker | null {
+function readQaMarker(body: string): QaMarker | null {
     const [first = ""] = body.trimStart().split("\n", 1);
     const match = MARKER.exec(first.trimEnd());
     return match === null ? null : { attempt: match[1] ?? "", digest: match[2] ?? "" };
 }
+
+// Null when the comment holds no marker, or one that does not count.
+export const parseQaMarker = (
+    { author: login, association, isOwn, body }: PullRequestComment,
+    isBot: (login: string) => boolean,
+): QaMarker | null =>
+    isMarkerAuthor({ login, association: association ?? null, isOwn }, isBot)
+        ? readQaMarker(body)
+        : null;

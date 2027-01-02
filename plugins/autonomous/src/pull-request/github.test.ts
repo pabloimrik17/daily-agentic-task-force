@@ -6,6 +6,7 @@ import type { Exec, ExecResult } from "../exec.ts";
 import { threadMarker } from "../publish/markers.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
+import { isMarkerAuthor, isTrustedAuthor } from "../trust.ts";
 import { ghPullRequests, gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import checkSuitesFixture from "./fixtures/check-suites.json";
@@ -316,14 +317,46 @@ it("comments from a file", async () => {
     expect(execs.gh).toHaveBeenCalledWith(["pr", "comment", "7", "--body-file", "/c.md"]);
 });
 
-it("reads the comment bodies in order", async () => {
+it("reads the conversation comments in order, with who wrote each", async () => {
     const { execs, port } = setup(JSON.stringify(comments));
-    expect(await port.comments(7)).toEqual({
+    expect(await port.commentRecords(7)).toEqual({
         ok: true,
-        value: comments.comments.map((comment) => comment.body),
+        value: comments.comments.map(({ url, body }) => ({
+            url,
+            body,
+            author: "pullfrog",
+            association: "CONTRIBUTOR",
+            isOwn: false,
+        })),
     });
     expect(execs.gh).toHaveBeenCalledWith(["pr", "view", "7", "--json", "comments"]);
 });
+
+it("reads a comment of the reading account as its own", async () => {
+    const { port } = setup(JSON.stringify(qaComments));
+    const result = await port.commentRecords(7);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.map(({ author, isOwn }) => [author, isOwn])).toEqual([
+        ["ana", false],
+        ["demo-user", true],
+    ]);
+});
+
+it.each([null, { login: "" }])(
+    "reads a comment whose account is gone, and does not trust it: author %j",
+    async (author) => {
+        const [recorded] = qaComments.comments;
+        const gone = { ...recorded, author, authorAssociation: "NONE" };
+        const { port } = setup(JSON.stringify({ comments: [gone] }));
+        const result = await port.commentRecords(7);
+        if (!result.ok) throw new Error(result.error);
+        const [comment] = result.value;
+        expect(comment).toMatchObject({ author: "", association: "NONE", isOwn: false });
+        const writer = { login: "", association: comment?.association ?? null, isOwn: false };
+        expect(isMarkerAuthor(writer, () => false)).toBe(false);
+        expect(isTrustedAuthor(writer, () => false)).toBe(false);
+    },
+);
 
 it("names the failed command in every error", async () => {
     const port = failing("gh failed: boom");
@@ -335,7 +368,10 @@ it("names the failed command in every error", async () => {
         ok: false,
         error: "gh repo view: gh failed: boom",
     });
-    expect(await port.comments(7)).toEqual({ ok: false, error: "gh pr view 7: gh failed: boom" });
+    expect(await port.commentRecords(7)).toEqual({
+        ok: false,
+        error: "gh pr view 7: gh failed: boom",
+    });
     expect(await port.push("feature/x")).toEqual({
         ok: false,
         error: "git push -u origin feature/x: gh failed: boom",
@@ -408,6 +444,15 @@ function withComments(thread: object | undefined, nodes: unknown[], next: string
     };
 }
 
+it("reads a review thread comment of the reading account as its own", async () => {
+    const [recorded] = MULTI_LINE?.comments.nodes ?? [];
+    const own = { ...recorded, viewerDidAuthor: true };
+    const { port } = scripted(threadPage([withComments(FILE_LEVEL, [own], null)], null));
+    const result = await port.threads(42);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value[0]?.comments[0]?.isOwn).toBe(true);
+});
+
 it("lists the review threads with their comments, markers intact", async () => {
     const { gh, port } = scripted({ ok: true, stdout: JSON.stringify(reviewThreads) });
     const result = await port.threads(42);
@@ -428,6 +473,7 @@ it("lists the review threads with their comments, markers intact", async () => {
             url: comment.url,
             author: "demo-user",
             association: "OWNER",
+            isOwn: false,
             createdAt: comment.createdAt,
         })),
     });
@@ -453,7 +499,7 @@ it("lists the review threads with their comments, markers intact", async () => {
           pageInfo { hasNextPage endCursor }
           nodes {
             id path subjectType line startLine diffSide isResolved isOutdated
-            comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt } }
+            comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation viewerDidAuthor createdAt } }
           }
         } } }
       }"
@@ -487,7 +533,7 @@ it("follows the pages of threads and of a thread's comments", async () => {
     expect(comments.query).toMatchInlineSnapshot(`
       "query ThreadComments($thread: ID!, $after: String) {
         node(id: $thread) {
-          ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt } } }
+          ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation viewerDidAuthor createdAt } } }
         }
       }"
     `);

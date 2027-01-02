@@ -2,8 +2,8 @@
 
 ## 1. Trust and the comment reads
 
-- [ ] 1.1 In `src/trust.ts`, add the rule for whose marker counts (design D2) beside `isTrustedAuthor`; verify with `trust.test.ts`: each trusted association, `CONTRIBUTOR`, `NONE` and an absent one, the reader's own account, and a configured review bot with every association
-- [ ] 1.2 In `src/pull-request/`, read `viewerDidAuthor` into `isOwn` for thread comments, give `PullRequestComment` its `author`, `association` and `isOwn`, and remove `comments()` (design D8); verify with `github.test.ts`, a comment whose account is gone included, and that `bun run lint:knip` reports nothing unused
+- [x] 1.1 In `src/trust.ts`, add the rule for whose marker counts (design D2) beside `isTrustedAuthor`; verify with `trust.test.ts`: each trusted association, `CONTRIBUTOR`, `NONE` and an absent one, the reader's own account, and a configured review bot with every association
+- [x] 1.2 In `src/pull-request/`, read `viewerDidAuthor` into `isOwn` for thread comments, give `PullRequestComment` its `author`, `association` and `isOwn`, and remove `comments()` (design D8); verify with `github.test.ts`, a comment whose account is gone included, and that `bun run lint:knip` reports nothing unused
 - [ ] 1.3 Make the marker readers of `publish/markers.ts`, `review-bots/identify.ts`, `qa-comment/marker.ts` and `logbook/marker.ts` take the comment and `isBot` (design D1), and give the runner's comments in the shared fixtures the association `OWNER`; verify with one test per marker kind for a stranger, a review bot and the reader's own account. `bun run typecheck` now names every caller left for groups 2 to 5
 - [ ] 1.4 Correct the last consequence of `docs/adr/0008-findings-live-in-pull-request-threads.md` if it does not match the code yet, and "The hidden markers" in `README.md`: whose markers count, and that an account without collaborator access is a stranger to runs that use another; verify with `bun run lint:markdownlint`
 
@@ -23,8 +23,8 @@
 
 ## 4. QA comment and logbook
 
-- [ ] 4.1 Move `qa-comment/mode.ts` and `stages/wrap-up/qa-tested.ts` to the new reader; verify the scenarios of the `qa-evidence` delta, the read-back included
-- [ ] 4.2 Move log mode, `merge/entry.ts` and `attempts/discard.ts` to `commentRecords()` and the new reader, passing the last two the review bots; verify the scenarios of the `stage-logbook` delta, and a copied marker for a discard and for a merge entry
+- [x] 4.1 Move `qa-comment/mode.ts` and `stages/wrap-up/qa-tested.ts` to the new reader; verify the scenarios of the `qa-evidence` delta, the read-back included
+- [x] 4.2 Move log mode, `merge/entry.ts` and `attempts/discard.ts` to `commentRecords()` and the new reader, passing the last two the review bots; verify the scenarios of the `stage-logbook` delta, and a copied marker for a discard and for a merge entry
 - [ ] 4.3 Update the QA comment and logbook sections of `README.md`, which say that the marker and not the author tells the comment; verify with `rg -n "not the author" plugins/autonomous` that every remaining hit is right
 
 ## 5. Stage prompts
