@@ -201,7 +201,7 @@ describe("An invalid record publishes nothing", () => {
         expect(error).toContain('$.entries[f2].publication.state "passed-on" does not fit');
     });
 
-    it("refuses a follow-up that is not a URL and an unknown field", () => {
+    it("refuses a bare id as a follow-up and an unknown field", () => {
         const error = errorOf(
             recordText([
                 {
