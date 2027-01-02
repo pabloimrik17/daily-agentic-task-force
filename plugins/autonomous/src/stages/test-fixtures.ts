@@ -622,5 +622,18 @@ export const describeLeftOutLine = (
             expect(text).not.toContain("left out of this section");
             expect(text).not.toContain(LEFT_OUT_URL);
         });
+
+        it.each<AutonomyLabel>(["AFK", "HITL"])(
+            "%s: tells the agent not to read them itself",
+            (autonomy) => {
+                const [some, none] = [2, 0].map((count) => prompt(autonomy, leftOutContext(count)));
+                const unchanged = new Set(none?.split("\n"));
+                const gained = some?.split("\n").filter((line) => !unchanged.has(line)) ?? [];
+
+                expect(gained.join("\n")).toMatch(
+                    /(?:do not|don't|never|must not|may not) [^.]*(?:read|open|fetch|look|quote|retrieve|seek)/i,
+                );
+            },
+        );
     });
 };
