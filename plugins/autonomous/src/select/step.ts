@@ -2,7 +2,7 @@
 // or rejected comparison makes the step not evaluable with no fallback order.
 // It writes only with --apply (it marks an external-review draft ready and
 // finishes a ready-to-merge task whose pull request was merged: close, remove
-// the label, remove a clean workspace) and never contributes questions.
+// the label, remove a clean workspace, label the pull request) and never contributes questions.
 
 import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
@@ -241,6 +241,7 @@ function mergeCheckOf(
         pullRequests: ctx.io.pullRequests,
         git: ctx.io.git,
         tracker: (source) => ctx.io.trackers(config)[source],
+        aliases: (source) => config.sources[source].aliases,
     });
 }
 

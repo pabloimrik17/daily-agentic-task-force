@@ -1,6 +1,7 @@
 // `grill-me` is added and read back before `proposal` is removed, so a return cut short leaves both
-// labels and a second run removes `proposal`. No run lock: it writes only the task's stage labels
-// and the attempt's `transition.json`, never the record.
+// labels and a second run removes `proposal`. No run lock: beside the attempt it writes only
+// `transition.json`, never the record; the rest are the task's stage labels and mapped state, and the
+// labels of its pull request, with any label its repository lacks.
 
 import { readOpenAttempt } from "../attempts/open.ts";
 import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
@@ -9,9 +10,11 @@ import type { AutonomousConfig, Source } from "../config.ts";
 import { GROUPS } from "../label-contract/contract.ts";
 import type { Tracker, TrackerResult, Trackers } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor, missingLabelDetail, READ_BACK_MISMATCH } from "../label-triage/write.ts";
+import { wantedLabels } from "../pull-request/labels.ts";
+import type { PullRequestsFactory } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import { followStage } from "../state-mapping/follow.ts";
-import { list } from "./apply.ts";
+import { labelBranch, list } from "./apply.ts";
 import { doesFileExist } from "./receipt.ts";
 import { writeTransitioned } from "./transitioned.ts";
 
@@ -45,6 +48,7 @@ export interface ReturnDeps {
     config: AutonomousConfig;
     trackers: Trackers;
     state: string;
+    pullRequests: PullRequestsFactory;
     wait?: Wait;
     now?: () => Date;
 }
@@ -54,6 +58,7 @@ interface Returning {
     record: AttemptRecord;
     dir: string;
     task: ReturnTask;
+    bug: boolean;
     wait?: Wait;
 }
 
@@ -96,10 +101,20 @@ export async function runReturn(
         returning.record.task,
         TO,
     );
+    const { source } = returning.record.task;
+    const warnings = await labelBranch(
+        dependencies.pullRequests,
+        returning.record.workspace,
+        wantedLabels(
+            { labels: moved.value, bug: returning.bug },
+            dependencies.config.sources[source].aliases,
+        ),
+    );
     const at = (dependencies.now ?? (() => new Date()))();
     const failure = await recordReturn(returning.dir, at);
-    // Neither a record that cannot be written nor a state left unwritten undoes the return.
-    const reasons = [notice, failure].filter((reason) => reason !== null);
+    // Neither a record that cannot be written, nor a state or a pull request left as it was, undoes
+    // the return.
+    const reasons = [notice, ...warnings, failure].filter((reason) => reason !== null);
     return { ...report, outcome: "advance", task, reasons };
 }
 
@@ -131,7 +146,7 @@ async function check(attempt: AttemptId, dependencies: ReturnDeps): Promise<Chec
     if (!read.ok) {
         return refused(read.error);
     }
-    const { source, id, title, labels, closed } = read.value;
+    const { source, id, title, labels, closed, bug } = read.value;
     const task: ReturnTask = { source, id, title, labels: [...labels] };
     const unfit = closed ? `${source} ${id} is closed` : stageProblem(task);
     if (unfit !== null) {
@@ -139,7 +154,7 @@ async function check(attempt: AttemptId, dependencies: ReturnDeps): Promise<Chec
     }
     const receipt = receiptPath(dir);
     return (await doesFileExist(receipt))
-        ? { ok: true, value: { tracker, record, dir, task, wait: dependencies.wait } }
+        ? { ok: true, value: { tracker, record, dir, task, bug, wait: dependencies.wait } }
         : refused(
               `${FROM} attempt ${record.id} has no persistence receipt at ${receipt}; run persist mode first with --apply --persist ${record.id}, so the reason for the return is on the task before it moves`,
               task,

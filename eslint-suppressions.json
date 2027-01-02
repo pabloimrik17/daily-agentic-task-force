@@ -2546,14 +2546,8 @@
     }
   },
   "plugins/autonomous/src/merge/wait.ts": {
-    "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-use-before-define": {
       "count": 2
-    },
-    "unicorn/no-array-sort": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/obsolescence/definition.test.ts": {
@@ -4018,9 +4012,6 @@
     },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 2
-    },
-    "unicorn/prefer-logical-operator-over-ternary": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/select/readers/linear.test.ts": {
@@ -4975,13 +4966,10 @@
   },
   "plugins/autonomous/src/transition/guards.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 4
+      "count": 3
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 19
-    },
-    "unicorn/no-array-sort": {
-      "count": 1
     },
     "unicorn/prefer-number-is-safe-integer": {
       "count": 1

@@ -27,7 +27,7 @@ export interface PullRequestReport {
     needed: boolean; // false only for the parent of a split with nothing to show
     pullRequest: ReportedPullRequest | null;
     emptyCommit: boolean;
-    labels: string[]; // the labels added to the pull request it opened: bug for a bug task
+    labels: string[]; // the pull request labels it ends with, had or added; empty when they could not be read
     reasons: string[];
     // Present only when the configuration failed to load.
     config?: { path: string; error: string };
@@ -81,7 +81,7 @@ export function renderPullRequestText(report: PullRequestReport): string {
         `base: ${report.base ?? "unread"}`,
         ...pullRequestLines(report),
         `empty commit: ${report.emptyCommit ? "added" : "none"}`,
-        `labels added: ${report.labels.length === 0 ? "none" : report.labels.join(", ")}`,
+        `labels: ${report.labels.length === 0 ? "none" : report.labels.join(", ")}`,
         ...listing("reasons", report.reasons),
     ].join("\n");
 }

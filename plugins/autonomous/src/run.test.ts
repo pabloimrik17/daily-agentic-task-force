@@ -29,6 +29,7 @@ import {
     logbookReceiptPath,
     receiptPath,
     recordPath,
+    writeJsonAtomic,
     writeRecord,
 } from "./attempts/state.ts";
 import { capacityStep } from "./capacity/step.ts";
@@ -80,7 +81,7 @@ import {
     THREE_FILES,
     writeQaFiles,
 } from "./qa-comment/test-fixtures.ts";
-import { carried, CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
+import { carried, DIFF, finding, recordText, REVIEWED_CHANGE } from "./publish/test-fixtures.ts";
 import { openUsageSource } from "./quota-gate/openusage.ts";
 import {
     ANA,
@@ -106,6 +107,7 @@ import type {
 } from "./runner.ts";
 import { fakeChezmoi, fakeReader, fakeSelection, workTask } from "./select/test-fixtures.ts";
 import type { SelectData } from "./select/types.ts";
+import { fakeLabels, labelOperations } from "./transition/test-fixtures.ts";
 import { ACCEPTED_FILE } from "./update/holds.ts";
 import {
     applyAnswers,
@@ -2235,7 +2237,7 @@ describe("main --transition", () => {
             [
                 "transition:beads:B-1",
                 "applied",
-                "added HITL, proposal, removed grill-me on beads B-1, read back",
+                "added HITL, proposal, removed grill-me on beads B-1, read back; warning: pull request labels: finding the pull request: no attempt record of the task on this machine",
             ],
         ]);
     });
@@ -2484,7 +2486,10 @@ function fakePullRequests(log: string[]): PullRequests {
         ahead: async () => ok("ahead", 1),
         commitsSince: async () => ok("commitsSince", []),
         emptyCommit: async () => ok("emptyCommit", undefined),
-        addLabels: async () => ok("addLabels", undefined),
+        pullRequestLabels: async () => ok("pullRequestLabels", []),
+        repositoryLabels: async () => ok("repositoryLabels", []),
+        createLabel: async () => ok("createLabel", undefined),
+        changeLabels: async () => ok("changeLabels", undefined),
         push: async () => ok("push", undefined),
         open: async ({ title }) =>
             ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
@@ -2779,7 +2784,7 @@ describe("main --publish", () => {
 
     function workspaceGit(ahead: number) {
         return async (args: string[]): Promise<ExecResult> => {
-            const listing = `openspec/changes/${CHANGE}/proposal.md\n`;
+            const listing = `openspec/changes/${REVIEWED_CHANGE}/proposal.md\n`;
             const answers: Record<string, string> = {
                 fetch: "",
                 "rev-parse": "0ddba11\n",
@@ -3161,6 +3166,38 @@ describe("main --return and --close", () => {
             schema: "autonomous.close.v1",
             outcome: "not-evaluable",
         });
+    });
+
+    it("Returned to the grill: the open pull request shows grill-me and not proposal", async () => {
+        const id = "linear:DOT-121:proposal:1";
+        const stateDir = state();
+        await writeRecord(
+            stateDir,
+            record({
+                id,
+                stage: "proposal",
+                task: { source: "linear", id: "DOT-121", title: "Returned task" },
+            }),
+        );
+        await writeJsonAtomic(receiptPath(attemptDir(stateDir, id)), { schema: "x" });
+        const { d } = modeDependencies({ AUTONOMOUS_STATE: stateDir });
+        const listed = task("linear", "DOT-121", ["personal", "AFK", "proposal"]);
+        const fakes = trackers([], { linear: [listed] });
+        const labels = fakeLabels({ carries: ["AFK", "proposal"] });
+        d.trackers = (): typeof fakes => fakes;
+        d.pullRequests = (): PullRequests => ({
+            ...fakePullRequests([]),
+            find: async (): ReturnType<PullRequests["find"]> =>
+                Promise.resolve({
+                    ok: true,
+                    value: { number: 7, url: "https://github.com/o/r/pull/7", title: "t" },
+                }),
+            ...labelOperations(labels),
+        });
+
+        expect(await main(["--apply", "--return", id], d)).toBe(0);
+        expect(labels.carries).toContain("grill-me");
+        expect(labels.carries).not.toContain("proposal");
     });
 
     it("Return mode without apply: usage error, exit 1", async () => {

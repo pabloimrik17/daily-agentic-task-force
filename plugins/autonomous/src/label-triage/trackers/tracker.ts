@@ -11,6 +11,8 @@ export interface TrackerTask {
     closed: boolean; // beads status "closed"; github state "CLOSED"; linear completed, canceled or Duplicate
 }
 
+export type ReadTask = TrackerTask & { bug: boolean };
+
 export interface TrackerLabel {
     scope: string; // where the label lives: beads "beads"; github the repo "owner/name"; linear "workspace" or the team key
     name: string;
@@ -37,7 +39,7 @@ export interface Tracker {
     labelScopes: readonly string[]; // scopes the bootstrap must process: beads [], github the configured repos, linear ["workspace"]
     createsLabels: boolean; // beads false (labels exist by use), github true, linear true
     listTasks: () => Promise<TrackerResult<TrackerTask[]>>; // only open tasks (per source: see beads.ts, github.ts, linear.ts)
-    readTask: (id: string) => Promise<TrackerResult<TrackerTask>>;
+    readTask: (id: string) => Promise<TrackerResult<ReadTask>>;
     addLabel: (id: string, label: string) => Promise<TrackerResult<void>>;
     // Three callers: the stage sessions remove `taken`; the transition removes the stage
     // it leaves and the autonomy it replaces; label triage removes `triage-me` and only
