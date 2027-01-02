@@ -15,4 +15,4 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt` and `bun run lint:knip`; all pass
+- [x] 3.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt` and `bun run lint:knip`; all pass
