@@ -22,6 +22,7 @@ See proposal.md, Why. `deferred` in `src/publish/record.ts` reads `followUp` as 
 - **External review changes too** (beyond the definition, which names three prompts). Its `HITL` prompt also says to record a created follow-up "with its URL", and its spec gives it the code review's follow-up rules unchanged. Leaving it would tell a Beads task to record a URL it does not have.
 - **README edits belong to the implementation.** The definition says the proposal updates the specs and README; this stage writes only OpenSpec artifacts, so the README is a task.
 - **No delta for `qa-stage`, `external-review-stage` or `review-bots`.** None of them says a created follow-up is named by URL.
+- **Commits are `fix(autonomous)`**, as the pull request's title: the task reports threads that can never close.
 - **A `beads:` id follows the record's `ID` pattern.** The definition does not say which ids are accepted.
 
 ## Risks / Trade-offs

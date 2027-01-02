@@ -9,9 +9,9 @@
 
 ## 2. Prompts and documentation
 
-- [ ] 2.1 Add the shared wording to `src/stages/openspec-stage.ts` and use it where a prompt says to record a created follow-up "with its URL": `code-review/prompt.ts` (follow-ups, publication field), `qa/prompt.ts` (follow-ups, publication field), `external-review/prompt.ts` (follow-ups, publication field) and `wrap-up/prompt.ts` (both follow-up texts, the replies section, publication field); verify that `rg -n "with its URL|to its URL|task's URL|Record its URL" plugins/autonomous/src/stages` leaves only texts that also name `beads:<id>`, `grill-me` aside
-- [ ] 2.2 Show both forms in the `followUp` line of `recordJson` in `code-review/prompt.ts`; verify that the tests of the four stages expect the `beads:<id>` form in their prompts and record example
-- [ ] 2.3 In `plugins/autonomous/README.md`, say both forms where it says a created follow-up is named by its URL (the record's `publication` row, the thread state table, the comment section and the `defer` reply); verify with `bun run lint:markdownlint` and a search for "URL" near "follow-up"
+- [x] 2.1 Add the shared wording to `src/stages/openspec-stage.ts` and use it where a prompt says to record a created follow-up "with its URL": `code-review/prompt.ts` (follow-ups, publication field), `qa/prompt.ts` (follow-ups, publication field), `external-review/prompt.ts` (follow-ups, publication field) and `wrap-up/prompt.ts` (both follow-up texts, the replies section, publication field); verify that `rg -n "with its URL|to its URL|task's URL|Record its URL" plugins/autonomous/src/stages` leaves only texts that also name `beads:<id>`, `grill-me` aside
+- [x] 2.2 Show both forms in the `followUp` line of `recordJson` in `code-review/prompt.ts`; verify that the tests of the four stages expect the `beads:<id>` form in their prompts and record example
+- [x] 2.3 In `plugins/autonomous/README.md`, say both forms where it says a created follow-up is named by its URL (the record's `publication` row, the thread state table, the comment section and the `defer` reply); verify with `bun run lint:markdownlint` and a search for "URL" near "follow-up"
 
 ## 3. Integration
 

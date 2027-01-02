@@ -366,6 +366,9 @@ export const NO_FOLLOW_UPS = "Create none: no human vets them.";
 export const FOLLOW_UP_PLACEMENT =
     "in the task's own tracker, labelled at creation by following the autonomous plugin's `labelling-new-tasks` skill. Relate each one to the task, never as its subtask: on Linear, `linear issue relation add <new> related <task>`; on Beads, `bd dep add <new> <task> --type related`; on GitHub, which has no such relation, a link to the task in the new issue's body.";
 
+// What the record holds for a follow-up task that was created.
+export const FOLLOW_UP_NAME = "its URL, or `beads:<id>` for a task created in Beads";
+
 export const CONFIRMED_FOLLOW_UPS = `Show the human the proposed follow-up tasks, and create only those they confirm, ${FOLLOW_UP_PLACEMENT} A follow-up task the human does not confirm stays proposed.`;
 
 export const UNCLAIMED: Record<AutonomyLabel, string> = {

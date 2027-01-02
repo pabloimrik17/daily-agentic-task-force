@@ -1176,6 +1176,23 @@ describe("QA keeps the code review's other rules", () => {
     });
 });
 
+describe("QA follow-up tasks", () => {
+    it("HITL follow-up created: recorded by its URL or Beads reference", () => {
+        const text = prompt({ autonomy: "HITL" });
+
+        expect(section(text, "The adversarial review")).toContain(
+            "Record a created one with its URL, or `beads:<id>` for a task created in Beads, and one only proposed with its proposed title.",
+        );
+        const written = section(text, "The findings record");
+        expect(written).toContain(
+            "`deferred` with the proposed title, or, for a created follow-up task, its URL, or `beads:<id>` for a task created in Beads, for a pre-existing finding,",
+        );
+        expect(written).toContain(
+            '{ "state": "deferred", "followUp": "https://linear.app/..." | "beads:<id>" }',
+        );
+    });
+});
+
 describe("The QA closing order", () => {
     it.each(["AFK", "HITL"] as const)(
         "Commands named: the %s prompt names publish, QA comment, persist, transition and log mode in that order",
