@@ -1244,7 +1244,7 @@ describe("The human round takes trusted comments only", () => {
             "A comment with a stage's marker is a stage's own, and skipped, only when such an author or your own `gh` account wrote it. Every other comment is left out, a stranger's copy of a marker included.",
         );
         expect(text).toContain(
-            'def staged: (trusted or .viewerDidAuthor) and (.body | contains("<!-- autonomous:"));',
+            String.raw`def staged: (trusted or .viewerDidAuthor) and (.body | test("(^|\n)<!-- autonomous:(logbook [a-z]+:[^ :=]+:[a-z-]+:[0-9]+|[a-z]+ v1 attempt=[a-z]+:[^ :=]+:[a-z-]+:[0-9]+( [a-z]+=[^ =]+)+) -->\r?(\n|$)"));`,
         );
     });
 

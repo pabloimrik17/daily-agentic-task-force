@@ -27,6 +27,11 @@ const authorDefs = (bots: readonly string[]): string[] => [
     `def trusted: ${among(".authorAssociation", TRUSTED_ASSOCIATIONS)};`,
 ];
 
+// A marker as a stage writes it: alone on its line, with a real attempt id. A comment that only
+// mentions a marker is its author's, and is shown.
+const ATTEMPT = "[a-z]+:[^ :=]+:[a-z-]+:[0-9]+";
+const MARKER_LINE = String.raw`(^|\n)<!-- autonomous:(logbook ${ATTEMPT}|[a-z]+ v1 attempt=${ATTEMPT}( [a-z]+=[^ =]+)+) -->\r?(\n|$)`;
+
 type Connection = "comments" | "reviews" | "reviewThreads";
 
 // `gh`'s placeholders and GraphQL's own variables: plain strings, not template literals.
@@ -50,7 +55,7 @@ export const humanRoundReads = (number: number, bots: readonly string[]): string
     script(
         [
             ...authorDefs(bots),
-            'def staged: (trusted or .viewerDidAuthor) and (.body | contains("<!-- autonomous:"));',
+            `def staged: (trusted or .viewerDidAuthor) and (.body | test("${MARKER_LINE}"));`,
             'def shown: select((bot or staged or .body == "" or .publishedAt == null) | not) | if trusted then {url, publishedAt, author: .author.login, body} else {url, publishedAt, leftOut: true} end;',
         ],
         [
