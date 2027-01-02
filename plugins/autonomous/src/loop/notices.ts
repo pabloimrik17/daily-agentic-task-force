@@ -1,10 +1,11 @@
 // What an iteration tells the agent that started the loop (spec autonomous-loop, "Iteration
 // summary line", "Detail lines", "Notice symbols"; design D3, D4): one summary line, then a detail
 // line for each thing that happened. A session waiting for a person has no detail line. Symbols:
-// ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
-// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ⌂ the host
-// inventory, a host that is in it, and one that stopped answering or answers again, ▷ the loop
-// started, ⋯ a step of the running iteration (design D4) or its wait for the run lock.
+// ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised or a Beads pull working again,
+// ⚠ needs the person, ■ stopped, ↻ an update check the person need not act on, ⏭ the tasks that
+// carry no-loop, ⌂ the host inventory, a host that is in it, and one that stopped answering or
+// answers again, ▷ the loop started, ⋯ a step of the running iteration (design D4) or its wait for
+// the run lock.
 
 import { parseAttemptId, taskKey } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
@@ -206,10 +207,11 @@ function summaryLine(report: RunReport, { ended, next }: NoticeTimes): string {
     return `${ended} ${whatHappened(report)}${scopeCounts(data)}${needYou(report)} · next ${next}`;
 }
 
-// `null` when the select step did not read the tasks, so the loop keeps waiting to tell them.
+// `null` when a source was not read, so the loop keeps waiting to tell them.
 export function noLoopNotice(report: RunReport): string[] | null {
-    const noLoop = stepData<SelectData>(report, "select")?.noLoop;
-    if (noLoop === undefined) {
+    const data = stepData<SelectData>(report, "select");
+    const noLoop = data?.noLoop;
+    if (noLoop === undefined || (data?.skipped.length ?? 0) > 0) {
         return null;
     }
     if (noLoop.length === 0) {

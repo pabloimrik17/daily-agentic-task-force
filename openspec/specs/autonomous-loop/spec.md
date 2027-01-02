@@ -511,7 +511,7 @@ When the iteration's selection found stuck tasks of an accepted scope, the summa
 
 ### Requirement: Detail lines
 
-After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line; what the requirement "Detail lines about a host" names.
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line; what "Detail lines about a host" and "Detail lines about the Beads pull" name.
 
 #### Scenario: Stage completed
 
@@ -601,7 +601,7 @@ When the loop stops, it SHALL record one line `<time> ■ loop stopped: <reason>
 
 ### Requirement: Notice symbols
 
-Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory, a host that is in it, and one that stops answering or answers again. A stage named in a launch SHALL be preceded by the emoji that stage declares.
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised or a Beads pull working again, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory, a host in it, one that stops answering or answers again. A stage named in a launch SHALL be preceded by the emoji that stage declares.
 
 #### Scenario: One symbol per kind
 
@@ -627,6 +627,11 @@ Each line SHALL start, after its time when it has one, with the symbol of its ki
 
 - **WHEN** a host with open dispatched attempts stops answering in one iteration and answers again in a later one
 - **THEN** both detail lines start with `⌂`
+
+#### Scenario: Beads pull that fails and then works
+
+- **WHEN** the Beads pull fails in one iteration and works in the next
+- **THEN** the first one's detail line starts with `⚠` and the second one's with `✔`
 
 ### Requirement: No control sequences in the lines
 
@@ -1080,7 +1085,7 @@ When the loop's process that `/autonomous:loop` or `/autonomous:loop-restart` st
 
 ### Requirement: No-loop tasks are named once per loop
 
-The first iteration of a loop whose select step read the tasks SHALL record the no-loop line after its other detail lines: `⏭ no-loop <n>: <names>`, naming the open tasks of every scope that carry `no-loop`, the first five in the order of the report and `…` after them when there are more. No later iteration of that loop SHALL record it, and a new loop SHALL record it again. With no such task, no line SHALL be recorded.
+The first iteration of a loop whose select step read the tasks of every enabled source SHALL record the no-loop line after its other detail lines: `⏭ no-loop <n>: <names>`, naming the open tasks of every scope that carry `no-loop`, the first five in the order of the report and `…` after them when there are more. No later iteration of that loop SHALL record it, and a new loop SHALL record it again. With no such task, no line SHALL be recorded.
 
 #### Scenario: First iteration
 
@@ -1127,6 +1132,11 @@ The first iteration of a loop whose select step read the tasks SHALL record the 
 - **WHEN** an iteration's selection excludes three tasks as no-loop and finds no stuck task
 - **THEN** its summary line carries no `need you` count
 
+#### Scenario: Beads left out of the first iteration
+
+- **WHEN** the Beads pull fails in the first iteration and works in the second, and `linear:DOT-142` and `beads:X-3` carry `no-loop`
+- **THEN** the first iteration records no no-loop line, and the second records `⏭ no-loop 2:` with both tasks
+
 ### Requirement: Full slots in the summary line
 
 When an iteration's `select` waits and has excluded at least one task as no free slot, what happened in its summary line SHALL be `⏸ nothing to launch: slots full:`, then each full kind as `<kind> <occupied>/<limit>`, in the order grill, work, merge, separated by commas, then `· <n> wait for a slot`, where `<n>` counts the tasks excluded as no free slot. A `select` that waits with no task excluded as no free slot SHALL keep the line of a step that waited.
@@ -1171,7 +1181,7 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 
 #### Scenario: First iteration that launches
 
-- **WHEN** the first iteration of a loop runs every step and launches a session
+- **WHEN** the first iteration of a loop with Beads not enabled runs every step and launches a session
 - **THEN** after the start line its notices hold, in order, the step lines of `reconcile`, `capacity`, `quota-gate`, `select`, `launch` and `label-triage`, then the summary line
 
 #### Scenario: Only the steps that run
@@ -1196,13 +1206,18 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 
 #### Scenario: First iteration with nothing to launch
 
-- **WHEN** the first iteration of a loop waits at `select`
+- **WHEN** the first iteration of a loop with Beads not enabled waits at `select`
 - **THEN** its notices hold the step lines of `reconcile`, `capacity`, `quota-gate`, `select` and `label-triage`, in that order, and none of `launch`
 
 #### Scenario: First iteration with hosts listed
 
 - **WHEN** the first iteration of a loop with hosts listed launches a session
 - **THEN** its notices hold the step line of `dispatch` between those of `select` and `launch`
+
+#### Scenario: First iteration with Beads enabled
+
+- **WHEN** the first iteration of a loop with Beads enabled launches a session
+- **THEN** its notices hold the step line of `beads-pull` between those of `quota-gate` and `select`
 
 ### Requirement: Facts on the step lines
 
@@ -1345,3 +1360,37 @@ A stop request SHALL end an iteration's wait for the run lock at once. The loop 
 
 - **WHEN** the stop request arrives just after the waiting iteration got the run lock
 - **THEN** the iteration ends as usual before the loop stops
+
+### Requirement: Detail lines about the Beads pull
+
+After its other detail lines, an iteration SHALL record one line when the Beads pull starts to fail, with the reason, and one when it no longer fails, none in between. When a conflict is unresolved, the line SHALL say that it lasts until a person resolves it; a conflict that follows another failure SHALL be told once more. An iteration without a `beads-pull` step SHALL record no such line and change nothing about the next one.
+
+#### Scenario: Three failures in a row
+
+- **WHEN** the Beads pull fails in three iterations in a row because the remote cannot be reached, and works in the fourth
+- **THEN** the first records a detail line that starts with `⚠ Beads: the pull failed:`, the second and the third none about it, and the fourth one that starts with `✔ Beads:`
+
+#### Scenario: Conflict
+
+- **WHEN** the Beads pull leaves an unresolved conflict in one iteration, and the next one finds it still unresolved
+- **THEN** the first records a detail line that starts with `⚠ Beads: a conflict is unresolved:` and says that no Beads task is launched until a person resolves it, and the second records none about it
+
+#### Scenario: Conflict after a failed pull
+
+- **WHEN** the Beads pull fails in one iteration because the remote cannot be reached, and leaves an unresolved conflict in the next two
+- **THEN** the first and the second record one `⚠ Beads:` line each, and the third none
+
+#### Scenario: Conflict after a check that cannot run
+
+- **WHEN** the Beads pull works but the check for conflicts cannot run in one iteration, and the next one finds an unresolved conflict
+- **THEN** the first records a detail line that starts with `⚠ Beads: the pull failed:`, and the second one that starts with `⚠ Beads: a conflict is unresolved:`
+
+#### Scenario: Iteration that does not reach the pull
+
+- **WHEN** the Beads pull fails in one iteration, the next waits at `quota-gate`, and the pull fails again in the one after
+- **THEN** only the first records a detail line about the pull
+
+#### Scenario: New loop while the pull still fails
+
+- **WHEN** the loop is stopped and started again while the Beads pull still fails
+- **THEN** the first iteration of the new loop that reaches the pull records its `⚠` line again

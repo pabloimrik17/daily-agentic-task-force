@@ -23,6 +23,8 @@ import type { ContextReader } from "./context/types.ts";
 import { labelTriageStep } from "./label-triage/step.ts";
 import { config, task, trackers } from "./label-triage/test-fixtures.ts";
 import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
+import { fakeBeadsSync } from "./label-triage/sync-fixtures.ts";
+import type { PullResult } from "./label-triage/trackers/beads-sync.ts";
 import type { Trackers } from "./label-triage/trackers/tracker.ts";
 import { readLoopArgs, writeLoopArgs } from "./loop/files.ts";
 import { taskLoopDir } from "./loop/task-loops.ts";
@@ -37,6 +39,7 @@ import {
 } from "./loop/test-fixtures.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
 import type { PullRequests } from "./pull-request/port.ts";
+import type { QuotaResource, QuotaSource } from "./quota-gate/source.ts";
 import type { RunReport } from "./report.ts";
 import { main, type MainDeps as MainDependencies } from "./run.ts";
 import type { RunContext, Step, StepOutcome, StepResult } from "./runner.ts";
@@ -736,6 +739,40 @@ describe("main --triage-questions --task", () => {
     });
 });
 
+const fromNow = (hours: number): string => {
+    const date = new Date(NOW.getTime() + hours * 3_600_000);
+    return date.toISOString();
+};
+
+const quotaWindow = (hours: number): QuotaResource => ({
+    unit: "percent",
+    used: 10,
+    limit: 100,
+    resetsAt: fromNow(hours / 2),
+    windowSeconds: hours * 3600,
+});
+
+const WITH_CAPACITY: QuotaSource = {
+    read: async () =>
+        Promise.resolve({
+            ok: true,
+            accounts: [
+                {
+                    id: "claude@1a2b3c4d",
+                    email: "ana@example.com",
+                    displayName: "Claude",
+                    plan: "Pro",
+                    fetchedAt: fromNow(0),
+                    expiresAt: fromNow(1),
+                    stale: false,
+                    resources: { session: quotaWindow(5), weekly: quotaWindow(168) },
+                },
+            ],
+        }),
+};
+
+const startsOf = (calls: string[]): string[] => calls.filter((call) => call.startsWith("start "));
+
 // The real reconcile and launch over a state directory (design D10 of add-task-loop).
 describe("main --loop --task with the real steps", () => {
     const PROPOSAL: AttemptId = "linear:DOT-120:proposal:1";
@@ -1072,6 +1109,114 @@ describe("main --loop --task with the real steps", () => {
         expect(launch(manual)).toEqual(launch(looping));
         expect(stepOf(looping, "launch")?.data).toMatchObject({ waited: "open-attempt" });
         expect(stepOf(manual, "launch")?.data).toMatchObject({ waited: "open-attempt" });
+    });
+
+    describe("a Beads task", () => {
+        const BEADS_TASK = "beads:X-12";
+        const BEADS_REF: TaskRef = { source: "beads", id: "X-12" };
+        const LABELS = ["personal", "AFK", "implement", "dotfiles"];
+        const FREE = workTask("beads", "X-12", LABELS);
+
+        const pulling = async ({
+            iterations,
+            pulls,
+            brought = FREE,
+            ref = BEADS_REF,
+        }: {
+            iterations: number;
+            pulls: readonly PullResult[];
+            brought?: WorkTask;
+            ref?: TaskRef;
+        }): Promise<{ calls: string[]; told: string[]; reports: RunReport[] }> => {
+            vi.spyOn(implementStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+            vi.spyOn(implementStage, "prompt").mockReturnValue("the prompt");
+            const stateDirectory = state();
+            const { calls, overrides } = world(IMPLEMENT);
+            const listed = [FREE];
+            let pulled = 0;
+            const { d, err } = dependencies(stateDirectory, {
+                ...overrides,
+                quota: WITH_CAPACITY,
+                login: async () =>
+                    Promise.resolve({
+                        ok: true,
+                        stdout: JSON.stringify({ loggedIn: true, email: "ana@example.com" }),
+                    }),
+                work: () => [
+                    fakeReader("beads", listed, calls),
+                    fakeReader(
+                        "linear",
+                        [workTask("linear", "DOT-120", IMPLEMENT, { project: "Dotfiles" })],
+                        calls,
+                    ),
+                ],
+                // Built once per iteration.
+                beadsSync: () => {
+                    const pull = pulls[pulled];
+                    pulled += 1;
+                    return fakeBeadsSync(calls, {
+                        ...(pull !== undefined && { pull }),
+                        onPull: () => {
+                            listed[0] = brought;
+                        },
+                    });
+                },
+                ...looped(iterations).overrides,
+            });
+            const named = `${ref.source}:${ref.id}`;
+            const exit = await main(["--loop", "--apply", "--json", "--task", named], d);
+            expect(exit, err.join("\n")).toBe(0);
+            const loopFiles = loopDirOf(stateDirectory, ref);
+            return { calls, told: allNotices(loopFiles), reports: loggedReports(loopFiles) };
+        };
+
+        it("Pull fails and then works: the first iteration launches nothing, the loop goes on and the second launches", async () => {
+            const { calls, told, reports } = await pulling({
+                iterations: 2,
+                pulls: [{ ok: false, kind: "pull", error: "exit 1" }, { ok: true }],
+            });
+            expect(reports).toHaveLength(2);
+            const [first, second] = reports;
+            expect(first?.steps.at(-1)).toMatchObject({
+                step: "beads-pull",
+                outcome: "not-evaluable",
+            });
+            expect(stepOf(second, "launch")).toMatchObject({
+                outcome: "advance",
+                data: { attempt: { id: "beads:X-12:implement:1", state: "started" } },
+            });
+            expect(startsOf(calls)).toEqual([`start ${SESSION}`]);
+            expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(2);
+            expect(told.join("\n")).toContain(
+                "✖ not evaluable: beads-pull: the pull failed: exit 1",
+            );
+            expect(told.at(-1)).toContain("■ loop stopped: received SIGTERM");
+        });
+
+        it.each([
+            ["Closed", workTask("beads", "X-12", LABELS, { closed: true }), "is not an open task"],
+            ["Taken", workTask("beads", "X-12", [...LABELS, "taken"]), "taken by someone else"],
+        ])(
+            "%s on another machine: launches nothing and the task loop ends",
+            async (_name, brought, why) => {
+                const { calls, told, reports } = await pulling({
+                    iterations: 1,
+                    pulls: [{ ok: true }],
+                    brought,
+                });
+                expect(startsOf(calls)).toEqual([]);
+                expect(reports).toHaveLength(1);
+                expect(told.at(-1)).toContain(`■ loop stopped: ${BEADS_TASK} ${why}`);
+                expect(calls.indexOf("beads-sync:pull")).toBeGreaterThan(-1);
+                expect(calls.indexOf("beads-sync:pull")).toBeLessThan(calls.indexOf("beads:list"));
+            },
+        );
+
+        it("Task loop of another source: launches and makes no sync call", async () => {
+            const { calls } = await pulling({ iterations: 1, pulls: [], ref: REF });
+            expect(startsOf(calls)).toEqual([`start ${SESSION}`]);
+            expect(calls.filter((call) => call.startsWith("beads-sync:"))).toEqual([]);
+        });
     });
 
     // A task in wrap-up waits, in its task loop's launch, for its review bots and for replies in its

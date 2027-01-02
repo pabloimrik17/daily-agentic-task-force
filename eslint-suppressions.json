@@ -1480,7 +1480,7 @@
   },
   "plugins/autonomous/src/label-triage/step.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 15
+      "count": 13
     },
     "unicorn/import-style": {
       "count": 1

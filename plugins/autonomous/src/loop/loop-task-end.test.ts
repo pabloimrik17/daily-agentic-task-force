@@ -5,8 +5,10 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { acquireLoopLock } from "../attempts/lock.ts";
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { beadsPull } from "../beads-pull/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { runLoop, type LoopIo } from "./loop.ts";
+import { taskLoopDir as taskDirectory } from "./task-loops.ts";
 import { afterStart, NOW, report, RUNNING } from "./test-fixtures.ts";
 import type { FormatTime } from "./time.ts";
 
@@ -96,6 +98,28 @@ describe("runLoop of a task loop", () => {
         ]);
         expect(readFileSync(join(dir, "loop.log"), "utf8")).toContain("outcome: wait");
         expect(existsSync(join(dir, "loop.lock"))).toBe(false);
+    });
+
+    it("writes the lines about the Beads pull in its own notices", async () => {
+        const root = state();
+        const directory = taskDirectory(root, { source: "beads", id: "X-12" });
+        const error = "cannot reach the remote";
+        const failed = report("not-evaluable", [
+            beadsPull({ result: "failed", kind: "pull", error }, "not-evaluable"),
+        ]);
+        const pulled = report("wait", [beadsPull({ result: "pulled" })]);
+        const looping = harness(directory, [failed, pulled], 2, {
+            holder: "task loop of beads:X-12",
+        });
+        expect(await runLoop(looping.io)).toBe(0);
+        expect(notices(directory)).toEqual([
+            `09:00 ✖ not evaluable: beads-pull: the pull failed: ${error} · next 09:10`,
+            `  ⚠ Beads: the pull failed: ${error} · no Beads task is launched until a pull works`,
+            "09:00 ⏸ nothing to launch · next 09:10",
+            "  ✔ Beads: the pull no longer fails · its tasks can be launched again",
+            "09:00 ■ loop stopped: received SIGTERM",
+        ]);
+        expect(existsSync(join(root, "loop.notices"))).toBe(false);
     });
 
     it("runs no update check in the iteration that ends it", async () => {

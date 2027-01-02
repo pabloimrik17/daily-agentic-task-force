@@ -192,6 +192,7 @@ function selectResult(overrides: Partial<SelectedUnit> = {}): StepResult<SelectD
             unreadable: null,
             readyToClose: [],
             noLoop: [],
+            skipped: [],
         },
     };
 }
