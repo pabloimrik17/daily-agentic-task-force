@@ -5,12 +5,20 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { CLI_TIMEOUT_MS, WATCHDOG_GRACE_MS } from "../exec.ts";
 import { clearUnpushed, hasUnpushed, setUnpushed } from "../label-triage/unpushed.ts";
-import { clearUnpushedIf, noteUnpushed, readUnpushed } from "./record.ts";
+import {
+    clearUnpushedIf,
+    noteUnpushed,
+    noteWriting,
+    readUnpushed,
+    readUnpushedNote,
+} from "./record.ts";
 
 vi.mock("node:fs/promises", async (original) => ({ ...(await original<typeof fsPromises>()) }));
 
 const WRITTEN_AT = new Date("2026-01-01T10:00:00.000Z");
+const LONGEST_WRITE_MS = CLI_TIMEOUT_MS + WATCHDOG_GRACE_MS;
 
 let state: string;
 let file: string;
@@ -31,6 +39,69 @@ const noted = async (): Promise<string> => {
     await noteUnpushed(state, WRITTEN_AT);
     return (await readUnpushed(state))!;
 };
+
+const isWritingAfter = async (ms: number): Promise<boolean | undefined> => {
+    const note = await readUnpushedNote(state, () => new Date(WRITTEN_AT.getTime() + ms));
+    return note?.isWriting;
+};
+
+describe("The mark of a note made before its write", () => {
+    it("is beside the token and the time of the note, and the note after the write has none", async () => {
+        await noteWriting(state, WRITTEN_AT);
+
+        expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+            schema: "autonomous.beads-unpushed.v1",
+            token: await readUnpushed(state),
+            at: WRITTEN_AT.toISOString(),
+            writing: true,
+        });
+        expect(await isWritingAfter(0)).toBe(true);
+
+        await noteUnpushed(state, WRITTEN_AT);
+
+        expect(await isWritingAfter(0)).toBe(false);
+    });
+
+    it.each([
+        ["counts for as long as a write can take", LONGEST_WRITE_MS, true],
+        ["does not count once a write has ended for sure", LONGEST_WRITE_MS + 1, false],
+        ["does not count when the note is dated in the future", -1, false],
+    ])("%s", async (_, ms, isWriting) => {
+        await noteWriting(state, WRITTEN_AT);
+
+        expect(await isWritingAfter(ms)).toBe(isWriting);
+        expect(await readUnpushed(state)).not.toBeNull();
+    });
+
+    it.each([
+        ["no date", { writing: true }],
+        ["a date that cannot be read", { writing: true, at: "today" }],
+        ["a date that is not a text", { writing: true, at: WRITTEN_AT.getTime() }],
+        ["a mark that is not true", { writing: "yes", at: WRITTEN_AT.toISOString() }],
+    ])("does not count in a note with %s", async (_, note) => {
+        writeFileSync(file, JSON.stringify({ token: "token-1", ...note }));
+
+        expect(await readUnpushedNote(state, () => WRITTEN_AT)).toEqual({
+            token: "token-1",
+            isWriting: false,
+        });
+    });
+
+    it("is read against a time taken after the note, which is then never in its future", async () => {
+        await noteWriting(state, WRITTEN_AT);
+        const { readFile } = await vi.importActual<typeof fsPromises>("node:fs/promises");
+        // The two reads bring the clock to the time of the note.
+        let time = WRITTEN_AT.getTime() - 2;
+        vi.spyOn(fsPromises, "readFile").mockImplementation((async (from: string) => {
+            time += 1;
+            return readFile(from, "utf8");
+        }) as unknown as typeof fsPromises.readFile);
+
+        expect(await readUnpushedNote(state, () => new Date(time))).toMatchObject({
+            isWriting: true,
+        });
+    });
+});
 
 describe("The record of what a host has to push", () => {
     it("holds its schema, a token and the time of the write", async () => {

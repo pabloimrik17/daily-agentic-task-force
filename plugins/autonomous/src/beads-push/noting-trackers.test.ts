@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +19,7 @@ import {
     tempState as temporaryState,
 } from "../attempts/test-fixtures.ts";
 import type { Source } from "../config.ts";
+import { fakeBeadsSync } from "../label-triage/sync-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { Tracker, TrackerResult, Trackers } from "../label-triage/trackers/tracker.ts";
 import type { RunContext } from "../runner.ts";
@@ -31,6 +32,7 @@ import {
 } from "../select/test-fixtures.ts";
 import { STAGES } from "../stages/registry.ts";
 import { notingTrackers, type NotingTrackers } from "./noting-trackers.ts";
+import { pushUnpushed } from "./push.ts";
 import { clearUnpushedIf, readUnpushed } from "./record.ts";
 
 const WRITTEN_AT = new Date("2026-01-01T10:00:00.000Z");
@@ -40,11 +42,13 @@ let state: string;
 let file: string;
 
 beforeEach(() => {
+    vi.setSystemTime(WRITTEN_AT); // the age of a note is measured on one clock
     state = temporaryState();
     file = path.join(state, "beads-unpushed.json");
 });
 
 afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     rmSync(state, { recursive: true, force: true });
 });
@@ -116,6 +120,12 @@ const failureOf = async (write: () => Promise<TrackerResult<void>>): Promise<str
     }
 };
 
+// Another command's push, which read the first note and ended before the write reached Beads.
+const pushWithoutIt = async (): Promise<void> => {
+    const push = await pushUnpushed(state, fakeBeadsSync([]), () => 60_000);
+    expect(push).toMatchObject({ outcome: "pushed" });
+};
+
 describe("A write to a Beads task that a loop dispatched here", () => {
     it.each(WRITES)("%s is noted before it is made and again after it", async (method, write) => {
         await attempt({ dispatch: DISPATCH });
@@ -151,6 +161,42 @@ describe("A write to a Beads task that a loop dispatched here", () => {
         await wrapped.beads.closeTask("X-12");
 
         expect(await readUnpushed(state)).not.toBeNull();
+    });
+
+    it("is still to push when a push that did not carry it ended first and the second note fails", async () => {
+        await attempt({ dispatch: DISPATCH });
+        const { wrapped } = noting({
+            closeTask: async () => {
+                await pushWithoutIt();
+                chmodSync(state, 0o555);
+                return { ok: true, value: undefined };
+            },
+        });
+
+        try {
+            expect(await wrapped.beads.closeTask("X-12")).toEqual({ ok: true, value: undefined });
+        } finally {
+            chmodSync(state, 0o755);
+        }
+
+        expect(await readUnpushed(state)).not.toBeNull();
+    });
+
+    it("is still to push when its process is killed after it, and a push that did not carry it ended first", async () => {
+        await attempt({ dispatch: DISPATCH });
+        let left: string | null = null;
+        const { wrapped } = noting({
+            closeTask: async () => {
+                await pushWithoutIt();
+                // The write has reached Beads: what the state directory holds now is what a kill leaves.
+                left = await readUnpushed(state);
+                return { ok: true, value: undefined };
+            },
+        });
+
+        await wrapped.beads.closeTask("X-12");
+
+        expect(left).not.toBeNull();
     });
 
     it.each<[string, Tracker["closeTask"]]>([

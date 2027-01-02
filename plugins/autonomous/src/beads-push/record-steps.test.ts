@@ -4,7 +4,9 @@ import type * as FsPromises from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
-import { clearUnpushedIf, noteUnpushed, readUnpushed } from "./record.ts";
+import { fakeBeadsSync } from "../label-triage/sync-fixtures.ts";
+import { pushUnpushed } from "./push.ts";
+import { clearUnpushedIf, noteUnpushed, noteWriting, readUnpushed } from "./record.ts";
 
 type Call = (...args: unknown[]) => Promise<unknown>;
 
@@ -98,5 +100,33 @@ describe("The record while a push that did not carry the last write clears it", 
                 expect(seen, `a write after call ${writeAt}`).not.toContain(false);
             }
         }
+    });
+});
+
+// Whether the record is there after a push that reads a note with no mark, when a write is announced
+// after call `writeAt` and has not been made by the end of the push.
+const isNotedAfterPush = async (writeAt: number): Promise<boolean> => {
+    await noteUnpushed(state, WRITTEN_AT);
+    let step = 0;
+    files.hooks.afterCall = async (): Promise<void> => {
+        step += 1;
+        if (step === writeAt) {
+            await noteWriting(state, WRITTEN_AT);
+        }
+    };
+    const sync = fakeBeadsSync([]);
+    await pushUnpushed(
+        state,
+        sync,
+        () => 60_000,
+        () => WRITTEN_AT,
+    );
+    files.hooks.afterCall = null;
+    return step < writeAt || isNoted();
+};
+
+describe("The record while a write is announced during a push", () => {
+    it.each(STEPS)("is still there when that comes after call %i", async (writeAt) => {
+        expect(await isNotedAfterPush(writeAt)).toBe(true);
     });
 });

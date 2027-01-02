@@ -19,7 +19,7 @@ const pushFrom = async (
     const { beads } = config.sources;
     const end = now().getTime() + PUSH_MS;
     const sync = beads.enabled ? (io.beadsSync?.(beads, { failOnLateExit: true }) ?? null) : null;
-    const pushed = await pushUnpushed(io.state, sync, () => end - now().getTime());
+    const pushed = await pushUnpushed(io.state, sync, () => end - now().getTime(), now);
     return pushed.outcome === "failed"
         ? { ...DONE, outcome: pushed.outcome, reason: pushed.reason }
         : { ...DONE, outcome: pushed.outcome };

@@ -71,7 +71,7 @@ One file in the host's state directory, written atomically, with a schema and a 
 
 A reader reads `beads-pushed.json` first and the record second, so it never misses a write noted between the two reads. A `beads-pushed.json` that is missing or cannot be read counts as no push.
 
-It is written before the write to Beads. A crash between the two costs one push with nothing in it.
+It is written before the write to Beads, marked as being written, and again after it without the mark. A push that reads a marked record still pushes but does not write `beads-pushed.json`, unless the mark is older than the longest a write can take or dated in the future, so a crash between the two costs only the pushes made until then and one more.
 
 *Alternative:* ask bd whether the local head is ahead of the remote's. Rejected: `bd sql` does not work in embedded mode, and other sessions' writes would make the loop push for them.
 
@@ -135,7 +135,7 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 ## Deviations found while implementing
 
 - **Rules of [#238](https://github.com/pabloimrik17/daily-agentic-task-force/pull/238) said the opposite of D7**: no iteration pushes Beads, no step but `beads-pull` pulls, and some runs, or a run after its launch, run no `bd` sync command. They keep their meaning, with the pushes around dispatched work and the pull that retries one as the exception. The requirements "The Beads pull step", "Runs that do not pull Beads", "The triage of a run uses the run's pull" and "Runs that open no triage phase" say so. The person approved these corrections on 2027-01-02.
-- **The record of D3 is written again after the write to Beads**, not only before it. A push that started between the record and the write would clear the record without carrying the write.
+- **The record of D3 is written again after the write to Beads**, not only before it. The record made before the write is marked, and the one made after it has no mark, so the next push that succeeds can clear it without waiting for the mark to expire.
 - **The record of D3 is never removed; a push writes the token it carried to `beads-pushed.json`.** D3 first had the push remove the record when its token was still the same. While it was cleared the record was missing for a moment, so a process killed then lost a write not yet pushed. The person approved the change on 2027-01-02.
 - **The QA on two real hosts (task 6.2) is done in the QA stage**, after the verification and the code review, as the person decided on 2027-01-02. The implementation covers the sync with two real databases on one machine (task 6.1).
 - **A push also counts a late exit as a timeout.** `bd` can trap the signal of its time limit and exit 0, which would read as pushed and clear the record. The pulls already had this guard; the triage push keeps today's behaviour.

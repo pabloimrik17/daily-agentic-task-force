@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
-import { noteUnpushed, readUnpushed } from "../beads-push/record.ts";
+import { noteUnpushed, noteWriting, readUnpushed } from "../beads-push/record.ts";
 import type { AutonomousConfig, ConfigLoad } from "../config.ts";
 import type { Exec } from "../exec.ts";
 import { config } from "../label-triage/test-fixtures.ts";
@@ -125,6 +125,15 @@ describe("The push request", () => {
 
         expect(await ask()).toEqual(answered({ outcome: "nothing to push" }));
         expect(calls).toEqual([]);
+    });
+
+    it("answers that it pushed while a write may be running, and keeps the record for the next push", async () => {
+        await noteWriting(state, NOW);
+        const { ask, calls } = host();
+
+        expect(await ask()).toEqual(answered({ outcome: "pushed" }));
+        expect(calls.map(({ call }) => call)).toEqual(["remotes", "push"]);
+        expect(await readUnpushed(state)).not.toBeNull();
     });
 
     it("fails with the reason, and keeps the record for the next push", async () => {

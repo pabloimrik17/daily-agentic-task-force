@@ -3,7 +3,7 @@
 import { pushBeads } from "../label-triage/trackers/beads-push.ts";
 import type { BeadsSync } from "../label-triage/trackers/beads-sync.ts";
 import { oneLine } from "../update/install.ts";
-import { clearUnpushedIf, readUnpushed } from "./record.ts";
+import { clearUnpushedIf, readUnpushedNote } from "./record.ts";
 
 export type UnpushedPush =
     | { outcome: "nothing to push" }
@@ -23,15 +23,17 @@ const clearFailure = async (state: string, token: string): Promise<string | unde
     }
 };
 
-// The token is read before the push, so a write made during it keeps its record. A `sync` of null
-// stands for Beads not enabled, or no sync wired.
+// The note is read before the push, so a write made during it keeps its record, and so does one that
+// may have been running when it started. A `sync` of null stands for Beads not enabled, or no sync
+// wired.
 const pushRecorded = async (
     state: string,
     sync: BeadsSync | null,
     left: () => number,
+    now: () => Date,
 ): Promise<UnpushedPush> => {
-    const token = await readUnpushed(state);
-    if (token === null) {
+    const note = await readUnpushedNote(state, now);
+    if (note === null) {
         return { outcome: "nothing to push" };
     }
     if (sync === null) {
@@ -41,7 +43,7 @@ const pushRecorded = async (
     if (pushed.result === "failed") {
         return { outcome: "failed", reason: pushed.error };
     }
-    const uncleared = await clearFailure(state, token);
+    const uncleared = note.isWriting ? undefined : await clearFailure(state, note.token);
     return pushed.result === "no-remote"
         ? { outcome: "nothing to push" }
         : {
@@ -55,9 +57,10 @@ export const pushUnpushed = async (
     state: string,
     sync: BeadsSync | null,
     left: () => number,
+    now: () => Date = () => new Date(),
 ): Promise<UnpushedPush> => {
     try {
-        return await pushRecorded(state, sync, left);
+        return await pushRecorded(state, sync, left, now);
     } catch (error) {
         return { outcome: "failed", reason: messageOf(error) };
     }

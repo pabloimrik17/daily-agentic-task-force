@@ -19,7 +19,7 @@ import {
     resolverOf,
     tempState as temporaryState,
 } from "./attempts/test-fixtures.ts";
-import { readUnpushed } from "./beads-push/record.ts";
+import { noteWriting, readUnpushed } from "./beads-push/record.ts";
 import type { Source } from "./config.ts";
 import { HOST_REQUEST_SCHEMA } from "./hosts/request.ts";
 import { config, task, trackers } from "./label-triage/test-fixtures.ts";
@@ -455,6 +455,19 @@ describe("The push at the end of a command", () => {
         await host.run("--apply");
 
         expect(isUnpushedByThen).toBe(true);
+    });
+
+    it("says that it pushed while another command's write may be running, and keeps the record", async () => {
+        const host = await studio({
+            ...commandOf("a person's pipeline run").on,
+            overrides: { steps: [writing(async () => noteWriting(host.state, NOW))] },
+        });
+
+        expect(await host.run("--apply")).toBe(0);
+
+        expect(host.events).toEqual(["report", "push", "line"]);
+        expect(host.err).toEqual([PUSHED]);
+        expect(await host.isUnpushed()).toBe(true);
     });
 
     it("leaves one JSON document on the output with --json", async () => {

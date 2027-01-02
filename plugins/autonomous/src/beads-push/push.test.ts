@@ -4,10 +4,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { CLI_TIMEOUT_MS, WATCHDOG_GRACE_MS } from "../exec.ts";
 import { fakeBeadsSync } from "../label-triage/sync-fixtures.ts";
 import type { BeadsSync, PushResult } from "../label-triage/trackers/beads-sync.ts";
 import { pushLine, pushUnpushed } from "./push.ts";
-import { noteUnpushed, readUnpushed } from "./record.ts";
+import { noteUnpushed, noteWriting, readUnpushed } from "./record.ts";
 
 const WRITTEN_AT = new Date("2026-01-01T10:00:00.000Z");
 const left = (): number => 60_000;
@@ -31,6 +32,11 @@ const pushing = (push: () => Promise<PushResult>): BeadsSync => ({
 });
 
 const isUnpushed = async (): Promise<boolean> => (await readUnpushed(state)) !== null;
+
+const at =
+    (ms: number): (() => Date) =>
+    () =>
+        new Date(WRITTEN_AT.getTime() + ms);
 
 describe("The push of what a host wrote", () => {
     it("clears the record once it succeeds", async () => {
@@ -109,6 +115,49 @@ describe("The push of what a host wrote", () => {
             reason: expect.stringContaining("EISDIR") as string,
         });
         expect(calls).toEqual([]);
+    });
+});
+
+describe("The push that starts while a write may be running", () => {
+    beforeEach(async () => {
+        await noteWriting(state, WRITTEN_AT);
+    });
+
+    it("is made and told as any other, and keeps the record", async () => {
+        const push = await pushUnpushed(state, fakeBeadsSync(calls), left, at(0));
+
+        expect(push).toEqual({ outcome: "pushed", retried: false });
+        expect(pushLine(push)).toBe("Beads: pushed from this machine");
+        expect(calls).toEqual(["beads-sync:remotes", "beads-sync:push"]);
+        expect(await isUnpushed()).toBe(true);
+    });
+
+    it("has nothing to push to without a remote, and keeps the record", async () => {
+        const sync = fakeBeadsSync(calls, { remotes: { ok: true, value: false } });
+
+        expect(await pushUnpushed(state, sync, left, at(0))).toEqual({
+            outcome: "nothing to push",
+        });
+        expect(await isUnpushed()).toBe(true);
+    });
+
+    it("leaves the record to the push after the write, which clears it", async () => {
+        await pushUnpushed(state, fakeBeadsSync([]), left, at(0));
+        await noteUnpushed(state, at(1)());
+
+        await pushUnpushed(state, fakeBeadsSync(calls), left, at(2));
+
+        expect(calls).toEqual(["beads-sync:remotes", "beads-sync:push"]);
+        expect(await isUnpushed()).toBe(false);
+    });
+
+    it("clears the record once the write has ended for sure, as after a kill", async () => {
+        const later = at(CLI_TIMEOUT_MS + WATCHDOG_GRACE_MS + 1);
+
+        await pushUnpushed(state, fakeBeadsSync(calls), left, later);
+
+        expect(calls).toEqual(["beads-sync:remotes", "beads-sync:push"]);
+        expect(await isUnpushed()).toBe(false);
     });
 });
 

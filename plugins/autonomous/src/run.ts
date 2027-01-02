@@ -277,7 +277,7 @@ const pushBy = async (deadline: number, dependencies: MainDeps): Promise<Unpushe
     // bd can exit 0 on its time limit, and a push cut short must not clear the record.
     const beads = beadsSource(dependencies, { failOnLateExit: true });
     return beads.ok
-        ? await pushUnpushed(resolveStateDir(dependencies.env), beads.sync, left)
+        ? await pushUnpushed(resolveStateDir(dependencies.env), beads.sync, left, dependencies.now)
         : { outcome: "failed", reason: beads.error };
 };
 

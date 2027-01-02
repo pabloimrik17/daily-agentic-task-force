@@ -14,7 +14,7 @@ import type {
     Trackers,
 } from "../label-triage/trackers/tracker.ts";
 import { STAGE_IDS } from "../stages/stage.ts";
-import { noteUnpushed } from "./record.ts";
+import { noteUnpushed, noteWriting } from "./record.ts";
 
 type Write = () => Promise<TrackerResult<void>>;
 type Noting = (id: string, write: Write) => Promise<TrackerResult<void>>;
@@ -64,18 +64,19 @@ const isDispatched = async (state: string, id: string): Promise<boolean> => {
 const hasNotedDispatched = async (state: string, id: string, now: () => Date): Promise<boolean> => {
     const isNoted = await isDispatched(state, id);
     if (isNoted) {
-        await noteUnpushed(state, now());
+        await noteWriting(state, now());
     }
     return isNoted;
 };
 
-// A push that started between the first note and the write clears that note without carrying the
-// write. The write stands by now, so a note that cannot be made does not fail it.
+// The mark of the first note keeps a push from clearing it. This note has no mark, so the next push
+// that succeeds clears the record. The write stands by now, so a note that cannot be made does not
+// fail it.
 const noteAgain = async (state: string, at: Date): Promise<void> => {
     try {
         await noteUnpushed(state, at);
     } catch {
-        // The first note is still there, unless such a push took it.
+        // The first note still counts, and a push can clear it once its mark has expired.
     }
 };
 

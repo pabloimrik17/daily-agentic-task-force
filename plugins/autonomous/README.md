@@ -1487,8 +1487,8 @@ else `~/.local/state/autonomous`):
 | `loop.notices`        | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
 | `loop.args.json`      | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
 | `loop.stuck`          | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck ones of an accepted scope are told; emptied when a loop starts                                                                                                                                                          |
-| `beads-unpushed.json` | On a host, the token of its last [Beads write to push](#beads-sync-around-dispatched-work); it stays after the push                                                                                                                                                                                                                                                                                                |
-| `beads-pushed.json`   | On a host, the token its last push carried; the host has writes to push while the two tokens differ                                                                                                                                                                                                                                                                                                                |
+| `beads-unpushed.json` | On a host, the token of its last [Beads write to push](#beads-sync-around-dispatched-work); marked while the write may be running; it stays after the push                                                                                                                                                                                                                                                         |
+| `beads-pushed.json`   | On a host, the token its last push carried, unless its mark still counted; the host has writes to push while the two tokens differ                                                                                                                                                                                                                                                                                 |
 
 ### Stopping it
 
@@ -2261,13 +2261,17 @@ it is in that answer's detail. The outcome is `pushed`, `nothing to push`,
 does not change the exit code.
 
 **The record.** A host writes `beads-unpushed.json` in its state directory
-before it writes to such a task, with a token that changes with each write. A
-push that succeeds, or finds that the database has no remote, writes the token
+before it writes to such a task and again after it, each time with a new token.
+A push that succeeds, or finds that the database has no remote, writes the token
 it started with to `beads-pushed.json`. The host has writes to push while the
-two tokens differ, so a write made during a push still counts. The record is
-never removed. A command stopped before or during its push leaves the tokens
-apart, and the next `status` answer says so. The record is apart from
-`triage-unpushed.json`.
+two tokens differ, so a write made during a push still counts. The record made
+before a write is marked as being written. A push that starts from a marked
+record may not carry that write, so it leaves the tokens apart and tells its
+result as usual. The mark stops counting after 125 s, the longest a write can
+take, or when its date is in the future, so a command killed during a write
+causes no endless pushes. The record is never removed. A command stopped before
+or during its push leaves the tokens apart, and the next `status` answer says
+so. The record is apart from `triage-unpushed.json`.
 
 **A failed push** never undoes or fails the command it follows. The next command
 that writes there pushes again, each iteration that calls the host asks again
