@@ -48,7 +48,7 @@ Not in this change: the loop's own pull and what its failure does (`agentic-task
 ## Impact
 
 - **Code** (`plugins/autonomous/src`): `label-triage/trackers/beads-sync.ts` and `triage-push.ts` (the shared sequence); `hosts/` (request, answer, ask); `dispatch/` (eligibility, status calls, launch); the Beads tracker, which notes writes to dispatched tasks; `run.ts`; `loop/` (what the loop remembers of a host, the notices).
-- **State**: one new file in a host's state directory, only while it has something to push.
+- **State**: two new files, `beads-unpushed.json` and `beads-pushed.json`, in the state directory of a machine that writes to a Beads task another machine reads, a host or the loop's machine. Neither is removed; the machine has writes to push while their tokens differ.
 - **Time**: about 33 s more in an iteration that launches a Beads task on another host, and as much again after it; about 33 s in one where a host finished a stage of one; 2 to 3 s in each `status` call, in parallel.
 - **Hosts**: each needs `bd` with the same remote as the loop's machine, and credentials to push to it.
 - **Docs**: the README's dispatch and Beads sections, `commands/run.md` (the line about the push), and the glossary's **Beads push**.
