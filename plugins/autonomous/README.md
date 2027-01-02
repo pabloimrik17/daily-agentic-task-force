@@ -1658,6 +1658,10 @@ the replies to decision threads, a person's new review, a merge answered `Later`
 the wait reason names each one, so the summary line of every iteration does:
 `linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
 by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
+When the task waits for the review bots, the reason says what `select` says of that
+wait, and so does the summary line of every iteration:
+`linear:DOT-120 is excluded: waiting for review bots → pull request #12: greptile is waiting, 2 minutes left; coderabbit: reported`
+(see [The wait](#the-wait)).
 When the task's host is another machine and no attempt of it is open there, the
 task loop ends instead of waiting for the review bots, replies, a review, `Later`
 or this machine's quota. While that quota is exhausted or cannot be read it ends
@@ -8945,7 +8949,8 @@ pull request's head commit, and the task loop keeps iterating.
 For each task that waits, the text report shows the pull request, the state of
 each review bot with its reason, the checks that have not ended and the minutes
 left of a wait, and the JSON report holds the same. A reviewing bot shows as
-`<bot> is reviewing, N minutes left`.
+`<bot> is reviewing, N minutes left`. In a task loop the report of `launch` shows
+it, and so does the summary line of each iteration that waits.
 
 ### The reported findings
 

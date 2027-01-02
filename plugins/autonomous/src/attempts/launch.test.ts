@@ -3054,7 +3054,9 @@ describe("launch: the waits of a task loop", () => {
 
             expect(result).toMatchObject({
                 outcome: "wait",
-                reasons: ["linear:DOT-109 is excluded: waiting for review bots"],
+                reasons: [
+                    "linear:DOT-109 is excluded: waiting for review bots → pull request #12: coderabbit is waiting, 2 minutes left; greptile is waiting, 2 minutes left; pullfrog is waiting, 2 minutes left",
+                ],
                 data: { waited: "excluded", excluded: { reason: "waiting-for-review-bots" } },
             });
             expect(workspace.calls).toEqual([]);
@@ -3078,6 +3080,7 @@ describe("launch: the waits of a task loop", () => {
             const error = "cannot mark pull request #12 ready: chezmoi data: chezmoi: not found";
             expect(result).toMatchObject({
                 outcome: "wait",
+                reasons: [expect.stringContaining(error) as unknown],
                 data: {
                     excluded: {
                         wait: {

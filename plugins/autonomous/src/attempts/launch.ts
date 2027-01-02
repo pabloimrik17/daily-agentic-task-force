@@ -18,6 +18,7 @@ import { selectCandidates } from "../select/candidates.ts";
 import { excludedTask, scopeOf } from "../select/excluded.ts";
 import { type HostChecks, hostChecks } from "../select/host-checks.ts";
 import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
+import { waitLine } from "../select/render.ts";
 import { nextStage } from "../select/stage.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
@@ -767,11 +768,12 @@ const TOLD_BY_DETAIL: readonly Exclusion[] = [
 ];
 
 // A blocked task names its open blockers; a task that waits for a person, or whose attempts are on
-// another host, gives its detail as the whole reason.
+// another host, gives its detail as the whole reason; a wait for the review bots is told in the
+// words of the select step's report.
 function exclusionText(excluded: Excluded): string {
     const name = exclusionName(excluded);
     if (excluded.detail === null) {
-        return name;
+        return `${name}${waitLine(excluded)}`;
     }
     if (excluded.reason === "blocked") {
         return `${name} by ${excluded.detail}`;

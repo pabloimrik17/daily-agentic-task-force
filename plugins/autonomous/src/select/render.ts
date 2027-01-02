@@ -140,7 +140,7 @@ function explanation(task: Excluded): string {
 // The settled check's reasons name the bots still reviewing or waiting, with the minutes left, and
 // the checks still running; the bots that are done are added here (spec review-bots, "The wait is
 // reported").
-function waitLine({ wait, host }: Excluded): string {
+export function waitLine({ wait, host }: Excluded): string {
     if (wait === undefined) {
         return "";
     }
