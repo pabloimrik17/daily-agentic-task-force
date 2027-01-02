@@ -281,6 +281,15 @@ describe("A Beads task no host can take", () => {
         });
     });
 
+    it("its host refuses its scope and its tracker is unread there, Beads in step: its host is out", async () => {
+        await heldByStudio();
+        const { exclusion } = await choose({
+            answer: { scope: { ok: true, scope: "personal" }, tasks: [unread("bd failed")] },
+            tasks: [workTask("beads", "X-12", ["work", "AFK", "implement", REPOSITORY])],
+        });
+        expect(exclusion).toMatchObject({ reason: "host-out" });
+    });
+
     it("what its host excludes it for comes before the push that failed here", async () => {
         await heldByStudio();
         const told = excluded({
@@ -292,6 +301,88 @@ describe("A Beads task no host can take", () => {
             answer: { tasks: [{ ...told, task: REF, stage: "implement" }] },
         });
         expect(exclusion).toMatchObject({ reason: "waiting-for-replies" });
+    });
+});
+
+describe("A work task whose host is in and refuses it, could not check it, or both", () => {
+    const SCOPE = { scope: { ok: true, scope: "personal" } } as const;
+    const ACCEPTED = { scope: { ok: true, scope: "work" } } as const;
+    const NO_REPOSITORY: Partial<StatusAnswer> = {
+        ...ACCEPTED,
+        repositories: { ok: true, names: [] },
+    };
+
+    type Told = "clear" | "unreadable" | "left out" | "another stage" | "lock held";
+    type Source = "linear" | "beads";
+
+    const tasksOf = (source: Source, told: Told): HostTask[] | null => {
+        const task = { ...REF, source };
+        const error = "tracker read failed";
+        const answers: Record<Told, HostTask[] | null> = {
+            clear: [waiting({ kind: "clear" }, { task, scope: "work", stage: "implement" })],
+            unreadable: [
+                waiting({ kind: "unreadable", error }, { task, scope: null, stage: null }),
+            ],
+            "another stage": [waiting({ kind: "clear" }, { task, scope: "work", stage: "verify" })],
+            "left out": [],
+            "lock held": null,
+        };
+        return answers[told];
+    };
+
+    const reasonFor = async (
+        source: Source,
+        told: Told,
+        answer: Partial<StatusAnswer>,
+        run: Run = {},
+    ): Promise<unknown> => {
+        const { launch } = await dispatched(workspace.state, {
+            task: { ...REF, source },
+            attempt: `${source}:X-12:implement:1`,
+        });
+        await updatePointer(workspace.state, launch, { state: "completed", open: false });
+        const labels = ["work", "AFK", "implement", REPOSITORY];
+        const { exclusion } = await choose({
+            ...(told === "lock held" && { beads: { state: "not checked" } }),
+            ...run,
+            answer: { ...answer, tasks: tasksOf(source, told) },
+            tasks: [workTask(source, "X-12", labels, { project: REPOSITORY })],
+        });
+        return exclusion;
+    };
+
+    it.each<[string, Told, Partial<StatusAnswer>, string, string]>([
+        ["scope refused", "clear", SCOPE, "no-host", "no-host"],
+        ["scope refused, unreadable", "unreadable", SCOPE, "host-out", "host-out"],
+        ["scope refused, left out", "left out", SCOPE, "host-out", "host-out"],
+        ["scope refused, another stage", "another stage", SCOPE, "host-out", "host-out"],
+        ["scope refused, run lock held", "lock held", SCOPE, "host-out", "host-out"],
+        ["no repository, run lock held", "lock held", NO_REPOSITORY, "host-out", "host-out"],
+        ["no repository, unreadable", "unreadable", NO_REPOSITORY, "host-out", "repository"],
+        ["no repository, left out", "left out", NO_REPOSITORY, "repository", "repository"],
+        [
+            "no repository, another stage",
+            "another stage",
+            NO_REPOSITORY,
+            "repository",
+            "repository",
+        ],
+        ["run lock held", "lock held", ACCEPTED, "host-out", "host-out"],
+        ["unreadable", "unreadable", ACCEPTED, "host-out", "host-out"],
+    ])("%s", async (_, told, answer, linear, beads) => {
+        expect(await reasonFor("linear", told, answer)).toMatchObject({ reason: linear });
+        expect(await reasonFor("beads", told, answer)).toMatchObject({ reason: beads });
+    });
+
+    const differs = { task: REF, stage: "implement", reason: "not open", differs: true } as const;
+
+    it.each<[string, Told, Run]>([
+        ["Beads not in step there", "unreadable", { beads: PULL_FAILED }],
+        ["a push that failed here", "left out", { pushFailure: "timed out" }],
+        ["the task read differently there", "left out", { waits: [differs] }],
+    ])("scope refused and %s: no host for Beads, its host out for Linear", async (_, told, run) => {
+        expect(await reasonFor("linear", told, SCOPE, run)).toMatchObject({ reason: "host-out" });
+        expect(await reasonFor("beads", told, SCOPE, run)).toMatchObject({ reason: "no-host" });
     });
 });
 
