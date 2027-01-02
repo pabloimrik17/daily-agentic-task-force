@@ -171,7 +171,7 @@ No scope SHALL have priority over the other in the contract. What each label imp
 
 ### Requirement: One spelling per label
 
-Each label SHALL have exactly one spelling, used verbatim on every tracker: `work`, `personal`, `AFK`, `HITL`, `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`, `ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug`. Matching SHALL be exact and case-sensitive; a label that differs only in case or spacing (for example `Grill Me`) is not the contract label.
+Each label SHALL have exactly one spelling, used verbatim on every tracker: `work`, `personal`, `AFK`, `HITL`, `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`, `ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug`, `by-autonomous`. On a task, matching SHALL be exact and case-sensitive; a label that differs only in case or spacing (for example `Grill Me`) is not the contract label. On a pull request, `pull-request-labels` says how names compare.
 
 #### Scenario: Near-miss spelling
 
@@ -207,6 +207,11 @@ Each label SHALL have exactly one spelling, used verbatim on every tracker: `wor
 
 - **WHEN** a Linear task carries `Bug` and not `bug`
 - **THEN** it is not a bug task
+
+#### Scenario: Near-miss by-autonomous
+
+- **WHEN** a launched task carries `By-Autonomous` and not `by-autonomous`
+- **THEN** it does not count as carrying the label, and the launch tries to add `by-autonomous`
 
 ### Requirement: Colour of each label
 
@@ -249,7 +254,7 @@ Each label SHALL have one colour, applied on trackers that support colour: `AFK`
 
 ### Requirement: Aliases are evidence, never removed
 
-The configuration MAY declare, per source, alias labels that count as evidence for one contract label (for example Beads `nazaries` for `work`, `human` for `HITL`). An alias SHALL NOT count as the contract label being present. The system SHALL NOT remove, rename or replace an alias or any other label outside the contract. Apart from a transition, the removal of `taken` and the removal of `triage-me` by label triage, the only write the contract allows is adding a contract label.
+The configuration MAY declare, per source, alias labels that count as evidence for one contract label (for example Beads `nazaries` for `work`, `human` for `HITL`). An alias SHALL NOT count as the contract label being present. The system SHALL NOT remove, rename or replace an alias or any other label outside the contract. On a task, apart from a transition, the removal of `taken` and the removal of `triage-me` by label triage, it only adds contract labels.
 
 #### Scenario: Alias present
 
@@ -876,7 +881,7 @@ A task SHALL be a bug task when its tracker marks it as one: on Beads its type i
 
 ### Requirement: Triage and selection ignore whether a task is a bug
 
-Label triage SHALL neither derive, propose nor ask about `bug`, and SHALL NOT read whether a task is a bug. Selection SHALL NOT choose, exclude or order a task by whether it is a bug, and stage sessions SHALL advance a bug task like any other.
+Label triage SHALL neither derive, propose nor ask about `bug`, and SHALL NOT use whether a task is a bug. Selection SHALL NOT choose, exclude or order a task by whether it is a bug, and stage sessions SHALL advance a bug task like any other.
 
 #### Scenario: Triage of a Linear bug task
 
@@ -890,12 +895,17 @@ Label triage SHALL neither derive, propose nor ask about `bug`, and SHALL NOT re
 
 ### Requirement: Who sets the bug label
 
-The runner SHALL add `bug` only to a pull request it opens for a bug task. It SHALL NOT add or remove `bug` on a task, nor change a task's type, whether it launches a session, applies a transition, finalises an attempt, answers a question or closes a task.
+The runner SHALL add and remove `bug` only on pull requests, where it follows whether the task is a bug task. It SHALL NOT add or remove `bug` on a task, nor change a task's type, whether it launches a session, applies a transition, finalises an attempt, answers a question or closes a task.
 
 #### Scenario: Transition of a Linear bug task
 
 - **WHEN** a transition moves a Linear task that carries `work`, `HITL`, `implement` and `bug` to `verify`
 - **THEN** the task still carries `bug`
+
+#### Scenario: Pull request of a task that is no longer a bug
+
+- **WHEN** a Linear task whose `bug` a person removed is launched, and its open pull request carries `bug`
+- **THEN** `bug` is removed from the pull request, and the runner writes no `bug` to the task
 
 ### Requirement: The bug label has no aliases and is bootstrapped
 
