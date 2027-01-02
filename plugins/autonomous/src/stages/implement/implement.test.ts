@@ -46,6 +46,7 @@ import {
     PERSIST_FAILED,
     recommendationCases,
     recommendationStep,
+    TRUSTED_FACTS,
 } from "../test-fixtures.ts";
 import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { TEAMMATES_REASON_KEY } from "./codex-teammates.ts";
@@ -92,6 +93,7 @@ const NO_CONTEXT: TaskContext = {
     attachments: [],
     pullRequests: [],
     notes: [],
+    areTitlesQuoted: false,
 };
 
 const APPLY_SKILL = "/openspec-apply-change";
@@ -311,6 +313,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(context),
             [APPLY_WORKFLOW_KEY]: apply,
             [UPDATE_WORKFLOW_KEY]: UPDATE_SKILL,

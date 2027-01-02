@@ -43,6 +43,7 @@ import {
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    TRUSTED_FACTS,
     withOfferedCodex,
 } from "../test-fixtures.ts";
 import { TEXT_TRUST_KEY } from "../text-trust.ts";
@@ -203,6 +204,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(options.context ?? emptyContext()),
             [CHANGE_KEY]: CHANGE,
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),

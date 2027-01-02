@@ -31,3 +31,19 @@ export function definitionOf(description: string | null): string | null {
     const separator = text.indexOf(SEPARATOR);
     return (separator === -1 ? text : text.slice(0, separator)).trim();
 }
+
+const DEFINITION_FIRST = /^## Definition[^\S\r\n]*(?:[\r\n]|$)/;
+const ORIGINAL_LINE = /^## Original description[^\S\r\n]*$/m;
+const RULE_AT_END = /[\r\n]---$/;
+
+// For a prompt, not for a write: it asks for no intact separator and takes any line ending, such as
+// the `\r\n` of GitHub's website, so a damaged layout leaves out more, never less.
+export const withoutOriginal = (description: string): { text: string; isCut: boolean } => {
+    const heading = DEFINITION_FIRST.test(description) ? ORIGINAL_LINE.exec(description) : null;
+    if (heading === null) return { text: description, isCut: false };
+    const above = description.slice(0, heading.index).trimEnd();
+    return {
+        text: above.replace(RULE_AT_END, "").trimEnd(),
+        isCut: description.slice(heading.index + heading[0].length).trim() !== "",
+    };
+};

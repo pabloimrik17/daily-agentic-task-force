@@ -85,6 +85,7 @@ describe("beadsContext", () => {
                 attachments: [],
                 pullRequests: [],
                 notes: [],
+                areTitlesQuoted: false,
             },
         });
     });

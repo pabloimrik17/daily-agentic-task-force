@@ -1,4 +1,4 @@
-// The parent in `gh issue view --json` has no body, so a second call reads it.
+// The parent in `gh issue view --json` has no body, so a second call reads it, with who wrote it.
 
 import type { Exec } from "../exec.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
@@ -8,7 +8,10 @@ import {
     type AuthoredComment,
 } from "../label-triage/trackers/cli-json.ts";
 import { array, number, object, string, type Json } from "../validate.ts";
+import { withoutOriginal } from "../persist/splice.ts";
 import { ISSUE_URL, splitId } from "../select/readers/github.ts";
+import { AUTHOR_NOT_TRUSTED } from "../trust.ts";
+import { readIssueText, type IssueText } from "./issue-text.ts";
 import { emptyContext, isAbsent } from "./shared.ts";
 import type { ContextLink, ContextReader, RelatedTask, TaskContext } from "./types.ts";
 
@@ -84,28 +87,57 @@ function parseContext(repository: string): (value: unknown) => TaskContext {
             children: children(root, repository, notes),
             pullRequests: pullRequests(root, notes),
             notes,
+            areTitlesQuoted: true,
         };
     };
 }
 
-async function withParentBody(
+interface ParentText {
+    description: string | null;
+    notes: string[];
+}
+
+// What is left out reaches neither the description nor the notes.
+const parentText = (id: string, { body, trust }: IssueText): ParentText => {
+    if (body.trim() === "") return { description: null, notes: [] };
+    if (!trust.description.trusted) {
+        const { reason } = trust.description;
+        return {
+            description: null,
+            notes: [
+                `github: the description of the parent ${id} was left out, not trusted: ${reason}`,
+            ],
+        };
+    }
+    const { text, isCut } = withoutOriginal(body);
+    return !isCut || trust.authorTrusted
+        ? { description: body, notes: [] }
+        : {
+              description: text,
+              notes: [
+                  `github: the original description of the parent ${id} was left out: ${AUTHOR_NOT_TRUSTED}`,
+              ],
+          };
+};
+
+const withParentText = async (
     exec: Exec,
     context: TaskContext,
-): Promise<TrackerResult<TaskContext>> {
-    if (context.parent === null) return { ok: true, value: context };
-    const { repository, number: issue } = splitId(context.parent.id);
-    const result = await runJson(
-        exec,
-        `gh issue view ${issue} --repo ${repository} --json body`,
-        ["issue", "view", issue, "--repo", repository, "--json", "body"],
-        (value) => string(object(value, "$"), "body", "$"),
-    );
-    if (!result.ok) return result;
+): Promise<TrackerResult<TaskContext>> => {
+    const { parent: issue } = context;
+    if (issue === null) return { ok: true, value: context };
+    const read = await readIssueText(exec, issue.id);
+    if (!read.ok) return read;
+    const { description, notes } = parentText(issue.id, read.value);
     return {
         ok: true,
-        value: { ...context, parent: { ...context.parent, description: result.value } },
+        value: {
+            ...context,
+            parent: { ...issue, description },
+            notes: [...context.notes, ...notes],
+        },
     };
-}
+};
 
 export function githubContext(exec: Exec): ContextReader {
     return {
@@ -118,7 +150,7 @@ export function githubContext(exec: Exec): ContextReader {
                 ["issue", "view", issue, "--repo", repository, "--json", FIELDS],
                 parseContext(repository),
             );
-            return result.ok ? withParentBody(exec, result.value) : result;
+            return result.ok ? withParentText(exec, result.value) : result;
         },
     };
 }

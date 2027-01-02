@@ -1,13 +1,18 @@
 // The headings start one level below the Context section's own, which the prompt renders at the third.
 
 import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
+import { quoteLines, quoteOnOneLine } from "../markdown.ts";
 import type { ContextLink, RelatedTask, TaskContext } from "./types.ts";
 
 const EMPTY = "The task has no comments, relations, project, attachments or linked pull requests.";
 
-function relatedLine({ id, title, state, url }: RelatedTask): string {
-    return `${id}: ${title} (${state})${url === null ? "" : `, ${url}`}`;
-}
+const relatedLine = (
+    { id, title, state, url }: RelatedTask,
+    { areTitlesQuoted }: TaskContext,
+): string => {
+    const shown = areTitlesQuoted ? quoteOnOneLine(title) : title;
+    return `${id}: ${shown} (${state})${url === null ? "" : `, ${url}`}`;
+};
 
 function bullets(lines: string[]): string {
     return lines.map((line) => `- ${line}`).join("\n");
@@ -17,48 +22,48 @@ function section(heading: string, body: string): string {
     return `#### ${heading}\n\n${body}`;
 }
 
-function tasks(heading: string, list: RelatedTask[]): string[] {
-    return list.length === 0 ? [] : [section(heading, bullets(list.map(relatedLine)))];
-}
+const RELATIONS = [
+    ["Children", "children"],
+    ["Blocked by", "blockedBy"],
+    ["Blocks", "blocks"],
+    ["Related", "related"],
+    ["Duplicates", "duplicates"],
+] as const;
+
+const relations = (context: TaskContext): string[] =>
+    RELATIONS.filter(([, key]) => context[key].length > 0).map(([heading, key]) =>
+        section(heading, bullets(context[key].map((task) => relatedLine(task, context)))),
+    );
 
 function links(heading: string, list: ContextLink[]): string[] {
     const lines = list.map(({ title, url }) => `[${title}](${url})`);
     return list.length === 0 ? [] : [section(heading, bullets(lines))];
 }
 
-// Every line is quoted, so nothing a comment holds can pass for a heading of the prompt.
-function quoted(body: string): string {
-    return body
-        .split(/\r?\n/)
-        .map((line) => `> ${line}`.trimEnd())
-        .join("\n");
-}
-
 function comment({ author, body }: AuthoredComment, index: number): string {
     const by = author === null ? "author unknown" : `by ${author.replaceAll(/\s+/g, " ").trim()}`;
-    return `##### Comment ${index + 1}, ${by}\n\n${quoted(body)}`;
+    return `##### Comment ${index + 1}, ${by}\n\n${quoteLines(body)}`;
 }
 
 function comments(list: AuthoredComment[]): string[] {
     return list.length === 0 ? [] : [section("Comments", list.map(comment).join("\n\n"))];
 }
 
-function parent(value: TaskContext["parent"]): string[] {
+const parent = (context: TaskContext): string[] => {
+    const { parent: value } = context;
     if (value === null) return [];
     const description =
-        value.description === null ? "" : `\n\n##### Parent description\n\n${value.description}`;
-    return [section("Parent", `${relatedLine(value)}${description}`)];
-}
+        value.description === null
+            ? ""
+            : `\n\n##### Parent description\n\n${quoteLines(value.description)}`;
+    return [section("Parent", `${relatedLine(value, context)}${description}`)];
+};
 
 export function renderContext(context: TaskContext, emptyWithNotes = EMPTY): string {
     const content = [
         ...comments(context.comments),
-        ...parent(context.parent),
-        ...tasks("Children", context.children),
-        ...tasks("Blocked by", context.blockedBy),
-        ...tasks("Blocks", context.blocks),
-        ...tasks("Related", context.related),
-        ...tasks("Duplicates", context.duplicates),
+        ...parent(context),
+        ...relations(context),
         ...(context.project === null ? [] : [section("Project", context.project)]),
         ...links("Attachments", context.attachments),
         ...links("Pull requests", context.pullRequests),

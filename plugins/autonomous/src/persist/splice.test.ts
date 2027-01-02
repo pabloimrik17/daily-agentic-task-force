@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFINITION_HEADING, definitionOf, ORIGINAL_HEADING, spliceDefinition } from "./splice.ts";
+import {
+    DEFINITION_HEADING,
+    definitionOf,
+    ORIGINAL_HEADING,
+    spliceDefinition,
+    withoutOriginal,
+} from "./splice.ts";
 
 const FIRST = "## Definition\n\n### Problem\n\nLogin fails.\n";
 const SECOND = "## Definition\n\n### Problem\n\nLogin fails on Safari.\n\n### Non-goals\n\nSSO.\n";
@@ -170,5 +176,55 @@ describe("definitionOf", () => {
         ["## Definition of done\n\nUsers can sign in."],
     ])("is null without a grill: %j", (description) => {
         expect(definitionOf(description)).toBeNull();
+    });
+});
+
+describe("withoutOriginal", () => {
+    const GRILLED = spliceDefinition("Fix the login\n\n## Notes\n\nMore.", SECOND);
+
+    it.each(["\n", "\r\n", "\r"])(
+        "leaves only the definition, as it is, of a text whose lines end in %j",
+        (end) => {
+            expect(withoutOriginal(GRILLED.replaceAll("\n", () => end))).toEqual({
+                text: SECOND.trim().replaceAll("\n", () => end),
+                isCut: true,
+            });
+        },
+    );
+
+    it.each([
+        ["no rule", "\n\n## Original description\n\nFix the login"],
+        ["no blank lines", "\n---\n## Original description\nFix the login"],
+        ["more blank lines", "\n\n\n---\n\n\n\n## Original description\n\nFix the login"],
+        ["blanks after the heading", "\n\n---\n\n## Original description \t\r\n\r\nFix the login"],
+    ])("cuts below a damaged separator: %s", (_name, below) => {
+        expect(withoutOriginal(`${FIRST.trim()}${below}`)).toEqual({
+            text: FIRST.trim(),
+            isCut: true,
+        });
+    });
+
+    it("cuts at the first heading, one in an open fence included", () => {
+        const fenced = `${FIRST}\n\`\`\`\n${ORIGINAL_HEADING}\n\nAbove\n\n---\n\n${ORIGINAL_HEADING}\n\nBelow`;
+
+        expect(withoutOriginal(fenced)).toEqual({ text: `${FIRST}\n\`\`\``, isCut: true });
+    });
+
+    it.each([null, ""])("leaves nothing out when the original was %j", (original) => {
+        const grilled = spliceDefinition(original, FIRST);
+
+        expect(withoutOriginal(grilled)).toEqual({ text: FIRST.trim(), isCut: false });
+        expect(withoutOriginal(grilled.trimEnd())).toMatchObject({ isCut: false });
+    });
+
+    it.each([
+        ["no definition", "Fix the login"],
+        ["an empty text", ""],
+        ["another first heading", `## Definition of done\n\n---\n\n${ORIGINAL_HEADING}\n\nx`],
+        ["the layout below other text", `Notes\n\n${GRILLED}`],
+        ["a definition with no original below it", FIRST],
+        ["a heading that goes on", `${FIRST}\n---\n\n${ORIGINAL_HEADING} of the task\n\nx`],
+    ])("gives the whole text back with %s", (_name, text) => {
+        expect(withoutOriginal(text)).toEqual({ text, isCut: false });
     });
 });

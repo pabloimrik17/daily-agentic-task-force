@@ -27,6 +27,7 @@ import {
     selectedLaunch,
     stageEnv,
     temporaryDirectories,
+    TRUSTED_FACTS,
 } from "../test-fixtures.ts";
 import { READY_TO_MERGE_KEY, readyToMergeOf, type ReadyToMergeContext } from "./read.ts";
 import { readyToMergeStage } from "./stage.ts";
@@ -172,7 +173,7 @@ function promptInput(autonomy: AutonomyLabel = "AFK"): StagePromptInput {
         attempt: attempt(),
         task: workItem(autonomy),
         resultPath: `${attemptDir("/state", ATTEMPT)}/result.json`,
-        context: { [READY_TO_MERGE_KEY]: JSON.stringify(read) },
+        context: { ...TRUSTED_FACTS, [READY_TO_MERGE_KEY]: JSON.stringify(read) },
     };
 }
 

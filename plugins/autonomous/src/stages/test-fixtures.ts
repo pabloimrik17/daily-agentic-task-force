@@ -28,10 +28,12 @@ import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts"
 import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { fakeTextTrust } from "../trust-fixtures.ts";
+import { TRUSTED_TEXT } from "../trust.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
 import { STAGES } from "./registry.ts";
-import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
+import type { Stage, StageContext, StageEnv, StageId, StagePromptInput } from "./stage.ts";
 import { TEAMMATES_CONTEXT_KEY, type Teammates } from "./teammates.ts";
+import { TEXT_TRUST_KEY } from "./text-trust.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -434,6 +436,9 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
         },
     };
 }
+
+// What the prerequisites of every stage but `test` read of a task whose text is trusted.
+export const TRUSTED_FACTS: StageContext = { [TEXT_TRUST_KEY]: JSON.stringify(TRUSTED_TEXT) };
 
 // The text of one numbered prompt section, up to the next one or the result marker.
 export function promptSection(text: string, title: string): string {

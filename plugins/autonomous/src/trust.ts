@@ -45,6 +45,10 @@ export const TRUSTED_TEXT: TextTrust = {
     title: TRUSTED,
 };
 
+// Why an original description is left out. True of a stranger, a bot and a deleted account alike.
+export const AUTHOR_NOT_TRUSTED =
+    "the issue's author is not a person whom GitHub names as the repository's owner, a member or a collaborator";
+
 const isPerson = (actor: Actor): boolean => actor.type === "User";
 
 // Never a configured review bot, whatever its login: those may instruct only through a pull request.

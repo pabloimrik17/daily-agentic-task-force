@@ -62,6 +62,7 @@ describe("linearContext", () => {
                 attachments: [],
                 pullRequests: [],
                 notes: [],
+                areTitlesQuoted: false,
             },
         });
     });

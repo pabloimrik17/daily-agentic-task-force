@@ -50,6 +50,7 @@ import {
     recommendationStep,
     repositoryAdding,
     stageEnv,
+    TRUSTED_FACTS,
 } from "../test-fixtures.ts";
 import { TEXT_TRUST_KEY } from "../text-trust.ts";
 import { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY, WORKFLOW_KEY } from "./prompt.ts";
@@ -91,6 +92,7 @@ const EMPTY: TaskContext = {
     attachments: [],
     pullRequests: [],
     notes: [],
+    areTitlesQuoted: false,
 };
 
 const FULL: TaskContext = {
@@ -319,6 +321,7 @@ function input(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(DIR),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(context),
             [WORKFLOW_KEY]: workflow,
             [LAST_DEFINITION_KEY]: JSON.stringify(definition),

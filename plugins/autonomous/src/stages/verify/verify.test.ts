@@ -37,6 +37,7 @@ import {
     promptSection as section,
     selectedLaunch,
     temporaryDirectories,
+    TRUSTED_FACTS,
     withOfferedCodex,
     type WorkflowForm,
 } from "../test-fixtures.ts";
@@ -196,6 +197,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(options.context ?? emptyContext()),
             [VERIFY_WORKFLOW_KEY]: verify,
             [UPDATE_WORKFLOW_KEY]: UPDATE_SKILL,

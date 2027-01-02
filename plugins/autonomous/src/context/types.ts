@@ -29,6 +29,7 @@ export interface TaskContext {
     attachments: ContextLink[]; // Linear only
     pullRequests: ContextLink[]; // GitHub only
     notes: string[]; // what was not read, e.g. "github: dependencies were not read"
+    areTitlesQuoted: boolean; // GitHub only: a stranger may have written a related task's title
 }
 
 export interface ContextReader {

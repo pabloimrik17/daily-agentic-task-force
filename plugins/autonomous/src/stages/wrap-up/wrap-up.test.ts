@@ -49,6 +49,7 @@ import {
     promptSection as section,
     selectedLaunch,
     temporaryDirectories,
+    TRUSTED_FACTS,
     withOfferedCodex,
 } from "../test-fixtures.ts";
 import type { QaTested } from "./qa-tested.ts";
@@ -185,6 +186,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
         resultPath: resultPath(attemptDir("/state", id)),
         context: {
             [HANDOFF_SKILL]: HANDOFF_BODY,
+            ...TRUSTED_FACTS,
             [CONTEXT_KEY]: JSON.stringify(emptyContext()),
             [CHANGE_KEY]: CHANGE,
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),

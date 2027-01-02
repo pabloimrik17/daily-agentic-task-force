@@ -56,6 +56,10 @@ Made while implementing:
 - The reason of a stopped launch says to edit the description, whichever text is not trusted: a rename alone never clears a description, while an edit of the description also clears a title last changed before it.
 - `select` leaves the prerequisites of a task that goes to another host to that host's launch, as it did before, so the check runs there. A host on an older version of the plugin does not have it.
 - In label triage, the autonomy of a task whose text is not trusted, or whose writers could not be read, takes the state `deferred` that an autonomy left to the grill already has. Nothing derives, judges, asks or marks from that state. The counts and conflicts of the report still come from the labels as read.
+- `renderPrompt` throws when a stage other than `test` has no facts, so a stage that forgets them cannot render a stranger's text as it is.
+- A text is split into lines at `\r\n`, `\n` and a lone `\r`, both to quote it and to find the original description. Quoting comments and the grill's return reason follows the same rule now.
+- A description that is not trusted is quoted whole, the saved definition included, since the cut applies to a trusted one only.
+- An empty description, the task's or the parent's, and an empty original description get no mark and no note: nothing was left out.
 - After a failed read a marked task keeps its mark, and its scope is still decided.
 - An account that is neither a `User` nor a `Bot` is never trusted, whatever its association.
 
@@ -66,6 +70,8 @@ Made while implementing:
 - [GitHub shows a member with private membership as `CONTRIBUTOR` or `NONE` to some tokens] → their issues stop after the grill with the reason, and an edit by another person clears them.
 - [Tasks already past the grill can stop on the first run after the update, such as issues opened by a bot] → they are reported as stuck with the way to clear them.
 - [pabloimrik17/daily-agentic-task-force#127 and #270 change `context/github.ts`, `context/render.ts`, `contextSection`, the stage prompts or `trust.ts`] → expect conflicts in whichever merges later. Keep both rules, and use #127's "Not read" style for the new lines.
+- [The cover of a pull request takes the definition with `definitionOf`, which does not find the separator on `\r\n` text, so it can copy a section of the original description] → it behaved so before this change, and a pull request's text belongs to agentic-task-v748.1.2; left for a follow-up.
+- [The obsolescence check sends the agent to read the state of the parent and the sibling tasks, so a session can still open a text that the prompt left out] → accepted: the prompt never asks it to follow that text.
 - [ADR 0022 and the glossary terms are only in #247] → this change does not copy them. Merge #247 first, or the README's link to the ADR leads nowhere.
 
 ## Migration Plan

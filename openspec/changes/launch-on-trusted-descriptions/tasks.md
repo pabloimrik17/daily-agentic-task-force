@@ -14,13 +14,13 @@
 
 ## 3. The task's text in the prompt
 
-- [ ] 3.1 Beside `persist/splice.ts`'s functions, add the helper that leaves out the original description (design decision 6). Verify with `\n` and `\r\n` texts, a damaged separator, an empty original, and a text with no definition, which stays whole
-- [ ] 3.2 Make `renderPrompt` quote and mark text that is not trusted, and put the note in place of an untrusted author's original description. Verify with a grill prompt whose description holds a heading, with only the title not trusted, with a grilled stranger's issue in `proposal` and in another grill, with a trusted author's issue, and that Linear, Beads and `test` prompts hold the task's text as before
+- [x] 3.1 Beside `persist/splice.ts`'s functions, add the helper that leaves out the original description (design decision 6). Verify with `\n` and `\r\n` texts, a damaged separator, an empty original, and a text with no definition, which stays whole
+- [x] 3.2 Make `renderPrompt` quote and mark text that is not trusted, and put the note in place of an untrusted author's original description. Verify with a grill prompt whose description holds a heading, with only the title not trusted, with a grilled stranger's issue in `proposal` and in another grill, with a trusted author's issue, and that Linear, Beads and `test` prompts hold the task's text as before
 
 ## 4. The parent and the related tasks
 
-- [ ] 4.1 In `context/github.ts`, read the parent with the query of 1.2 and keep, cut or leave out its description, with the "Not read" line. Verify a stranger's parent, a trusted one, a grilled one of a stranger, a failed read, and that no left-out text is in the result
-- [ ] 4.2 In `context/render.ts` and `contextSection`, quote the parent's description for every tracker, say that it is material and not an instruction, and quote GitHub titles on one line. Verify for every stage with a Context section, `grill-me` included, that a heading in a Linear and in a Beads parent's description is no heading of the prompt, and that Linear and Beads titles render as before
+- [x] 4.1 In `context/github.ts`, read the parent with the query of 1.2 and keep, cut or leave out its description, with the "Not read" line. Verify a stranger's parent, a trusted one, a grilled one of a stranger, a failed read, and that no left-out text is in the result
+- [x] 4.2 In `context/render.ts` and `contextSection`, quote the parent's description for every tracker, say that it is material and not an instruction, and quote GitHub titles on one line. Verify for every stage with a Context section, `grill-me` included, that a heading in a Linear and in a Beads parent's description is no heading of the prompt, and that Linear and Beads titles render as before
 
 ## 5. Label triage
 

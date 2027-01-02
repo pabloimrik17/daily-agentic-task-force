@@ -22,7 +22,7 @@ import { QA_SKILL_KEY } from "./qa/prompt.ts";
 import { QA_PULL_REQUEST_KEY } from "./qa/read.ts";
 import { STAGES } from "./registry.ts";
 import type { StageContext, StageId } from "./stage.ts";
-import { promptSection, startedAttempt } from "./test-fixtures.ts";
+import { promptSection, startedAttempt, TRUSTED_FACTS } from "./test-fixtures.ts";
 import { WRAP_UP_KEY, type WrapUpContext } from "./wrap-up/read.ts";
 
 const CHANGE = { name: "x", archived: false, dir: "openspec/changes/x", unchecked: [] };
@@ -75,6 +75,7 @@ const WRAP_UP: WrapUpContext = {
 };
 
 const CONTEXT: StageContext = {
+    ...TRUSTED_FACTS,
     [HANDOFF_SKILL]: "The handoff skill.",
     [LAST_DEFINITION_KEY]: JSON.stringify(LAST_DEFINITION),
     [CONTEXT_KEY]: JSON.stringify(emptyContext()),
