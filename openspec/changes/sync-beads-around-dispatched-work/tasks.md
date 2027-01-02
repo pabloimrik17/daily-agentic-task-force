@@ -13,7 +13,7 @@
 - [x] 3.1 Add the record `beads-unpushed.json` with its token (design D3). Verify with one test per scenario of "The record of what a host has to push", and that neither record touches the other.
 - [x] 3.2 Wrap the Beads tracker so that a write to a task with a dispatched attempt sets the record first (design D2). Verify with a test per write method, the last two scenarios of "One push after a command that wrote on a host", and a test that a launch's first `taken` is seen as dispatched.
 - [x] 3.3 Push at the end of the commands run on the host, after their report, and tell it in one line on the error output (design D5). Verify in `run.test.ts` with a test for each of persist, transition, answers, return, close, discard and a person's pipeline run, counting one push each and checking that the report is printed before it and is unchanged, and one test per scenario of "Commands run on the host push before they end".
-- [ ] 3.4 Document in the README's Beads section what a host pushes and when, the line that tells it, and the record. In `commands/run.md`, say that the line is relayed with the output and that a command stopped after its report is not run again. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt` and a read against the specs.
+- [x] 3.4 Document in the README's Beads section what a host pushes and when, the line that tells it, and the record. In `commands/run.md`, say that the line is relayed with the output and that a command stopped after its report is not run again. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt` and a read against the specs.
 
 ## 4. The exchange
 
@@ -21,14 +21,14 @@
 - [x] 4.2 Carry out `push` on the host, without the run lock, within 280 s. Verify with one test per scenario of "The push request".
 - [x] 4.3 Pull in `status`, under the run lock and within 45 s, and before the `launch` of a Beads task (design D6). Verify with one test per scenario of "A host pulls in the status call", "A host pulls before it launches a Beads task" and the new one of "The status answer".
 - [x] 4.4 Send `push` after the answers that ask for it: chained to each `status` call, after a `launch`, and after a person's `--discard` and `--transition` (design D1). Verify on a fake host contract with one test per scenario of "The machine that asked requests the push", "Which runs call hosts" and "Slow push", and a fake clock that shows two hosts pushing in parallel before the pull.
-- [ ] 4.5 Update the README's table of requests and limits, and what a host needs (`bd`, the same remote, credentials to push). Verify as in 3.4.
+- [x] 4.5 Update the README's table of requests and limits, and what a host needs (`bd`, the same remote, credentials to push). Verify as in 3.4.
 
 ## 5. Dispatching Beads tasks
 
 - [x] 5.1 Push the loop's machine before a Beads launch elsewhere, push again in each iteration after a failure, and remember until the next inventory a task that the host reads differently (design D7). Verify with one test per scenario of "The loop's machine pushes before a Beads launch elsewhere" and "A Beads task the host reads differently".
 - [x] 5.2 Replace the check that keeps Beads tasks on the loop's machine (design D8). Verify with the table test of `eligible.ts` and one test per Beads scenario of the two modified requirements of `host-dispatch`.
 - [x] 5.3 Report a failed push in each iteration and record its two notices, for a host and for the loop's machine (design D10). Verify with one test per scenario of "A failed push is told and repeated" and per new scenario of `autonomous-loop`.
-- [ ] 5.4 Update the README's Dispatch section, which says that Beads tasks stay on the loop's machine, and the lines in the Notices section. Verify as in 3.4.
+- [x] 5.4 Update the README's Dispatch section, which says that Beads tasks stay on the loop's machine, and the lines in the Notices section. Verify as in 3.4.
 
 ## 6. Integration
 

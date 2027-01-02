@@ -851,8 +851,16 @@ of a dispatched task itself.
 - its machine scope is `work`, or the task is `personal`;
 - exactly one repository under its workspace root matches the task;
 - the task has no host yet, or this is its host;
-- the task is not from Beads, or this is the loop's own machine. Beads tasks stay
-  on the loop's machine for now.
+- for a task from Beads on another machine, Beads is in step there.
+
+**Beads in step.** It is when the host's `status` answer of this iteration says
+so, the Beads database of the loop's machine has a remote and the last push of
+that machine, if any, did not fail. Otherwise the host takes no Beads task and
+the report gives the reason; it can still take the tasks of other sources. The
+loop's machine pushes before such a launch (see [Beads sync around dispatched
+work](#beads-sync-around-dispatched-work)). When the host not in step is the
+task's own, the task is excluded as no host; when that is because another run
+holds its run lock, it is excluded as its host is out, as for any source.
 
 **The order.** Among the machines that can take the task, the one with the fewest
 open attempts of this loop runs it. On a tie, the loop's machine does, and
@@ -920,6 +928,14 @@ and the attempt once known.
 | It is busy: another run holds its [run lock](#the-run-lock)                                                                                | `launch` is `wait`. The host stays in                                                                                                                                                                                  |
 | It failed: its configuration, a missing repository, its workspace, its tracker access or its session manager. Or it gave no answer in time | `launch` is `not-evaluable` with the host and the reason. The host is out as `launch failed` until the next inventory                                                                                                  |
 
+For a Beads task, a host that cannot pull before it reads the task writes
+nothing and answers that it waits: `launch` is `wait` with that reason and the
+host stays in. A host that answers that a Beads task is not open there, or is in
+another stage, after the push here and the pull there, reads it differently: it
+does not take that task at that stage until the next inventory. While no other
+machine can, the task is excluded as no host, with that answer, and is not
+stuck.
+
 A launch that failed or whose answer was lost may have started a session all the
 same. Its pointer stays open, and holds the task and a slot, until the host says
 which attempt it made or that it made none. So no task gets a second session.
@@ -927,11 +943,12 @@ Whatever the host answers, the iteration launches nothing else.
 
 #### Attempts on a host
 
-Each iteration asks the hosts how they are and what became of the loop's attempts
-there, with one call per host. It asks each host that is in, each one that is out
-only for `no quota`, and each one that holds an open attempt of the loop, even if
-it is out or no longer listed. The calls run at the
-same time.
+Each iteration asks the hosts how they are and what became of the loop's
+attempts there, with one `status` call per host, and a `push` call follows it
+when the host says it has [Beads writes to
+push](#beads-sync-around-dispatched-work). It asks each host that is in, each
+one that is out only for `no quota`, and each one that holds an open attempt of
+the loop, even if it is out or no longer listed. The calls run at the same time.
 
 The host finalises, retains and cleans up the attempts the loop asks about, as
 [`reconcile`](#the-reconcile-step) does here, and leaves its own attempts alone. A
@@ -951,24 +968,32 @@ and `attempt <id> is on <host>`.
 The loop's machine asks a host by running `--host-request` there, through
 [the host contract](#reaching-a-host). Each request has a time limit:
 
-| Request      | Limit  | What it asks                                                                                                                 |
-| ------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `status`     | 120 s  | The host's scope, quota and repositories, the loop's attempts there, and what holds back the tasks it has no open attempt of |
-| `launch`     | 10 min | Launch a stage for a task                                                                                                    |
-| `compare`    | 330 s  | [Compare the candidates](#the-comparison) when the loop's machine has no quota                                               |
-| `discard`    | 3 min  | Discard an attempt                                                                                                           |
-| `transition` | 5 min  | Move a task on, or apply the answer to its question                                                                          |
+| Request      | Limit  | What it asks                                                                                                                                  |
+| ------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`     | 120 s  | Pull Beads, then the host's scope, quota and repositories, the loop's attempts there, and what holds back the tasks it has no open attempt of |
+| `launch`     | 10 min | Launch a stage for a task; for a Beads task, pull Beads first                                                                                 |
+| `compare`    | 330 s  | [Compare the candidates](#the-comparison) when the loop's machine has no quota                                                                |
+| `discard`    | 3 min  | Discard an attempt                                                                                                                            |
+| `transition` | 5 min  | Move a task on, or apply the answer to its question                                                                                           |
+| `push`       | 5 min  | Push what the host wrote to Beads                                                                                                             |
 
 Only an iteration of the loop with `--apply` sends `status`, `launch` and
-`compare`. A dry iteration and a run name the open attempts on other hosts from
-the pointers, and say that the hosts were not asked. A host that does not answer
-`status` in time counts as unreachable for that iteration only. One that answers
-nothing the loop can use is out for that iteration as `cannot be read`, with the
-reason.
+`compare`. A `push` only follows an answer of the same host that says it has
+Beads writes to push, in such an iteration or in a run that sent a `discard` or
+a `transition`. A dry iteration and a run name the open attempts on other hosts
+from the pointers, and say that the hosts were not asked. A host that does not
+answer `status` in time counts as unreachable for that iteration only. One that
+answers nothing the loop can use is out for that iteration as `cannot be read`,
+with the reason.
 
 `status`, `launch` and `discard` take the host's [run lock](#the-run-lock). When
 another run holds it, they do not wait for it: `status` still answers, changing
-nothing, and the other two do nothing and answer that the host is busy.
+nothing, and the other two do nothing and answer that the host is busy. `push`
+takes no lock.
+
+The exchange is `autonomous.host-request.v2` and `autonomous.host-answer.v2`.
+Hosts and loop must run the same version: until the loop restarts, an updated
+host is out as [`version unreadable`](#how-long-a-host-stays-out).
 
 ### The host inventory
 
@@ -1007,6 +1032,8 @@ That puts a host in. To be launched on, it also needs:
 - its session manager ready, as [Requirements](#requirements) says, with the
   workspace root and each repository [trusted](#trust-of-the-workspace);
 - the task's repository cloned directly under its `workspace.root`;
+- for a Beads task, `bd`, a Beads database with the same remote as the loop's
+  machine, and credentials to push to it;
 - the right active `gh` account, when it has several.
 
 The inventory does not check this second list. A repository counts as there when it
@@ -1241,8 +1268,10 @@ did not run, it carries no count.
 
 After the summary line come the detail lines: the lines of the attempts, attempt
 by attempt, then the `triage-me` line, then the stuck tasks, then the no-loop
-line, then the hosts that stopped answering or answer again, then the attempts
-a host keeps failing to reconcile, then the [Beads pull](#the-beads-pull-step):
+line, then the hosts that stopped answering or answer again, then the attempts a
+host keeps failing to reconcile, then the [Beads pull](#the-beads-pull-step),
+then the [Beads pushes](#beads-sync-around-dispatched-work) of the hosts and
+then that of this machine:
 
 - an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
   where the last part is the stage label the task now carries, or `closed`. A line
@@ -1310,6 +1339,17 @@ step records none of these lines and changes nothing about the next one. A new
 loop process tells a failure again, and a [task loop](#the-task-loop) records
 these lines in its own notices.
 
+An iteration also records one line when the [Beads
+push](#beads-sync-around-dispatched-work) of a host, or of the loop's own
+machine, starts to fail, and one when it works again, with none in between:
+
+```text
+⚠ <host> cannot push Beads: <reason> · the loop does not see its changes yet
+⌂ <host> pushes Beads again
+⚠ this machine cannot push Beads: <reason> · Beads tasks stay on it
+⌂ this machine pushes Beads again
+```
+
 A session that waits for the person produces no line. The summary line and the
 detail lines of an iteration are recorded in one write, the summary line first;
 each start or step line is recorded in its own write.
@@ -1323,19 +1363,19 @@ When the loop stops it records one line, with no next time:
 or `<time> ■ loop stopped: runner error: <message>`. A [task loop](#the-task-loop)
 that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 
-| Symbol | Line                                                                                    |
-| ------ | --------------------------------------------------------------------------------------- |
-| `▶`    | A launch                                                                                |
-| `⏸`    | Nothing to launch                                                                       |
-| `✖`    | Not evaluable                                                                           |
-| `✔`    | An attempt finalised, or a Beads pull working again                                     |
-| `⚠`    | Something that needs a person                                                           |
-| `■`    | The loop stopped                                                                        |
-| `↻`    | An update check the person need not act on: a restart line, or a skipped check          |
-| `⏭`    | The tasks that carry `no-loop`                                                          |
-| `⌂`    | The host inventory, a host that is in it, and one that stops answering or answers again |
-| `▷`    | The loop started                                                                        |
-| `⋯`    | A step of the first iteration started, or a wait for the run lock                       |
+| Symbol | Line                                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------------------- |
+| `▶`    | A launch                                                                                                            |
+| `⏸`    | Nothing to launch                                                                                                   |
+| `✖`    | Not evaluable                                                                                                       |
+| `✔`    | An attempt finalised, or a Beads pull working again                                                                 |
+| `⚠`    | Something that needs a person                                                                                       |
+| `■`    | The loop stopped                                                                                                    |
+| `↻`    | An update check the person need not act on: a restart line, or a skipped check                                      |
+| `⏭`    | The tasks that carry `no-loop`                                                                                      |
+| `⌂`    | The host inventory, a host that is in it, one that stops answering or answers again, and a Beads push working again |
+| `▷`    | The loop started                                                                                                    |
+| `⋯`    | A step of the first iteration started, or a wait for the run lock                                                   |
 
 Every time is the hour and minute in the user's locale and time zone, in the
 locale's short format. The locale is the first of `LC_ALL`, `LC_TIME` and
@@ -1434,14 +1474,15 @@ silence.
 In the state directory (`$AUTONOMOUS_STATE`, else `$XDG_STATE_HOME/autonomous`,
 else `~/.local/state/autonomous`):
 
-| File             | Content                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                                              |
-| `loop.log`       | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; a waiting line; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                             |
-| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                                                 |
-| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
-| `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
-| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck ones of an accepted scope are told; emptied when a loop starts                                                                                                                                                          |
+| File                  | Content                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `loop.lock`           | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                                              |
+| `loop.log`            | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; a waiting line; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                             |
+| `loop.log.1`          | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                                                 |
+| `loop.notices`        | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
+| `loop.args.json`      | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
+| `loop.stuck`          | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck ones of an accepted scope are told; emptied when a loop starts                                                                                                                                                          |
+| `beads-unpushed.json` | On a host, only while it has [Beads writes to push](#beads-sync-around-dispatched-work)                                                                                                                                                                                                                                                                                                                            |
 
 ### Stopping it
 
@@ -2094,10 +2135,12 @@ The Beads database can have a remote that other machines share. A triage phase
 keeps it in step with one pull at its start and one push at its end. The
 [triage phase](GLOSSARY.md) is the time in which the person is asked the
 questions, from reading which tasks to ask about to saving the last answer. Only
-a triage phase pushes Beads or deletes the record below: an iteration of the loop
-or of a task loop, a run with `--no-handoff`, a run with `--task` and a run
-without `--apply` do neither. When one of them pulls, that is its
-[`beads-pull`](#the-beads-pull-step) step.
+a triage phase pushes Beads for its answers or deletes the record below: an
+iteration of the loop or of a task loop, a run with `--no-handoff`, a run with
+`--task` and a run without `--apply` do neither. When one of them pulls, that is
+its [`beads-pull`](#the-beads-pull-step) step. The pushes
+[around dispatched work](#beads-sync-around-dispatched-work) are apart and leave
+the record as it is.
 
 **The pull.** Before it lists the Beads tasks for questions, the phase has the
 database pulled and checked for unresolved conflicts, once per phase, never per
@@ -2173,6 +2216,75 @@ start and a task loop start in two terminals, share the record. The later phase'
 start deletes the earlier phase's record, and its answers then wait for the
 next push. This only delays the push. Closing the terminal in the middle of a
 phase has the same effect.
+
+## Beads sync around dispatched work
+
+A [host](#dispatch) and the loop's machine each work on their own copy of the
+Beads database. With hosts listed, both push and pull around the dispatched
+work. With no host listed and no dispatched attempt on record, none of this
+happens.
+
+**What a host pushes.** Each command that writes to a Beads task with an attempt
+that a loop dispatched to that host is followed by one push, however many writes
+it made. A command that writes to no such task pushes nothing.
+
+A command run on the host (persist, transition, answers, return, close, discard
+or a person's run) prints its report, unchanged, then pushes, and ends within 9
+minutes of its start. One line on the error output tells the result, and the
+exit code does not change:
+
+```text
+Beads: pushed from this machine
+Beads: the push failed: <reason> · the loop does not see this change yet; the next command or iteration pushes again
+```
+
+When the push succeeds and the record below cannot be removed, the first line
+goes on to say so, with the error.
+
+The `status`, `launch`, `discard` and `transition`
+[requests](#requests-to-a-host) do not push. Their answers say whether the host
+has writes to push; when it does, the machine that asked sends one `push`. In an
+iteration the pushes that follow the `status` answers run in parallel across
+hosts and end before [`beads-pull`](#the-beads-pull-step).
+
+The report of `--discard`, `--transition` or the answer to its question, sent to
+a host that had writes to push, says what became of them: a `Beads push:
+<outcome>` line after `host:`, or a `push` field with `--json`; for an answer,
+it is in that answer's detail. The outcome is `pushed`, `nothing to push`,
+`failed` with the reason, or `not sent` when the command has no time left. It
+does not change the exit code.
+
+**The record.** A host writes `beads-unpushed.json` in its state directory
+before it writes to such a task, and keeps it until a push made after the last
+write succeeds, or the database has no remote. A command stopped before or
+during its push leaves it, and the next `status` answer says so. It is apart
+from `triage-unpushed.json`.
+
+**A failed push** never undoes or fails the command it follows. The next command
+that writes there pushes again, each iteration that calls the host asks again
+while the record is there, and its report names the host and the reason. A host
+that is out and holds no open attempt is not called. A push rejected as behind
+pulls, checks for conflicts and pushes once more; the runner never resolves a
+conflict.
+
+**What a host pulls.** Each `status` call that holds the run lock pulls once,
+within 45 s, before it reads or writes a Beads task. The answer says that Beads
+is in step, or why not: not enabled, no remote, a failed pull, an unresolved
+conflict or a held run lock. Without the pull no Beads task is judged there;
+attempts are still finalised after a failed one, and other sources still
+answered. A host also pulls before it launches a Beads task, and launches
+nothing when that fails.
+
+**The loop's machine.** It pushes its database once before each launch of a
+Beads task on another host. A launch on its own machine pushes nothing. After a
+failed push nothing is launched in that iteration, and each later one also
+pushes before it chooses a task, until a push works. So an iteration whose
+repeat works and that then launches a Beads task elsewhere pushes twice.
+Meanwhile no other host is [in step](#dispatch).
+
+**Time.** A push takes about 33 s on a large database, and the pull of a
+`status` call 2 to 3 s. An iteration that sends a Beads task to another host
+lasts about 70 s more.
 
 ## Answer mode
 
@@ -5712,7 +5824,8 @@ pulls it once per run, after `quota-gate` and before any step reads a Beads task
 to choose or launch it, so a task that another machine took, closed or marked
 `no-loop` is read as such. A close can still be lost: `bd` merges the status by
 last write, so a status change made here later and not pushed yet wins over it,
-and the step cannot tell. No other step of a run pulls.
+and the step cannot tell. No other step of a run pulls, except to retry a
+[push](#beads-sync-around-dispatched-work) rejected as behind.
 
 A run has the step when all of these hold:
 
@@ -5832,7 +5945,7 @@ In order, the step:
     | 15    | waiting for review bots  | Its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                     |
     | 16    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                                 |
     | 17    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop   |
-    | 18    | no host                  | Only in an iteration with hosts listed: it has no host and no machine can take it, or its host is in with quota but does not accept its scope, or it is a Beads task whose host is not this machine                                                     |
+    | 18    | no host                  | Only in an iteration with hosts listed: it has no host and no machine can take it, or its host is in with quota but does not accept its scope or, for a Beads task, is not [in step](#dispatch) for a reason other than a held run lock                 |
     | 19    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                               |
     | 20    | scope not accepted       | Its scope is not accepted by the machine scope: a `work` task on a `personal` machine. In a run and in an iteration, and for a task supplied with `--task`                                                                                              |
 

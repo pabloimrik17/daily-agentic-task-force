@@ -153,7 +153,10 @@ task that is complete.
    The block holds the output's lines and no other: never drop a line or add
    one, a blank line included.
    A `skipped:` line, which says why a source's questions were left out, is
-   relayed like any other line.
+   relayed like any other line. So is a `Beads:` line on stderr, which follows
+   the report on a host and says whether its writes were pushed; it changes no
+   exit code. A command stopped after it printed its report is not run again:
+   its writes stand, and the next command or iteration pushes them.
    With `--transition`, 0 means a handoff was emitted or an `AFK` task was
    moved to `implement`, `verify`, `code-review`, `qa`, `external-review`,
    `wrap-up` or `ready-to-merge`, and 3 means

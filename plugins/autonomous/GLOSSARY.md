@@ -543,8 +543,9 @@ _Avoid_: home host, owner, affinity
 **Beads push**:
 The push of a machine's Beads database, to its remote, around dispatched work. A
 host makes one after each command that wrote to a Beads task dispatched to it, and
-the loop's machine makes one before it asks a host to launch a Beads task. One that
-fails is made again later. The push that ends a triage phase is the triage push.
+the loop's machine makes one before it asks a host to launch a Beads task. A request
+makes none: the machine that asked then asks for it. A failed one is made again
+later. The push that ends a triage phase is the triage push.
 _Avoid_: sync (alone), Beads sync, host sync
 
 **Update hold**:
@@ -779,10 +780,11 @@ stops the loop.
 _Avoid_: sync (alone), Beads sync, triage sync
 
 **Beads pull**:
-The one pull of the Beads database, from its remote, that comes before a run or
-an iteration chooses a task or makes a named launch of a Beads task, and that
-opens a triage phase before a loop. After one that fails, no Beads task is
-launched and no question about a Beads task is asked; the other trackers go on.
+The pull of the Beads database, from its remote, that comes before a run or an
+iteration chooses a task or makes a named launch of a Beads task, and that opens
+a triage phase before a loop. A host also makes one in each `status` call and
+before it launches a Beads task. After one that fails, no Beads task is launched
+or asked about there; the other trackers go on.
 _Avoid_: sync (alone), Beads sync, triage pull
 
 **Round**:
