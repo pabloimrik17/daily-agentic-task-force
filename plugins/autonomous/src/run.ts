@@ -26,6 +26,8 @@ import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
 import { PRINT_TIMEOUT_MS } from "./claude-print.ts";
 import { beadsPullStep, doesPullBeads } from "./beads-pull/step.ts";
+import { notingTrackers } from "./beads-push/noting-trackers.ts";
+import { pushLine, pushUnpushed, type UnpushedPush } from "./beads-push/push.ts";
 import { capacityStep } from "./capacity/step.ts";
 import { runClose } from "./close/close.ts";
 import {
@@ -74,7 +76,11 @@ import {
 import { recordUnpushedAnswers } from "./label-triage/unpushed.ts";
 import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
-import { cliBeadsSync, type BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
+import {
+    cliBeadsSync,
+    type BeadsSync,
+    type BeadsSyncFactory,
+} from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
 import {
@@ -232,16 +238,65 @@ export interface MainDeps {
     steps?: readonly Step[];
 }
 
-export async function main(argv: readonly string[], dependencies: MainDeps): Promise<number> {
-    const parsed = parseArgs(argv);
-    if (!parsed.ok) {
-        dependencies.stderr(`${parsed.error}\n${USAGE}`);
-        return USAGE_EXIT_CODE;
-    }
+// Design D5: the whole --update-check mode ends within 9 minutes of its start, inside the Bash
+// tool's 10-minute limit with a minute to spare, and starts `claude plugin update` only with 30 s
+// left. A run by hand that waited for the run lock has the same deadline (spec stage-sessions,
+// "Time limit of a run started by hand that waited").
+const DEADLINE_MS = 9 * 60_000;
+const INSTALL_MIN_MS = 30_000;
 
-    const steps = dependencies.steps ?? STEPS;
+const deadlineFrom = (start: Date) => new Date(start.getTime() + DEADLINE_MS);
+
+// Without --apply, --loop is one dry iteration: a run with the limits enforced.
+const isLooping = (args: RunArgs) => args.loop && args.apply;
+
+// The machine that sent a request asks for the push itself, and a loop's process does not end: in
+// both, the record stays for the loop that dispatched the work.
+const doesPushAtEnd = (args: RunArgs): boolean =>
+    args.hostRequest === undefined && !isLooping(args);
+
+// A `sync` of null is Beads not enabled, or no sync wired.
+function beadsSource(
+    dependencies: MainDeps,
+    options?: Parameters<BeadsSyncFactory>[1],
+): { ok: true; sync: BeadsSync | null } | { ok: false; error: string } {
+    const load = loadConfig(dependencies.env);
+    if (!load.ok) {
+        return { ok: false, error: load.error };
+    }
+    const { beads } = load.config.sources;
+    return {
+        ok: true,
+        sync: beads.enabled ? (dependencies.beadsSync?.(beads, options) ?? null) : null,
+    };
+}
+
+async function pushWritten(startedAt: Date, dependencies: MainDeps): Promise<UnpushedPush> {
+    const deadline = deadlineFrom(startedAt).getTime();
+    const left = (): number => deadline - dependencies.now().getTime();
     try {
-        return await dispatch(parsed.args, steps, dependencies);
+        // bd can exit 0 on its time limit, and a push cut short must not clear the record.
+        const beads = beadsSource(dependencies, { failOnLateExit: true });
+        return beads.ok
+            ? await pushUnpushed(resolveStateDir(dependencies.env), beads.sync, left)
+            : { outcome: "failed", reason: beads.error };
+    } catch (error) {
+        return { outcome: "failed", reason: Error.isError(error) ? error.message : String(error) };
+    }
+}
+
+// After the report, which a command stopped during the push has then already given. It changes no
+// exit code: what the command wrote stands.
+async function pushAtEnd(startedAt: Date, dependencies: MainDeps): Promise<void> {
+    const line = pushLine(await pushWritten(startedAt, dependencies));
+    if (line !== null) {
+        dependencies.stderr(line);
+    }
+}
+
+async function exitCodeOf(args: RunArgs, dependencies: MainDeps): Promise<number> {
+    try {
+        return await dispatch(args, dependencies.steps ?? STEPS, dependencies);
     } catch (error) {
         dependencies.stderr(
             `autonomous run failed: ${Error.isError(error) ? error.message : String(error)}`,
@@ -250,8 +305,26 @@ export async function main(argv: readonly string[], dependencies: MainDeps): Pro
     }
 }
 
-// Without --apply, --loop is one dry iteration: a run with the limits enforced.
-const isLooping = (args: RunArgs) => args.loop && args.apply;
+export async function main(argv: readonly string[], given: MainDeps): Promise<number> {
+    const parsed = parseArgs(argv);
+    if (!parsed.ok) {
+        given.stderr(`${parsed.error}\n${USAGE}`);
+        return USAGE_EXIT_CODE;
+    }
+
+    const startedAt = given.now();
+    const { trackers, wrote } = notingTrackers(
+        given.trackers,
+        resolveStateDir(given.env),
+        given.now,
+    );
+    const dependencies = { ...given, trackers };
+    const code = await exitCodeOf(parsed.args, dependencies);
+    if (wrote() && doesPushAtEnd(parsed.args)) {
+        await pushAtEnd(startedAt, dependencies);
+    }
+    return code;
+}
 
 async function dispatch(
     args: RunArgs,
@@ -409,13 +482,6 @@ const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
 
 const UPDATE_CHECK_LOCK_WAIT_MS = 8 * 60_000;
 
-// Design D5: the whole --update-check mode ends within 9 minutes of its start, inside the Bash
-// tool's 10-minute limit with a minute to spare, and starts `claude plugin update` only with 30 s
-// left. A run by hand that waited for the run lock has the same deadline (spec stage-sessions,
-// "Time limit of a run started by hand that waited").
-const DEADLINE_MS = 9 * 60_000;
-const INSTALL_MIN_MS = 30_000;
-
 // Each call gets what is left before the deadline, at most `limitMs`; none starts after it.
 function before<Request extends unknown[], Answer>(
     { deadline, now }: Pick<RunLimit, "deadline" | "now">,
@@ -468,8 +534,6 @@ function modelCalls(
         ),
     };
 }
-
-const deadlineFrom = (start: Date) => new Date(start.getTime() + DEADLINE_MS);
 
 // Spec update-check, "The update check mode": exits 0 whatever the check found. It waits for the
 // run lock, so a check asked during an iteration still runs and carries the installed copy's hold,
@@ -983,17 +1047,7 @@ async function runTriagePushMode(args: RunArgs, dependencies: MainDeps): Promise
     const report = await runTriagePush(
         {
             state: resolveStateDir(dependencies.env),
-            beads: () => {
-                const load = loadConfig(dependencies.env);
-                if (!load.ok) {
-                    return { ok: false, error: load.error };
-                }
-                const { beads } = load.config.sources;
-                return {
-                    ok: true,
-                    sync: beads.enabled ? (dependencies.beadsSync?.(beads) ?? null) : null,
-                };
-            },
+            beads: () => beadsSource(dependencies),
             stderr: dependencies.stderr,
         },
         dependencies.now(),

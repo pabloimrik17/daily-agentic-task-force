@@ -1,0 +1,122 @@
+// Every mode gets its trackers through this wrapper, so a write to a Beads task that another
+// machine's loop dispatched here is recorded as unpushed whichever mode makes it.
+
+import { existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+
+import { ATTEMPT_NUMBER } from "../attempts/record.ts";
+import { dispatchPath, readRecord, recordPath } from "../attempts/state.ts";
+import type {
+    Tracker,
+    TrackerFactory,
+    TrackerResult,
+    Trackers,
+} from "../label-triage/trackers/tracker.ts";
+import { STAGE_IDS } from "../stages/stage.ts";
+import { noteUnpushed } from "./record.ts";
+
+type Write = () => Promise<TrackerResult<void>>;
+type Noting = (id: string, write: Write) => Promise<TrackerResult<void>>;
+
+export interface NotingTrackers {
+    trackers: TrackerFactory;
+    wrote: () => boolean; // whether this process wrote to such a task
+}
+
+async function attemptsIn(dir: string): Promise<string[]> {
+    try {
+        const names = await readdir(dir);
+        return names
+            .filter((name) => ATTEMPT_NUMBER.test(name))
+            .map((name) => path.join(dir, name));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return [];
+        }
+        throw error;
+    }
+}
+
+// A record that cannot be read counts as dispatched when it has a dispatch file beside it: at worst
+// one push carries nothing.
+async function hasDispatch(dir: string): Promise<boolean> {
+    try {
+        return (await readRecord(recordPath(dir))).dispatch !== undefined;
+    } catch {
+        return existsSync(recordPath(dir)) && existsSync(dispatchPath(dir));
+    }
+}
+
+// Only this task's records are read: one of another task that cannot be read says nothing of it.
+async function isDispatched(state: string, id: string): Promise<boolean> {
+    const task = path.join(state, "attempts", "beads", id);
+    const attempts = await Promise.all(
+        STAGE_IDS.map(async (stage) => attemptsIn(path.join(task, stage))),
+    );
+    return (await Promise.all(attempts.flat().map(async (dir) => hasDispatch(dir)))).includes(true);
+}
+
+// A push that started between the first note and the write clears that note without carrying the
+// write. The write stands by now, so a note that cannot be made does not fail it.
+async function noteAgain(state: string, at: Date): Promise<void> {
+    try {
+        await noteUnpushed(state, at);
+    } catch {
+        // The first note is still there, unless such a push took it.
+    }
+}
+
+function notingWrites(tracker: Tracker, noting: Noting): Tracker {
+    return {
+        ...tracker,
+        addLabel: async (id, label) => noting(id, async () => tracker.addLabel(id, label)),
+        removeLabel: async (id, label) => noting(id, async () => tracker.removeLabel(id, label)),
+        closeTask: async (id) => noting(id, async () => tracker.closeTask(id)),
+        cancelTask: async (id, reason) => noting(id, async () => tracker.cancelTask(id, reason)),
+        updateDescription: async (id, file) =>
+            noting(id, async () => tracker.updateDescription(id, file)),
+        addComment: async (id, file) => noting(id, async () => tracker.addComment(id, file)),
+        writeState: async (id, state) => noting(id, async () => tracker.writeState(id, state)),
+    };
+}
+
+export function notingTrackers(
+    trackers: TrackerFactory,
+    state: string,
+    now: () => Date,
+): NotingTrackers {
+    let hasWritten = false;
+    const noting: Noting = async (id, write) => {
+        let isNoted: boolean;
+        try {
+            isNoted = await isDispatched(state, id);
+            if (isNoted) {
+                await noteUnpushed(state, now());
+            }
+        } catch (error) {
+            const why = Error.isError(error) ? error.message : String(error);
+            return {
+                ok: false,
+                error: `not written: the record of what to push to Beads could not be made: ${why}`,
+            };
+        }
+        if (!isNoted) {
+            return write();
+        }
+        // Whatever the write answers: one that failed may still have reached the database.
+        hasWritten = true;
+        try {
+            return await write();
+        } finally {
+            await noteAgain(state, now());
+        }
+    };
+    return {
+        trackers: (config): Trackers => {
+            const made = trackers(config);
+            return { ...made, beads: notingWrites(made.beads, noting) };
+        },
+        wrote: () => hasWritten,
+    };
+}
