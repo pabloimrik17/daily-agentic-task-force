@@ -122,6 +122,14 @@ describe("githubContext", () => {
         expect(JSON.stringify(result)).not.toMatch(/zed|yan/);
     });
 
+    it("does not name a left-out comment's place for a malformed comment behind it", async () => {
+        const comments = [written("zed", "NONE"), { ...written("kept", "OWNER"), body: undefined }];
+        const printed = { ...parentFixture, comments };
+        const result = await githubContext(execPrinting(printed)).read(githubTask);
+        expect(result).toHaveProperty("error", expect.stringMatching(/\bbody\b/));
+        expect(result).toHaveProperty("error", expect.not.stringContaining("$.comments[0]"));
+    });
+
     it("GitHub task: holds the linked pull requests and the parent with its description", async () => {
         const exec = execIssueThenBody(subtask, parentBody);
         const result = await githubContext(exec).read(githubTask);

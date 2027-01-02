@@ -83,7 +83,7 @@ function comments(root: Json): { kept: AuthoredComment[]; left: number } {
     const all = array(root.comments, "$.comments");
     const trusted = all.filter((entry, index) => isTrusted(entry, index));
     const keys = { body: "body", createdAt: "createdAt" };
-    const kept = authoredComments(trusted, "$.comments", keys, login);
+    const kept = authoredComments(trusted, "$.comments(trusted only)", keys, login);
     return { kept, left: all.length - trusted.length };
 }
 
