@@ -635,5 +635,18 @@ export const describeLeftOutLine = (
                 );
             },
         );
+
+        it.each<AutonomyLabel>(["AFK", "HITL"])(
+            "%s: says a stage summary may be among them",
+            (autonomy) => {
+                const [some, none] = [2, 0].map((count) => prompt(autonomy, leftOutContext(count)));
+                const unchanged = new Set(none?.split("\n"));
+                const gained = some?.split("\n").filter((line) => !unchanged.has(line)) ?? [];
+
+                expect(gained.join("\n")).toMatch(
+                    /summar[^.]*(?: may | might | could |missing|absent|left out)|(?: may | might | could |missing|absent|left out)[^.]*summar/i,
+                );
+            },
+        );
     });
 };

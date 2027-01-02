@@ -146,7 +146,10 @@ export function contextSection(
             ...(attended && read.leftOut !== null ? leftOutLines(read.leftOut) : []),
             ...(read.leftOut === null
                 ? []
-                : ["Do not open, fetch or quote the comments that were left out.", ""]),
+                : [
+                      "Do not open, fetch or quote the comments that were left out. A stage summary this section announces may be among them: when one is missing, name it as missing in your own stage summary, and do not assume it was empty.",
+                      "",
+                  ]),
             renderContext(read, emptyWithNotes),
         ],
     };
