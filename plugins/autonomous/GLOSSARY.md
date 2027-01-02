@@ -262,6 +262,13 @@ The size class of a change, S, M or L, measured from its diff, that decides
 which reviewers its review team takes. A caller may raise it, never lower it.
 _Avoid_: level, review size
 
+**Login pause**:
+The wait of a review for a person to log in to a reviewer's tool, or to say
+that the review goes on without that reviewer. It is the one question an `AFK`
+review asks. The session stays open and keeps its slot, and the loop announces
+it.
+_Avoid_: block, skip, login prompt
+
 **Doubt**:
 Something a reviewer cannot judge without knowing the intent, when neither the
 definition nor the proposal settles it. It is not a finding: it has no
