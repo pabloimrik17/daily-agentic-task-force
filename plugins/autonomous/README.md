@@ -10174,8 +10174,8 @@ and `/autonomous:loop --apply --task <source>:<id>` still follows them.
 
 ### Upgrading to the pull request labels
 
-The release is a minor one, with nothing to run and no new configuration key. A
-pull request now shows its task's autonomy, stage, `by-autonomous` and `bug`
+The release is a minor one, with no new configuration key and nothing to run,
+unless you relied on `GH_REPO` (below). A pull request now shows its task's autonomy, stage, `by-autonomous` and `bug`
 labels (see [The pull request labels](#the-pull-request-labels)). Each open pull
 request catches up at its task's next launch or stage change.
 
@@ -10185,6 +10185,11 @@ push but not create labels gets a warning until a person creates them. In the
 [pull-request report](#the-pull-request-report), `labels` now lists the labels the
 pull request ends with, no longer those the run added, and the text line reads
 `labels:`.
+
+The commands that read or write a pull request no longer follow a `GH_REPO` set
+in the shell. If you used it to choose among several GitHub remotes, run
+`gh repo set-default <owner/repo>` once in that clone instead (see
+[What pull-request mode requires](#what-pull-request-mode-requires)).
 
 To roll back, revert the release. The labels left on pull requests and in
 repositories are harmless and can be deleted by hand.
