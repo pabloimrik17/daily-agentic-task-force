@@ -130,6 +130,11 @@ New operation, new key in three answers, new `waits` code: a version 1 loop woul
 
 The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host or of the loop's machine starts to fail, `⌂` when it works again. The memory follows `loop/silent-hosts.ts`. The report of every iteration has the reason in `reconcile` or `launch`.
 
+## Deviations found while implementing
+
+- **Two rules of [#238](https://github.com/pabloimrik17/daily-agentic-task-force/pull/238) said the opposite of D7**: no iteration pushes Beads, and no step but `beads-pull` pulls. Both keep their meaning, with D7's push and its retry as the exception. The person approved the two corrections on 2027-01-02.
+- **The record of D3 is written again after the write to Beads**, not only before it. A push that started between the record and the write would clear the record without carrying the write.
+
 ## Risks / Trade-offs
 
 - [Two pushes and one launch in the same iteration hold the loop's run lock about 70 s more] → only when a Beads task goes to another host. A run by hand waits up to 5 minutes for the lock.
