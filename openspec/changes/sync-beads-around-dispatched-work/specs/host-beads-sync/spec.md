@@ -32,7 +32,7 @@ Each command that writes to a Beads task with a dispatched attempt on the host i
 
 ### Requirement: Commands run on the host push before they end
 
-A command run on the host itself SHALL print its report, unchanged, then make that push, and end within 9 minutes of its start. One line on the error output SHALL say that it pushed or why it could not. A failed push SHALL NOT change the exit code of the command, whose writes stand.
+A command run on the host itself SHALL print its report, unchanged, then make that push, which SHALL end within 9 minutes of the command's start. One line on the error output SHALL say that it pushed or why it could not. A failed push SHALL NOT change the exit code of the command, whose writes stand.
 
 #### Scenario: Persisted and pushed
 

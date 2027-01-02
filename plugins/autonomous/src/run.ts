@@ -44,7 +44,7 @@ import { discardOnHost } from "./dispatch/discard.ts";
 import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
 import { askHosts, listedOthers, ownLabels } from "./dispatch/iteration-hosts.ts";
 import { dispatchStep, doesDispatch } from "./dispatch/step.ts";
-import { CLI_TIMEOUT_MS, execCommand, type Exec } from "./exec.ts";
+import { CLI_TIMEOUT_MS, execCommand, WATCHDOG_GRACE_MS, type Exec } from "./exec.ts";
 import {
     bootstrapLabels,
     renderBootstrapJson,
@@ -282,7 +282,7 @@ const pushBy = async (deadline: number, dependencies: MainDeps): Promise<Unpushe
 };
 
 const pushWritten = async (startedAt: Date, dependencies: MainDeps): Promise<UnpushedPush> => {
-    const deadline = deadlineFrom(startedAt).getTime();
+    const deadline = deadlineFrom(startedAt).getTime() - WATCHDOG_GRACE_MS;
     try {
         return await pushBy(deadline, dependencies);
     } catch (error) {

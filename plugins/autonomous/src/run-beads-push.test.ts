@@ -452,7 +452,7 @@ describe("The push at the end of a command", () => {
 
         await run("--apply");
 
-        expect(limits).toEqual([60_000]);
+        expect(limits).toEqual([55_000]);
     });
 
     it("is not made once the 9 minutes are over, and the record stays", async () => {

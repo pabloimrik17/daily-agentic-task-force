@@ -142,6 +142,7 @@ The lines are in the delta of `autonomous-loop`: `⚠` when the push of a host o
 - **A host that is out and holds no open attempt is not asked to push again**, although "A failed push is told and repeated" says each iteration asks. A `push` only follows an answer of the same host, and the main spec of `host-requests` makes no call to such a host. The failure stays in the loop's memory until an inventory brings the host in. Its tasks wait for it in any case.
 - **A run lock held on the task's own host is told as "its host is out"**, as for a task of any source, and not as `no host`. That exclusion comes first, as the requirement "A task no host can take is excluded" orders them.
 - **Details settled while implementing.** After a repeated push that worked, a Beads launch elsewhere still makes its own, so an iteration can push twice: something may have been written after the first. An answer that launched nothing (`busy`, `waits`) is also followed by a push when it says there are writes. `--discard` from the loop's machine asks for the push after it releases its run lock. When the record cannot be cleared after a push that worked, the command says so and the next one pushes again. A long-lived `--loop --apply` process makes no push when it ends; the record stays for the loop that dispatched the work.
+- **The 9 minutes of a command on a host bound its push, not the whole command.** A full run started by hand that got the run lock at once has no time limit. The person approved this on 2027-01-02.
 
 ## Risks / Trade-offs
 
